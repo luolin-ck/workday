@@ -81,13 +81,14 @@ it.each(['requests','grants'])('rejects an imported %s row even when its convers
  await expect((f.service as any).validateBackup(backup)).rejects.toThrow('恢复不接受授权或进行中的请求');
 });
 it('supplies project context to a legacy model with unknown tool support and honors explicit opt-out',async()=>{
- const turns:any[]=[];const f=await fixture(async t=>{turns.push(t);await t.onThread(randomUUID());await t.onTurn?.(randomUUID());await t.onDelta('OK');});
+ const turns:any[]=[];let read='';const f=await fixture(async t=>{turns.push(t);await t.onThread(randomUUID());await t.onTurn?.(randomUUID());read=await t.onTool(randomUUID(),'workday_project_read',{source:'local',operation:'read',path:'README.md'});await t.onDelta('OK');});
  const dir=path.dirname(f.store.file),folder=path.join(dir,'project');await fs.mkdir(folder);await fs.writeFile(path.join(folder,'README.md'),'README_ONLY_FIXTURE');
  const project=await f.service.call('projects.save',{name:'Plain project',description:'',directory:folder});
  const source=await f.service.call('sources.save',{name:'Plain',baseUrl:'https://plain.invalid/v1',models:[{id:'plain',name:'Plain',supportsTools:false},{id:'disabled',name:'Disabled',supportsTools:false,toolPolicy:'disabled'}]}),model={sourceId:source.id,modelId:'plain'};
  const c=await f.service.call('conversations.create',{projectId:project.id,date:null,model});const r=await f.service.call('chat.send',{conversationId:c.id,text:'Project summary',model,context:emptyContext()});
  await vi.waitFor(()=>expect(f.store.get<any>('requests',r.requestId).status).toBe('complete'),{timeout:10000});
- expect(turns[0].instructions).toContain('README_ONLY_FIXTURE');
+ expect(turns[0].instructions).not.toContain('README_ONLY_FIXTURE');
+ expect(read).toContain('README_ONLY_FIXTURE');
  expect(turns[0].native.tools).toContainEqual(expect.objectContaining({name:'workday_project_read'}));
  const before=turns.length;
  await expect(f.service.call('chat.send',{conversationId:c.id,text:'Project summary',model:{sourceId:source.id,modelId:'disabled'},context:emptyContext()})).rejects.toThrow(/停用工具/);

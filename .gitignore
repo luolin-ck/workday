@@ -2,7 +2,7 @@ node_modules/
 .npm-cache/
 /.ui-check/
 dist/
-release/
+/release/
 /output/
 test-data/
 test-results/

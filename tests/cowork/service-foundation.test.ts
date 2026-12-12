@@ -259,7 +259,8 @@ it('inherits global execution defaults for new personal, project and scheduled w
   return {userMessageId:sent.userMessageId,workId:f.store.get<any>('requests',sent.requestId).workId};
  }
  expect(await f.service.call('settings.executionDefaults',{})).toEqual({...disabled,version:1});
- const old=await send(conversation.id);
+ const oldChat=await f.service.call('conversations.create',{projectId:null,date:null,model});
+ const old=await send(oldChat.id);
  await f.service.call('settings.setExecutionDefaults',{policy:enabled});
  const personal=await send(conversation.id);
  expect(coordinator.policy(personal.workId)).toEqual(enabled);
@@ -291,8 +292,11 @@ it('inherits global execution defaults for new personal, project and scheduled w
  }
  const retried=await retry();
  expect(coordinator.policy(retried)).toEqual(enabled);
- await f.store.transaction(()=>{for(const id of [latest.workId,retried]){const work=coordinator.get(id);delete work.runtime.policies;f.store.put('workSessions',work);}});
- expect(coordinator.policy(await retry())).toEqual({...disabled,version:1});
+ await f.store.transaction(()=>{const work=coordinator.get(old.workId);delete work.runtime.policies;f.store.put('workSessions',work);});
+ await f.service.call('settings.setExecutionDefaults',{policy:enabled});
+ const legacy=await f.service.call('chat.retry',{conversationId:oldChat.id,userMessageId:old.userMessageId});
+ expect((await settled(f,legacy.requestId)).status).toBe('complete');
+ expect(coordinator.policy(f.store.get<any>('requests',legacy.requestId).workId)).toEqual({...disabled,version:1});
 });
 
 it('pins rollout by scope and model and keeps existing work on its original policy after rollback',async()=>{

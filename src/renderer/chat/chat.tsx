@@ -694,7 +694,10 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
         <span>{composerError.text}</span>
         <ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭错误提示" onClick={() => dismissError(composerError)}><Icon name="x" size="sm" /></ActionIcon>
       </div>}
-      {conversation&&<QueuedMessages conversation={conversation} canSend={!running&&!activeWork}/>}
+      {conversation&&<QueuedMessages key={conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
+        onSendDraft={validModel&&(!managerChat||componentReady)?async draft=>{
+          await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,model,context:emptyContext(),harness:managerChat?null:harness});
+        }:undefined}/>}
       <div className="composer-input" ref={composerRef}>
         {shareKey&&destinationName&&!managerChat&&!imageRequest&&!activeWork&&!running&&<Checkbox size="xs" m="xs" checked={shareChoice===shareKey} disabled={busy||!!conversation?.archived} onChange={e=>setShareChoice(e.currentTarget.checked?shareKey:null)}
           label={`本次向「${destinationName}」带入「${previousName}」的聊天文字`} description="仅含本聊天最近的提问和完整回复，最多 20 条。"/>}

@@ -8,7 +8,7 @@ async function buildImageGif(destination){
  if(process.platform!=='darwin')throw new Error('图像与 GIF 原生程序仅支持 macOS');
  const root=path.resolve(__dirname,'../..'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'workday-image-gif-build-'));
  try{
-  const sdk=execFileSync('/usr/bin/xcrun',['--show-sdk-path'],{encoding:'utf8'}).trim(),swift=execFileSync('/usr/bin/xcrun',['--find','swiftc'],{encoding:'utf8'}).trim(),binary=path.join(temporary,'image-gif');
+  const sdk=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--show-sdk-path'],{encoding:'utf8'}).trim(),swift=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--find','swiftc'],{encoding:'utf8'}).trim(),binary=path.join(temporary,'image-gif');
   execFileSync(swift,['-sdk',sdk,'-target',`${process.arch==='arm64'?'arm64':'x86_64'}-apple-macosx12.0`,'-O','-module-cache-path',path.join(temporary,'modules'),path.join(root,'native/image-gif.swift'),'-o',binary],{stdio:'inherit'});
   execFileSync('/usr/bin/codesign',['--force','--sign','-',binary],{stdio:'inherit'});
   await fs.mkdir(path.dirname(destination),{recursive:true});

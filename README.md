@@ -4,7 +4,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI conversations, and project context together. It is built with Electron, React, TypeScript, and SQLite through sql.js. The interface is currently primarily in Chinese.
+WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI conversations, and project context together. It is built with Electron, React, TypeScript, and SQLite. The interface is currently primarily in Chinese.
 
 ## What is being built
 
@@ -117,13 +117,17 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
 - Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
 - Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
+- A recurring schedule keeps its next time slot when the previous run is still active. A one-time schedule shows a failed start in its history.
 - Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
+- Restored queued messages appear as editable drafts in their original conversation. Select a model and send each draft when ready.
+- Before upgrading a v1 database, WorkDay saves a verified SQLite copy under `migration-backups/` in the data directory. Open its `knowledge` table to read old handwritten or imported notes. When restoring an older JSON backup, the restore result gives the path to the archived notes.
+- After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Model Sources for recovery instructions.
 
 ## Current limits
 
 The first version is unfinished. Compatibility with arbitrary model endpoints and MCP servers is not guaranteed. The UI and calendar conventions currently focus on Chinese-language use; some native calendar integration also depends on local macOS calendar configuration.
 
-There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits; sql.js persistence is intended for a personal local workload.
+There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits. The desktop app commits SQLite changes directly to disk.
 
 The package's `0.1.0` value is development metadata, not an announced release. This repository does not provide signed/notarized installation packages or a production-readiness promise.
 

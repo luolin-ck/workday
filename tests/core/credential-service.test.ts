@@ -42,3 +42,57 @@ it('only explicit migration reads OS storage; state and ordinary backup contain 
  expect(OPERATIONS.some(op=>op.startsWith('security.keychain.'))).toBe(false);expect((await f.service.call('credentials.importLegacy' as any,{}))).toEqual({imported:3,pending:0});
  expect(JSON.stringify([await f.service.call('state.get',{}),await f.service.backup()])).not.toMatch(/OLD_SOURCE|OLD_MCP|OLD_GIT|master-key|credentials-private|credentials\.json|rollback\.json/);
 });
+
+it.each(['journal','installed','committed'] as const)('recovers the matching credential and business record after interruption at %s',async phase=>{
+ const f=await fixture(),key='source:'+f.sid;
+ await f.credentials.set(key,'ORIGINAL');
+ const copy=await fs.mkdtemp(path.join(os.tmpdir(),'wd-interrupted-'));
+ cleanup.push(()=>fs.rm(copy,{recursive:true,force:true}));
+ const vault=path.join(f.dir,'credentials-private');
+ let captured=false;
+ const capture=async()=>{
+  if(captured)return;captured=true;
+  await fs.copyFile(f.store.file,path.join(copy,'workday.sqlite'));
+  await fs.cp(vault,path.join(copy,'credentials-private'),{recursive:true});
+ };
+ const rename=fs.rename,remove=fs.rm;
+ vi.spyOn(fs,'rename').mockImplementation(async(from,to)=>{
+  await rename(from,to);
+  if(phase==='journal'&&to===path.join(vault,'rollback.json')||phase==='installed'&&to===path.join(vault,'credentials-v1.json'))await capture();
+ });
+ vi.spyOn(fs,'rm').mockImplementation(async(target,options)=>{
+  if(phase==='committed'&&target===path.join(vault,'rollback.json'))await capture();
+  await remove(target,options);
+ });
+ await f.service.call('sources.save',{id:f.sid,expectedVersion:1,name:'Changed',baseUrl:f.source.baseUrl,models:f.source.models,secret:'REPLACEMENT'});
+ expect(captured).toBe(true);
+ const db=await Store.open(path.join(copy,'workday.sqlite'));
+ try{
+  const c=new Credentials(path.join(copy,'credentials.json'),f.crypto);
+  await c.init({store:db,allowOffline:true});
+  expect(c.get(key)).toBe(phase==='committed'?'REPLACEMENT':'ORIGINAL');
+  expect(db.get<any>('sources',f.sid).name).toBe(phase==='committed'?'Changed':'Synthetic');
+  await expect(fs.stat(path.join(copy,'credentials-private','rollback.json'))).rejects.toHaveProperty('code','ENOENT');
+ }finally{db.close();}
+});
+
+it('opens local data and exports a usable backup while an ambiguous older credential transaction is preserved',async()=>{
+ const f=await fixture(),key='source:'+f.sid,vault=path.join(f.dir,'credentials-private');
+ await f.credentials.set(key,'BEFORE');
+ const previous=await fs.readFile(path.join(vault,'credentials-v1.json'));
+ await f.credentials.set(key,'AFTER');
+ const current=await fs.readFile(path.join(vault,'credentials-v1.json'));
+ await fs.writeFile(path.join(vault,'rollback.json'),previous,{mode:0o600});
+ const locked=new Credentials(path.join(f.dir,'credentials.json'),f.crypto);
+ await locked.init({store:f.store,allowOffline:true});
+ const file=path.join(f.dir,'offline-backup.json');
+ const offline=new AppService(f.store,locked,{saveBackup:async()=>file,openBackup:async()=>file} as any,f.dir,undefined,{globalSkillRoot:null,globalHarnessRoot:null});
+ try{
+  expect((await offline.call('credentials.status',{})).recovery).toContain('本地');
+  expect((await offline.call('state.get',{})).sources[0].credentialConfigured).toBe(false);
+  expect(()=>locked.get(key)).toThrow();
+  await offline.call('data.backup',{});expect(await offline.call('data.validate',{})).toBeTruthy();
+  expect(await fs.readFile(path.join(vault,'credentials-v1.json'))).toEqual(current);
+  expect(await fs.readFile(path.join(vault,'rollback.json'))).toEqual(previous);
+ }finally{await offline.dispose();}
+});

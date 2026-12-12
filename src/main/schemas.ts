@@ -50,9 +50,10 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'messages.attachments.preview':object({conversationId:id,messageId:id}),
  'media.read':object({messageId:id,artifactId:id}),'media.open':object({messageId:id,artifactId:id,directory:z.boolean().optional()}),
  'chat.enqueue':object({workId:id,inputId:id,text:text(30000).trim().min(1)}),
+ 'chat.editRestoredDraft':object({conversationId:id,id,expectedText:text(30000).min(1),text:text(30000).trim().min(1).nullable()}),
  'chat.dequeue':object({conversationId:id,inputId:id}),
  'chat.sendQueued':object({conversationId:id,inputId:id}),
- 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),context,historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional()})
+ 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),context,restoredDraftId:id.optional(),historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional()})
   .refine(p=>p.conversationId!==null||p.owner?.conversationId===null,'新聊天需要有效的草稿归属')
   .refine(p=>p.text.trim().length>0||!!p.context.attachmentRefs?.length,'请输入消息或添加附件'),
  'chat.retry':object({conversationId:id,userMessageId:id}),'chat.continue':object({conversationId:id,requestId:id}),'chat.cancel':object({requestId:id}),

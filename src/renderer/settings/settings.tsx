@@ -322,8 +322,13 @@ function AppearanceSettings({ appearance, backgroundUrl, disabled, onChange }: {
 function CredentialImport() {
  const {call,state,report}=useApp();
  const [pending,setPending]=useState(0);
+ const [recovery,setRecovery]=useState<string>();
  const {busy,run}=useAction();
- useEffect(()=>{let active=true;void call('credentials.status',{}).then(value=>{if(active)setPending(value.pending);}).catch(()=>report('无法读取凭证状态，请稍后重试。'));return()=>{active=false;};},[call,state.sources,state.mcpServers,state.gitAccount]);
+ useEffect(()=>{let active=true;void call('credentials.status',{}).then(value=>{if(active){setPending(value.pending);setRecovery(value.recovery);}}).catch(()=>report('无法读取凭证状态，请稍后重试。'));return()=>{active=false;};},[call,state.sources,state.mcpServers,state.gitAccount]);
+ if(recovery)return <section className="credential-import" role="status">
+  <div><strong>本机凭证需要恢复</strong><p className="muted">{recovery}</p></div>
+  <Button disabled={busy} onClick={()=>void run(()=>call('data.openDirectory',{}))}>打开数据文件夹</Button>
+ </section>;
  if(!pending)return null;
  return <section className="credential-import" aria-label="导入已有密钥" aria-busy={busy}>
   <div><strong>{pending} 项已有凭证待导入</strong><p className="muted">导入后保存在此 Mac，当前 macOS 账号可访问，不随业务备份导出。</p></div>
@@ -347,7 +352,7 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
   const [edit, setEdit] = useState<Source | true | null>(null);
   const [deleting, setDeleting] = useState<Source | null>(null);
   const [catalogFailure, setCatalogFailure] = useState<{ sourceId: string; message: string } | null>(null);
-  const [restored,setRestored]=useState<{path:string}|null>(null);
+  const [restored,setRestored]=useState<{path:string;summary:string}|null>(null);
   const [restore, setRestore] = useState<{
     token: string;
     summary: string;
@@ -492,7 +497,7 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
           选择并验证备份
         </Button>
         {restored&&<div className="backup-result" role="status">
-          <p>副本已创建。原数据保留，副本需重新配置凭证与授权。</p>
+          <p className="break">{restored.summary}</p>
           <p className="break">{restored.path}</p>
           <Button type="button" disabled={busy} onClick={()=>void run(()=>call('data.openDirectory',{}))}>打开数据文件夹</Button>
         </div>}

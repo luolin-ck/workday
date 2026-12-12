@@ -37,7 +37,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     if(stop)app.once('before-quit',stop);
    }
   }
-  const directory=app.getPath('userData');await fs.mkdir(directory,{recursive:true});const credentials=new Credentials(path.join(directory,'credentials.json'),safeStorage);await credentials.init();
+  const directory=app.getPath('userData');await fs.mkdir(directory,{recursive:true});const credentials=new Credentials(path.join(directory,'credentials.json'),safeStorage);const store=await Store.open(path.join(directory,'workday.sqlite'));await credentials.init({store,allowOffline:true});
   const dialogs:NativeDialogs={
    async openFile(file){if(await shell.openPath(file))throw new AppError('OPEN_FILE','无法打开媒体文件');},
    desktopDirectory:()=>app.getPath('desktop'),
@@ -57,7 +57,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     catch{throw new AppError('OPEN_DIRECTORY','无法打开数据文件夹，请检查目录是否存在或访问权限');}
    }
   };
-  service=new AppService(await Store.open(path.join(directory,'workday.sqlite')),credentials,dialogs,directory);await service.recover();
+  service=new AppService(store,credentials,dialogs,directory);await service.recover();
   void pruneOriginals(directory,id=>!!service?.store.get('messages',id));
   ipcMain.handle('workday:browser',async(event,scope,command)=>{
    try{

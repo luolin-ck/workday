@@ -453,6 +453,8 @@ describe('automatic calendar task context',()=>{
  });
  it('keeps all tasks beyond the manual selection limit and rejects oversized context atomically',async()=>{
   const f=await setup(),stamp=new Date().toISOString(),tasks:Task[]=Array.from({length:101},(_,i)=>({id:randomUUID(),version:1,createdAt:stamp,updatedAt:stamp,priority:'P2',title:'日历任务 '+i,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,deletedAt:null}));
+  // Only count model calls made by the calendar turn itself.
+  await f.service.call('knowledge.setAutoMemory',{enabled:false});
   await f.store.transaction(()=>{for(const t of tasks)f.store.put('tasks',t);});const c=await f.service.call('conversations.create',{projectId:null,date,model:f.model});
   const sent=await f.service.call('chat.send',{conversationId:c.id,text:'全部任务',model:f.model,context:selection()});await event(f.service,sent.requestId);expect(calendarData(systemAt(f.m))).toHaveLength(101);
   await f.store.transaction(()=>{for(const t of tasks)f.store.put('tasks',{...t,notes:'X'.repeat(1000)});});const before={requests:f.store.list('requests'),history:await f.service.call('conversations.history',{id:c.id}),conversation:f.store.get('conversations',c.id),calls:f.m.requests.length};

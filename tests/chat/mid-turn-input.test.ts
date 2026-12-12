@@ -4,6 +4,52 @@ import {emptyContext} from '../../src/shared/types';
 import {memoryInstructions} from '../../src/main/cowork/knowledge-memory';
 import type {ModelTurnRunner} from '../../src/main/cowork/runtime-contracts';
 import {fixture,done} from '../fixtures/chat-service';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {Store} from '../../src/main/storage/store';
+import {AppService} from '../../src/main/service';
+import {Credentials} from '../../src/main/storage/credentials';
+
+it('restores queued text as editable drafts and only sends on an explicit request',async()=>{
+ const f=await fixture(),conversationId=f.chat.id,first={id:randomUUID(),text:'First draft'},second={id:randomUUID(),text:'Remove me'};
+ const old=await f.service.backup();
+ expect(old.version).toBe(6);
+ await (f.service as any).validateBackup(old);
+ await f.store.transaction(()=>f.store.put('conversations',{...f.chat,queuedMessages:[first,second].map(m=>({...m,workId:randomUUID(),error:'local state'}))}));
+ const backup=await f.service.backup();
+ expect(backup.version).toBe(7);
+ expect(backup.rows.conversations[0].restoredDrafts).toEqual([first,second]);
+ expect(backup.rows.conversations[0]).not.toHaveProperty('queuedMessages');
+ const file=path.join(f.dir,'queued.json');await fs.writeFile(file,JSON.stringify(backup));f.backup(file);
+ const preview=await f.service.call('data.validate',{}),copy=await f.service.call('data.restoreCopy',{token:preview!.token});
+ const store=await Store.open(path.join(copy.path,'workday.sqlite')),credentials=new Credentials(path.join(copy.path,'credentials.json'),{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()});
+ await credentials.init();
+ const service=new AppService(store,credentials,{openBackup:async()=>file} as any,copy.path,f.host.run,{globalSkillRoot:null,globalHarnessRoot:null});
+ try{
+  await service.recover();
+  expect((await service.call('state.get',{})).conversations[0].restoredDrafts).toEqual([first,second]);
+  expect(store.list('requests')).toHaveLength(0);
+  await service.call('chat.editRestoredDraft',{conversationId,id:first.id,expectedText:first.text,text:'Edited'});
+  await service.call('chat.editRestoredDraft',{conversationId,id:second.id,expectedText:second.text,text:null});
+  const input={conversationId,restoredDraftId:first.id,text:'Edited',model:f.model,context:emptyContext()};
+  await expect(service.call('chat.send',input)).rejects.toThrow();
+  const secondBackup=await service.backup();
+  expect(secondBackup.rows.conversations[0].restoredDrafts).toEqual([{id:first.id,text:'Edited'}]);
+  await fs.writeFile(file,JSON.stringify(secondBackup));
+  const secondPreview=await service.call('data.validate',{}),secondCopy=await service.call('data.restoreCopy',{token:secondPreview!.token});
+  const reopened=await Store.open(path.join(secondCopy.path,'workday.sqlite'));
+  try{expect(reopened.get<any>('conversations',conversationId).restoredDrafts).toEqual([{id:first.id,text:'Edited'}]);}
+  finally{reopened.close();}
+  const source=await service.call('sources.save',{name:'New fixture',baseUrl:'https://fixture.invalid/v1',models:[{id:'plain',name:'Plain',supportsTools:true}]});
+  input.model={sourceId:source.id,modelId:'plain'};
+  const attempts=await Promise.allSettled([service.call('chat.send',input),service.call('chat.send',input)]);
+  expect(attempts.filter(a=>a.status==='fulfilled')).toHaveLength(1);
+  await vi.waitFor(()=>expect(store.list<any>('requests').map(r=>r.status)).toEqual(['complete']));
+  await expect(service.call('chat.send',input)).rejects.toThrow();
+  expect(store.list<any>('messages').filter(m=>m.role==='user').map(m=>m.content)).toEqual(['Edited']);
+  expect((await service.call('state.get',{})).conversations[0].restoredDrafts??[]).toEqual([]);
+ }finally{await service.dispose();store.close();}
+});
 
 const reply=(text:string)=>({text,calls:[],nativeOutput:[{role:'assistant',content:text}]});
 function withBootstrap(run:ModelTurnRunner):ModelTurnRunner{

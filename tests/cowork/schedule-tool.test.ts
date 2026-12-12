@@ -8,6 +8,30 @@ const name='workday_schedule_create';
 const daily={kind:'daily',time:'08:00',timezone:'Asia/Shanghai'};
 const args={name:'晨间摘要',prompt:'总结当天待办',spec:daily};
 
+it('records a busy automatic slot and keeps the recurring schedule enabled',async()=>{
+ const f=await fixture(),schedule=await f.service.call('schedules.save',{...args,model:f.model,projectId:null,context:emptyContext(),spec:{kind:'daily',time:'08:00',timezone:'UTC'}});
+ const enabled=await f.service.call('schedules.toggle',{id:schedule.id,expectedVersion:schedule.version,enabled:true});
+ const manual:ScheduleRun={id:randomUUID(),scheduleId:schedule.id,triggerId:randomUUID(),triggerType:'manual',scheduledFor:null,startedAt:new Date().toISOString(),endedAt:null,status:'running',conversationId:null,error:null,model:f.model};
+ await f.store.transaction(()=>f.store.put('runs',manual));
+ await f.service.tick(false,enabled.nextRunAt!);
+ await f.service.tick(false,enabled.nextRunAt!);
+ expect(f.store.get<Schedule>('schedules',schedule.id)).toMatchObject({status:'active',enabled:true});
+ expect(f.store.list<ScheduleRun>('runs')).toMatchObject([manual,{triggerType:'auto',status:'missed',scheduledFor:enabled.nextRunAt,error:expect.stringContaining('执行中')}]);
+ await f.store.transaction(()=>f.store.put('runs',{...manual,status:'success'}));
+ await f.service.tick(false,f.store.get<Schedule>('schedules',schedule.id)!.nextRunAt!);
+ await vi.waitFor(()=>expect(f.store.list<ScheduleRun>('runs').at(-1)?.status).toBe('success'));
+});
+
+it('pauses a one-time schedule when dispatch fails before a request starts',async()=>{
+ const f=await fixture(),source=await f.service.call('sources.save',{name:'Test',baseUrl:'https://fixture.invalid/v1',models:[{id:'plain',name:'Plain',supportsTools:false,toolPolicy:'disabled'}]});
+ const schedule=await f.service.call('schedules.save',{...args,model:{sourceId:source.id,modelId:'plain'},projectId:null,context:emptyContext(),spec:{kind:'once',time:'09:00',date:'2099-01-01',timezone:'UTC'}});
+ const enabled=await f.service.call('schedules.toggle',{id:schedule.id,expectedVersion:schedule.version,enabled:true});
+ await f.service.tick(false,enabled.nextRunAt!);
+ const [run]=f.store.list<ScheduleRun>('runs');
+ expect(run.status).toBe('failed');
+ expect(f.store.get<Schedule>('schedules',schedule.id)).toMatchObject({status:'paused',enabled:false,nextRunAt:null,pauseReason:run.error});
+});
+
 async function completed(f:Awaited<ReturnType<typeof fixture>>,sent:{requestId:string}){
  await vi.waitFor(()=>expect(f.store.get<any>('requests',sent.requestId)?.status).not.toBe('running'),{timeout:10000});
  const request=f.store.get<any>('requests',sent.requestId);

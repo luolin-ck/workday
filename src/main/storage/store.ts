@@ -1,5 +1,9 @@
 import {retireLegacyKnowledge} from './retire-knowledge';
-import type {MessageMetrics} from '../../shared/types';
+import {preserveNativeV1,preserveV1Database} from './migration-archive';
+import {AppError} from '../validation';
+import type {DatabaseSync} from 'node:sqlite';
+import {constants} from 'node:fs';
+import type {Message,MessageMetrics} from '../../shared/types';
 import initSqlJs, {type Database} from 'sql.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,53 +18,200 @@ export async function atomicWrite(file:string,data:Uint8Array|string) {
  // Rename is the commit point; directory sync is best effort after the committed file exists.
  try{const dir=await fs.open(path.dirname(file),'r');try{await dir.sync();}finally{await dir.close();}}catch{}
 }
-export class Store {
- private committed:Database;
- private transactionContext=new AsyncLocalStorage<boolean>();
- private constructor(public file:string,private db:Database,private SQL:Awaited<ReturnType<typeof initSqlJs>>,private persist:(file:string,data:Uint8Array)=>Promise<void>){this.committed=new SQL.Database(db.export());}
- private reader(){return this.transactionContext.getStore()?this.db:this.committed;}
+type Persist = (file:string,data:Uint8Array)=>Promise<void>;
+type Row = Record<string,unknown>;
+const messageIndex = "CREATE INDEX IF NOT EXISTS messages_conversation ON messages(json_extract(payload,'$.conversationId'))";
+
+export abstract class Store {
+ private readonly transactionContext=new AsyncLocalStorage<{active:boolean}>();
+ protected inTransaction(){return this.transactionContext.getStore()?.active===true;}
  private queue:Promise<unknown>=Promise.resolve();
- static async open(file:string,persist=atomicWrite) {
-  const SQL=await initSqlJs({locateFile:()=>require.resolve('sql.js/dist/sql-wasm.wasm')});
-  let bytes:Buffer|undefined;try{bytes=await fs.readFile(file);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-  const db=bytes?new SQL.Database(bytes):new SQL.Database();
-  db.run('PRAGMA foreign_keys=ON');db.run('CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)');
-  const ver=db.exec('SELECT version FROM schema_version')[0]?.values[0]?.[0];if(ver!==undefined&&ver!==1&&ver!==2)throw new Error('数据库版本不兼容');
-  if(ver===undefined)db.run('INSERT INTO schema_version VALUES (2)');
-  for(const table of TABLES)db.run(`CREATE TABLE IF NOT EXISTS ${table}(id TEXT PRIMARY KEY NOT NULL,payload TEXT NOT NULL)`);
-  const store=new Store(file,db,SQL,persist);
-  try{
-   if(ver===1)await store.transaction(()=>{retireLegacyKnowledge(store);db.run('UPDATE schema_version SET version=2');},{compact:true});
-   else await persist(file,db.export());
-   return store;
-  }catch(error){store.close();throw error;}
+ protected constructor(public readonly file:string){}
+ static async open(file:string,persist:Persist=atomicWrite):Promise<Store>{
+  const sqlite=process.getBuiltinModule?.('node:sqlite') as typeof import('node:sqlite')|undefined;
+  if(sqlite && persist===atomicWrite)return FileStore.openFile(file,sqlite);
+  return SnapshotStore.openFile(file,persist);
  }
- list<T>(table:Table):T[] {const stmt=this.reader().prepare(`SELECT payload FROM ${table} ORDER BY rowid`);const rows:T[]=[];try{while(stmt.step())rows.push(JSON.parse(stmt.getAsObject().payload as string));}finally{stmt.free();}return rows;}
- hasUnfinishedWork(conversationId:string){
-  const stmt=this.reader().prepare(`SELECT 1 FROM workSessions WHERE json_extract(payload,'$.conversationId')=?
-   AND json_extract(payload,'$.status') IN ('running','paused','waiting_user','interrupted') LIMIT 1`,[conversationId]);
-  try{return stmt.step();}finally{stmt.free();}
+ protected abstract rows(sql:string,params?:string[]):Iterable<Row>;
+ protected abstract write(sql:string,params?:string[]):void;
+ protected abstract commitTransaction<T>(fn:()=>T|Promise<T>,compact:boolean):Promise<T>;
+ abstract replaceBytes(bytes:Uint8Array):Promise<void>;
+ abstract close():void;
+ private payloads<T>(sql:string,params?:string[]):T[]{
+  return Array.from(this.rows(sql,params),row=>JSON.parse(row.payload as string) as T);
  }
- // Project counters only. Chat text and attachments can dwarf the activity data.
+ list<T>(table:Table):T[]{return this.payloads<T>(`SELECT payload FROM ${table} ORDER BY rowid`);}
+ conversationMessages(id:string):Message[]{
+  return this.payloads<Message>("SELECT payload FROM messages WHERE json_extract(payload,'$.conversationId')=? ORDER BY rowid",[id]);
+ }
+ hasUnfinishedWork(id:string){
+  for(const _ of this.rows("SELECT 1 FROM workSessions WHERE json_extract(payload,'$.conversationId')=? AND json_extract(payload,'$.status') IN ('running','paused','waiting_user','interrupted') LIMIT 1",[id]))return true;
+  return false;
+ }
  *assistantMetrics(){
-  const stmt=this.reader().prepare(`SELECT json_extract(payload,'$.snapshot.model.sourceId'), json_extract(payload,'$.metrics')
-   FROM messages WHERE json_extract(payload,'$.role')='assistant' AND json_type(payload,'$.metrics')='object'`);
-  try{
-   while(stmt.step()){
-    const [sourceId,metrics]=stmt.get();
-    yield {sourceId:typeof sourceId==='string'?sourceId:undefined,metrics:JSON.parse(metrics as string) as MessageMetrics};
-   }
-  }finally{stmt.free();}
+  for(const {sourceId,metrics} of this.rows(`SELECT json_extract(payload,'$.snapshot.model.sourceId') AS sourceId, json_extract(payload,'$.metrics') AS metrics
+   FROM messages WHERE json_extract(payload,'$.role')='assistant' AND json_type(payload,'$.metrics')='object'`)){
+   yield {sourceId:typeof sourceId==='string'?sourceId:undefined,metrics:JSON.parse(metrics as string) as MessageMetrics};
+  }
  }
- get<T>(table:Table,id:string):T|undefined {const stmt=this.reader().prepare(`SELECT payload FROM ${table} WHERE id=?`);try{stmt.bind([id]);return stmt.step()?JSON.parse(stmt.getAsObject().payload as string):undefined;}finally{stmt.free();}}
- put<T extends {id:string}>(table:Table,item:T) {this.db.run(`INSERT INTO ${table}(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`,[item.id,JSON.stringify(item)]);}
- remove(table:Table,id:string){this.db.run(`DELETE FROM ${table} WHERE id=?`,[id]);}
- async transaction<T>(fn:()=>T|Promise<T>,options:{compact?:boolean}={}):Promise<T>{
-  const run=this.queue.then(async()=>{const before=this.db.export();let candidate:Database|undefined;try{this.db.run('BEGIN IMMEDIATE');const value=await this.transactionContext.run(true,fn);this.db.run('COMMIT');if(options.compact)this.db.run('VACUUM');const bytes=this.db.export();candidate=new this.SQL.Database(bytes);await this.persist(this.file,bytes);const old=this.committed;this.committed=candidate;candidate=undefined;try{old.close();}catch{}return value;}catch(error){candidate?.close();this.db.close();this.db=new this.SQL.Database(before);this.db.run('PRAGMA foreign_keys=ON');throw error;}});
-  this.queue=run.catch(()=>undefined);return run;
+ get<T>(table:Table,id:string):T|undefined{
+  for(const row of this.rows(`SELECT payload FROM ${table} WHERE id=?`,[id]))return JSON.parse(row.payload as string) as T;
  }
- async replaceBytes(bytes:Uint8Array){const run=this.queue.then(async()=>{const next=new this.SQL.Database(bytes);try{for(const table of TABLES)next.exec('SELECT id,payload FROM '+table+' LIMIT 0');await this.persist(this.file,bytes);const previous=this.db,committed=this.committed;this.db=next;this.committed=new this.SQL.Database(bytes);previous.close();committed.close();}catch(error){next.close();throw error;}});this.queue=run.catch(()=>undefined);return run;}
+ put<T extends {id:string}>(table:Table,item:T){
+  if(!this.inTransaction())throw new Error('数据库写入需要有效事务');
+  this.write(`INSERT INTO ${table}(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`,[item.id,JSON.stringify(item)]);
+ }
+ remove(table:Table,id:string){
+  if(!this.inTransaction())throw new Error('数据库写入需要有效事务');
+  this.write(`DELETE FROM ${table} WHERE id=?`,[id]);
+ }
+ protected enqueue<T>(fn:()=>Promise<T>):Promise<T>{
+  const run=this.queue.then(fn);
+  this.queue=run.catch(()=>undefined);
+  return run;
+ }
+ transaction<T>(fn:()=>T|Promise<T>,options:{compact?:boolean}={}):Promise<T>{
+  return this.enqueue(()=>this.commitTransaction(async()=>{
+   const scope={active:true};
+   try{return await this.transactionContext.run(scope,fn);}finally{scope.active=false;}
+  },!!options.compact));
+ }
  async settled(){await this.queue;}
  exportRows(){return Object.fromEntries(TABLES.map(t=>[t,this.list(t)])) as Record<Table,any[]>;}
+}
+
+function initializeSchema(exec:(sql:string)=>void,version:unknown){
+ if(version!==undefined&&version!==1&&version!==2)throw new Error('数据库版本不兼容');
+ exec('CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)');
+ if(version===undefined)exec('INSERT INTO schema_version VALUES (2)');
+ for(const table of TABLES)exec(`CREATE TABLE IF NOT EXISTS ${table}(id TEXT PRIMARY KEY NOT NULL,payload TEXT NOT NULL)`);
+ exec(messageIndex);
+}
+
+// The disk reader sees the last commit while an async writer is still inside its transaction.
+class FileStore extends Store {
+ private constructor(file:string,private db:DatabaseSync,private committed:DatabaseSync){super(file);}
+ static async openFile(file:string,sqlite:typeof import('node:sqlite')){
+  const Database=sqlite.DatabaseSync;
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  const handle=await fs.open(file,constants.O_RDWR|constants.O_CREAT|constants.O_NOFOLLOW,0o600);
+  try{if(((await handle.stat()).mode & 0o077)!==0)await handle.chmod(0o600);}finally{await handle.close();}
+  const db=new Database(file);
+  let reader:DatabaseSync|undefined;
+  try{
+   db.exec('PRAGMA synchronous=FULL; PRAGMA secure_delete=ON');
+   const store=new FileStore(file,db,db);
+   const objects=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row=>row.name));
+   const initialized=objects.has('schema_version')&&objects.has('messages_conversation')&&TABLES.every(t=>objects.has(t))&&
+      db.prepare('SELECT version FROM schema_version').get()?.version===2;
+   if(!initialized)await store.transaction(async()=>{
+    const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").get();
+    const version=exists?db.prepare('SELECT version FROM schema_version').get()?.version:undefined;
+    if(version===1)await preserveNativeV1(file,db.prepare('PRAGMA journal_mode').get()?.journal_mode==='wal',sqlite);
+    initializeSchema(sql=>db.exec(sql),version);
+    if(version===1){retireLegacyKnowledge(store);db.exec('UPDATE schema_version SET version=2');}
+   });
+   // Mode changes may checkpoint WAL pages and rewrite the header. Archive and migrate first.
+   if(db.prepare('PRAGMA journal_mode=DELETE').get()?.journal_mode!=='delete')throw new Error('无法切换 SQLite 日志模式');
+   reader=new Database(file,{readOnly:true});
+   store.committed=reader;
+   return store;
+  }catch(error){reader?.close();db.close();throw error;}
+ }
+ protected *rows(sql:string,params:string[]=[]):Iterable<Row>{
+  const statement=(this.inTransaction()?this.db:this.committed).prepare(sql);
+  yield* typeof statement.iterate==='function'?statement.iterate(...params):statement.all(...params);
+ }
+ protected write(sql:string,params:string[]=[]){this.db.prepare(sql).run(...params);}
+ private async persist(){this.db.exec('COMMIT');}
+ protected async commitTransaction<T>(fn:()=>T|Promise<T>,compact:boolean):Promise<T>{
+  this.db.exec('BEGIN IMMEDIATE');
+  let value:T;
+  try{value=await fn();await this.persist();}
+  catch(error){
+   // A failed SQLite commit can already have rolled back the transaction.
+   try{this.db.exec('ROLLBACK');}catch{}
+   throw error;
+  }
+  if(compact)this.db.exec('VACUUM');
+  return value;
+ }
+ async replaceBytes(bytes:Uint8Array){
+  await this.enqueue(async()=>{
+   const dir=await fs.mkdtemp(path.join(path.dirname(this.file),'.restore-')),source=path.join(dir,'snapshot.sqlite');
+   try{
+    await fs.writeFile(source,bytes,{flag:'wx',mode:0o600});
+    this.db.prepare('ATTACH DATABASE ? AS saved').run(source);
+    try{
+     await this.commitTransaction(()=>{
+      for(const table of TABLES){
+       this.db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table}(id,payload) SELECT id,payload FROM saved.${table} ORDER BY rowid`);
+      }
+      this.db.exec('DELETE FROM main.schema_version; INSERT INTO main.schema_version SELECT version FROM saved.schema_version');
+     },false);
+    }finally{this.db.exec('DETACH DATABASE saved');}
+   }finally{await fs.rm(dir,{recursive:true,force:true});}
+  });
+ }
+ close(){this.committed.close();this.db.close();}
+}
+
+// Custom persistence (including fault-injection tests) and runtimes without node:sqlite.
+class SnapshotStore extends Store {
+ private committed:Database;
+ private constructor(file:string,private db:Database,private SQL:Awaited<ReturnType<typeof initSqlJs>>,private persist:Persist){
+  super(file);this.committed=new SQL.Database(db.export());
+ }
+ static async openFile(file:string,persist:Persist){
+  const SQL=await initSqlJs({locateFile:()=>require.resolve('sql.js/dist/sql-wasm.wasm')});
+  let bytes:Buffer|undefined;try{bytes=await fs.readFile(file);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+  if(bytes?.[18]===2&&bytes[19]===2){
+   const pageField=bytes.readUInt16BE(16),pageSize=pageField===1?65536:pageField;
+   try{
+    const wal=await fs.stat(file+'-wal');
+    // Even checkpointed frames may replay over the replacement file written by sql.js.
+    if(wal.size>=32+24+pageSize)throw new AppError('STORAGE','此 SQLite WAL 日志仍有数据页。请先用桌面版 WorkDay 打开此数据目录并正常退出，再使用兼容模式。');
+   }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+  }
+  const db=bytes?new SQL.Database(bytes):new SQL.Database();
+  let store:SnapshotStore|undefined;
+  try{
+   db.run('PRAGMA foreign_keys=ON');
+   const exists=db.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").length;
+   const version=exists?db.exec('SELECT version FROM schema_version')[0]?.values[0]?.[0]:undefined;
+   if(version===1)await preserveV1Database(file,bytes!);
+   initializeSchema(sql=>{db.run(sql);},version);
+   store=new SnapshotStore(file,db,SQL,persist);
+   if(version===1){const current=store;await store.transaction(()=>{retireLegacyKnowledge(current);db.run('UPDATE schema_version SET version=2');},{compact:true});}
+   else await persist(file,db.export());
+   return store;
+  }catch(error){if(store)store.close();else db.close();throw error;}
+ }
+ protected *rows(sql:string,params:string[]=[]):Iterable<Row>{
+  const statement=(this.inTransaction()?this.db:this.committed).prepare(sql,params);
+  try{while(statement.step())yield statement.getAsObject();}finally{statement.free();}
+ }
+ protected write(sql:string,params:string[]=[]){this.db.run(sql,params);}
+ protected async commitTransaction<T>(fn:()=>T|Promise<T>,compact:boolean):Promise<T>{
+  const before=this.db.export();let candidate:Database|undefined;
+  try{
+   this.db.run('BEGIN IMMEDIATE');const value=await fn();this.db.run('COMMIT');
+   if(compact)this.db.run('VACUUM');
+   const bytes=this.db.export();candidate=new this.SQL.Database(bytes);await this.persist(this.file,bytes);
+   const old=this.committed;this.committed=candidate;candidate=undefined;old.close();return value;
+  }catch(error){candidate?.close();this.db.close();this.db=new this.SQL.Database(before);this.db.run('PRAGMA foreign_keys=ON');throw error;}
+ }
+ async replaceBytes(bytes:Uint8Array){
+  await this.enqueue(async()=>{
+   const next=new this.SQL.Database(bytes);
+   try{
+    for(const table of TABLES)next.exec('SELECT id,payload FROM '+table+' LIMIT 0');
+    next.run(messageIndex);
+    const indexed=next.export();const reader=new this.SQL.Database(indexed);
+    try{await this.persist(this.file,indexed);}catch(error){reader.close();throw error;}
+    this.db.close();this.committed.close();this.db=next;this.committed=reader;
+   }catch(error){next.close();throw error;}
+  });
+ }
  close(){this.db.close();this.committed.close();}
 }

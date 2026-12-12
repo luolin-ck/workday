@@ -8,7 +8,7 @@ async function buildChatAttachments(destination){
  if(process.platform!=='darwin')throw new Error('聊天附件转换原生程序仅支持 macOS');
  const root=path.resolve(__dirname,'../..'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'workday-attachments-build-'));
  try{
-  const sdk=execFileSync('/usr/bin/xcrun',['--show-sdk-path'],{encoding:'utf8'}).trim(),swift=execFileSync('/usr/bin/xcrun',['--find','swiftc'],{encoding:'utf8'}).trim(),binary=path.join(temporary,'chat-attachments');
+  const sdk=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--show-sdk-path'],{encoding:'utf8'}).trim(),swift=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--find','swiftc'],{encoding:'utf8'}).trim(),binary=path.join(temporary,'chat-attachments');
   execFileSync(swift,['-sdk',sdk,'-target',`${process.arch==='arm64'?'arm64':'x86_64'}-apple-macosx12.0`,'-O','-module-cache-path',path.join(temporary,'modules'),path.join(root,'native/chat-attachments.swift'),'-o',binary],{stdio:'inherit'});
   execFileSync('/usr/bin/codesign',['--force','--sign','-',binary],{stdio:'inherit'});
   await fs.mkdir(path.dirname(destination),{recursive:true});

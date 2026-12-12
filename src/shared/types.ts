@@ -24,7 +24,7 @@ export interface RepoSummary extends RepositoryRef {private:boolean;description:
 export interface GitPreview {token:string;repository:string;commit:string;content:string;paths:string[]}
 export interface Project extends Entity {name:string;description:string;directory:string|null;repository?:RepositoryRef|null;archived:boolean}
 export interface QueuedChatMessage {id:string;workId:string;text:string;error?:string}
-export interface Conversation extends Entity {waitingRequestId?:string;queuedMessages?:QueuedChatMessage[];engine?:'codex'|'workday';harness?:HarnessRef;codexThread?:{id:string;sourceId:string;sourceVersion:number;projectId:Id|null;scopeId:string;toolsEnabled:boolean;interruptedMessageId?:Id};componentMode?:{kind:ComponentKind;intent:ComponentIntent};platformContextNotice?:string;title:string;projectId:Id|null;model:ModelRef|null;context:ContextSelection;activeRequestId:Id|null;archived:boolean}
+export interface Conversation extends Entity {waitingRequestId?:string;queuedMessages?:QueuedChatMessage[];restoredDrafts?:{id:string;text:string}[];engine?:'codex'|'workday';harness?:HarnessRef;codexThread?:{id:string;sourceId:string;sourceVersion:number;projectId:Id|null;scopeId:string;toolsEnabled:boolean;interruptedMessageId?:Id};componentMode?:{kind:ComponentKind;intent:ComponentIntent};platformContextNotice?:string;title:string;projectId:Id|null;model:ModelRef|null;context:ContextSelection;activeRequestId:Id|null;archived:boolean}
 export type MessageStatus='waiting_user'|'complete'|'running'|'failed'|'cancelled';
 export interface TokenUsage {inputTokens?:number;outputTokens?:number;totalTokens?:number;cachedInputTokens?:number;cacheWriteTokens?:number}
 export interface SourceUsageDay {date:string;input:number;output:number;total:number}
