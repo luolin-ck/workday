@@ -1,19 +1,20 @@
+import {useSkillCatalog} from './useSkillCatalog';
 import {useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import type {ContextOwner,ConversationReference} from '../../shared/chat-context';
-import type {ContextSelection} from '../../shared/types';
+import type {ContextSelection,VersionRef} from '../../shared/types';
 import {componentDescription} from '../../shared/component-description';
 import {Icon,type IconName} from '../shared/icons';
 import {useApp} from '../shared/ui';
 import {addContextReference,composerTrigger,consumeComposerTrigger,matchCommand,type ComposerCommand,type ComposerTrigger} from './composer-commands';
 
 type Suggestion={key:string;kind:'command'|'conversation'|'skill'|'plugin'|'knowledge';id:string;title:string;description:string;icon:IconName;version:number;digest?:string;selected?:boolean};
-export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,scope,disabled,management=false,context,onContext,onCommand,onPlugin}:{
+export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,scope,disabled,management=false,context,onContext,onInvokeSkill,onCommand,onPlugin}:{
   input:string;onInput:(text:string)=>void;inputRef:RefObject<HTMLTextAreaElement|null>;anchorRef:RefObject<HTMLDivElement|null>;
-  owner:ContextOwner;scope:string;disabled:boolean;management?:boolean;context:ContextSelection;onContext:(value:ContextSelection)=>void;
+  owner:ContextOwner;scope:string;disabled:boolean;management?:boolean;context:ContextSelection;onContext:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;
   onCommand:(command:ComposerCommand)=>void;onPlugin:(id:string)=>void;
 }) {
-  const {state,call,report}=useApp();
+  const {state,call,report}=useApp();const skills=useSkillCatalog(owner.projectId);
   const callRef=useRef(call);callRef.current=call;
   const [intent,setIntent]=useState<{trigger:ComposerTrigger;scope:string}|null>(null);
   const [active,setActive]=useState(0);
@@ -55,9 +56,13 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
       const chat=state.conversations.find(c=>c.id===item.id);
       if(chat&&!chat.archived&&!chat.activeRequestId&&chat.version===item.version&&chat.id!==owner.conversationId)candidates.push({key:'conversation:'+item.id,kind:'conversation',id:item.id,version:item.version,digest:item.digest,title:item.title,description:'对话 · '+item.projectName,icon:'messages-square',selected:context.conversationRefs?.some(r=>r.id===item.id)});
     }
-    for(const skill of state.skills.filter(s=>!management&&s.enabled&&!s.ownerPluginId&&matches(s.name,s.description,s.descriptionZh??'')))candidates.push({key:'skill:'+skill.id,kind:'skill',id:skill.id,version:skill.version,title:skill.name,description:'Skill · '+componentDescription(skill),icon:'sparkles',selected:context.skillRef?.id===skill.id});
+    for(const skill of skills.filter(s=>!management&&s.enabled&&!s.ownerPluginId&&matches(s.name,s.description,s.descriptionZh??'')))candidates.push({key:'skill:'+skill.id,kind:'skill',id:skill.id,version:skill.version,title:skill.name,description:'Skill · '+componentDescription(skill),icon:'sparkles',selected:context.skillRef?.id===skill.id});
     for(const plugin of state.plugins.filter(p=>!management&&p.enabled&&matches(p.name,p.description,p.descriptionZh??'')))candidates.push({key:'plugin:'+plugin.id,kind:'plugin',id:plugin.id,version:plugin.version,title:plugin.name,description:'插件 · '+componentDescription(plugin),icon:'puzzle',selected:context.pluginRefs?.some(r=>r.id===plugin.id)});
-    for(const item of state.knowledge.filter(k=>!k.removed&&k.projectId===owner.projectId&&matches(k.name,k.content)))candidates.push({key:'knowledge:'+item.id,kind:'knowledge',id:item.id,version:item.version,title:item.name,description:'知识资料 · '+item.content.slice(0,150).replace(/\s+/g,' '),icon:'library-big',selected:context.knowledgeRefs.some(r=>r.id===item.id)});
+    if(!management){
+      for(const item of state.knowledge.filter(k=>!k.removed&&k.projectId===owner.projectId&&matches(k.name,k.category??'',k.content))){
+        candidates.push({key:'knowledge:'+item.id,kind:'knowledge',id:item.id,version:item.version,title:item.name,description:(item.category||'知识资料')+' · '+item.content.slice(0,150).replace(/\s+/g,' '),icon:'library-big',selected:context.knowledgeRefs.some(r=>r.id===item.id)});
+      }
+    }
   }
   const currentCandidates=useRef(candidates);currentCandidates.current=candidates;
   const activeIndex=Math.min(active,Math.max(0,candidates.length-1));
@@ -104,6 +109,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
       const consumed=consumeComposerTrigger(current.current.input,chosenTrigger);if(!consumed)return;
       if(item.kind==='conversation'||item.kind==='skill'||item.kind==='knowledge'){
         const reference=item.kind==='conversation'?{kind:item.kind,id:item.id,version:item.version,digest:item.digest!}:{kind:item.kind,id:item.id,version:item.version};
+        if(item.kind==='skill')onInvokeSkill?.({id:item.id,version:item.version});
         current.current.onContext(addContextReference(current.current.context,reference));
       }
       current.current.onInput(consumed.text);close();
@@ -111,7 +117,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
       else if(item.kind==='command')current.current.onCommand(item.id as ComposerCommand);
       else requestAnimationFrame(()=>{if(validAfterConsume()){inputRef.current?.focus();inputRef.current?.setSelectionRange(consumed.caret,consumed.caret);}});
       function validAfterConsume(){return alive.current&&current.current.scope===origin&&!current.current.disabled&&current.current.input===consumed!.text;}
-    }catch(error){if(alive.current&&current.current.scope===origin)report(error instanceof Error?error.message:String(error));}
+    }catch(error){report(error instanceof Error?error.message:String(error));}
     finally{selectionLock.current=false;}
   }
   function onKeyDown(event:KeyboardEvent<HTMLTextAreaElement>){

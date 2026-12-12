@@ -12,6 +12,10 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ browser:(scope,command)=>ipcRenderer.invoke('workday:browser',scope,command),
+ onBrowser(listener){const callback=(_event:unknown,state:import('../shared/browser').BrowserState)=>listener(state);ipcRenderer.on('workday:browser-state',callback);return ()=>ipcRenderer.removeListener('workday:browser-state',callback);},
+ notify:input=>ipcRenderer.invoke('workday:feedback',input),
+ onNavigateToday(listener){const callback=()=>listener();ipcRenderer.on('workday:navigate-today',callback);ipcRenderer.send('workday:navigation-ready');return ()=>ipcRenderer.removeListener('workday:navigate-today',callback);},
  async pasteAttachments(owner){
   const current=paste;paste=undefined;
   if(!current||current.expires<Date.now()||current.target!==document.activeElement)return denied();

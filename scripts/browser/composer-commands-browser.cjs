@@ -26,12 +26,12 @@ applyAppearance(document.documentElement,{...defaultAppearance(),theme});
 window.workday={subscribe:()=>()=>{}};
 const entity=(id,version=1)=>({id,version,createdAt:'2026-10-26T00:00:00Z',updatedAt:'2026-10-26T00:00:00Z'});
 const model={sourceId:'fixture',modelId:'test-one'};
-const source={...entity('fixture'),name:'Synthetic Source',enabled:true,models:[{id:'test-one',name:'Fixture One',supportsTools:true},{id:'test-two',name:'Fixture Two',supportsTools:true}]};
+const source={...entity('fixture'),name:'Synthetic Source',enabled:true,chatModelIds:['test-one','test-two'],models:[{id:'test-one',name:'Fixture One',supportsTools:true},{id:'test-two',name:'Fixture Two',supportsTools:true}]};
 const initial={gitAccount:null,tasks:[],projects:[{...entity('project-one'),name:'Fixture Project',description:'',directory:'/SYNTHETIC/project',archived:false},{...entity('project-two'),name:'Other Project',archived:false}],conversations:[{...entity('chat-one'),title:'Current fixture chat',projectId:'project-one',model,context:emptyContext(),activeRequestId:null,archived:false},{...entity('chat-two'),title:'Reference conversation',projectId:'project-one',model,context:emptyContext(),activeRequestId:null,archived:false}],sources:[source],knowledge:[{...entity('knowledge',3),name:'参考资料',content:'Synthetic knowledge text',projectId:'project-one',removed:false},{...entity('private',1),name:'Other private data',content:'unselected',projectId:'project-two',removed:false}],skills:[{...entity('skill',2),name:'Review Skill',description:'English review description',descriptionZh:'审查描述',content:'# fixture',enabled:true,ownerPluginId:null},{...entity('component',4),name:'Pack Skill',description:'fixture',content:'# package fixture',enabled:true,ownerPluginId:'plugin'}],plugins:[{...entity('plugin',7),pluginKey:'fixture.plugin',name:'Fixture Plugin',description:'bundle',descriptionZh:'插件说明',packageVersion:'1.0.0',enabled:true,skillIds:['component'],mcpIds:[]}],mcpServers:[],grants:[],drafts:[],schedules:[],runs:[],defaultModel:model,dataDirectory:'/SYNTHETIC',appVersion:'fixture'};
 function Harness(){
  const [state,setState]=useState(initial),stateRef=useRef(state);stateRef.current=state;
  const [route,setRoute]=useState({id:'chat-one',projectId:'project-one',date:'2026-10-26',home:false});
- const calls=useRef([]),reports=useRef([]),next=useRef(0),delay=useRef({}),attachments=useRef([]);
+ const calls=useRef([]),reports=useRef([]),delay=useRef({}),attachments=useRef([]);
  const update=useCallback(fn=>{const value=fn(stateRef.current);stateRef.current=value;setState(value);},[]);
  const call=useCallback(async(op,input)=>{calls.current.push({op,input:structuredClone(input)});
   const ms=delay.current[op+':'+(input.query??'')]??delay.current[op]??0;if(ms)await new Promise(r=>setTimeout(r,ms));
@@ -41,15 +41,18 @@ function Harness(){
   if(op==='context.attachments.pick')return attachments.current;
   if(op==='context.attachments.preview')return {};
   if(op==='context.attachments.remove')return;
-  if(op==='conversations.create'){const result={...entity('created-'+(++next.current)),title:'New fixture chat',projectId:input.projectId,model:input.model,context:{...emptyContext(),date:input.date},activeRequestId:null,archived:false};update(s=>({...s,conversations:[...s.conversations,result]}));return result;}
   if(op==='conversations.context'){const result={...stateRef.current.conversations.find(c=>c.id===input.id),context:input.context};update(s=>({...s,conversations:s.conversations.map(c=>c.id===result.id?result:c)}));return result;}
-  if(op==='chat.send')return {requestId:'synthetic-request'};
+  if(op==='chat.send'){
+   const conversationId=input.conversationId??input.owner.draftKey;
+   if(!input.conversationId)update(s=>({...s,conversations:[...s.conversations,{...entity(conversationId),title:input.text,projectId:input.owner.projectId,model:input.model,context:input.context,harness:input.harness,activeRequestId:null,archived:false}]}));
+   return {conversationId,requestId:'synthetic-request',userMessageId:'synthetic-user'};
+  }
   if(op==='chat.cancel')return;
   throw Error('Unexpected IPC blocked: '+op);
  },[]);
  const openChat=useCallback((id,projectId)=>setRoute(r=>({...r,id,projectId:projectId??null,home:false})),[]);
  window.__fixture={state:()=>stateRef.current,calls:()=>calls.current,reports:()=>reports.current,route:()=>route,openChat,change:(r)=>setRoute(old=>({...old,...r})),delay:(op,ms)=>{delay.current[op]=ms},update,attachments:items=>{attachments.current=items}};
- return <WorkDayProvider appearance={theme}><RuntimeContext.Provider value={{state,call:async(op,input)=>call(op,input),refresh:async()=>{},report:t=>reports.current.push(t),go:p=>reports.current.push('go:'+p),openChat,browseProject:()=>{}}}><main style={{padding:12,height:'100vh',display:'flex'}}><Chat conversationId={route.id} newProjectId={route.projectId} date={route.date} newDate={route.date} onProjectChange={route.home?(projectId)=>setRoute(r=>({...r,projectId})):undefined}/></main></RuntimeContext.Provider></WorkDayProvider>;
+ return <WorkDayProvider appearance={theme}><RuntimeContext.Provider value={{state,call:async(op,input)=>call(op,input),refresh:async()=>{},report:t=>reports.current.push(t),go:p=>reports.current.push('go:'+p),openChat,browseProject:projectId=>openChat(null,projectId)}}><main style={{padding:12,height:'100vh',display:'flex'}}><Chat conversationId={route.id} newProjectId={route.projectId} date={route.date} newDate={route.date} onProjectChange={route.home?(projectId)=>setRoute(r=>({...r,projectId})):undefined}/></main></RuntimeContext.Provider></WorkDayProvider>;
 }
 createRoot(document.getElementById('root')).render(<StrictMode><Harness/></StrictMode>);
 `;
@@ -119,8 +122,9 @@ async function main(){
    await command('attach','上传附件');await page.waitForFunction(()=>__fixture.calls().some(c=>c.op==='context.attachments.pick'));assert.equal(await page.locator('.context-chip').count(),0);
    await page.evaluate(()=>__fixture.attachments([{token:'file-1',name:'synthetic.txt',mime:'text/plain',size:12}]));await command('attach','上传附件');await page.getByRole('button',{name:'移除附件 synthetic.txt',exact:true}).waitFor();checks.push('attach cancellation and selection reuse actual picker');
    await fresh();await input.fill('/new preserved');await input.evaluate(e=>e.setSelectionRange(4,4));await input.press('ArrowLeft');await input.press('ArrowRight');await input.press('Enter');
-   await page.waitForFunction(()=>__fixture.route().id?.startsWith('created-'));const created=await page.evaluate(()=>__fixture.calls().filter(c=>c.op==='conversations.create'));assert.equal(created.length,1);assert.equal(created[0].input.projectId,'project-one');
-   await page.evaluate(()=>__fixture.openChat('chat-one','project-one'));await page.waitForFunction(()=>document.querySelector('textarea').value===' preserved');checks.push('new chat creates once in the same project and retains original draft');
+   await page.waitForFunction(()=>__fixture.route().id===null&&__fixture.route().projectId==='project-one');
+   assert.equal(await page.evaluate(()=>__fixture.calls().filter(c=>['conversations.create','chat.send'].includes(c.op)).length),0);
+   await page.evaluate(()=>__fixture.openChat('chat-one','project-one'));await page.waitForFunction(()=>document.querySelector('textarea').value===' preserved');checks.push('new chat opens a draft in the same project and retains original draft');
    for(const key of ['Enter','Control+Enter','Meta+Enter']){
     await fresh();const text='Send once with '+key;await input.fill(text);
     await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',repeat:true});assert.equal(await page.evaluate(()=>__fixture.calls().filter(c=>c.op==='chat.send').length),0);assert.equal(await input.inputValue(),text);
@@ -159,7 +163,7 @@ async function main(){
    await fresh();await page.evaluate(()=>__fixture.change({id:null,home:true}));await input.fill('@Reference');await choice('Reference conversation').waitFor();await page.evaluate(()=>__fixture.change({date:'2026-10-27'}));await noMenu();
    await input.click();await choice('Reference conversation').waitFor();await page.evaluate(()=>__fixture.change({projectId:'project-two'}));await noMenu();assert.equal(await input.inputValue(),'');checks.push('home composer supports @; calendar date and project changes invalidate menu');
    await fresh();await input.fill('/');await page.evaluate(()=>__fixture.update(s=>({...s,conversations:s.conversations.map(c=>c.id==='chat-one'?{...c,activeRequestId:'fixture-running'}:c)})));await noMenu();await input.fill('@Review');await noMenu();checks.push('generation closes and blocks new entry points');
-   await fresh();await page.evaluate(()=>__fixture.delay('conversations.create',500));await command('new','新建聊天');await page.evaluate(()=>__fixture.openChat('chat-two','project-one'));await sleep(650);assert.equal(await page.evaluate(()=>__fixture.route().id),'chat-two');checks.push('late /new completion cannot pull user back');
+   await fresh();await command('new','新建聊天');await page.evaluate(()=>__fixture.delay('chat.send',500));await input.fill('Delayed draft send');await input.press('Enter');await page.waitForFunction(()=>__fixture.calls().some(c=>c.op==='chat.send'));await page.evaluate(()=>__fixture.openChat('chat-two','project-one'));await sleep(650);assert.equal(await page.evaluate(()=>__fixture.route().id),'chat-two');checks.push('late first send cannot pull user back');
    await fresh();await page.evaluate(()=>{__fixture.delay('context.attachments.pick',500);__fixture.attachments([{token:'old-file',name:'old.txt',mime:'text/plain',size:1}]);});await command('attach','上传附件');
    await input.fill('Keep editing while uploading');await input.press('Enter');assert.equal(await input.inputValue(),'Keep editing while uploading');assert.equal(await page.evaluate(()=>__fixture.calls().filter(c=>c.op==='chat.send').length),0);checks.push('Enter cannot send while an attachment picker holds the preparation lock');
    await page.evaluate(()=>__fixture.change({date:'2026-10-27'}));await sleep(650);assert.equal(await page.locator('.context-chip').count(),0);assert.ok(await page.evaluate(()=>__fixture.calls().some(c=>c.op==='context.attachments.remove'&&c.input.tokens.includes('old-file'))));checks.push('late upload cleans old scope tokens instead of attaching to another date');

@@ -30,7 +30,14 @@ export class McpManager {
   })();this.connecting.set(server.id,pending);return pending.promise;
  }
  async discover(server:McpServer){const c=await this.connect(server);const caps=c.getServerCapabilities();const tools=caps?.tools?(await c.listTools()).tools:[];for(const t of tools)checkSchema(t.inputSchema);return {tools,resources:caps?.resources?(await c.listResources()).resources:[],prompts:caps?.prompts?(await c.listPrompts()).prompts:[]};}
- async call(server:McpServer,name:string,args:Record<string,unknown>,signal?:AbortSignal,revalidate?:()=>void){const c=await this.connect(server);revalidate?.();requireThat(!signal?.aborted,'读取已取消','CANCELLED');const r=await c.callTool({name,arguments:args},undefined,{timeout:20000,signal});requireThat(!(r as any).isError,'工具执行失败','REMOTE');const value=JSON.stringify(r);requireThat(value.length<=30000,'工具结果超过 30 KB','LIMIT');return value;}
+ async call(server:McpServer,name:string,args:Record<string,unknown>,signal?:AbortSignal,revalidate?:()=>void,pageText=false){const c=await this.connect(server);revalidate?.();requireThat(!signal?.aborted,'读取已取消','CANCELLED');const r=await c.callTool({name,arguments:args},undefined,{timeout:20000,signal});requireThat(!(r as any).isError,'工具执行失败','REMOTE');const value=JSON.stringify(r);
+  if(value.length<=30000)return value;
+  if(pageText){
+   const content=r.content;
+   if(Array.isArray(content)&&content.every(item=>item?.type==='text')&&Buffer.byteLength(value)<=1024*1024)return value;
+   return JSON.stringify({error:{code:'RESULT_LIMIT',message:'工具已完成，结果含非文本资源或超过分页限额。请勿重复写入。'}});
+  }
+  throw new AppError('LIMIT','工具结果超过 30 KB');}
  async read(server:McpServer,uri:string,signal?:AbortSignal,revalidate?:()=>void){const c=await this.connect(server);revalidate?.();requireThat(!signal?.aborted,'读取已取消','CANCELLED');const r=await c.readResource({uri},{timeout:20000,signal});const value=JSON.stringify(r);requireThat(value.length<=30000,'资源超过 30 KB','LIMIT');return value;}
  async close(id:string){const old=this.connections.get(id),pending=this.connecting.get(id);this.connections.delete(id);this.connecting.delete(id);await Promise.allSettled([old?.client.close(),pending?.client.close()]);}
  async closeAll(){await Promise.all([...new Set([...this.connections.keys(),...this.connecting.keys()])].map(id=>this.close(id)));}

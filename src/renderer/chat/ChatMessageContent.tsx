@@ -1,10 +1,12 @@
 import {ActionIcon,Modal,Tooltip,UnstyledButton} from '@mantine/core';
-import {Fragment,useEffect,useState} from 'react';
-import Markdown from 'react-markdown';
+import {Fragment,useContext,useEffect,useState} from 'react';
+import Markdown,{defaultUrlTransform} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type {Message,TokenUsage} from '../../shared/types';
+import type {MediaArtifact,Message,TokenUsage} from '../../shared/types';
+import type {WorkArtifact} from '../../shared/cowork';
 import {Icon} from '../shared/icons';
-import {Hint,stamp,useApp} from '../shared/ui';
+import {Hint,RuntimeContext,stamp,useApp} from '../shared/ui';
+import {MessageArtifacts} from './MessageArtifacts';
 
 export function messageRole(message:Message){return message.role==='user'?'你':message.role==='tool'?(message.toolCalls?.length&&message.toolCalls.every(t=>t.kind==='project')?'项目查询':'MCP 工具'):'WorkDay AI';}
 
@@ -20,8 +22,8 @@ export function messageDetailRows(message:Message,model:string):DetailRow[]{
  if(message.role!=='assistant')return [{label:'发送者',value:messageRole(message)},{label:'时间',value:stamp(message.createdAt)},...(model?[{label:'模型',value:model,secondary:true}]:[])];
  const metrics=message.metrics,running=message.status==='running';
  const rows:DetailRow[]=[
-  {label:'状态',value:metrics?.interrupted?'已中断':({complete:'成功',failed:'失败',cancelled:'已停止',running:'生成中'})[message.status]},
-  {label:'完成时间',value:metrics?.completedAt?stamp(metrics.completedAt):running?'尚未结束':'未记录'},
+  {label:'状态',value:message.status==='waiting_user'?'等待回答':metrics?.interrupted?'已中断':({complete:'成功',failed:'失败',cancelled:'已停止',running:'生成中'})[message.status]},
+  {label:'完成时间',value:message.status==='waiting_user'?'尚未结束':metrics?.completedAt?stamp(metrics.completedAt):running?'尚未结束':'未记录'},
   {label:'耗时',value:running?'计时中':durationLabel(metrics?.durationMs)},
  ];
  const fields:{key:keyof TokenUsage;label:string;optional?:boolean;cache?:boolean;section?:boolean}[]=[
@@ -34,6 +36,17 @@ export function messageDetailRows(message:Message,model:string):DetailRow[]{
   const partial=!!metrics&&(metrics.interrupted||!metrics.rounds||metrics.completedRounds<metrics.rounds||!tokenValue(reported)||reported<metrics.rounds);
   rows.push({label:field.label,value:tokenValue(value)?value.toLocaleString('en-US'):running?'统计中':!metrics?'未记录':'未提供',...(tokenValue(value)&&(running||partial)?{note:running?'统计中':'部分统计'}:{}),section:field.section,cache:field.cache});
  }
+ const rounds=metrics?.resourceRounds,last=rounds?.at(-1);
+ if(last&&rounds){
+  const priced=rounds.filter(round=>round.estimatedUSD!==undefined);
+  const estimate=priced.reduce((total,round)=>total+round.estimatedUSD!,0);
+  rows.push({label:'本轮上下文',value:(last.estimatedInputTokens===undefined?'未知':'约 '+last.estimatedInputTokens.toLocaleString('zh-CN'))+' / '+(last.contextWindow?.toLocaleString('zh-CN')??'未知')+' Token',section:true},
+   {label:'工具发现',value:last.discoveryCalls+' 次 · 本轮 '+last.schemaCount+' 项可调用'},
+   {label:'预估费用',value:priced.length?'USD '+Number(estimate.toFixed(6)):'未知',note:priced.length?((priced.length===rounds.length&&priced.every(r=>r.costCoverage==='reported'))?'按已报用量':'部分统计'):undefined});
+  for(const round of [...new Map(rounds.filter(r=>r.priceDate).map(r=>[JSON.stringify([r.sourceId,r.sourceVersion,r.modelId,r.priceDate]),r])).values()]){
+   rows.push({label:'费率 '+round.modelId+' · '+round.sourceId.slice(0,8)+' v'+round.sourceVersion,value:'USD · '+round.priceDate!.slice(0,10),secondary:true});
+  }
+ }
  if(model)rows.push({label:'模型',value:model,section:true,secondary:true});
  return rows;
 }
@@ -44,36 +57,65 @@ function MessageDetails({message,model}:{message:Message;model:string}){
  </Fragment>)}</dl>;
 }
 
-// Chat content is inert reading material. Links expose their address without navigation;
-// Markdown images never load remote/local URLs and raw HTML is never rendered.
-export function MessageBody({message}:{message:Message}){
+// Only a deliberate click hands a link to the desktop host. Images and embedded HTML stay inert.
+function browserLink(value?:string):value is string {
+ if(!value||/[\u0000-\u001f\\]/.test(value)||/^(?:#|\?|\/\/)/.test(value))return false;
+ if(!/^[a-z][a-z\d+.-]*:/i.test(value))return true;
+ try {
+  const url=new URL(value);
+  return ['https:','http:','file:'].includes(url.protocol)&&!url.username&&!url.password;
+ }catch{return false;}
+}
+function matchesDeliveredImage(src: unknown, media?: MediaArtifact[]) {
+ if (typeof src!=='string' || !media?.length || src.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(src) && !/^file:\/\/\//i.test(src)) return false;
+ const path=src.replace(/^file:\/\//i,'').replace(/^\.\//,'').split(/[?#]/,1)[0];
+ return media.some(item=>path===item.name || path===item.relativePath || path.startsWith('/') && path.endsWith('/'+item.relativePath));
+}
+export function MessageBody({message,streaming=false}:{message:Pick<Message,'role'|'content'|'media'>;streaming?:boolean}){
+ const open=useContext(RuntimeContext)?.openBrowser;
  if(!message.content)return null;
- return message.role==='assistant'?<div className="message-content message-markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
-  a:({children,href})=><Hint label={href||'链接地址不可用'}><span className="message-markdown-link" tabIndex={0}>{children}</span></Hint>,
-  img:({alt})=><span className="message-image-reference">[图片{alt?`：${alt}`:''}]</span>,
+ function link(href:string,children:React.ReactNode){
+  return <Hint label={href}><button type="button" className="message-markdown-link" onClick={()=>open?.({kind:'link',url:href})}>{children}</button></Hint>;
+ }
+ return message.role==='assistant'?<div className="message-content message-markdown" data-streaming={streaming || undefined}><Markdown remarkPlugins={[remarkGfm]} skipHtml
+ urlTransform={(url,key)=>key==='href'&&browserLink(url)||key==='src'&&matchesDeliveredImage(url,message.media)?url:defaultUrlTransform(url)} components={{
+  a:({children,href})=>open&&browserLink(href)?link(href,children):<Hint label={href||'链接地址不可用'}><span className="message-markdown-link" tabIndex={0}>{children}</span></Hint>,
+  p:({node,children})=>{
+   const only=node?.children.length===1?node.children[0]:undefined;
+   if(only?.type==='element'&&only.tagName==='img'&&matchesDeliveredImage(only.properties.src,message.media))return null;
+   const url=only?.type==='element'&&only.tagName==='a'?only.properties.href:null;
+   if(!open||typeof url!=='string'||!browserLink(url)||only?.type!=='element'||only.children[0]?.type!=='text'||only.children.length!==1)return <p>{children}</p>;
+   const web=/^https?:|\.html?(?:[#?]|$)/i.test(url);
+   return <button type="button" className="message-resource-card" aria-label={only.children[0].value} title={url} onClick={()=>open({kind:'link',url})}>
+    <Icon name={web?'globe':'file'}/><span><strong>{only.children[0].value}</strong><small>{web?'网站':'文件'}</small></span>打开<Icon name="chevron-right" size="sm"/>
+   </button>;
+  },
+  img:({alt,src})=>matchesDeliveredImage(src,message.media)?null:<span className="message-image-reference">[图片{alt?`：${alt}`:''}]</span>,
   table:({children})=><div className="message-table-scroll" tabIndex={0} role="region" aria-label="表格"><table>{children}</table></div>,
- }}>{message.content}</Markdown></div>:<div className="message-content">{message.content}</div>;
+ }}>{message.content}</Markdown></div>:<div className="message-content">{open?message.content.split(/((?:https?:\/\/|file:\/\/\/)[^\s<>"，。！？、）]+[^\s<>"，。！？、）.,;!?)])/gi).map((part,i)=><Fragment key={i}>{i%2&&browserLink(part)?link(part,part):part}</Fragment>):message.content}</div>;
 }
 
 export type MessageRetryAction={onRetry:()=>void;label:string;disabledReason?:string};
-export function MessageActions({message,model,retry}:{message:Message;model:string;retry?:MessageRetryAction}){
+export function MessageActions({message,model,retry,artifacts,archived}:{message:Message;model:string;retry?:MessageRetryAction;artifacts?:WorkArtifact[];archived?:boolean}){
  const [copied,setCopied]=useState(''),[details,setDetails]=useState(false);
  useEffect(()=>{setCopied('');setDetails(false);},[message.id]);
  useEffect(()=>{if(!copied)return;const timer=setTimeout(()=>setCopied(''),2500);return()=>clearTimeout(timer);},[copied]);
  async function copy(){try{await navigator.clipboard.writeText(message.content);setCopied('已复制');}catch{setCopied('复制失败，请重试');}}
- return <div className="message-actions">
+ return <>
+  {(!!message.media?.length||!!artifacts?.length)&&<MessageArtifacts message={message} artifacts={artifacts} archived={archived}/>}
+  <div className="message-actions">
   {message.content&&<Hint label={copied==='已复制'?'已复制':'复制消息'}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="复制消息" onClick={()=>void copy()}><Icon name={copied==='已复制'?'check':'copy'} size="sm"/></ActionIcon></Hint>}
   {retry&&<Hint label={retry.disabledReason??retry.label}><span className="hint-target" tabIndex={retry.disabledReason?0:undefined} aria-label={retry.disabledReason}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label={retry.label} disabled={!!retry.disabledReason} onClick={retry.onRetry}><Icon name="refresh-cw" size="sm"/></ActionIcon></span></Hint>}
   <Tooltip label={<MessageDetails message={message} model={model}/>} disabled={details} classNames={{tooltip:'message-info-popover'}} multiline maw="calc(100vw - var(--space-24))" events={{hover:true,focus:true,touch:false}}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="消息详情" onClick={()=>setDetails(true)}><Icon name="info" size="sm"/></ActionIcon></Tooltip>
   {copied&&<span className="message-copy-feedback" role="status">{copied}</span>}
   <Modal opened={details} onClose={()=>setDetails(false)} centered title="消息详情" size="var(--size-messageInfo)" classNames={{content:'message-info-dialog',header:'message-info-dialog-header',close:'message-info-dialog-close'}}><MessageDetails message={message} model={model}/></Modal>
- </div>;
+ </div></>;
 }
 
 type SentAttachment={name:string;mime:string;size:number};
 const sizeLabel=(size:number)=>size<1024?`${size} B`:size<1024*1024?`${Math.ceil(size/1024)} KB`:`${(size/1024/1024).toFixed(1)} MB`;
 export function SentAttachments({message}:{message:Message}){
- const {call}=useApp();
+ const {call,openBrowser}=useApp();
  const attachments:SentAttachment[]=Array.isArray((message.snapshot as any)?.attachments)?(message.snapshot as any).attachments:[];
  const key=message.conversationId+':'+message.id+':'+JSON.stringify(attachments);
  const [loaded,setLoaded]=useState<{key:string;urls:Record<string,string>}>({key:'',urls:{}});
@@ -90,7 +132,9 @@ export function SentAttachments({message}:{message:Message}){
   const preview=image&&!broken[index]&&url&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url);
   const type=attachment.mime==='application/pdf'?'PDF':image?attachment.mime==='image/png'?'PNG':'JPEG':'文本';
   const label=attachment.name+' · '+type+' · '+sizeLabel(attachment.size);
-  return preview?<Hint key={index} label={label}><UnstyledButton type="button" className="sent-attachment-image" aria-label={`查看图片 ${attachment.name}`} onClick={()=>setZoom({name:attachment.name,url})}><img src={url} alt={attachment.name} onError={()=>setBroken(old=>({...old,[index]:true}))}/></UnstyledButton></Hint>:
-   <Hint key={index} label={label+(image?' · 预览不可用':'')}><div tabIndex={0} className="sent-attachment-file"><Icon name="paperclip"/><span><strong>{attachment.name}</strong><small>{type} · {sizeLabel(attachment.size)}{image?' · '+(loaded.key===key?'预览不可用':'正在读取…'):''}</small></span></div></Hint>;
+  const open=()=>openBrowser?.({kind:'attachment',messageId:message.id,index});
+  const file=<><Icon name="paperclip"/><span><strong>{attachment.name}</strong><small>{type} · {sizeLabel(attachment.size)}{image?' · '+(loaded.key===key?'缩略图不可用':'正在读取…'):''}</small></span></>;
+  return <Hint key={index} label={label}>{preview?<UnstyledButton type="button" className="sent-attachment-image" aria-label={`查看图片 ${attachment.name}`} onClick={()=>openBrowser?open():setZoom({name:attachment.name,url})}><img src={url} alt={attachment.name} onError={()=>setBroken(old=>({...old,[index]:true}))}/></UnstyledButton>:
+   openBrowser?<UnstyledButton type="button" className="sent-attachment-file" aria-label={'预览 '+attachment.name} onClick={open}>{file}</UnstyledButton>:<div tabIndex={0} className="sent-attachment-file">{file}</div>}</Hint>;
  })}<Modal opened={!!zoom} onClose={()=>setZoom(null)} centered size="lg" title={zoom?.name} classNames={{title:'message-image-title'}}>{zoom&&<img className="sent-attachment-zoom" src={zoom.url} alt={zoom.name}/>}</Modal></div>;
 }

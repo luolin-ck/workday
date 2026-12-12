@@ -24,6 +24,7 @@
 | 平台管理 | [`src/main/platform/`](../src/main/platform/)：三类组件共用的创作会话、私有能力注册、描述与副本识别 | [`src/renderer/shared/`](../src/renderer/shared/) 中的材料、预览及组件图标 |
 | 对话 | [`src/main/chat/`](../src/main/chat/)：附件、协议、中断与消息统计 | [`src/renderer/chat/`](../src/renderer/chat/)：消息、输入、上下文选择与快捷命令 |
 | 项目 | [`src/main/projects/`](../src/main/projects/)：GitHub、检出目录、项目读取和修改提案 | [`src/renderer/projects/`](../src/renderer/projects/)：项目页面和侧栏 |
+| 对话浏览器 | [页面宿主与文件预览](../src/main/browser/)负责标签、资源读取和操作权限。[Cowork 浏览器工具](../src/main/cowork/browser-tool.ts)将单轮授权绑定到当前页面 | [右侧分栏](../src/renderer/projects/ProjectBrowser.tsx)管理标签、导航和原生页面位置。[消息内容](../src/renderer/chat/ChatMessageContent.tsx)提供链接与附件入口。两端共用[浏览器协议](../src/shared/browser.ts) |
 | 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务 | [`src/renderer/calendar/`](../src/renderer/calendar/)：日历、计划与每日提示；天气界面及素材在 [`src/renderer/weather/`](../src/renderer/weather/) |
 | 媒体 | [`src/main/media/`](../src/main/media/)：生图和媒体备份 | 展示复用对话模块 |
 | 存储 | [`src/main/storage/`](../src/main/storage/)：数据库、凭证存储及备份校验 | 设置页面在 [`src/renderer/settings/`](../src/renderer/settings/) |
@@ -63,3 +64,15 @@ npm run smoke
 - `docs/`：维护中的工程说明；`docs/iterations/`：按实际时间记录的迭代历史，旧记录中的路径保留历史含义。
 
 目录归类不改变运行期用户数据位置，也不移动或清理个人文件、安装组件和凭证。新增文件按实际职责放入现有模块；多模块共用代码才进入公共目录，避免重新堆回根目录。
+
+## Cowork 与 Harness
+
+- `src/shared/cowork.ts`：可移植图定义、固定版本引用、工作进度与产物投影。
+- `src/shared/model-capability.ts`：显式工具策略与按模型源版本记录的能力观测。
+- `src/main/chat/model-*.ts`：直接 Responses / Chat Completions 适配、完整流与工具批次验证。
+- `src/main/cowork/`：业务无关 AgentLoop / GraphRunner、宿主工作协调、图版本管理、工具声明与受管产物服务。
+- `src/main/skill/skill-registry.ts` 与 `skill-session.ts`：分层包发现、精确身份、任务内授权、首轮加载门禁和角色历史；复用既有受限资源读取。
+- `src/renderer/harness/`：真实图编辑、项目范围目录和共享选择器；`src/renderer/chat/useSkillCatalog.ts` 为输入区提供当前项目的 Skill 目录。运行细节保持后台记录。
+- `src/main/service.ts`：业务范围、权限、IPC、模型源、定时执行和备份接线；执行模型不依赖 Codex。
+
+详见 [Cowork 与 Harness](cowork.md)。

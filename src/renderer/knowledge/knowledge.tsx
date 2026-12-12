@@ -1,109 +1,48 @@
-import { Button, Checkbox, TextInput, Textarea } from '@mantine/core';
-import { Icon } from '../shared/icons';
-import { useState } from 'react';
-import type { Knowledge } from '../../shared/types';
-import { Confirm, Empty, Field, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
-function KnowledgeEditor({ entry, project, onClose }: {
-  entry?: Knowledge;
-  project: string | null;
-  onClose: () => void;
-}) {
-  const { call } = useApp();
-  const [name, setName] = useState(entry?.name ?? '');
-  const [content, setContent] = useState(entry?.content ?? '');
-  const [projectId, setProjectId] = useState(entry?.projectId ?? project);
-  return <Modal title={entry ? '编辑知识资料' : '创建知识资料'} wide onClose={onClose} onSubmit={async () => {
-    await call('knowledge.save', { ...(entry ? { id: entry.id, expectedVersion: entry.version } : {}), name: name.trim(), content, projectId });
-  }}>
-    <div className="form-row">
-      <Field label="资料名称">
-        <TextInput required maxLength={200} data-autofocus value={name} onChange={e => setName(e.target.value)} />
-      </Field>
-      <Field label="关联项目">
-        <ProjectPicker value={projectId} onChange={setProjectId} />
-      </Field>
-    </div>
-    <Field label="内容（文本 / Markdown）" hint="对话时可选取片段。修改后产生新版本，历史快照继续保留。">
-      <Textarea rows={18} required value={content} onChange={e => setContent(e.target.value)} />
-    </Field>
-  </Modal>;
-}
-export function KnowledgePage() {
-  const { state, call } = useApp();
-  const [project, setProject] = useState<string | null>(null);
-  const [all, setAll] = useState(true);
-  const [editing, setEditing] = useState<Knowledge | true | null>(null);
-  const [remove, setRemove] = useState<Knowledge | null>(null);
-  const [query, setQuery] = useState('');
-  const { busy, run } = useAction();
-  const entries = state.knowledge.filter(k => !k.removed && (all || k.projectId === project) && (`${k.name}\n${k.content}`).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  return <section className="page panel">
-    <div className="section-heading">
-      <div>
-        <h1>
-          知识库
-        </h1>
-      </div>
-      <div className="actions">
-        <Button type="button" disabled={busy} onClick={() => void run(async () => {
-          await call('knowledge.import', { projectId: project });
-        })}>
-          导入文本 / Markdown
-        </Button>
-        <Button type="button" className="primary" onClick={() => setEditing(true)}>
-          <Icon name="plus" className="icon-inline" />创建资料
-        </Button>
-      </div>
-    </div>
-    <div className="toolbar">
-      <TextInput aria-label="搜索知识资料" placeholder="搜索名称或内容" value={query} onChange={e => setQuery(e.target.value)} />
-      <ProjectPicker value={project} includeArchived onChange={id => {
-        setProject(id);
-        setAll(false);
-      }} />
-      <Checkbox className="check" checked={all} onChange={e => setAll(e.target.checked)} label="全部项目" />
-    </div>
-    <div className="card-grid">
-      {entries.map(k => <article className="entry-card" key={k.id}>
-        <div className="section-heading">
-          <h3>
-            {k.name}
-          </h3>
-          <span className="tag">
-            v
-            {k.version}
-          </span>
-        </div>
-        <span className="muted">
-          {state.projects.find(p => p.id === k.projectId)?.name ?? '不在项目中'}
-        </span>
-        <p className="excerpt">
-          {k.content.slice(0, 220)}
-          {k.content.length > 220 ? '…' : ''}
-        </p>
-        <div className="actions">
-          <Button type="button" onClick={() => setEditing(k)}>
-            查看 / 编辑
-          </Button>
-          <Button type="button" onClick={() => setRemove(k)}>
-            移除
-          </Button>
-        </div>
-      </article>)}
-    </div>
-    {!entries.length && <Empty art="knowledge" title="让资料成为可用的上下文">
-      创建一段文本，或导入你主动选择的 Markdown 与文本文件。
-    </Empty>}
-    {editing && <KnowledgeEditor entry={editing === true ? undefined : editing} project={project} onClose={() => setEditing(null)} />}
+import { Button } from '@mantine/core';
+import type { KnowledgeDistillation } from '../../shared/handbook';
+import { useApp } from '../shared/ui';
+import './knowledge.css';
 
-    {remove && <Confirm title="移除知识资料" submit="移除" onClose={() => setRemove(null)} onConfirm={async () => {
-      await call('knowledge.remove', { id: remove.id, expectedVersion: remove.version });
-    }}>
-      <p>
-        移除“
-        {remove.name}
-        ”？已发送消息中的历史快照会保留。
-      </p>
-    </Confirm>}
+function Entry({ entry }: { entry: KnowledgeDistillation }) {
+  const { state, openChat } = useApp();
+  const chat = state.conversations.find(c => c.id === entry.conversationId && !c.archived && c.projectId === entry.projectId);
+  const project = state.projects.find(p => p.id === entry.projectId);
+  const List = entry.kind === 'workflow' ? 'ol' : 'ul';
+  const quotes = entry.steps.flatMap(step => step.evidence).filter((ref, index, all) =>
+    all.findIndex(other => other.messageId === ref.messageId && other.quote === ref.quote) === index);
+  return <article className="distillation-entry">
+    <header><h3>{entry.title}</h3>{project && <span className="muted">{project.name}</span>}</header>
+    <List>{entry.steps.map((step, index) => <li key={index}>{step.text}</li>)}</List>
+    {chat && quotes.length > 0 && <details className="distillation-sources">
+      <summary>查看来源 · {chat.title}</summary>
+      {quotes.map(({ messageId, quote, anchorMessageId }) => <div key={JSON.stringify([messageId, quote])}>
+        <blockquote>{quote}</blockquote>
+        <Button variant="subtle" size="compact-sm" onClick={() => openChat(chat.id, chat.projectId, anchorMessageId ?? messageId)}>定位原话</Button>
+      </div>)}
+    </details>}
+  </article>;
+}
+
+const collections = [
+  { kind: 'projectExperience', title: '项目经验', empty: '对话中有依据的项目结论、做法和适用条件会整理在这里。' },
+  { kind: 'workflow', title: '我的工作链路', empty: '你在对话中采用的步骤、判断和例外会整理在这里。' }
+] as const;
+
+export function KnowledgePage() {
+  const { state } = useApp();
+  return <section className="page knowledge-page">
+    <h1>知识库</h1>
+    <div className="knowledge-collections">
+      {collections.map(({ kind, title, empty }) => {
+        const items = (state.distillations ?? [])
+          .filter(entry => entry.kind === kind)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return <section key={kind} className="knowledge-collection" aria-labelledby={'collection-' + kind}>
+          <h2 id={'collection-' + kind}>{title}</h2>
+          {items.length ? items.map(entry => <Entry key={entry.id} entry={entry} />) :
+            <p className="muted">{empty}</p>}
+        </section>;
+      })}
+    </div>
   </section>;
 }

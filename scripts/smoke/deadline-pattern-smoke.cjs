@@ -37,11 +37,15 @@ async function main() {
     await settle();
   }
   async function inspect(date, theme, state, patterned = true) {
-    const value = await cell(date).evaluate(element => {
+    const value = await cell(date).evaluate(async element => {
+      await Promise.all(element.getAnimations().map(animation => animation.finished));
       const style = getComputedStyle(element), rect = element.getBoundingClientRect();
       const holiday = element.dataset.holiday, selected = element.getAttribute('aria-pressed') === 'true', hovered = element.matches(':hover');
-      const token = holiday === 'rest' ? '--rest-background' : holiday === 'work' ? '--work-background' : hovered ? '--day-hover' : selected ? '--day-selected' : element.classList.contains('weekend') ? '--weekend-background' : '--day-background';
-      const probe = document.createElement('span'); probe.style.backgroundColor = `var(${token})`; element.append(probe);
+      const token = holiday === 'rest' ? '--rest-background' : holiday === 'work' ? '--work-background' : hovered || selected ? '--day-hover' : element.classList.contains('weekend') ? '--weekend-background' : '--day-background';
+      const material = hovered || selected ? '--material-hover' : '--material-card';
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = holiday ? `var(${token})` : `color-mix(in srgb, var(${token}) var(${material}), transparent)`;
+      element.append(probe);
       const expectedColor = getComputedStyle(probe).backgroundColor; probe.remove();
       const children = [...element.querySelectorAll('.day-number,.lunar-date,.deadline-mark,.holiday-kind')].map(child => {
         const bounds = child.getBoundingClientRect(), computed = getComputedStyle(child);
@@ -66,6 +70,7 @@ async function main() {
     assert.ok(value.children.every(child => child.width > 0 && child.height > 0 && child.contained && child.opacity === '1'), label + ': dates, lunar labels and markers remain visible and contained');
     assert.doesNotMatch(value.text, /合成截止事项/, label + ': no task titles are added to calendar cells');
     measurements.push({ date, theme, state, patterned, ...value });
+    return value;
   }
   async function saveDue(name, dueDate, completed = false) {
     return call('tasks.save', { title: `合成截止事项 ${name}`, notes: '', date: '2027-05-20', dueDate, completed, projectId: null });
@@ -108,12 +113,17 @@ async function main() {
       for (const date of ['2026-10-13', '2026-10-11', '2026-10-01', '2026-10-10']) {
         await cell('2026-10-19').click(); await page.mouse.move(0, 0); await settle();
         await inspect(date, theme, 'normal');
-        await cell(date).hover(); await settle(); await inspect(date, theme, 'hover');
+        await cell(date).hover(); await settle();
+        const hover = await inspect(date, theme, 'hover');
         await cell(date).click(); await page.mouse.move(0, 0); await settle();
         assert.equal(await cell(date).getAttribute('aria-pressed'), 'true', 'The striped date remains clickable');
-        const selectionShadow = await cell(date).evaluate(element => getComputedStyle(element).boxShadow);
-        assert.notEqual(selectionShadow, 'none', 'Selection outline remains visible');
-        await inspect(date, theme, 'selected');
+        const selected = await inspect(date, theme, 'selected');
+        assert.ok(hover.hovered && !selected.hovered, 'Compare the hover fill with selection after the pointer leaves');
+        assert.equal(selected.color, hover.color, 'Selected dates keep their hover fill');
+        assert.deepEqual(await cell(date).evaluate(element => {
+          const style = getComputedStyle(element);
+          return [style.boxShadow, style.outlineStyle];
+        }), ['none', 'none'], 'Pointer selection adds no frame');
       }
       for (const date of ['2026-10-15', '2026-10-16', '2026-10-17']) await inspect(date, theme, 'excluded', false);
       await cell('2026-10-13').click(); await page.mouse.move(0, 0); await settle();

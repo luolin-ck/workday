@@ -1,0 +1,115 @@
+{
+  "reviewedAt": "2026-11-11 08:08:29 UTC",
+  "purpose": "WorkDay Harness v1.5 design review; source observations are separate from proposed WorkDay behavior",
+  "repositories": [
+    {
+      "name": "DeepSeek Harness",
+      "repository": "deepseek-ai/deepseek-harness",
+      "commit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "committedAt": "2026-11-04T08:40:00Z",
+      "files": [
+        {
+          "path": "README.md",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/README.md",
+          "read": true
+        },
+        {
+          "path": "docs/architecture.md",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/docs/architecture.md",
+          "read": true
+        },
+        {
+          "path": "docs/agent-lifecycle.md",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/docs/agent-lifecycle.md",
+          "read": true
+        },
+        {
+          "path": "packages/core/agent-loop/README.md",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/core/agent-loop/README.md",
+          "read": true
+        },
+        {
+          "path": "packages/core/agent-loop/src/agent.ts",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/core/agent-loop/src/agent.ts",
+          "read": true
+        },
+        {
+          "path": "packages/compaction/compaction-basic/README.md",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/compaction/compaction-basic/README.md",
+          "read": true
+        },
+        {
+          "path": "packages/compaction/compaction-basic/src/region.ts",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/compaction/compaction-basic/src/region.ts",
+          "read": true
+        }
+      ]
+    },
+    {
+      "name": "Codex",
+      "repository": "openai/codex",
+      "commit": "d9a32c178951695f365faa36a39d542e06a96e4f",
+      "committedAt": "2026-11-11T07:39:04Z",
+      "files": [
+        {
+          "path": "README.md",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/README.md",
+          "read": true
+        },
+        {
+          "path": "codex-rs/core/src/session/turn.rs",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/codex-rs/core/src/session/turn.rs",
+          "read": true
+        },
+        {
+          "path": "codex-rs/core/src/tools/orchestrator.rs",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/codex-rs/core/src/tools/orchestrator.rs",
+          "read": true
+        },
+        {
+          "path": "codex-rs/core/src/tools/parallel.rs",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/codex-rs/core/src/tools/parallel.rs",
+          "read": true
+        },
+        {
+          "path": "codex-rs/core/src/agent/child_config.rs",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/codex-rs/core/src/agent/child_config.rs",
+          "read": true
+        },
+        {
+          "path": "codex-rs/core/src/session/compaction_replay_tests.rs",
+          "url": "https://github.com/openai/codex/blob/d9a32c178951695f365faa36a39d542e06a96e4f/codex-rs/core/src/session/compaction_replay_tests.rs",
+          "read": true
+        }
+      ]
+    }
+  ],
+  "localProject": "WorkDay",
+  "upstreamExecuted": false,
+  "upstreamTestsRun": false,
+  "realModelEvaluationRun": false,
+  "supplementedAt": "2026-11-11 09:38:30 UTC",
+  "supplementPurpose": "v1.6 image model configuration and tool lifecycle; parallel debate clarification. Design and simulated HTML only.",
+  "additionalDocumentation": [
+    {
+      "url": "https://developers.openai.com/api/docs/guides/image-generation",
+      "read": true,
+      "usedFor": "Image API generation/editing and Responses image tool are alternative adapters; WorkDay proposal selects a host tool with an independently configured image model."
+    },
+    {
+      "url": "https://microsoft.github.io/autogen/stable/user-guide/core-user-guide/design-patterns/multi-agent-debate.html",
+      "read": true,
+      "usedFor": "Agents exchange intermediate responses by round, then aggregate final responses; adversarial roles are not restricted to a serial author-critic chain."
+    },
+    {
+      "url": "https://www.anthropic.com/research/building-effective-agents",
+      "read": true,
+      "usedFor": "Distinguishes parallelization from evaluator-optimizer workflows. No claim of measured benefits in WorkDay."
+    },
+    {
+      "url": "https://developers.openai.com/api/docs/guides/agents#compare-agent-runtime-options",
+      "read": true,
+      "usedFor": "Distinguishing direct model APIs from managed agent runtimes; not used to infer open-source Codex internals"
+    }
+  ]
+}

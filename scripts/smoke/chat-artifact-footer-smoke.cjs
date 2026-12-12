@@ -1,0 +1,210 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const {setTimeout:sleep} = require('node:timers/promises');
+const {_electron} = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
+const {launchWithWeatherFixture,getMainFixturePage} = require('../fixtures/electron-fixture-launch.cjs');
+const {respondBody} = require('../fixtures/mock-responses.cjs');
+const {sheet,readPreview,readInlineImage} = require('../fixtures/chat-artifact-preview.cjs');
+
+const root = path.resolve(__dirname,'../..');
+const reportName = '会话报告.html';
+const reportHeading = '合成产物预览';
+
+async function main() {
+  const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
+  const kind = !executable ? 'source' : executable.startsWith('/Applications/') ? 'installed' : 'stage';
+  const output = path.join(root,'output/playwright/chat-visible-artifacts',kind);
+  await fs.mkdir(output,{recursive:true});
+  const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'workday-artifact-footer-')));
+  const errors = [];
+  let imageRequests = 0, app, page;
+  const server = http.createServer(async (req,res) => {
+    try {
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      if (req.url === '/v1/images/generations') {
+        assert.equal(body.model,'image-fixture');
+        res.setHeader('content-type','application/json');
+        const bytes=++imageRequests === 1 ? sheet(320,1,1) : sheet(128);
+        res.end(JSON.stringify({data:[{b64_json:bytes.toString('base64')}]}));
+        return;
+      }
+      assert.equal(req.url,'/v1/responses');
+      assert.equal(body.model,'text-fixture');
+      await respondBody(body,res,[],{respond:({user}) => {
+        if (!user.includes(reportName)) return {text:'这是一条纯文本回复。'};
+        const written = body.input.some(item => item.type==='function_call' && item.name==='workday_artifact_write');
+        if (written) return {text:'会话报告已保存。'};
+        return {tool:{name:'workday_artifact_write',args:{name:reportName,content:'<!doctype html><html lang="zh"><head><title>会话报告</title></head><body><h1>'+reportHeading+'</h1></body></html>'}}};
+      }});
+    } catch (error) { errors.push(String(error)); res.end(); }
+  });
+  try {
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+    const base='http://127.0.0.1:'+server.address().port+'/v1';
+    const env={...process.env,WORKDAY_DATA_DIR:data}; delete env.ELECTRON_RUN_AS_NODE;
+    app=await launchWithWeatherFixture(_electron,{executablePath:executable||require('electron'),args:executable?[]:[root],env,timeout:30000},{mockHolidays:true,credentials:true});
+    page=await getMainFixturePage(app);
+    page.setDefaultTimeout(12000);
+    page.on('pageerror',error=>errors.push(String(error)));
+    assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
+    const win=await app.browserWindow(page);
+    await win.evaluate(w=>w.setSize(1370,850));
+    const button=(container,name)=>container.getByRole('button',{name,exact:true});
+    const call=async(op,input)=>{
+      const response=await page.evaluate(([op,input])=>window.workday.call(op,input),[op,input]);
+      assert.ok(response.ok,JSON.stringify(response.error));
+      return response.value;
+    };
+    const snapshot=name=>page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+    await page.getByRole('navigation',{name:'全局导航'}).waitFor();
+    await call('knowledge.setAutoMemory',{enabled:false});
+    const text=await call('sources.save',{name:'合成文本',baseUrl:base,models:[{id:'text-fixture',name:'本地文本',supportsTools:true}]});
+    const model={sourceId:text.id,modelId:'text-fixture'};
+    const image=await call('sources.save',{name:'合成图片',baseUrl:base,models:[{id:'image-fixture',name:'本地图片',supportsChat:false,supportsTools:false}]});
+    await call('settings.defaultModel',{model});
+    await call('sources.imageModels',{id:image.id,expectedVersion:image.version,imageModelIds:['image-fixture']});
+    await call('settings.imageGeneration',{primary:{sourceId:image.id,modelId:'image-fixture'},fallback:null});
+    const chat=await call('conversations.create',{title:'回复产物验收',projectId:null,date:null,model});
+    async function openHistory(){
+      await button(page.getByRole('navigation',{name:'全局导航'}),'项目').click();
+      await button(page.locator('.conversation-list'),chat.title).click();
+    }
+    await openHistory();
+    async function send(prompt){
+      await page.getByRole('textbox',{name:'消息输入'}).fill(prompt);
+      await button(page,'发送消息').click();
+      for(let i=0;i<250;i++){
+        const history=await call('conversations.history',{id:chat.id});
+        const user=history.find(m=>m.role==='user' && m.content===prompt);
+        const message=user && history.find(m=>m.role==='assistant' && m.requestId===user.requestId);
+        if(message && message.status!=='running'){
+          assert.equal(message.status,'complete',message.error || message.content);
+          return message;
+        }
+        await sleep(55);
+      }
+      throw Error('Fixture reply did not finish: '+prompt);
+    }
+    const reply=m=>page.locator('article.assistant[data-message-id="'+m.id+'"]');
+    const cards=m=>reply(m).locator('.message-artifacts button.message-artifact');
+    const card=(message,label)=>button(reply(message).locator('.message-artifacts'),'预览 '+label);
+    async function assertOutputLayout(message,count){
+      await cards(message).nth(count-1).waitFor();
+      const article=reply(message);
+      assert.equal(await cards(message).count(),count);
+      assert.equal(await article.locator('.message-actions .message-artifact').count(),0);
+      assert.equal(await article.getByRole('button',{name:/^(打开文件|打开所在目录|预览)$/}).count(),0);
+      const beforeActions=await article.evaluate(el=>{
+        const outputs=el.querySelector('.message-artifacts'),actions=el.querySelector('.message-actions');
+        return actions && !!(outputs.compareDocumentPosition(actions)&Node.DOCUMENT_POSITION_FOLLOWING)
+          && outputs.getBoundingClientRect().bottom<=actions.getBoundingClientRect().top+1;
+      });
+      assert.ok(beforeActions,'Artifacts must sit above this message’s actions');
+    }
+    async function openArtifact(message,label,file,expected,{keyboard=false,screenshot}={}){
+      const control=card(message,label);
+      if(keyboard){
+        await control.focus();
+        await control.press('Enter');
+      } else if (expected.width) {
+        await control.locator('img').click();
+      } else {
+        await control.getByText(file,{exact:true}).click();
+      }
+      const pane=page.getByRole('region',{name:'浏览器与文件预览'});
+      await pane.waitFor();
+      const guest=await readPreview(app,page,file,expected);
+      await button(pane,'打开文件').waitFor();
+      await button(pane,'打开所在目录').waitFor();
+      if(screenshot){
+        const bytes=await win.evaluate(async w=>(await w.capturePage()).toPNG().toString('base64'));
+        await fs.writeFile(path.join(output,screenshot+'.png'),Buffer.from(bytes,'base64'));
+      }
+      await button(pane,'收起浏览器').click();
+      return guest;
+    }
+    async function sampleGif(message){
+      const img=card(message,'动图 animation.gif').locator('img');
+      const first=await img.screenshot({animations:'allow'});
+      for(let i=0;i<8;i++){
+        await sleep(125);
+        const next=await img.screenshot({animations:'allow'});
+        if(!next.equals(first)){
+          await fs.writeFile(path.join(output,'inline-gif-frame-a.png'),first);
+          await fs.writeFile(path.join(output,'inline-gif-frame-b.png'),next);
+          return;
+        }
+      }
+      throw Error('The decoded inline GIF stayed on a single painted frame');
+    }
+    const still={width:320,height:320,mime:'image/png'};
+    const atlas={width:768,height:512,mime:'image/png'};
+    const animated={width:128,height:128,mime:'image/gif'};
+    const html={heading:reportHeading,mime:'text/html'};
+    const single=await send('生成一张图片，画一只小猫。');
+    assert.equal(single.media.length,1);
+    await reply(single).locator('.message-artifacts .message-artifact,.message-actions .message-artifact').first().waitFor();
+    const oldIcons=await reply(single).locator('.message-actions .message-artifact').count();
+    if(!await cards(single).count() && oldIcons){
+      await snapshot('missing-inline-picture');
+      throw Error('BUSINESS RED: PNG was delivered, but the chat contains '+await reply(single).locator('img').count()+
+        ' inline pictures and '+oldIcons+' footer-only artifact icon(s)');
+    }
+    await assertOutputLayout(single,1);
+    const singleSize=await readInlineImage(card(single,'图片 source.png'),still);
+    assert.ok(singleSize.cssWidth>=100 && singleSize.cssHeight>=100,'Still picture must be readable at desktop size');
+    await openArtifact(single,'图片 source.png','source.png',still);
+    const animation=await send('生图生成24帧帧表，最后合成 GIF 动图。');
+    assert.deepEqual(animation.media.map(m=>[m.name,m.frameCount]),[['source.png',1],['animation.gif',24]]);
+    await assertOutputLayout(animation,2);
+    const sheetSize=await readInlineImage(card(animation,'帧表 source.png'),atlas);
+    const gifSize=await readInlineImage(card(animation,'动图 animation.gif'),animated);
+    assert.ok(sheetSize.cssWidth>=120 && gifSize.cssWidth>=64,'Both sheet and GIF should render as readable content');
+    await reply(animation).screenshot({path:path.join(output,'visible-reply.png'),animations:'allow'});
+    await sampleGif(animation);
+    await openArtifact(animation,'帧表 source.png','source.png',atlas);
+    await openArtifact(animation,'动图 animation.gif','animation.gif',animated,{keyboard:true,screenshot:'gif-preview'});
+    const plain=await send('用一句话说明已完成。');
+    await reply(plain).getByText('这是一条纯文本回复。',{exact:true}).waitFor();
+    assert.equal(await reply(plain).locator('.message-artifact,.message-artifacts').count(),0);
+    const file=await send('请生成 HTML 文件 '+reportName);
+    await assertOutputLayout(file,1);
+    await card(file,reportName).getByText(reportName,{exact:true}).waitFor({state:'visible'});
+    await reply(file).screenshot({path:path.join(output,'visible-work-file.png'),animations:'disabled'});
+    await openArtifact(file,reportName,reportName,html,{screenshot:'work-file-preview'});
+    await page.reload();
+    await openHistory();
+    await win.evaluate(w=>w.setSize(660,620));
+    await page.waitForFunction(()=>innerWidth===660);
+    await assertOutputLayout(animation,2);
+    await readInlineImage(card(animation,'帧表 source.png'),atlas);
+    await readInlineImage(card(animation,'动图 animation.gif'),animated);
+    await reply(animation).screenshot({path:path.join(output,'narrow-visible-reply.png'),animations:'allow'});
+    await openArtifact(animation,'帧表 source.png','source.png',atlas,{keyboard:true});
+    await openArtifact(animation,'动图 animation.gif','animation.gif',animated);
+    await openArtifact(file,reportName,reportName,html,{keyboard:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    assert.deepEqual(errors,[]);
+    assert.equal(imageRequests,2);
+    const receipt={executable:executable||require('electron'),isolated:true,externalModelRequests:0,imageFixtureRequests:imageRequests,
+      inlinePng:true,inlineSheet:true,inlineGif:true,gifAnimating:true,gifFrames:animation.media[1].frameCount,
+      fileNameVisible:true,aboveActions:true,directClick:true,keyboardOpen:true,noDuplicateActions:true,plainReply:true,
+      historyReopen:true,narrowWindow:true,previewFileActions:true,sizes:{single:singleSize,sheet:sheetSize,gif:gifSize},output};
+    await fs.writeFile(path.join(output,'result.json'),JSON.stringify(receipt,null,2)+'\n');
+    console.log(JSON.stringify(receipt));
+  } catch(error) {
+    if(page) await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});
+    throw error;
+  } finally {
+    server.closeAllConnections();
+    try {if(app) await app.close();} finally {
+      await new Promise(resolve=>server.close(resolve));
+      await fs.rm(data,{recursive:true,force:true});
+    }
+  }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

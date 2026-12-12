@@ -7,6 +7,20 @@ import { getTheme, previewVariables, resolveTheme, themeConfig, themeDefaults, t
 const css = readFileSync(new URL('../../src/renderer/style.css', import.meta.url), 'utf8');
 
 describe('theme configuration consumers', () => {
+  it('reduces type, controls, icons and gaps in every palette without changing reading widths or hit areas for resizing', () => {
+    for (const {id} of themes) {
+      const standard = themeVariables(getTheme(id, {}, 'standard'));
+      const compact = themeVariables(getTheme(id, {}, 'compact'));
+      for (const key of ['--text-display','--text-content','--space-29','--icon-nav','--size-navButton','--size-settingsModelCardHeight','--size-conversationRow','--size-pluginListRow','--component-space-md'] as const)
+        expect(parseFloat(compact[key]),key).toBeLessThan(parseFloat(standard[key]));
+      for (const key of ['--mint','--size-messageReadingWidth','--size-projectSidebarHandle','--border-width-thin'] as const)
+        expect(compact[key]).toBe(standard[key]);
+      expect(themeVariables(getTheme(id, {}, 'standard'))).toEqual(standard);
+    }
+    const custom = themeVariables(getTheme('custom',{fontScale:1.2,spacingScale:1.1},'compact'));
+    expect(custom['--text-content']).toBe('15.6px');
+    expect(custom['--space-8']).toBe('6.6px');
+  });
   it('registers preferences, color schemes and previews from the same definitions', () => {
     expect(themes.map(t => t.id)).toEqual(Object.keys(themeConfig.themes));
     for (const { id, name } of themes) {
@@ -22,8 +36,8 @@ describe('theme configuration consumers', () => {
 
   it('provides every application CSS variable without invalid variable media queries', () => {
     const variables = themeVariables(getTheme(themeConfig.defaultTheme));
-    // Sidebar sizing is scoped to the workspace by responsive CSS and ProjectSidebar.
-    const local = new Set(['--background-image', '--icon-size', '--preview-canvas', '--preview-panel', '--preview-border', '--preview-accent', '--project-sidebar-width', '--project-sidebar-default']);
+    // The sidebar and each generated image set their own measured layout variables.
+    const local = new Set(['--reply-caret-animation', '--media-width', '--media-ratio', '--background-image', '--icon-size', '--preview-canvas', '--preview-panel', '--preview-border', '--preview-accent', '--project-sidebar-width', '--project-sidebar-default']);
     for (const name of css.matchAll(/var\((--[\w-]+)/g)) expect(name[1] in variables || local.has(name[1]), name[1]).toBe(true);
     expect(css).not.toMatch(/@(?:media|container)[^{]*var\(/);
     expect(css).not.toMatch(/--(?:text|canvas|surface|preview-canvas):#[\da-f]/i);
@@ -48,7 +62,7 @@ describe('theme configuration consumers', () => {
     expect(original['--size-action']).toBe('2.125rem');
     const stored = new Map(Object.entries(values));
     const root = { dataset: {}, style: { setProperty: (key: string, value: string) => stored.set(key, value), removeProperty: (key: string) => stored.delete(key) } };
-    applyAppearance(root as unknown as HTMLElement, defaultAppearance());
+    applyAppearance(root as unknown as HTMLElement, {...defaultAppearance(), density:'standard'});
     for (const [key,value] of Object.entries(original)) expect(stored.get(key), key).toBe(value);
   });
 

@@ -7,7 +7,7 @@ import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
 import type { MeetingsResult } from '../../src/shared/types';
 
 function render(status: MeetingsResult['status'], loading = false) {
-  const runtime: Runtime = { state: { tasks: [], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null, dataDirectory: '', appVersion: 'test' }, call: async () => { throw new Error('SSR must not query'); }, refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {} };
+  const runtime: Runtime = { state: { tasks: [], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null,imageGeneration:{primary:null,fallback:null}, dataDirectory: '', appVersion: 'test' }, call: async () => { throw new Error('SSR must not query'); }, refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {} };
   const meetings: MeetingsResult = { startDate: '2026-09-27', endDate: '2026-11-08', timezone: 'Asia/Shanghai', status, message: status === 'ready' ? null : '合成连接状态', meetings: [] };
   return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono', children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(Calendar, { date: '2026-10-15', onDate: () => {}, meetings, meetingsLoading: loading, onMeetingsRefresh: async () => {} })) }));
 }

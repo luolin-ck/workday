@@ -3,7 +3,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 const { Store } = require('../../dist/main/storage/store.js');
 
 async function main() {
@@ -34,8 +34,8 @@ async function main() {
     await page.getByRole('button',{name:'刷新日历',exact:true}).click({trial:true});
   }
   try {
-    app = await launchWithWeatherFixture(_electron, { ...(process.env.WORKDAY_ELECTRON_EXECUTABLE ? {executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE} : {args:[root]}), env }, {mockHolidays:true});
-    page = await app.firstWindow(); page.on('pageerror', error=>errors.push(error.message));
+    app = await launchWithWeatherFixture(_electron, { executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args:process.env.WORKDAY_ELECTRON_EXECUTABLE ? [] : [root], env }, {mockHolidays:true});
+    page = await getMainFixturePage(app); page.on('pageerror', error=>errors.push(error.message));
     await nav('Home').waitFor();
     await app.evaluate(({net}) => { const original=net.fetch;globalThis.__unexpectedRequests=[];net.fetch=async(input,init)=>{const url=new URL(typeof input==='string'?input:input.url??input.href);if(!['ipwho.is','geocoding-api.open-meteo.com','api.open-meteo.com','sousuo.www.gov.cn'].includes(url.hostname)){globalThis.__unexpectedRequests.push(url.hostname);throw new Error('No external/model requests in schedule fixture');}return original(input,init);}; });
     assert.equal(await nav('定时任务').locator('.lucide-alarm-clock').count(),1);
@@ -45,29 +45,32 @@ async function main() {
     let dialog=page.getByRole('dialog');await dialog.getByLabel('计划名称',{exact:true}).fill('双周报');await dialog.getByLabel('执行频率',{exact:true}).selectOption('biweekly');
     await dialog.getByLabel('首次执行日期',{exact:true}).fill('2026-12-25');await dialog.getByLabel('当地执行时间',{exact:true}).fill('09:00');await dialog.getByLabel('IANA 时区',{exact:true}).fill('Asia/Shanghai');await dialog.getByLabel('提示词',{exact:true}).fill('isolated fixture, never execute');
     await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});
-    const card=page.locator('.entry-card').filter({has:page.getByRole('heading',{name:'双周报',exact:true})});
-    assert.match(await card.textContent(),/每两周 · 自 2026-12-25/);assert.match(await card.textContent(),/已暂停/);
-    await card.getByRole('button',{name:'编辑绑定',exact:true}).click();dialog=page.getByRole('dialog');assert.equal(await dialog.getByLabel('首次执行日期',{exact:true}).inputValue(),'2026-12-25');assert.equal(await dialog.getByLabel('执行频率',{exact:true}).inputValue(),'biweekly');
+    const card=page.getByRole('listitem').filter({has:page.getByRole('button',{name:'查看 双周报',exact:true})});
+    const action=name=>card.getByRole('button',{name,exact:true}).click();
+    const stateIcon=name=>card.getByRole('img',{name,exact:true});
+    assert.match(await card.textContent(),/每两周 · 自 2026-12-25/);await stateIcon('已暂停').waitFor();
+    await action('编辑绑定');dialog=page.getByRole('dialog');assert.equal(await dialog.getByLabel('首次执行日期',{exact:true}).inputValue(),'2026-12-25');assert.equal(await dialog.getByLabel('执行频率',{exact:true}).inputValue(),'biweekly');
     await dialog.getByLabel('当地执行时间',{exact:true}).fill('09:30');await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});
     await nav('Home').click();await month(2026,12);assert.equal(await page.locator('.schedule-count').count(),0,'saved schedules stay paused');
-    await nav('定时任务').click();await card.getByRole('button',{name:'启用',exact:true}).click();await card.getByRole('button',{name:'暂停',exact:true}).waitFor();await nav('Home').click();await month(2026,12);
+    await nav('定时任务').click();await action('启用');await stateIcon('已启用').waitFor();await nav('Home').click();await month(2026,12);
     assert.equal(await cell('2026-12-25').locator('.schedule-count').textContent(),'1');assert.equal(await cell('2027-01-08').locator('.schedule-count').textContent(),'1');assert.equal(await cell('2027-01-01').locator('.schedule-count').count(),0);
     const alarmBottom=await cell('2026-12-25').evaluate(el=>{const style=getComputedStyle(el);return el.getBoundingClientRect().bottom-el.querySelector('.schedule-count').getBoundingClientRect().bottom-parseFloat(style.paddingBottom)-parseFloat(style.borderBottomWidth);});assert.ok(Math.abs(alarmBottom)<=1,'alarm-only cells retain the same padded bottom');
     await cell('2026-12-25').locator('.schedule-count').hover();await page.getByRole('tooltip').filter({hasText:'双周报 09:30 · 待执行'}).waitFor();assert.equal(await page.getByRole('tooltip').count(),1);
     await page.mouse.move(0,0);await cell('2026-12-25').focus();await page.getByRole('tooltip').filter({hasText:'双周报 09:30 · 待执行'}).waitFor();await cell('2026-12-25').evaluate(el=>el.blur());
-    await nav('定时任务').click();await card.getByRole('button',{name:'暂停',exact:true}).click();await card.getByRole('button',{name:'启用',exact:true}).waitFor();await nav('Home').click();await month(2026,12);assert.equal(await page.locator('.schedule-count').count(),0);
-    await nav('定时任务').click();await card.getByRole('button',{name:'编辑绑定',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByLabel('首次执行日期',{exact:true}).fill('2027-01-01');await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});await card.getByRole('button',{name:'启用',exact:true}).click();await card.getByRole('button',{name:'暂停',exact:true}).waitFor();await page.reload();await nav('Home').click();await month(2027,1);
+    await nav('定时任务').click();await action('暂停');await stateIcon('已暂停').waitFor();await nav('Home').click();await month(2026,12);assert.equal(await page.locator('.schedule-count').count(),0);
+    await nav('定时任务').click();await action('编辑绑定');dialog=page.getByRole('dialog');await dialog.getByLabel('首次执行日期',{exact:true}).fill('2027-01-01');await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});await action('启用');await stateIcon('已启用').waitFor();await page.reload();await nav('Home').click();await month(2027,1);
     for(const date of ['2027-01-01','2027-01-15','2027-01-29'])assert.equal(await cell(date).locator('.schedule-count').textContent(),'1');
     assert.equal(await cell('2026-12-25').count(),0);assert.equal(await cell('2027-01-08').locator('.schedule-count').count(),0);
     checks.push('real editor creates/edits anchored biweekly schedules; save stays paused, enable/pause updates markers, cross-year cadence and edited anchor persist across reload, hover/keyboard tooltip is singular');
     await month(2026,10);await cell('2026-10-01').locator('.schedule-count').hover();await page.getByRole('tooltip').filter({hasText:'过去实际执行 09:00 · 已执行'}).waitFor();assert.equal(await cell('2026-10-02').locator('.schedule-count').count(),0);
     checks.push('paused schedule retains only actual automatic historical runs, labelled executed instead of future');
     for(const [name,spec] of [['月度汇总',{kind:'once',date:'2027-05-01',time:'09:00',timezone:'Asia/Shanghai'}],['双周检查',{kind:'biweekly',startDate:'2027-05-01',time:'10:00',timezone:'Asia/Shanghai'}]]){const s=await call('schedules.save',{name,prompt:'isolated fixture',projectId:null,model:binding,context,spec});await call('schedules.toggle',{id:s.id,expectedVersion:s.version,enabled:true});}
-    for(const [title,dueDate,completed] of [['逾期待办','2026-10-01',false],['本日截止待办','2027-05-01',false],['完成记录',null,true]])await call('tasks.save',{title,notes:'',date:'2027-05-01',dueDate,projectId:null,completed});
+    for(const [title,dueDate,completed] of [['逾期待办','2026-10-01',false],['本日截止待办','2027-05-01',false],['完成记录',null,true]])await call('tasks.save',{title,notes:'',date:'2027-05-01',dueDate,projectId:null,completed,completedDate:completed?'2027-05-01':null});
     for(let i=0;i<8;i++)await call('tasks.save',{title:`两位计数夹具 ${i}`,notes:'',date:'2027-05-01',dueDate:null,projectId:null,completed:false});
     await month(2027,5);await refresh();
+    const mainWindow=await app.browserWindow(page);
     for(const [width,height] of [[1500,980],[1100,620],[971,700],[660,620]]) {
-      await app.evaluate(({BrowserWindow},{width,height})=>BrowserWindow.getAllWindows()[0].setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);await cell('2027-05-01').scrollIntoViewIfNeeded();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await mainWindow.evaluate((window,{width,height})=>window.setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);await cell('2027-05-01').scrollIntoViewIfNeeded();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const target=cell('2027-05-01');assert.equal(await target.locator('.schedule-count').textContent(),'2');assert.equal(await target.locator('.schedule-count .lucide-alarm-clock').count(),1);assert.deepEqual(await target.locator('.day-tasks>span').allTextContents(),['10','1','1']);assert.equal(await target.locator('.deadline-mark').count(),1);assert.equal(await target.getAttribute('data-holiday'),'rest');
       const geometry=await target.evaluate(el=>{const rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};const style=getComputedStyle(el);return {cell:rect(el),heading:rect(el.querySelector('.day-heading')),alarm:rect(el.querySelector('.schedule-count')),icon:rect(el.querySelector('.schedule-count svg')),summary:rect(el.querySelector('.day-summary')),counts:[...el.querySelectorAll('.day-tasks>span')].map(rect),padding:parseFloat(style.paddingBottom)+parseFloat(style.borderBottomWidth),overflow:document.documentElement.scrollWidth>innerWidth};});
       await fs.writeFile(path.join(output,`${width}-geometry.json`),JSON.stringify(geometry,null,2));

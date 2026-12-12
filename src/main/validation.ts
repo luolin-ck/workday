@@ -6,8 +6,11 @@ export function requireThat(condition:unknown,message:string,code='INVALID'):ass
 export const id=z.string().uuid();
 export const text=(max=10000)=>z.string().max(max);
 export const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>DateTime.fromISO(v).isValid&&DateTime.fromISO(v).toISODate()===v,'日期无效');
+export const holidayYear=z.number().int().min(2000).max(2100);
+export const holidayMark=z.object({date,name:z.enum(['元旦','春节','清明节','劳动节','端午节','中秋节','国庆节','国庆节、中秋节']),kind:z.enum(['rest','work'])});
 export const taskPriority=z.enum(['P0','P1','P2']);
 export const projectId=id.nullable();
+export const knowledgeCategory=z.string().trim().min(1).max(80).regex(/^[^\u0000-\u001f\u007f]+$/u).nullable().optional();
 export const projectDirectory=text(4096).min(1).refine(v=>!v.includes('\0')&&(path.isAbsolute(v)||path.win32.isAbsolute(v)),'项目目录必须是绝对路径');
 export const repositoryRef=z.object({provider:z.literal('github'),connectionId:id,repositoryId:z.number().int().positive().safe(),owner:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/),name:z.string().min(1).max(100).regex(/^[A-Za-z0-9_.-]+$/).refine(v=>v!=='.'&&v!=='..'),defaultBranch:text(255).min(1).refine(v=>!/[\u0000-\u001f\u007f]/.test(v))}).strict();
 export const model=z.object({sourceId:id,modelId:text(200).min(1)}).strict();

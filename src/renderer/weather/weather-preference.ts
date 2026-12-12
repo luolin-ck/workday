@@ -1,4 +1,4 @@
-import type { WeatherLocation, WeatherPreference } from '../../shared/types';
+import type { WeatherLocation, WeatherPreference, WeatherResult } from '../../shared/types';
 
 export const WEATHER_KEY = 'workday.weather';
 
@@ -51,6 +51,23 @@ export function saveWeatherPreference(storage: Pick<Storage, 'setItem'>, value: 
 
 export function locationLabel(location: WeatherLocation) {
   return [location.name, location.region, location.country].filter(Boolean).join(' · ');
+}
+
+export function validWeatherResult(result:WeatherResult,date:string) {
+  return result.status!=='ready'||!!(result.location&&result.day&&result.day.date===date&&
+    Number.isFinite(result.day.temperatureMin)&&Number.isFinite(result.day.temperatureMax)&&
+    result.day.temperatureMin<=result.day.temperatureMax);
+}
+
+export function describeWeather(date:string,location:WeatherLocation|null,result:WeatherResult|null|undefined,error:string,loading:boolean) {
+  const day=result?.status==='ready'?result.day:null;
+  const city=result?.location??location;
+  const cityName=city?.name??(loading?'自动定位中…':'IP 自动定位');
+  const condition=day?weatherCondition(day.code):loading?'天气加载中…':error?'天气获取失败':'该日期暂无天气';
+  const temperature=day?[day.temperatureMin,day.temperatureMax].map(value=>value.toLocaleString('zh-CN',{maximumFractionDigits:1})).join('–')+'℃':'';
+  const message=error||result?.message||'';
+  const summary=`${date}，${city?locationLabel(city):cityName}，${condition}${day?`，最低 ${day.temperatureMin} 摄氏度，最高 ${day.temperatureMax} 摄氏度`:''}${message?`，${message}`:''}`;
+  return {city,cityName,condition,temperature,message,summary,artKind:weatherArtKind(day?.code)};
 }
 
 // Open-Meteo WMO interpretation: https://open-meteo.com/en/docs#weather_variable_documentation

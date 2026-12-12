@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkDay 架构与业务流程</title>
+<style>
+:root{--bg:#101713;--panel:#17221b;--panel-2:#1d2d24;--line:#355442;--text:#eaf4ed;--muted:#a9c0b0;--mint:#84e5ad;--yellow:#f3cf84;--blue:#93c6ee;--rose:#ef9c9c;--ink:#132018;--shadow:0 18px 48px rgba(0,0,0,.24)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(circle at 10% 0%,#1e3828 0,#101713 42%,#0c110e 100%);color:var(--text);font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+a{color:var(--mint);text-underline-offset:3px}
+a:hover{color:#c0f9d3}
+.page{max-width:1240px;margin:0 auto;padding:36px 24px 80px}
+.hero{padding:36px 40px;margin-bottom:24px;border:1px solid #4b765c;border-radius:28px;background:linear-gradient(135deg,rgba(42,77,55,.9),rgba(22,35,27,.96));box-shadow:var(--shadow)}
+.kicker{margin:0 0 8px;color:var(--mint);font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(34px,5vw,58px);line-height:1.1;letter-spacing:-.04em}
+.hero p{max-width:800px;margin:18px 0 0;color:#c9ded0;font-size:17px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.tag{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;border:1px solid #4b765c;background:#20352a;color:#d8f4e1;font-size:12px}
+.toc{position:sticky;top:12px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;margin-bottom:26px;border:1px solid var(--line);border-radius:16px;background:rgba(15,24,18,.9);backdrop-filter:blur(10px)}.toc a{padding:4px 9px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:13px}.toc a:hover{background:#21392a;color:var(--text)}
+section{margin:24px 0;padding:28px 30px;border:1px solid var(--line);border-radius:22px;background:rgba(23,34,27,.92);box-shadow:0 8px 25px rgba(0,0,0,.12)}
+section:first-of-type{margin-top:0}h2{margin:0 0 12px;font-size:28px;line-height:1.25;color:#f4fff7}h3{margin:28px 0 10px;font-size:19px;color:#e8f8ed}h4{margin:18px 0 6px;color:var(--mint)}p{margin:8px 0;color:#d1e4d7}.lead{font-size:17px;color:#dceee2}.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.card{padding:17px 18px;border:1px solid #2d4937;border-radius:16px;background:rgba(29,45,36,.7)}.card strong{display:block;color:var(--mint);margin-bottom:4px}.card p{font-size:14px;color:#c6d9cc}
+.callout{padding:15px 17px;margin:16px 0;border-left:4px solid var(--mint);border-radius:0 12px 12px 0;background:#1b3325}.callout.warn{border-left-color:var(--yellow);background:#332e1e}.callout.risk{border-left-color:var(--rose);background:#331f23}
+.diagram{overflow:auto;margin:18px 0 8px;padding:14px;border:1px solid #2d4937;border-radius:16px;background:#101a14}.diagram svg{display:block;width:100%;min-width:760px;height:auto}.diagram figcaption{margin:10px 4px 0;color:var(--muted);font-size:13px}
+svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}.node{fill:#21392a;stroke:#6aa77d;stroke-width:1.5}.node.blue{fill:#1e3444;stroke:#75b6e3}.node.yellow{fill:#3b321e;stroke:#e8c36e}.node.rose{fill:#3e2529;stroke:#e89a9a}.node.neutral{fill:#26302a;stroke:#8da999}.arrow{stroke:#8dd5a7;stroke-width:2;fill:none}.arrow.blue{stroke:#83c7ec}.arrow.yellow{stroke:#efcb76}.arrow.rose{stroke:#e8a0a0}.label{fill:#f1fff5;font-size:14px;font-weight:600}.sub{fill:#b8d1bf;font-size:11px}.zone{fill:#15251b;stroke:#4f7a5d;stroke-dasharray:6 6}.zone-label{fill:#8db89a;font-size:12px;font-weight:600;letter-spacing:.05em}
+.table-wrap{overflow:auto;border:1px solid #2e4b39;border-radius:14px}table{width:100%;min-width:760px;border-collapse:collapse}th,td{padding:11px 13px;border-bottom:1px solid #2d4937;text-align:left;vertical-align:top}th{background:#20372a;color:var(--mint);font-size:13px}td{color:#d1e4d7;font-size:14px}tr:last-child td{border-bottom:0}
+ul,ol{margin:8px 0 8px 22px;padding:0}li{margin:4px 0;color:#d1e4d7}code{padding:2px 5px;border-radius:5px;background:#0d1710;color:#b9efca;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}pre{overflow:auto;margin:12px 0;padding:14px;border-radius:12px;background:#0c140f;color:#c9e7d1;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+.source-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:10px}.source-list a{display:block;padding:10px 12px;border:1px solid #2d4937;border-radius:11px;background:#142219;text-decoration:none}.source-list span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.footer{margin-top:28px;padding:20px 4px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:700px){.page{padding:18px 12px 48px}.hero,section{padding:22px 18px;border-radius:18px}.toc{position:static}h2{font-size:24px}.diagram svg{min-width:700px}}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="hero">
+<p class="kicker">WorkDay · architecture dossier</p>
+<h1>架构与业务流程</h1>
+<p>这份文档基于当前工作树源码整理 WorkDay 的运行边界、核心模块、数据流和用户业务路径。文档是离线自包含 HTML，图示使用内联 SVG；源码链接指向当前项目相对路径。</p>
+<div class="meta"><span class="tag">本地桌面应用</span><span class="tag">Electron + React + TypeScript</span><span class="tag">sql.js SQLite</span><span class="tag">以 AppService 为业务编排中心</span><span class="tag">静态源码梳理 · 2026-11-13</span></div>
+</header>
+<nav class="toc" aria-label="文档目录">
+<a href="#readme">先看结论</a><a href="#architecture">分层架构</a><a href="#startup">启动与同步</a><a href="#chat">聊天与 Cowork</a><a href="#project">项目上下文</a><a href="#schedule">日历与计划</a><a href="#extensions">扩展能力</a><a href="#storage">存储与安全</a><a href="#modules">模块索引</a><a href="#limits">观察与限制</a><a href="#evidence">源码证据</a>
+</nav>
+<main>
+<section id="readme">
+<h2>先看结论</h2>
+<p class="lead">WorkDay 是一个 local-first 的单用户桌面工作台：界面只通过受控 preload bridge 发起操作，主进程的 <code>AppService</code> 统一做输入校验、权限/版本检查、模型与工具编排以及持久化。数据保存在本机；模型、GitHub、天气和 MCP 的网络边界由主进程掌控。</p>
+<div class="grid">
+<div class="card"><strong>架构风格</strong><p>Electron 多进程边界 + React 页面 + 共享类型/协议 + 主进程领域服务。主进程既是 IPC 入口，也是业务事务和外部副作用的守门人。</p></div>
+<div class="card"><strong>核心业务对象</strong><p>Task、Project、Conversation、Message、Request、Draft、Schedule、Harness、WorkSession 组成持久化业务图；版本号和哈希用于防止陈旧提交。</p></div>
+<div class="card"><strong>AI 运行时</strong><p>普通聊天由模型适配器流式调用；需要多步工作时创建 WorkSession，按固定 Harness 图执行 Agent、Review、Loop、Verify，并持久化检查点与产物。</p></div>
+<div class="card"><strong>安全边界</strong><p>Renderer 没有 Node 能力；IPC 做来源与白名单校验；MCP/Skill/项目文件均按上下文、版本、范围和显式确认约束；凭证单独加密保存。</p></div>
+</div>
+<div class="callout"><strong>阅读方法：</strong>图中绿色表示本机业务流，蓝色表示模型/外部读取边界，黄色表示用户确认或调度判断，红色表示失败、暂停或不确定结果。</div>
+</section>
+
+<section id="architecture">
+<h2>1. 分层架构与进程边界</h2>
+<p>构建产物由 Electron 主进程、sandboxed renderer、context-isolated preload 和共享类型组成。macOS helper 只在需要访问系统日历或受保护文件操作时介入。主进程对所有外部输入再校验一次，renderer 的类型只负责让调用方更容易正确传参。</p>
+<figure class="diagram">
+<svg viewBox="0 0 1120 420" role="img" aria-labelledby="arch-title arch-desc">
+<title id="arch-title">WorkDay 进程与服务边界</title><desc id="arch-desc">Renderer 通过 Preload 调用主进程 AppService，AppService 访问 Store、Credentials、业务服务、模型和系统能力。</desc>
+<defs><marker id="arch-arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#8dd5a7"/></marker><marker id="arch-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#83c7ec"/></marker></defs>
+<rect class="zone" x="22" y="28" width="475" height="350" rx="18"/><text class="zone-label" x="42" y="54">渲染进程 / sandbox</text>
+<rect class="node" x="52" y="90" width="180" height="78" rx="12"/><text class="label" x="142" y="120" text-anchor="middle">React Renderer</text><text class="sub" x="142" y="143" text-anchor="middle">页面、上下文、状态投影</text>
+<rect class="node blue" x="276" y="90" width="180" height="78" rx="12"/><text class="label" x="366" y="120" text-anchor="middle">Preload Bridge</text><text class="sub" x="366" y="143" text-anchor="middle">contextBridge / ipcRenderer</text>
+<rect class="node neutral" x="52" y="232" width="180" height="78" rx="12"/><text class="label" x="142" y="262" text-anchor="middle">Shared API / Types</text><text class="sub" x="142" y="285" text-anchor="middle">Operations、Result、领域类型</text>
+<rect class="node neutral" x="276" y="232" width="180" height="78" rx="12"/><text class="label" x="366" y="262" text-anchor="middle">页面状态刷新</text><text class="sub" x="366" y="285" text-anchor="middle">state.get + stateChanged</text>
+<path class="arrow" marker-end="url(#arch-arrow)" d="M232 129 H276"/><path class="arrow" marker-end="url(#arch-arrow)" d="M366 168 V232"/><path class="arrow" marker-end="url(#arch-arrow)" d="M232 271 H276"/>
+<rect class="zone" x="525" y="28" width="570" height="350" rx="18"/><text class="zone-label" x="545" y="54">主进程 / 可控外部能力</text>
+<rect class="node" x="555" y="90" width="220" height="78" rx="12"/><text class="label" x="665" y="120" text-anchor="middle">main/index.ts</text><text class="sub" x="665" y="143" text-anchor="middle">窗口、来源校验、生命周期</text>
+<rect class="node" x="845" y="90" width="220" height="78" rx="12"/><text class="label" x="955" y="120" text-anchor="middle">AppService</text><text class="sub" x="955" y="143" text-anchor="middle">白名单分发与业务编排</text>
+<rect class="node neutral" x="555" y="232" width="220" height="78" rx="12"/><text class="label" x="665" y="262" text-anchor="middle">Store / Credentials</text><text class="sub" x="665" y="285" text-anchor="middle">sql.js 事务 / AES-GCM 凭证</text>
+<rect class="node blue" x="845" y="232" width="220" height="78" rx="12"/><text class="label" x="955" y="262" text-anchor="middle">外部边界</text><text class="sub" x="955" y="285" text-anchor="middle">模型、MCP、GitHub、天气、native</text>
+<path class="arrow" marker-end="url(#arch-arrow)" d="M775 129 H845"/><path class="arrow" marker-end="url(#arch-arrow)" d="M955 168 V232"/><path class="arrow" marker-end="url(#arch-arrow)" d="M845 271 H775"/><path class="arrow blue" marker-end="url(#arch-blue)" d="M1065 271 H1092 V129 H1065"/>
+<path class="arrow" marker-end="url(#arch-arrow)" d="M665 232 V168"/>
+<text class="sub" x="500" y="400" text-anchor="middle">调用方向：Renderer → Preload → main/index → AppService → 领域服务/数据/外部能力；事件沿相反方向回推。</text>
+</svg>
+<figcaption>图 1：系统的关键边界。业务规则集中在主进程，界面只拿到安全投影。</figcaption>
+</figure>
+<div class="table-wrap"><table><thead><tr><th>层 / 目录</th><th>职责</th><th>不应承担的职责</th><th>主要证据</th></tr></thead><tbody>
+<tr><td><code>src/renderer</code></td><td>页面导航、上下文选择、交互状态、事件后刷新。</td><td>直接读文件、拿凭证、执行模型或 MCP。</td><td><a href="../src/renderer/main.tsx">main.tsx:98-117, 150-198</a></td></tr>
+<tr><td><code>src/preload</code></td><td>最小桥接：<code>call</code>、反馈、事件订阅、受限粘贴附件。</td><td>暴露 Node API、路径导入或任意 IPC。</td><td><a href="../src/preload/index.ts">index.ts:14-34</a></td></tr>
+<tr><td><code>src/main</code></td><td>窗口生命周期、IPC 来源校验、服务编排、存储和外部能力。</td><td>把未校验 payload 直接传给外部系统。</td><td><a href="../src/main/index.ts">index.ts:27-63</a></td></tr>
+<tr><td><code>src/shared</code></td><td>跨进程类型、操作白名单、Cowork 图与数据协议。</td><td>持有运行时凭证或绕过主进程权限。</td><td><a href="../src/shared/api.ts">api.ts</a> · <a href="../src/shared/cowork.ts">cowork.ts</a></td></tr>
+<tr><td><code>native</code></td><td>macOS 系统日历、受管文件读取/应用等宿主能力。</td><td>替代 AppService 做业务授权。</td><td><a href="../native">native/</a> · <a href="../src/main/projects/project-files.ts">project-files.ts</a></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="startup">
+<h2>2. 启动、恢复与状态同步</h2>
+<p>启动顺序把本地数据恢复放在窗口可用之前：创建凭证服务、打开数据库、执行 <code>recover()</code>，随后注册受来源保护的 IPC handler 和事件回推。Renderer 首次调用 <code>state.get</code> 获取安全状态快照，之后用 <code>stateChanged</code> 触发刷新。</p>
+<figure class="diagram">
+<svg viewBox="0 0 1120 360" role="img" aria-labelledby="start-title start-desc">
+<title id="start-title">启动与状态同步流程</title><desc id="start-desc">Electron ready 后初始化凭证和数据库，恢复工作状态，创建窗口。Renderer 请求状态并订阅事件。</desc>
+<defs><marker id="start-arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#8dd5a7"/></marker><marker id="start-yellow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#efcb76"/></marker></defs>
+<rect class="node" x="25" y="64" width="145" height="72" rx="12"/><text class="label" x="97" y="93" text-anchor="middle">app.whenReady</text><text class="sub" x="97" y="116" text-anchor="middle">单实例锁已通过</text>
+<rect class="node neutral" x="210" y="64" width="155" height="72" rx="12"/><text class="label" x="287" y="93" text-anchor="middle">Credentials.init</text><text class="sub" x="287" y="116" text-anchor="middle">私有目录 / 密钥</text>
+<rect class="node neutral" x="405" y="64" width="155" height="72" rx="12"/><text class="label" x="482" y="93" text-anchor="middle">Store.open</text><text class="sub" x="482" y="116" text-anchor="middle">sql.js / schema</text>
+<rect class="node" x="600" y="64" width="155" height="72" rx="12"/><text class="label" x="677" y="93" text-anchor="middle">AppService.recover</text><text class="sub" x="677" y="116" text-anchor="middle">中断、迁移、计划</text>
+<rect class="node" x="795" y="64" width="145" height="72" rx="12"/><text class="label" x="867" y="93" text-anchor="middle">创建窗口</text><text class="sub" x="867" y="116" text-anchor="middle">loadFile(renderer)</text>
+<rect class="node blue" x="975" y="64" width="120" height="72" rx="12"/><text class="label" x="1035" y="93" text-anchor="middle">Renderer</text><text class="sub" x="1035" y="116" text-anchor="middle">挂载 App</text>
+<path class="arrow" marker-end="url(#start-arrow)" d="M170 100 H210"/><path class="arrow" marker-end="url(#start-arrow)" d="M365 100 H405"/><path class="arrow" marker-end="url(#start-arrow)" d="M560 100 H600"/><path class="arrow" marker-end="url(#start-arrow)" d="M755 100 H795"/><path class="arrow" marker-end="url(#start-arrow)" d="M940 100 H975"/>
+<rect class="node blue" x="250" y="238" width="180" height="72" rx="12"/><text class="label" x="340" y="267" text-anchor="middle">state.get</text><text class="sub" x="340" y="290" text-anchor="middle">安全 AppState 投影</text>
+<rect class="node yellow" x="520" y="238" width="180" height="72" rx="12"/><text class="label" x="610" y="267" text-anchor="middle">stateChanged</text><text class="sub" x="610" y="290" text-anchor="middle">主进程事件推送</text>
+<rect class="node blue" x="790" y="238" width="180" height="72" rx="12"/><text class="label" x="880" y="267" text-anchor="middle">refresh()</text><text class="sub" x="880" y="290" text-anchor="middle">顺序号防止旧响应覆盖</text>
+<path class="arrow blue" marker-end="url(#start-arrow)" d="M1035 136 V200 H340 V238"/><path class="arrow yellow" marker-end="url(#start-yellow)" d="M430 274 H520"/><path class="arrow yellow" marker-end="url(#start-yellow)" d="M700 274 H790"/><path class="arrow yellow" marker-end="url(#start-yellow)" d="M880 238 V190 H1035 V136"/>
+</svg>
+<figcaption>图 2：启动与状态同步。恢复完成后才对外提供操作；持久化变化通过事件让 renderer 重新取快照。</figcaption>
+</figure>
+<div class="callout warn"><strong>恢复语义：</strong>正在运行的 WorkSession 在重启后被标记为 <code>interrupted</code>，不会自动重放；计划在退出/休眠期间错过的槽位记录为 <code>missed</code>，不会悄悄补跑。</div>
+</section>
+
+<section id="chat">
+<h2>3. 普通聊天与 Cowork 工作流</h2>
+<p>普通聊天和 Cowork 共用 <code>AppService.send → generate</code> 入口。普通聊天仍会创建 WorkSession 以保存请求、工具回执和产物，但 Harness 可能只有一个 Agent 节点；需要图执行、Review、循环或文件产物时，WorkCoordinator 按固定版本的 Harness 执行。</p>
+<figure class="diagram">
+<svg viewBox="0 0 1120 520" role="img" aria-labelledby="chat-title chat-desc">
+<title id="chat-title">聊天与 Cowork 的受控回路</title><desc id="chat-desc">用户输入经过 IPC 和上下文校验后创建请求和工作，AgentLoop 调用模型和工具，结果经 Review 与 Verify 反复校验，最后完成或暂停。</desc>
+<defs><marker id="chat-arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#8dd5a7"/></marker><marker id="chat-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#83c7ec"/></marker><marker id="chat-yellow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#efcb76"/></marker><marker id="chat-rose" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#e8a0a0"/></marker></defs>
+<rect class="node blue" x="30" y="65" width="160" height="70" rx="12"/><text class="label" x="110" y="94" text-anchor="middle">Chat UI</text><text class="sub" x="110" y="117" text-anchor="middle">context / harness / model</text>
+<rect class="node" x="245" y="65" width="180" height="70" rx="12"/><text class="label" x="335" y="94" text-anchor="middle">IPC + schema 校验</text><text class="sub" x="335" y="117" text-anchor="middle">来源 / 白名单 / 版本</text>
+<rect class="node" x="480" y="65" width="180" height="70" rx="12"/><text class="label" x="570" y="94" text-anchor="middle">Request + WorkSession</text><text class="sub" x="570" y="117" text-anchor="middle">预算、路由、快照</text>
+<rect class="node" x="715" y="65" width="180" height="70" rx="12"/><text class="label" x="805" y="94" text-anchor="middle">Harness / AgentLoop</text><text class="sub" x="805" y="117" text-anchor="middle">checkpoint + epoch</text>
+<rect class="node blue" x="480" y="200" width="180" height="70" rx="12"/><text class="label" x="570" y="229" text-anchor="middle">Model Adapter</text><text class="sub" x="570" y="252" text-anchor="middle">Responses / Chat Completions</text>
+<rect class="node blue" x="715" y="200" width="180" height="70" rx="12"/><text class="label" x="805" y="229" text-anchor="middle">工具批次</text><text class="sub" x="805" y="252" text-anchor="middle">WorkDay / Project / Skill / MCP</text>
+<rect class="node neutral" x="245" y="335" width="180" height="70" rx="12"/><text class="label" x="335" y="364" text-anchor="middle">持久化回执</text><text class="sub" x="335" y="387" text-anchor="middle">messages / requests / events</text>
+<rect class="node yellow" x="480" y="335" width="180" height="70" rx="12"/><text class="label" x="570" y="364" text-anchor="middle">Review / Verify</text><text class="sub" x="570" y="387" text-anchor="middle">候选 hash、文件、预算</text>
+<rect class="node" x="715" y="335" width="180" height="70" rx="12"/><text class="label" x="805" y="364" text-anchor="middle">完成与草案</text><text class="sub" x="805" y="387" text-anchor="middle">chatDone / TaskDraft / FileDraft</text>
+<rect class="node rose" x="480" y="455" width="180" height="48" rx="12"/><text class="label" x="570" y="485" text-anchor="middle">暂停 / 失败 / 等待用户</text>
+<path class="arrow" marker-end="url(#chat-arrow)" d="M190 100 H245"/><path class="arrow" marker-end="url(#chat-arrow)" d="M425 100 H480"/><path class="arrow" marker-end="url(#chat-arrow)" d="M660 100 H715"/><path class="arrow blue" marker-end="url(#chat-blue)" d="M805 135 V200 H660"/><path class="arrow blue" marker-end="url(#chat-blue)" d="M660 235 H715"/><path class="arrow" marker-end="url(#chat-arrow)" d="M805 270 V335"/><path class="arrow" marker-end="url(#chat-arrow)" d="M715 370 H660"/><path class="arrow" marker-end="url(#chat-arrow)" d="M480 370 H425"/><path class="arrow yellow" marker-end="url(#chat-yellow)" d="M660 370 H715"/><path class="arrow yellow" marker-end="url(#chat-yellow)" d="M570 335 V270 H480"/><path class="arrow rose" marker-end="url(#chat-rose)" d="M570 405 V455"/><path class="arrow" marker-end="url(#chat-arrow)" d="M480 100 V35 H805 V65"/>
+<text class="sub" x="85" y="155">用户补充、暂停、继续</text><text class="sub" x="916" y="290">工具结果写入消息后再继续模型轮</text>
+</svg>
+<figcaption>图 3：聊天/Cowork 回路。工具执行前先授权并记录意图，结果经主进程复核后才进入下一轮。</figcaption>
+</figure>
+<h3>一次普通聊天的关键判断</h3>
+<ol>
+<li><code>AppService.call</code> 先检查操作是否在 <code>OPERATIONS</code> 白名单内，再按 <code>schemas</code> 解析 payload。</li>
+<li><code>send</code> 核对会话、项目、上下文版本、Skill/MCP/Plugin 归属、工具授权和模型源配置版本，生成输入快照及请求哈希。</li>
+<li><code>generate</code> 让 WorkCoordinator 运行 Harness。模型流式增量写入 assistant message；工具调用先写入 pending 状态，完成批次校验后写入 tool message。</li>
+<li>候选通过宿主验证后才写入完成消息；文本中的 <code>workday-actions</code> 只生成待确认的 TaskDraft，项目修改只生成待确认 FileDraft。</li>
+<li>暂停、停止、网络失败、预算用尽或未知外部回执都保留状态，不伪装成完成。</li>
+</ol>
+<div class="callout risk"><strong>范围边界：</strong>Review 节点拿到候选和独立上下文，没有作者私有历史或写权限；MCP 工具按外部副作用处理，名称或“只读”描述不会自动扩大授权。</div>
+</section>
+
+<section id="project">
+<h2>4. 项目上下文、只读读取与文件提案</h2>
+<p>项目可以绑定本地目录、GitHub 仓库或二者。聊天开始时捕获项目根身份和预算，工具只读查询以相对路径、文件大小、UTF-8、凭证模式过滤和根目录身份校验为前提。需要修改文件时，模型只能提出变更；应用文件必须由用户触发 <code>drafts.apply</code>，并再次核对预览时的版本和 hash。</p>
+<figure class="diagram">
+<svg viewBox="0 0 1120 410" role="img" aria-labelledby="project-title project-desc">
+<title id="project-title">项目文件提案确认流程</title><desc id="project-desc">项目只读读取生成证据，模型提出文件修改，应用前用户确认并重新核对 hash，最后由 native helper 应用。</desc>
+<defs><marker id="project-arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#8dd5a7"/></marker><marker id="project-yellow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#efcb76"/></marker><marker id="project-rose" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#e8a0a0"/></marker></defs>
+<rect class="node blue" x="30" y="75" width="170" height="72" rx="12"/><text class="label" x="115" y="105" text-anchor="middle">项目绑定</text><text class="sub" x="115" y="128" text-anchor="middle">local root / GitHub ref</text>
+<rect class="node" x="250" y="75" width="180" height="72" rx="12"/><text class="label" x="340" y="105" text-anchor="middle">captureLocalRoot</text><text class="sub" x="340" y="128" text-anchor="middle">路径身份与范围检查</text>
+<rect class="node blue" x="480" y="75" width="180" height="72" rx="12"/><text class="label" x="570" y="105" text-anchor="middle">query / read</text><text class="sub" x="570" y="128" text-anchor="middle">list、search、read</text>
+<rect class="node neutral" x="710" y="75" width="180" height="72" rx="12"/><text class="label" x="800" y="105" text-anchor="middle">FileEvidence</text><text class="sub" x="800" y="128" text-anchor="middle">before + hash + root pin</text>
+<rect class="node yellow" x="250" y="245" width="180" height="72" rx="12"/><text class="label" x="340" y="275" text-anchor="middle">propose</text><text class="sub" x="340" y="298" text-anchor="middle">生成 FileDraft，等待确认</text>
+<rect class="node yellow" x="480" y="245" width="180" height="72" rx="12"/><text class="label" x="570" y="275" text-anchor="middle">用户确认应用</text><text class="sub" x="570" y="298" text-anchor="middle">drafts.apply</text>
+<rect class="node" x="710" y="245" width="180" height="72" rx="12"/><text class="label" x="800" y="275" text-anchor="middle">applyProjectFile</text><text class="sub" x="800" y="298" text-anchor="middle">native helper 原子应用</text>
+<rect class="node rose" x="480" y="355" width="180" height="42" rx="12"/><text class="label" x="570" y="382" text-anchor="middle">版本/hash 不符：拒绝并重提</text>
+<path class="arrow blue" marker-end="url(#project-arrow)" d="M200 111 H250"/><path class="arrow blue" marker-end="url(#project-arrow)" d="M430 111 H480"/><path class="arrow blue" marker-end="url(#project-arrow)" d="M660 111 H710"/><path class="arrow" marker-end="url(#project-arrow)" d="M800 147 V205 H340 V245"/><path class="arrow yellow" marker-end="url(#project-yellow)" d="M430 281 H480"/><path class="arrow yellow" marker-end="url(#project-yellow)" d="M660 281 H710"/><path class="arrow rose" marker-end="url(#project-rose)" d="M570 317 V355"/><path class="arrow rose" marker-end="url(#project-rose)" d="M480 376 H340 V317"/>
+</svg>
+<figcaption>图 4：项目文件修改必须走“读取证据 → 提案 → 用户确认 → 再校验 → 应用”的闭环。</figcaption>
+</figure>
+<div class="grid"><div class="card"><strong>读取限制</strong><p>路径为相对路径，限制深度和敏感文件；读取内容须为受限 UTF-8 文本，并过滤常见私钥、API key、token 等凭证模式。</p></div><div class="card"><strong>冲突保护</strong><p>FileDraft 绑定项目版本、原文件内容和 hash。聊天移动、项目归档、文件变化或请求归属变化都会使提案失效。</p></div><div class="card"><strong>GitHub 路径</strong><p>仓库预览带连接身份和 commit，导入知识库前复核项目版本和仓库引用；GitHub token 与业务数据分开保存。</p></div></div>
+</section>
+
+<section id="schedule">
+<h2>5. 日历、待办、提醒与计划调度</h2>
+<p>日历页面直接调用待办、节假日、天气和会议查询；待办写入走 Store 事务和期望版本。计划保存时固定模型源版本、上下文与 Harness 引用，主进程每秒 <code>tick()</code> 计算到期槽位；错过执行或夏令时不存在的时间点会留下明确的 <code>missed</code> 记录。</p>
+<figure class="diagram">
+<svg viewBox="0 0 1120 385" role="img" aria-labelledby="schedule-title schedule-desc">
+<title id="schedule-title">计划调度与错过执行</title><desc id="schedule-desc">主进程 tick 检查计划，到期后判断是否错过，正常执行创建计划会话并发送消息，完成后更新下一槽位。</desc>
+<defs><marker id="schedule-arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#8dd5a7"/></marker><marker id="schedule-yellow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#efcb76"/></marker><marker id="schedule-rose" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 z" fill="#e8a0a0"/></marker></defs>
+<rect class="node" x="35" y="70" width="155" height="72" rx="12"/><text class="label" x="112" y="100" text-anchor="middle">setInterval / resume</text><text class="sub" x="112" y="123" text-anchor="middle">每秒或系统唤醒</text>
+<rect class="node" x="245" y="70" width="155" height="72" rx="12"/><text class="label" x="322" y="100" text-anchor="middle">tick()</text><text class="sub" x="322" y="123" text-anchor="middle">计算 nextRunAt</text>
+<rect class="node yellow" x="455" y="70" width="155" height="72" rx="12"/><text class="label" x="532" y="100" text-anchor="middle">到期？</text><text class="sub" x="532" y="123" text-anchor="middle">enabled + slot</text>
+<rect class="node rose" x="665" y="20" width="180" height="72" rx="12"/><text class="label" x="755" y="50" text-anchor="middle">记录 missed</text><text class="sub" x="755" y="73" text-anchor="middle">退出/休眠/夏令时</text>
+<rect class="node" x="665" y="145" width="180" height="72" rx="12"/><text class="label" x="755" y="175" text-anchor="middle">runSchedule</text><text class="sub" x="755" y="198" text-anchor="middle">建 Conversation + Run</text>
+<rect class="node blue" x="895" y="145" width="180" height="72" rx="12"/><text class="label" x="985" y="175" text-anchor="middle">send → generate</text><text class="sub" x="985" y="198" text-anchor="middle">固定模型/上下文/图</text>
+<rect class="node neutral" x="895" y="270" width="180" height="72" rx="12"/><text class="label" x="985" y="300" text-anchor="middle">更新下一槽位</text><text class="sub" x="985" y="323" text-anchor="middle">once 完成后停用</text>
+<path class="arrow" marker-end="url(#schedule-arrow)" d="M190 106 H245"/><path class="arrow" marker-end="url(#schedule-arrow)" d="M400 106 H455"/><path class="arrow rose" marker-end="url(#schedule-rose)" d="M532 70 V56 H665"/><path class="arrow yellow" marker-end="url(#schedule-yellow)" d="M532 142 V181 H665"/><path class="arrow blue" marker-end="url(#schedule-arrow)" d="M845 181 H895"/><path class="arrow" marker-end="url(#schedule-arrow)" d="M985 217 V270"/><path class="arrow" marker-end="url(#schedule-arrow)" d="M895 306 H755 V217"/>
+</svg>
+<figcaption>图 5：计划执行由主进程托管。错过的槽位有记录，正常执行的会话仍沿用聊天/Cowork 的权限和验收链。</figcaption>
+</figure>
+<div class="table-wrap"><table><thead><tr><th>能力</th><th>用户入口</th><th>主进程路径</th><th>结果</th></tr></thead><tbody>
+<tr><td>待办</td><td>日历、首页、菜单栏、模型业务工具</td><td><code>tasks.save/delete/restore</code> + <code>Store.transaction</code></td><td>版本化 Task；完成日期、优先级、软删除保留。</td></tr>
+<tr><td>提醒</td><td>应用启动、每秒 tick、系统唤醒</td><td><a href="../src/main/calendar/task-reminders.ts">TaskReminders</a> + 原生 Notification</td><td>发送回执落盘；磁盘失败会先重试，不消耗当天提醒。</td></tr>
+<tr><td>会议</td><td>首页月历</td><td><a href="../src/main/calendar/meetings.ts">Meetings.query</a> + macOS helper</td><td>按系统授权状态返回 ready/denied/unsupported 等明确状态。</td></tr>
+<tr><td>节假日/天气</td><td>日历与每日横幅</td><td><a href="../src/main/calendar/holidays.ts">Holidays</a>、<a href="../src/main/calendar/weather.ts">Weather</a></td><td>来源白名单、响应大小/格式校验和短期缓存。</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="extensions">
+<h2>6. Skill、MCP、Plugin 与组件管理</h2>
+<p>扩展能力不是“装上就能执行”：用户先导入或创建组件，主进程读取树、校验路径、文件大小、Schema 和哈希，再把具体 Skill、MCP capability 或 Plugin 版本放入聊天/计划上下文。MCP 默认停用，授权绑定作用域、配置版本、capability 名称和允许 Schema。</p>
+<div class="grid"><div class="card"><strong>Skill</strong><p><code>readSkill</code> 校验 SKILL.md 与包树；运行时只读资源可分页读取。脚本运行须使用用户配置的绝对解释器、单进程、无网络，并等待单次显式批准。</p><p><a href="../src/main/skill/skill-runtime.ts">skill-runtime.ts:27-47</a></p></div><div class="card"><strong>MCP</strong><p><code>McpManager</code> 为 stdio/streamable HTTP 建立连接，限制环境变量、超时和结果大小；发现工具时先校验 JSON Schema，调用前重新检查配置版本与 grant。</p><p><a href="../src/main/mcp/mcp.ts">mcp.ts:10-12</a></p></div><div class="card"><strong>Plugin</strong><p>包树不允许符号链接、越界路径和不受限文件；安装前后保存 journal，失败时恢复旧树。Plugin 的 Skill/MCP 所有权和升级会使旧上下文暂停，要求重新选择版本。</p><p><a href="../src/main/plugin/components.ts">components.ts:41-53</a> · <a href="../src/main/service.ts">service.ts:668-689</a></p></div><div class="card"><strong>平台组件管理</strong><p>组件创建/导入走专用管理对话，模型只能生成 ComponentDraft；用户确认后再验证候选、目标版本和源配置，最终写入 Skill、MCP 或 Plugin。</p><p><a href="../src/main/platform/component-authoring.ts">component-authoring.ts</a> · <a href="../src/main/service.ts">service.ts:320-329</a></p></div></div>
+<div class="callout"><strong>权限最小化：</strong>普通聊天选择组件时，<code>selection</code>、<code>pluginSelection</code>、<code>checkToolGrants</code> 和 <code>checkSkillBinding</code> 会在发送、恢复和每一轮工具执行前重新检查。</div>
+</section>
+
+<section id="storage">
+<h2>7. 存储、备份与安全边界</h2>
+<p>业务数据用 sql.js 写入 <code>workday.sqlite</code>，Store 以队列串行化事务，先写临时文件并 fsync，再以 rename 作为提交点。凭证不进入 SQLite：本机私有目录 0700，凭证文件和主密钥 0600，以 AES-256-GCM 加密；凭证更新与业务提交有回滚记录。</p>
+<div class="grid"><div class="card"><strong>业务数据库</strong><p>表集合涵盖 tasks、projects、conversations、messages、sources、knowledge、skills、mcpServers、grants、plugins、drafts、schedules、runs、requests、settings、harnesses、workSessions。</p><p><a href="../src/main/storage/store.ts">store.ts:5-42</a></p></div><div class="card"><strong>凭证</strong><p>模型源、MCP、GitHub secret 使用独立凭证存储；备份和 renderer 状态只拿 credentialConfigured 等安全投影。</p><p><a href="../src/main/storage/credentials.ts">credentials.ts:27-99</a></p></div><div class="card"><strong>备份</strong><p>备份包含安全数据投影、组件包、图片和工作产物；源、MCP、grant、进行中的请求和计划会被停用或清空，恢复生成独立副本。</p><p><a href="../src/main/service.ts">service.ts:731-776</a> · <a href="../src/main/storage/backup-schema.ts">backup-schema.ts</a></p></div><div class="card"><strong>窗口与 IPC</strong><p>窗口启用 contextIsolation、sandbox、nodeIntegration=false，阻止导航、webview 和不受信任窗口；handler 校验 sender、frame URL 和操作白名单。</p><p><a href="../src/main/index.ts">index.ts:48-53</a></p></div></div>
+<h3>数据和副作用的四道门</h3>
+<ol><li><strong>来源门：</strong>IPC sender/frame/URL 和操作名必须匹配。</li><li><strong>结构门：</strong>Zod/JSON Schema/路径与大小上限校验输入。</li><li><strong>归属门：</strong>会话、项目、版本、grant、组件所有者和上下文必须一致。</li><li><strong>结果门：</strong>哈希、事务、产物清单、工具回执和恢复 journal 用于防止重复覆盖或未知副作用。</li></ol>
+</section>
+
+<section id="modules">
+<h2>8. 模块地图与调用关系</h2>
+<div class="table-wrap"><table><thead><tr><th>领域</th><th>主进程实现</th><th>界面入口</th><th>关键数据</th></tr></thead><tbody>
+<tr><td>应用与 IPC</td><td><code>main/index.ts</code>、<code>service.ts</code>、<code>validation.ts</code>、<code>schemas.ts</code></td><td><code>renderer/main.tsx</code>、shared/ui</td><td>OPERATIONS、Result、AppEvent</td></tr>
+<tr><td>聊天</td><td><code>main/chat/</code>、<code>model-adapter.ts</code>、<code>model-stream.ts</code></td><td><code>renderer/chat/</code></td><td>Conversation、Message、Request、ContextSelection</td></tr>
+<tr><td>Cowork/Harness</td><td><code>main/cowork/</code>：WorkCoordinator、GraphRunner、AgentLoop、ArtifactService</td><td><code>renderer/chat/cowork.tsx</code>、<code>renderer/harness/</code></td><td>WorkSession、HarnessDefinition、WorkArtifact</td></tr>
+<tr><td>项目</td><td><code>main/projects/</code>、GitHub、checkout、native helper</td><td><code>renderer/projects/</code>、settings/git-links</td><td>Project、RepositoryRef、FileDraft、Knowledge</td></tr>
+<tr><td>日历/计划</td><td><code>main/calendar/</code>、main/index tick/menubar</td><td><code>renderer/calendar/</code>、weather</td><td>Task、Schedule、ScheduleRun、Holiday/Weather/Meeting</td></tr>
+<tr><td>扩展</td><td><code>main/skill/</code>、<code>mcp/</code>、<code>plugin/</code>、<code>platform/</code></td><td><code>renderer/skill/</code>、plugin、settings</td><td>Skill、McpServer、Grant、Plugin、ComponentDraft</td></tr>
+<tr><td>本地数据</td><td><code>main/storage/</code>、media/image-backup</td><td>settings data/backup</td><td>SQLite rows、加密凭证、备份包</td></tr>
+</tbody></table></div>
+<h3>最主要的调用链</h3>
+<pre>Renderer action
+  → window.workday.call(operation, payload)
+  → ipcMain.handle('workday:call')
+  → AppService.call()
+  → schema + ownership + version checks
+  → domain service / Store.transaction / external adapter
+  → AppEvent(stateChanged | chat*)
+  → Renderer refresh(state.get) or local event update</pre>
+</section>
+
+<section id="limits">
+<h2>9. 架构观察、现状限制与后续关注点</h2>
+<div class="grid"><div class="card"><strong>优点：中心边界清楚</strong><p>Renderer 与外部能力隔离，AppService 把校验、权限和事务集中处理；这使文件写入、工具调用和恢复行为有统一入口。</p></div><div class="card"><strong>优点：长任务可恢复</strong><p>WorkSession、Harness checkpoint、工具回执、产物哈希和绝对截止时间让暂停/继续有明确语义。</p></div><div class="card"><strong>关注：service.ts 较重</strong><p>大量操作分发和跨领域守卫集中在单文件。继续扩展时需要保持现有模块边界，避免把 UI 规则或外部适配细节再堆回 service。</p></div><div class="card"><strong>关注：刷新模型</strong><p>renderer 主要通过 stateChanged 后重新取完整安全快照，简单可靠但随着数据量增大可能带来刷新成本；目前源码没有增量状态协议的证据。</p></div><div class="card"><strong>当前明确限制</strong><p>项目仍在开发；没有云同步、账号体系和在线 Plugin 市场；Cowork 图目前是顺序执行，未实现并行分支；计划只在应用运行且电脑唤醒时执行。</p></div><div class="card"><strong>静态文档边界</strong><p>本文只核对源码结构和静态约束，没有替代真实模型、MCP、GitHub、macOS 日历 helper、磁盘故障恢复或视觉验收。</p></div></div>
+<div class="callout warn"><strong>升级建议：</strong>若未来拆分 AppService，应优先按领域把“操作分发 + 校验守卫 + 事务”整体迁移，保留统一的 IPC 来源校验和事件接口，避免只拆文件名而丢失一致性。</div>
+</section>
+
+<section id="evidence">
+<h2>10. 源码证据索引</h2>
+<p>以下入口是本次文档的主要证据。链接使用项目相对路径，打开 HTML 后仍可在本地源码中核对。</p>
+<div class="source-list">
+<a href="../src/main/index.ts">src/main/index.ts<span>Electron 生命周期、窗口隔离、IPC 来源校验、事件和 tick</span></a>
+<a href="../src/main/service.ts">src/main/service.ts<span>AppService.call、send、generate、计划、备份、组件安装</span></a>
+<a href="../src/preload/index.ts">src/preload/index.ts<span>contextBridge、paste 限制、call 与 subscribe</span></a>
+<a href="../src/renderer/main.tsx">src/renderer/main.tsx<span>页面导航、state.get、stateChanged 刷新</span></a>
+<a href="../src/shared/api.ts">src/shared/api.ts<span>Operations 白名单与 WorkDayBridge</span></a>
+<a href="../src/shared/types.ts">src/shared/types.ts<span>核心业务对象和 AppState</span></a>
+<a href="../src/shared/cowork.ts">src/shared/cowork.ts<span>Harness、WorkSession、产物与预算类型</span></a>
+<a href="../src/main/cowork/work-coordinator.ts">src/main/cowork/work-coordinator.ts<span>工作记录、检查点、预算、暂停/继续和产物验收</span></a>
+<a href="../src/main/cowork/graph-runner.ts">src/main/cowork/graph-runner.ts<span>顺序节点、Loop、Review、Verify</span></a>
+<a href="../src/main/cowork/artifact-service.ts">src/main/cowork/artifact-service.ts<span>受管产物、哈希、静态 HTML 检查</span></a>
+<a href="../src/main/projects/project-reader.ts">src/main/projects/project-reader.ts<span>本地根身份、路径/凭证过滤、查询预算</span></a>
+<a href="../src/main/projects/project-files.ts">src/main/projects/project-files.ts<span>文件证据、提案和 native 应用</span></a>
+<a href="../src/main/storage/store.ts">src/main/storage/store.ts<span>sql.js、事务队列和原子写入</span></a>
+<a href="../src/main/storage/credentials.ts">src/main/storage/credentials.ts<span>私有目录、AES-GCM、业务回滚</span></a>
+<a href="../src/main/mcp/mcp.ts">src/main/mcp/mcp.ts<span>MCP 连接、Schema、超时和结果限制</span></a>
+<a href="../src/main/skill/skill-runtime.ts">src/main/skill/skill-runtime.ts<span>Skill 资源读取和审批脚本运行</span></a>
+<a href="../src/main/plugin/components.ts">src/main/plugin/components.ts<span>组件树、包路径、哈希和安装材料</span></a>
+<a href="../src/main/calendar/task-reminders.ts">src/main/calendar/task-reminders.ts<span>提醒回执与失败重试</span></a>
+<a href="../docs/cowork.md">docs/cowork.md<span>当前 Cowork 设计边界、工具和备份语义</span></a>
+<a href="../docs/project-structure.md">docs/project-structure.md<span>工程目录与职责说明</span></a>
+<a href="../README.zh-CN.md">README.zh-CN.md<span>产品定位、限制和运行边界</span></a>
+</div>
+</section>
+
+<section id="validation">
+<h2>11. 本文档的验证与交付</h2>
+<p>本文是纯文档交付，不新增业务行为，因此没有新增 Red/Green 行为测试。验证重点是文件存在、HTML 静态结构、内联 SVG 数量、资源自包含、内部锚点和工作树空白差异。</p>
+<ul><li>HTML 必须包含 doctype、title 和 UTF-8 meta。</li><li>至少包含 5 个内联 SVG；不包含脚本、iframe、form、外部 stylesheet 或 <code>src=</code> 资源。</li><li>目录链接的 fragment 均指向本文存在的 id；源码链接为普通本地相对 href。</li><li>使用 <code>git diff --check</code> 检查新增文档的空白错误；项目 typecheck 只作为环境检查，不因已有业务修改而改动源码。</li></ul>
+<div class="callout"><strong>交付文件：</strong><a href="workday-architecture.html">workday-architecture.html</a>。迭代记录位于 <a href="iterations/2026-11-13-1345-workday-architecture.md">docs/iterations/2026-11-13-1345-workday-architecture.md</a>。</div>
+</section>
+</main>
+<footer class="footer">WorkDay 架构文档 · 依据当前工作树静态源码整理 · 生成日期 2026-11-13 · 文档本身不改变应用运行逻辑。</footer>
+</div>
+</body>
+</html>

@@ -4,14 +4,12 @@ import {z} from 'zod';
 import type {HolidayMark,HolidayYear,HolidayResult} from '../../shared/types';
 import {safeFetch} from '../network';
 import {atomicWrite} from '../storage/store';
-import {AppError,date,requireThat,strictUtf8} from '../validation';
+import {AppError,date,holidayMark,holidayYear as validYear,requireThat,strictUtf8} from '../validation';
 
 const VERSION=1, LIMIT=1024*1024;
 const names=['元旦','春节','清明节','劳动节','端午节','中秋节','国庆节'];
 const title=(year:number)=>`国务院办公厅关于${year}年部分节假日安排的通知`;
-const validYear=z.number().int().min(2000).max(2100);
-const markSchema=z.object({date,name:z.enum(['元旦','春节','清明节','劳动节','端午节','中秋节','国庆节','国庆节、中秋节']),kind:z.enum(['rest','work'])}).strict();
-const cacheSchema=z.object({parserVersion:z.literal(VERSION),year:validYear,sourceUrl:z.string().max(1000),sourceTitle:z.string().max(100),queriedAt:z.string().datetime(),days:z.array(markSchema).min(7).max(100)}).strict();
+const cacheSchema=z.object({parserVersion:z.literal(VERSION),year:validYear,sourceUrl:z.string().max(1000),sourceTitle:z.string().max(100),queriedAt:z.string().datetime(),days:z.array(holidayMark.strict()).min(7).max(100)}).strict();
 
 export function officialUrl(value:string,kind:'query'|'notice'):URL {
  let u:URL;try{u=new URL(value);}catch{throw new AppError('HOLIDAY_SOURCE','官方通知地址无效');}
@@ -55,7 +53,7 @@ function isoDay(year:number,month:number,day:number):string {
  requireThat(date.safeParse(value).success,'通知日期无效','HOLIDAY_FORMAT');return value;
 }
 
-// shortcut: 仅解析已核验的2025/2026年度通知措辞；官网改变格式时整年拒绝，补充fixture后再扩展。
+// shortcut: 仅解析已核验的2025–2027年度通知措辞；官网改变格式时整年拒绝，补充fixture后再扩展。
 export function parseHolidayNotice(html:string,year:number):HolidayMark[] {
  validYear.parse(year);requireThat(Buffer.byteLength(html)<=LIMIT,'通知过大','HOLIDAY_FORMAT');const block=contentBlock(html);
  requireThat(!/<(?:script|style|iframe)\b/i.test(block),'通知正文格式暂不支持','HOLIDAY_FORMAT');
@@ -80,7 +78,7 @@ export function parseHolidayNotice(html:string,year:number):HolidayMark[] {
   const head=/^([一二三四五六七])、([^：]+)：(.+)$/.exec(section);requireThat(head&&head[1]==='一二三四五六七'[index],'通知章节格式暂不支持','HOLIDAY_FORMAT');const name=head[2];
   requireThat(names.includes(name)||name==='国庆节、中秋节','通知节日格式暂不支持','HOLIDAY_FORMAT');
   for(const part of name.split('、')){requireThat(!covered.has(part),'通知节日重复','HOLIDAY_FORMAT');covered.add(part);}
-  const arrangement=head[3].replace(/（([^（）]*)）/g,(_,annotation:string)=>{requireThat(/^(?:周[一二三四五六日]|农历(?:除夕|正月初七|腊月二十八)、周[一二三四五六日])$/.test(annotation),'通知括号说明格式暂不支持','HOLIDAY_FORMAT');return '';});
+  const arrangement=head[3].replace(/（([^（）]*)）/g,(_,annotation:string)=>{requireThat(/^(?:周[一二三四五六日]|农历(?:除夕|正月初[七八]|腊月二十八)、周[一二三四五六日])$/.test(annotation),'通知括号说明格式暂不支持','HOLIDAY_FORMAT');return '';});
   const rest=/^(\d{1,2})月(\d{1,2})日(?:至(?:(\d{1,2})月)?(\d{1,2})日)?放假(?:调休)?(?:，共(\d{1,2})天|(\d{1,2})天(?:，不调休)?)。([^]*)$/.exec(arrangement);
   requireThat(rest,'通知安排格式暂不支持','HOLIDAY_FORMAT');
   const start=isoDay(year,Number(rest[1]),Number(rest[2]));const end=isoDay(year,Number(rest[3]??rest[1]),Number(rest[4]??rest[2]));

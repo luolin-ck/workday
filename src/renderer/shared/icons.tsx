@@ -1,9 +1,20 @@
 import { createElement, type CSSProperties } from 'react';
 import type { ThemeTokens } from './theme';
 
-// Official Lucide SVG geometry (except the custom alarm-clock/presentation below): https://github.com/lucide-icons/lucide/tree/main/icons
+// Official Lucide SVG geometry (except the custom alarm-clock/presentation/brain below): https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
 const iconNodes = {
+  // A fixed meter symbol. The arc is decorative, not a balance percentage.
+  "quote": [["path",{"d":"M3 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3H4a1 1 0 0 1-1-1zM14 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3h-3a1 1 0 0 1-1-1z"}]],
+  "globe": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M2 12h20M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20"}]],
+  "panel-right": [["rect",{"x":"3","y":"3","width":"18","height":"18","rx":"2"}],["path",{"d":"M15 3v18"}]],
+  "file": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"}]],
+  "arrow-left": [["path",{"d":"M19 12H5m7 7-7-7 7-7"}]],
+  "hand": [["path",{"d":"M8 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.5-2.7L2.8 14a1.7 1.7 0 0 1 2.6-2.2L8 14z"}]],
+  "terminal": [["rect",{"x":"3","y":"3","width":"18","height":"18","rx":"4"}],["path",{"d":"m7 8 3 3-3 3m5 1h4"}]],
+  "image": [["rect",{"x":"3","y":"3","width":"18","height":"18","rx":"3"}],["circle",{"cx":"8.5","cy":"8.5","r":"1.5"}],["path",{"d":"m21 15-5-5L5 21"}]],
+  "grip-vertical": [["circle",{"cx":"9","cy":"5","r":"1"}],["circle",{"cx":"9","cy":"12","r":"1"}],["circle",{"cx":"9","cy":"19","r":"1"}],["circle",{"cx":"15","cy":"5","r":"1"}],["circle",{"cx":"15","cy":"12","r":"1"}],["circle",{"cx":"15","cy":"19","r":"1"}]],
+  "brain": [["path",{"d":"M12 18V5a3 3 0 0 0-5.8-1A4 4 0 0 0 3 10a4 4 0 0 0 1 7.6A4 4 0 0 0 12 18Zm0 0V5a3 3 0 0 1 5.8-1A4 4 0 0 1 21 10a4 4 0 0 1-1 7.6A4 4 0 0 1 12 18ZM8 7c0 2-1 3-3 3m14 0c-2 0-3-1-3-3M7 15c2 0 3 1 3 3m4 0c0-2 1-3 3-3"}]],
   "copy": [["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],
   "info": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4M12 8h.01"}]],
   "paperclip": [["path",{"d":"m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9.2-9.2"}]],
@@ -29,6 +40,11 @@ const iconNodes = {
   "loader-circle": [["path",{"d":"M21 12a9 9 0 1 1-6.219-8.56"}]],
   "maximize-2": [["path",{"d":"M15 3h6v6"}],["path",{"d":"m21 3-7 7"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M9 21H3v-6"}]],
   "minimize-2": [["path",{"d":"m14 10 7-7"}],["path",{"d":"M20 10h-6V4"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M4 14h6v6"}]],
+  "pause": [["path",{"d":"M9 4v16M15 4v16"}]],
+  "play": [["polygon",{"points":"6 3 21 12 6 21 6 3"}]],
+  "toggle-left": [["rect",{"x":"2","y":"6","width":"20","height":"12","rx":"6"}],["circle",{"cx":"8","cy":"12","r":"2"}]],
+  "toggle-right": [["rect",{"x":"2","y":"6","width":"20","height":"12","rx":"6"}],["circle",{"cx":"16","cy":"12","r":"2"}]],
+  "history": [["path",{"d":"M3 12a9 9 0 1 0 2.64-6.36L3 8"}],["path",{"d":"M3 3v5h5M12 7v5l4 2"}]],
   "pencil": [["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}],["path",{"d":"m15 5 4 4"}]],
   "plus": [["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],
   "puzzle": [["path",{"d":"M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"}]],

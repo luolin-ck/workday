@@ -1,0 +1,114 @@
+:root[data-menubar],:root[data-menubar] body,:root[data-menubar] #root {height:100%;overflow:hidden;background:transparent}
+.menubar-shell {height:100%;display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);grid-template-rows:minmax(0,1fr);overflow:hidden;border:var(--border-width-thin) solid color-mix(in srgb,var(--border-subtle) var(--material-popup),transparent);border-radius:var(--radius-panel);background:color-mix(in srgb,var(--surface) var(--material-popup),transparent);backdrop-filter:blur(var(--material-blur)) saturate(var(--material-saturation));color:var(--text);font-size:var(--text-md);line-height:var(--line-compact)}
+.menubar-agenda {min-width:0;min-height:0;display:flex;flex-direction:column}
+.menubar-content {min-height:0;flex:1;display:grid;grid-auto-rows:minmax(0,max-content);align-content:start;overflow:hidden}
+.menubar-header {flex:none;padding-block-start:calc(var(--space-14) - var(--space-8))}
+.menubar-calendar-pane {min-width:0;overflow:auto;overscroll-behavior:contain;border-left:var(--border-width-thin) solid var(--border-subtle)}
+.menubar-month {padding:var(--space-14) var(--space-12) var(--space-12)}
+/* Rows share an icon column and leave the native scrollbar's hit area at the pane edge. */
+.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting,.menubar-quickadd-line {
+  padding-inline:var(--space-8) max(16px,var(--space-20))
+}
+.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting {padding-block:var(--space-8)}
+.menubar-brand-line,.menubar-section-heading {display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);overflow:hidden;scrollbar-width:thin;scrollbar-gutter:stable}
+.menubar-shell .menubar-brand,.menubar-section-heading h2,.menubar-meeting,.menubar-task {display:grid;grid-template-columns:var(--size-action) minmax(0,1fr);column-gap:var(--space-8)}
+.menubar-shell .menubar-brand,.menubar-section-heading h2 {align-items:center;min-height:var(--size-actionSmall)}
+.menubar-brand-mark,.menubar-section-heading h2>.icon {justify-self:center}
+.menubar-brand-line {color:var(--muted);font-size:var(--text-xs)}
+.menubar-shell .menubar-brand {
+  flex:none;min-height:var(--size-action);font-weight:var(--weight-medium);font-size:var(--text-sm);
+  /* The shared icon column already provides the leading inset. */
+  padding-block:var(--space-3);padding-inline:0 var(--space-10);
+  border:0;background:transparent;box-shadow:none;color:var(--soft-text);border-radius:var(--radius-sm)
+}
+.menubar-weather {min-width:0;display:flex;align-items:baseline;justify-content:flex-end;gap:var(--space-5);overflow:hidden;white-space:nowrap;font-size:var(--text-xs)}
+.menubar-weather-city,.menubar-weather-condition {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.menubar-weather-temperature {flex:none;color:var(--soft-text);font-variant-numeric:tabular-nums}
+.menubar-shell .menubar-brand:hover {background:var(--button-hover)}
+.menubar-brand-mark {width:var(--size-menubarBrand);height:var(--size-menubarBrand)}
+.menubar-month-toolbar {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:var(--space-4);margin:0 0 var(--space-8)}
+.menubar-month-toolbar select {width:auto;max-width:100%;justify-self:start;padding:var(--space-3);border-color:transparent;background:transparent;font:inherit;color:var(--text);cursor:pointer}
+.menubar-month-stepper {display:flex;align-items:center;gap:var(--space-6)}
+.menubar-month-stepper strong {min-width:3em;text-align:center;font-size:var(--text-lg);font-weight:var(--weight-semibold);font-variant-numeric:tabular-nums}
+.menubar-shell .menubar-month-toolbar button {display:grid;place-items:center;min-width:var(--size-action);min-height:var(--size-action);padding:var(--space-4);border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;color:var(--soft-text)}
+.menubar-shell .menubar-month-toolbar button:hover,.menubar-month-toolbar select:hover {background:var(--button-hover)}
+.menubar-shell .menubar-month-toolbar .menubar-today {justify-self:end;font-size:var(--text-sm);padding-inline:var(--space-7)}
+.menubar-month-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-2)}
+.menubar-weekday {padding:var(--space-4) 0;text-align:center;color:var(--muted);font-size:var(--text-xs);line-height:var(--line-compact)}
+.menubar-weekday[data-weekend],.menubar-date[data-weekend] .menubar-date-number,.menubar-date small[data-annotation] {color:var(--priority-p0-text)}
+.menubar-shell .menubar-date {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-1);min-width:0;padding:var(--space-4) var(--space-1) var(--space-5);overflow:hidden;border:var(--border-width-thin) solid transparent;border-radius:var(--radius-control);box-shadow:none;background:transparent;color:var(--text);font-size:var(--text-lg);font-variant-numeric:tabular-nums;line-height:var(--line-title)}
+.menubar-shell .menubar-date:hover {background:var(--day-hover)}
+.menubar-date small {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--text-tiny);line-height:var(--line-title)}
+.menubar-shell .menubar-date[data-outside] {opacity:var(--opacity-completed)}
+.menubar-shell .menubar-date[data-outside][data-holiday] {opacity:1}
+.menubar-date[data-outside][data-holiday]:not([aria-current="date"]) :is(.menubar-date-number,small) {opacity:var(--opacity-completed)}
+.menubar-holiday {position:absolute;inset-block-start:var(--space-1);inset-inline-start:var(--space-1);padding:var(--space-1);border-radius:var(--radius-xs);font-size:var(--text-micro);font-weight:var(--weight-semibold);line-height:var(--line-single);pointer-events:none}
+.menubar-date[data-holiday="rest"] .menubar-holiday {color:var(--rest-text);background:var(--rest-background)}
+.menubar-date[data-holiday="work"] .menubar-holiday {color:var(--work-text);background:var(--work-background)}
+.menubar-shell .menubar-date[aria-pressed="true"] {border-color:var(--mint)}
+.menubar-shell .menubar-date[aria-current="date"] {background:var(--mint);color:var(--accent-ink)}
+.menubar-date[aria-current="date"] .menubar-date-number,.menubar-date[aria-current="date"] small {color:var(--accent-ink)}
+.menubar-date[data-marked]::after {content:"";position:absolute;bottom:var(--space-1);width:var(--space-3);height:var(--space-3);border-radius:50%;background:currentColor}
+.menubar-section {min-height:0;display:flex;flex-direction:column;overflow:hidden;border-top:var(--border-width-thin) solid var(--border-subtle)}
+.menubar-section-heading {flex:none;font-size:var(--text-xs);color:var(--faint-text)}
+.menubar-section-heading h2 {font-size:var(--text-sm);font-weight:var(--weight-semibold);color:var(--soft-text)}
+.menubar-meetings,.menubar-tasks {min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;list-style:none;padding:0;margin:0;outline-offset:calc(-1 * var(--border-width-focusOffset))}
+.menubar-meeting {align-items:baseline;row-gap:var(--space-3)}
+.menubar-time {justify-self:center;white-space:nowrap;font-size:var(--text-xs);font-variant-numeric:tabular-nums;font-weight:var(--weight-medium);color:var(--soft-text)}
+/* Fit four digits in the same leading column as the md icons. */
+time.menubar-time {font-family:'Avenir Next Condensed',var(--font-body);font-size:calc(var(--icon-md) * .76);font-weight:var(--weight-semibold)}
+.menubar-time sup {font-size:.75em;line-height:0;vertical-align:.5em}
+.menubar-end-time {color:var(--faint-text)}
+.menubar-item-title {min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:var(--text-md);line-height:var(--line-compact)}
+.menubar-meeting-status {font-size:var(--text-tiny);color:var(--faint-text)}
+.menubar-meeting.is-ongoing .menubar-time:first-child,.menubar-meeting.is-ongoing .menubar-meeting-status {color:var(--accent-text)}
+.menubar-meeting.is-ongoing .menubar-meeting-status {font-weight:var(--weight-semibold)}
+.menubar-meeting.is-ended .menubar-item-title {color:var(--muted)}
+.menubar-task {align-items:start;row-gap:var(--space-4)}
+.menubar-shell .menubar-task-state,.menubar-shell .menubar-priority {
+  display:flex;align-items:center;justify-content:center;
+  height:var(--size-action);min-width:var(--size-action);padding:0;
+  margin-block:calc((var(--text-md) * var(--line-compact) - var(--size-action)) / 2);
+  border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;color:var(--muted)
+}
+.menubar-shell .menubar-priority {
+  grid-column:3;justify-self:end;min-width:0;height:var(--size-actionSmall);padding-inline:var(--space-8);
+  margin-block:calc((var(--text-md) * var(--line-compact) - var(--size-actionSmall)) / 2);
+  margin-inline-end:calc(-1 * var(--space-8));font-size:var(--text-tiny);line-height:var(--line-count);font-weight:var(--weight-medium)
+}
+.menubar-shell .menubar-priority.priority-p0,.menubar-priority-menu .priority-p0 {color:var(--priority-p0-text)}
+.menubar-shell .menubar-priority.priority-p1,.menubar-priority-menu .priority-p1 {color:var(--priority-p1-text)}
+.menubar-priority-menu.mantine-Menu-dropdown {padding:var(--space-3);border-radius:var(--radius-control);background:var(--surface);box-shadow:var(--shadow-tooltip)}
+.menubar-priority-menu .mantine-Menu-item {
+  min-height:var(--size-actionSmall);padding:var(--space-3) var(--space-8);border-radius:var(--radius-sm);
+  color:var(--soft-text);font-size:var(--text-xs);line-height:var(--line-tight);font-weight:var(--weight-medium);--menu-item-hover:var(--button-hover)
+}
+.menubar-task.is-completed .menubar-item-title {text-decoration:line-through;color:var(--faint-text)}
+.menubar-task.is-completed .menubar-priority,.menubar-task.is-completed .menubar-task-state {color:var(--faint-text);opacity:var(--opacity-completed)}
+.menubar-loading {display:flex;align-items:center;gap:var(--space-8);padding:var(--space-24) var(--space-18);color:var(--muted);font-size:var(--text-sm)}
+.menubar-loading .icon {animation:menubar-spin var(--motion-chatDots) linear infinite}
+.menubar-error {display:flex;align-items:center;gap:var(--space-10);padding:var(--space-12) var(--space-18);border-bottom:var(--border-width-thin) solid var(--border-subtle);color:var(--danger)}
+.menubar-error p {min-width:0;flex:1;font-size:var(--text-sm);line-height:var(--line-compact)}
+.menubar-shell .menubar-error button {flex:none;padding:var(--space-4) var(--space-8);font-size:var(--text-xs);border-radius:var(--radius-sm);background:transparent}
+.menubar-footer {flex:none;border-top:var(--border-width-thin) solid var(--border-subtle)}
+.menubar-shell .menubar-add {width:100%;min-height:calc(1lh + var(--space-4));display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);box-shadow:none}
+.menubar-add:focus-visible {outline-offset:calc(-1 * var(--border-width-focus))}
+.menubar-shell .menubar-add:hover,.menubar-shell .menubar-quickadd button:hover {background:var(--button-hover)}
+.menubar-quickadd {padding-block:var(--space-6)}
+.menubar-quickadd-line {display:flex;align-items:center;gap:var(--space-8);min-height:var(--size-menubarOpen);color:var(--muted)}
+.menubar-quickadd-line>.icon {flex:none;width:var(--size-action)}
+.menubar-quickadd-line time {white-space:nowrap;font-size:var(--text-xs)}
+.menubar-shell .menubar-quickadd input {min-width:0;flex:1;padding:var(--space-8) 0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--text-sm);color:var(--text);outline:none}
+.menubar-shell .menubar-quickadd button {display:flex;align-items:center;justify-content:center;flex:none;padding:var(--space-6);border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;color:var(--accent-text)}
+.menubar-save-error {padding:0 var(--space-16) var(--space-6) calc(var(--size-action) + 2 * var(--space-8));font-size:var(--text-xs);line-height:var(--line-compact);color:var(--danger);overflow-wrap:anywhere}
+.menubar-quickadd button[aria-label="正在保存事项"] .icon {animation:menubar-spin var(--motion-chatDots) linear infinite}
+@keyframes menubar-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.menubar-loading .icon,.menubar-quickadd button .icon {animation:none}}
+
+.menubar-shell .menubar-task-state:hover:not(:disabled),.menubar-shell .menubar-priority:is(:hover,[aria-expanded="true"]):not(:disabled) {background:var(--button-hover)}
+.menubar-task-error {grid-column:2 / span 2;color:var(--danger);font-size:var(--text-xs);line-height:var(--line-compact);overflow-wrap:anywhere}
+.menubar-task[aria-busy="true"] .menubar-task-state .icon {animation:menubar-spin var(--motion-chatDots) linear infinite}
+@media (prefers-reduced-motion:reduce) {.menubar-task[aria-busy="true"] .icon {animation:none}}
+@media (max-height:230px) {
+  .menubar-brand-line,.menubar-section-heading,.menubar-quickadd {padding-block:var(--space-3)}
+}

@@ -1,26 +1,42 @@
-import {app,BrowserWindow,ipcMain,dialog,safeStorage,powerMonitor,shell,Notification,Menu} from 'electron';
+import {ProjectBrowser} from './browser/project-browser';
+import {scheme} from './browser/resources';
+import {pruneOriginals} from './browser/attachments';
+import {app,protocol,BrowserWindow,ipcMain,dialog,safeStorage,powerMonitor,shell,Notification,Menu} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {Store} from './storage/store';
-import {KeychainAccess} from './keychain-access';
 import {Credentials} from './storage/credentials';
 import {AppService,type NativeDialogs} from './service';
 import {AppError,requireThat} from './validation';
 import {OPERATIONS,type Operations} from '../shared/api';
 import type {Task} from '../shared/types';
 import {TaskReminders} from './calendar/task-reminders';
-import {DesktopTaskNotifications} from './calendar/task-notifications';
-app.setName('WorkDay');app.disableHardwareAcceleration();
+import {DesktopTaskNotifications,deliverFeedback} from './calendar/task-notifications';
+import {createMenubar} from './calendar/menubar';
+import {observeDockPlacement} from './platform/dock-placement';
+protocol.registerSchemesAsPrivileged([{scheme,privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
+app.setName('WorkDay');
 if(process.env.WORKDAY_DATA_DIR)app.setPath('userData',path.resolve(process.env.WORKDAY_DATA_DIR));
 if(!app.requestSingleInstanceLock()){app.quit();}else{
+ let browser:ProjectBrowser|undefined;
  let window:BrowserWindow|null=null,service:AppService|undefined,timer:NodeJS.Timeout|undefined;
  let reminders:TaskReminders|undefined,notifications:DesktopTaskNotifications|undefined;
+ let menubar:ReturnType<typeof createMenubar>|undefined,navigationReady=false,pendingToday=false;
+ let createMainWindow:()=>void=()=>{};
+ const showMain=(today=false)=>{if(quitting)return;if(!window)createMainWindow();if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();if(today)pendingToday=true;if(pendingToday&&navigationReady){pendingToday=false;window.webContents.send('workday:navigate-today');}};
  let reminderErrorReported=false;
  const checkReminders=()=>{if(quitting||!reminders)return;return reminders.check().catch(()=>{if(!reminderErrorReported){console.warn('WorkDay priority reminder receipt could not be saved.');reminderErrorReported=true;}});};
  const renderer=path.resolve(__dirname,'../renderer/index.html');const allowedUrl=pathToFileURL(renderer).href;
- app.on('second-instance',()=>{window?.show();window?.focus();});
+ app.on('second-instance',()=>showMain());
  app.whenReady().then(async()=>{
+  if(process.platform==='darwin'&&!process.env.WORKDAY_DATA_DIR){
+   const bundle=path.resolve(path.dirname(process.execPath),'../..');
+   if(path.basename(bundle)==='WorkDay.app'&&app.getAppPath()===path.join(bundle,'Contents','Resources','app')){
+    const stop=observeDockPlacement(app.getPath('home'),bundle,policy=>app.setActivationPolicy(policy));
+    if(stop)app.once('before-quit',stop);
+   }
+  }
   const directory=app.getPath('userData');await fs.mkdir(directory,{recursive:true});const credentials=new Credentials(path.join(directory,'credentials.json'),safeStorage);await credentials.init();
   const dialogs:NativeDialogs={
    async openFile(file){if(await shell.openPath(file))throw new AppError('OPEN_FILE','无法打开媒体文件');},
@@ -33,6 +49,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    async openComponentMigration(){const r=await dialog.showOpenDialog({title:'选择组件迁移清单',properties:['openFile'],filters:[{name:'WorkDay 组件迁移',extensions:['json']}]});return r.canceled?null:r.filePaths[0]??null;},
    async openPlugin(){const r=await dialog.showOpenDialog({title:'选择插件目录',properties:['openDirectory']});return r.canceled?null:r.filePaths[0];},
    async saveBackup(){const r=await dialog.showSaveDialog({title:'保存不含凭证及授权的备份',defaultPath:'WorkDay-backup.json',filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePath??null;},
+   async openHandbookEvaluation(){const r=await dialog.showOpenDialog({title:'选择冻结版本、盲评和解盲材料',properties:['openFile'],filters:[{name:'工作手册评测材料',extensions:['json']}]});return r.canceled?null:r.filePaths[0];},
    async openBackup(){const r=await dialog.showOpenDialog({title:'验证备份，创建安全副本',properties:['openFile'],filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePaths[0];},
    async openExternal(url){await shell.openExternal(url);},
    async openDirectory(directory){
@@ -40,18 +57,35 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     catch{throw new AppError('OPEN_DIRECTORY','无法打开数据文件夹，请检查目录是否存在或访问权限');}
    }
   };
-  service=new AppService(await Store.open(path.join(directory,'workday.sqlite')),credentials,dialogs,directory,new KeychainAccess(undefined,process.platform,app.isPackaged));await service.recover();
+  service=new AppService(await Store.open(path.join(directory,'workday.sqlite')),credentials,dialogs,directory);await service.recover();
+  void pruneOriginals(directory,id=>!!service?.store.get('messages',id));
+  ipcMain.handle('workday:browser',async(event,scope,command)=>{
+   try{
+    requireThat(browser&&window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');
+    return {ok:true,value:await browser.command(scope,command)};
+   }catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'无法打开页面或文件，请检查格式和访问权限'}}}
+  });
+  powerMonitor.on('suspend',()=>browser?.suspend());
+  powerMonitor.on('lock-screen',()=>browser?.suspend());
   ipcMain.handle('workday:call',async(event,operation,payload)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');requireThat(typeof operation==='string'&&OPERATIONS.includes(operation as any),'操作不在白名单');const value=await service!.call(operation as keyof Operations,payload);return {ok:true,value};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'操作失败，请检查输入、连接或磁盘空间'}};}});
   ipcMain.handle('workday:paste',async(event,owner,files)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');return {ok:true,value:await service!.pasteAttachments(owner,files)};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'无法准备附件，请重新粘贴'}};}});
-  service.subscribe(event=>{if(window&&!window.isDestroyed())window.webContents.send('workday:event',event);if(event.type==='stateChanged')void checkReminders();});
-  function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:17}}:{}),backgroundColor:'#141b17',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.loadFile(renderer);window.on('closed',()=>{window=null;});}
-  createWindow();
-  notifications=new DesktopTaskNotifications(Notification,()=>{if(window&&!window.isDestroyed()){if(window.isMinimized())window.restore();window.show();window.focus();}});
+  ipcMain.on('workday:navigation-ready',event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;navigationReady=true;if(pendingToday){pendingToday=false;window.webContents.send('workday:navigate-today');}});
+  ipcMain.handle('workday:feedback',(event,input)=>deliverFeedback(window?.webContents,event,allowedUrl,input,notifications));
+  service.subscribe(event=>{if(window&&!window.isDestroyed())window.webContents.send('workday:event',event);if(event.type==='stateChanged'){browser?.validate();menubar?.invalidate();void checkReminders();}});
+  function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:17}}:{}),backgroundColor:'#141b17',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
+   browser=new ProjectBrowser(window,service!);service!.browserHost=browser;
+   window.on('hide',()=>browser?.suspend());window.on('minimize',()=>browser?.suspend());
+   window.webContents.on('did-start-loading',()=>browser?.clear());
+   window.webContents.on('render-process-gone',()=>browser?.clear());
+   window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
+  createMainWindow=createWindow;createWindow();
+if(process.platform==='darwin')menubar=createMenubar({renderer,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
+  notifications=new DesktopTaskNotifications(Notification,()=>showMain());
   try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>service!.store.list<Task>('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
   void checkReminders();
   timer=setInterval(()=>void service!.tick().then(checkReminders).catch(()=>undefined),1000);powerMonitor.on('resume',()=>void service!.tick(true).then(checkReminders).catch(()=>undefined));
-  app.on('activate',()=>{if(!window)createWindow();});
- }).catch(error=>{console.error('WorkDay startup failed:',error instanceof AppError?error.message:'local data unavailable');dialog.showErrorBox('WorkDay 启动失败','本地数据无法读取，请检查数据目录；原文件保留。');app.quit();});
- app.on('window-all-closed',()=>app.quit());
- let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([service.dispose(),reminders?.settled()]).finally(()=>app.quit());});
+  app.on('activate',()=>showMain());
+ }).catch(error=>{const message=error instanceof AppError?error.message:'本地数据无法读取，请检查数据目录；原文件保留。';console.error('WorkDay startup failed:',message);dialog.showErrorBox('WorkDay 启动失败',message);app.quit();});
+ app.on('window-all-closed',()=>{if(!menubar)app.quit();});
+ let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;menubar?.dispose();menubar=undefined;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([service.dispose(),reminders?.settled()]).finally(()=>app.quit());});
 }

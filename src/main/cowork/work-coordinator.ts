@@ -1,0 +1,186 @@
+import {createHash,randomUUID} from 'node:crypto';
+import type {HarnessBinding,ModelProtocol,WorkSession,WorkArtifact,WorkCandidate,WorkStatus} from '../../shared/cowork';
+import type {ModelRef} from '../../shared/types';
+import type {AgentCheckpoint,AgentLoopOptions,HarnessCheckpoint,ModelRoute,ModelTurnRunner,RuntimeTool,RuntimeToolCall,VisibleMessage} from './runtime-contracts';
+import {Store} from '../storage/store';
+import {AppError,requireThat} from '../validation';
+import {runAgentLoop} from './agent-loop';
+import {waitingReceipt,WorkInputRequired} from './work-question';
+import {runHarness} from './graph-runner';
+import {ArtifactService} from './artifact-service';
+import {ResultPages} from './result-pages';
+import {BASE_EXECUTION_POLICY,BUILTIN_HARNESS_IDS,DEFAULT_WORK_BUDGET,type ExecutionScope,type ExecutionPolicy} from '../../shared/cowork';
+import {checkpointProgress,savedProgress,timeLimitReached,WorkTimeLimit} from './work-duration';
+import {executionDefaults,executionRules,selectExecutionPolicy} from './execution-policy';
+const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const now=()=>new Date().toISOString();
+const inferDeliverable=(goal:string):WorkSession['deliverable']=>{
+ if(/(?:给我|给我们|来)(?:一[个份张版]|个|份|张)?\s*(?:新的?|独立的?|单独的?)?\s*(?:\bhtml\b|网页预览)/i.test(goal))return {format:'html',required:true};
+ const format=/(?:生成|创建|制作|输出|保存|导出|交付|写|create|generate|save|export|deliver|make|build).{0,40}(?:\bhtml\b|网页|页面)|(?:\bhtml\b|网页|页面).{0,30}(?:文件|方案|报告|file|report)/i.test(goal)?'html':/(?:生成|创建|保存|导出|create|generate|save|export).{0,40}(?:\bmarkdown\b|\.md\b)/i.test(goal)?'markdown':'answer';
+ return {format,required:format!=='answer'};
+};
+interface PrivateRuntime {timeWindow?:{progress:number;autoExtended?:boolean};pausedRemainingMs?:number;policies?:Record<string,ExecutionPolicy>;deadline:number;graph?:HarnessCheckpoint;agents:Record<string,AgentCheckpoint>;routes:Record<string,ModelRoute>;attempt:number;candidateRevision?:number;failedNodeRunId?:string;failureCode?:string;verificationErrors?:string[];restored?:boolean;deliverableLocked?:boolean}
+export interface WorkRecord extends WorkSession {runtime:PrivateRuntime}
+export interface WorkHost {
+ authorize():Promise<void>;resolve(route:ModelRoute):{baseUrl:string;secret:string;supportsTools?:boolean};instructions:string;
+ /** Selected source's visible transcript, ending with the current user input and its explicit attachments. */
+ messages:VisibleMessage[];
+ tools:RuntimeTool[];execute(call:RuntimeToolCall,args:Record<string,unknown>,key:string):Promise<string>;
+ onDelta(text:string):Promise<void>;verify?():Promise<string[]>;runModel?:ModelTurnRunner;
+ onActivity?:AgentLoopOptions['onActivity'];
+ // Runs inside the agent checkpoint transaction, before another tool or turn starts.
+ checkpointMetrics?():void;
+ role?(input:{nodeId:string;route:ModelRoute;review:boolean;instructions:string;tools:RuntimeTool[];messages:VisibleMessage[];context:VisibleMessage[]}):Promise<Pick<AgentLoopOptions,'hostSystemEntry'|'prepare'|'authorizeTool'|'validateComplete'|'initialHistory'|'initialWorkingMemory'|'pageToolResult'|'hydrateHistory'> & {persist?:(state:AgentCheckpoint)=>Promise<void>;execute?:AgentLoopOptions['executeTool']}>;
+}
+export class WorkCoordinator {
+ private readonly modelTurns=new Map<string,{controller:AbortController;accepted:readonly string[]}>();
+ readonly artifacts:ArtifactService;
+ readonly resultPages:ResultPages;
+ private readonly compactDefault=process.env.WORKDAY_COMPACT_TOOL_CATALOG==='1';
+ constructor(private store:Store,directory:string,private changed:()=>void){this.artifacts=new ArtifactService(directory);this.resultPages=new ResultPages(directory);}
+ defaultPolicy(){return executionDefaults(this.store,this.compactDefault);}
+ get(id:string){const w=this.store.get<WorkRecord>('workSessions',id);requireThat(w,'工作记录不存在','NOT_FOUND');return w;}
+ policy(id:string,node?:string|ModelRoute):ExecutionPolicy{
+  const work=this.get(id);
+  const nodeId=typeof node==='string'?node:Object.keys(work.runtime.routes).find(key=>{
+   const route=work.runtime.routes[key],wanted=node??work.model;
+   return route.sourceId===wanted.sourceId&&route.modelId===wanted.modelId;
+  });
+  return (nodeId&&work.runtime.policies?.[nodeId])||{...BASE_EXECUTION_POLICY};
+ }
+ waiting(w:WorkRecord){const node=w.runtime.failedNodeRunId;return node?w.runtime.agents[node]?.awaiting:undefined;}
+ public(w:WorkRecord,includeActions=true):WorkSession{const {runtime,...visible}=w;const waiting=this.waiting(w);return structuredClone({...visible,...(includeActions&&w.status==='waiting_user'&&waiting?{question:waiting.question}:{}),...(includeActions&&this.canResumeTimeLimit(w)?{canResumeTimeLimit:true}:{})});}
+ list(conversationId?:string){return this.store.list<WorkRecord>('workSessions').filter(w=>!conversationId||w.conversationId===conversationId).map(w=>this.public(w));}
+ uncertain(w:WorkRecord){return w.runtime.failureCode==='TOOL_OUTCOME_UNKNOWN'||Object.values(w.runtime.agents).some(cp=>cp.receipts.some(r=>r.effect!=='read'&&r.status!=='complete'&&!waitingReceipt(cp,r)));}
+ private interactiveTime(w:WorkRecord){
+  if(w.harness.ref.id!==BUILTIN_HARNESS_IDS.standard||w.harness.ref.version!==1||w.harness.graph.budget.maxDurationMs!==DEFAULT_WORK_BUDGET.maxDurationMs)return false;
+  const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string}>('requests',w.requestId);
+  return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId;
+ }
+ private canRenewTime(w:WorkRecord){
+  const budget=w.harness.graph.budget,node=w.runtime.failedNodeRunId&&w.runtime.agents[w.runtime.failedNodeRunId];
+  return this.interactiveTime(w)&&!this.uncertain(w)&&w.usage.modelCalls<budget.maxModelCalls&&w.usage.toolCalls<budget.maxToolCalls&&
+   (!node||node.completed||node.rounds<budget.maxAgentRounds)&&savedProgress(w)>(w.runtime.timeWindow?.progress??0);
+ }
+ canResumeTimeLimit(w:WorkRecord){return timeLimitReached(w)&&this.canRenewTime(w);}
+ canRetryCliTurn(w:WorkRecord){
+  if(w.status!=='failed')return false;
+  const checkpoint=w.runtime.failedNodeRunId?w.runtime.agents[w.runtime.failedNodeRunId]:undefined;
+  const modelTimeout=w.runtime.failureCode==='TIMEOUT'&&checkpoint?.route.protocol==='codex-cli'&&!checkpoint.pendingCalls?.length;
+  if(!modelTimeout&&w.runtime.failureCode!=='CLI_TOOL_NOT_OFFERED')return false;
+  const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string}>('requests',w.requestId);
+  return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId&&!this.uncertain(w);
+ }
+ private renewTime(w:WorkRecord,automatic:boolean){
+  w.runtime.timeWindow={progress:savedProgress(w),autoExtended:automatic||w.runtime.timeWindow?.autoExtended};
+  w.runtime.deadline=Date.now()+w.harness.graph.budget.maxDurationMs;
+  this.event(w,'time_extended',automatic?'工作已有新进展，已延长执行时间':'已从检查点继续，保留此前用量');
+ }
+ create(input:{conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;goal:string;harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;deliverable?:WorkSession['deliverable']},resolve:(model:ModelRef)=>{configVersion:number;protocol?:ModelProtocol},scope:ExecutionScope=input.projectId?'project':'personal',prior?:WorkRecord){
+  const routes:Record<string,ModelRoute>={};for(const n of input.harness.graph.nodes){for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){const model=node.model??input.model,source=resolve(model);routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};}}
+  const rules=executionRules(this.store),defaults=this.defaultPolicy();
+  const policies=Object.fromEntries(Object.entries(routes).map(([node,route])=>[node,
+   prior?(prior.runtime.policies?.[node]??BASE_EXECUTION_POLICY):selectExecutionPolicy(rules,route,scope,defaults)]));
+  const at=now();
+  const w:WorkRecord={...input,id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),deadline:Date.parse(at)+input.harness.graph.budget.maxDurationMs,agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
+  this.store.put('workSessions',w);return w;
+ }
+ async update(id:string,fn:(w:WorkRecord)=>void){const result=await this.store.transaction(()=>{const w=this.get(id);fn(w);w.updatedAt=now();this.store.put('workSessions',w);return w;});this.changed();return result;}
+ event(w:WorkRecord,type:string,message:string,extra:Record<string,unknown>={}){w.events.push({seq:(w.events.at(-1)?.seq??0)+1,at:now(),type,message,...extra});if(w.events.length>1000)w.events=w.events.slice(-1000);}
+ async steer(id:string,inputId:string,text:string,interrupt=false){const updated=await this.update(id,w=>{requireThat(!['completed','stopped'].includes(w.status),'工作已经结束');const existing=w.inbox.find(i=>i.id===inputId);if(existing){requireThat(existing.text===text,'补充输入 ID 已用于不同内容','CONFLICT');return;}requireThat(w.inbox.length<100,'补充输入已达上限','LIMIT');const requested=inferDeliverable(text);if(!w.runtime.deliverableLocked&&requested.required)w.deliverable=requested;w.revision++;w.inbox.push({id:inputId,text,revision:w.revision,createdAt:now(),applied:false});this.event(w,'input','收到补充要求');});
+  const turn=this.modelTurns.get(id);
+  if(interrupt&&turn&&!turn.accepted.includes(inputId))turn.controller.abort();
+  return updated;
+ }
+ async prepareResume(id:string,commit?:()=>void,response?:{questionId:string;answer:string}){return this.update(id,w=>{const renew=this.canResumeTimeLimit(w);requireThat(renew||['paused','interrupted','failed','waiting_user'].includes(w.status),'此状态不能继续');// A previous binary recognizes only the read-only marker. It must not replay v2 checkpoints.
+   requireThat(!w.runtime.restored||Object.values(w.runtime.policies??{}).some(p=>p.version===2),'备份中的工作仅供查看，请发送新消息');requireThat(!this.uncertain(w),'工具结果不确定，不能自动重放，请核对产物后发送新请求','TOOL_OUTCOME_UNKNOWN');
+   const waiting=this.waiting(w);
+   if(response||waiting&&!waiting.answer){
+    requireThat(waiting&&!waiting.answer&&response&&waiting.question.id===response.questionId&&w.status==='waiting_user','请回答当前问题后继续','CONFLICT');
+    const answer=response.answer.trim();requireThat(answer.length>0&&answer.length<=2000&&(waiting.question.allowText||waiting.question.options.includes(answer)),'请选择当前选项或填写有效答案');
+    waiting.answer=answer;
+   }
+   const retryCli=this.canRetryCliTurn(w);
+   const retryTool=retryCli&&w.runtime.failureCode==='CLI_TOOL_NOT_OFFERED';
+   if(retryTool&&!w.runtime.deliverableLocked&&!w.deliverable.required)w.deliverable=inferDeliverable(w.goal);
+   const cp=w.runtime.failedNodeRunId?w.runtime.agents[w.runtime.failedNodeRunId]:undefined;
+   if(cp&&!cp.completed&&!cp.pendingCalls?.length){
+    if(retryTool)cp.cliToolCorrectionRound=cp.rounds+1;
+    else if(retryCli||renew||w.status==='paused'||w.status==='interrupted'){
+     // The failed model attempt was charged. Retry its unfinished stage in the next paid round.
+     if(cp.cliHtmlRecoveryRound===cp.rounds)cp.cliHtmlRecoveryRound=cp.rounds+1;
+     else if(retryCli&&cp.cliToolCorrectionRound===cp.rounds)cp.cliToolCorrectionRound=cp.rounds+1;
+    }
+   }
+   if(waiting&&w.runtime.pausedRemainingMs!==undefined)w.runtime.deadline=Date.now()+w.runtime.pausedRemainingMs;
+   else if(renew)this.renewTime(w,false);
+   else if((['paused','waiting_user','interrupted'].includes(w.status)||retryCli)&&this.interactiveTime(w)){
+    const stopped=w.events.slice().reverse().find(event=>event.type===w.status)?.at??w.updatedAt;
+    const remaining=w.runtime.pausedRemainingMs??Math.min(w.harness.graph.budget.maxDurationMs,w.runtime.deadline-Date.parse(stopped));
+    if(remaining<=0&&this.canRenewTime(w))this.renewTime(w,false);
+    else w.runtime.deadline=Date.now()+Math.max(0,remaining);
+   }
+   delete w.runtime.pausedRemainingMs;
+   requireThat(Date.now()<w.runtime.deadline,'工作时长预算已用完','BUDGET_EXHAUSTED');
+   if(w.status==='waiting_user'&&!waiting||w.runtime.failureCode==='HARNESS_REVIEW'||w.runtime.failureCode==='HARNESS_CANDIDATE'){
+    // A new read/model attempt retains the same receipts, history and work-wide budget.
+    if(w.runtime.failureCode==='HARNESS_REVIEW'&&w.runtime.failedNodeRunId){const cp=w.runtime.agents[w.runtime.failedNodeRunId];if(cp)cp.completed=false;}
+    else {w.runtime.graph=undefined;for(const cp of Object.values(w.runtime.agents))cp.completed=false;}
+    w.runtime.attempt++;if(w.stopReason)w.runtime.verificationErrors=[w.stopReason];
+   }
+   w.status='running';w.epoch++;delete w.stopReason;delete w.runtime.failureCode;this.event(w,'resumed','继续执行',{attempt:w.runtime.attempt});commit?.();});}
+ async state(id:string,status:WorkStatus,reason?:string){return this.update(id,w=>{if(status==='paused'&&w.status==='running')w.runtime.pausedRemainingMs=Math.max(0,w.runtime.deadline-Date.now());w.status=status;if(reason)w.stopReason=reason;this.event(w,status,reason??status);});}
+ artifact(id:string,artifactId:string){const w=this.get(id),a=w.artifacts.find(a=>a.id===artifactId);requireThat(a,'产物不属于此工作','PERMISSION');return a;}
+ async write(id:string,input:{name:string;content:string}){const artifact=await this.artifacts.write(id,input);await this.update(id,w=>{requireThat(w.artifacts.length<100,'产物数量超过上限','LIMIT');w.artifacts.push(artifact);this.event(w,'artifact','已保存 '+artifact.name);});return artifact;}
+ async validate(id:string,artifactId:string){const artifact=await this.artifacts.validate(id,this.artifact(id,artifactId));await this.update(id,w=>{w.artifacts=w.artifacts.map(a=>a.id===artifactId?artifact:a);});return artifact;}
+ async run(id:string,signal:AbortSignal,host:WorkHost){
+  const initial=this.get(id),epoch=initial.epoch;
+  const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');if(Date.now()>=w.runtime.deadline)throw new WorkTimeLimit();await host.authorize();};
+  try{
+   const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,authorize,
+    persist:async(state,event)=>{await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');w.runtime.graph=state;if(event){w.currentNodeId=event.nodeId;w.iteration=event.iteration;this.event(w,event.type,event.message,{nodeId:event.nodeId,iteration:event.iteration,attempt:w.runtime.attempt});}});},
+    runAgent:async input=>{
+     let w=this.get(id);const route=w.runtime.routes[input.node.id];requireThat(route,'节点模型绑定缺失','CONFLICT');const access=host.resolve(route),review=input.node.type==='review';
+     await this.update(id,v=>{v.runtime.failedNodeRunId=input.nodeRunId;});
+     const context=[{role:'user' as const,content:[{type:'text' as const,text:JSON.stringify({goal:input.goal,supplements:w.inbox.map(i=>i.text),candidate:input.candidate??null,review:input.review??null})}]}];
+     const sameDestination=route.sourceId===w.model.sourceId&&route.sourceVersion===w.sourceVersion;
+     const authorInput=sameDestination?host.messages:host.messages.slice(-1);
+     const messages=review?context:[...authorInput,...(input.candidate?context:[])];
+     const instructions=host.instructions+'\n\n'+input.node.instructions+(w.runtime.verificationErrors?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(w.runtime.verificationErrors):''),tools=access.supportsTools===false?[]:host.tools.filter(t=>!review||t.effect==='read');
+     const role=await host.role?.({nodeId:input.node.id,route,review,instructions,tools,messages,context:review||input.candidate?context:[]});
+     let deadline=w.runtime.deadline;
+     const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,workingMemory:this.policy(id,input.node.id).memory,signal,budget:w.harness.graph.budget,usage:w.usage,operationScope:w.id+':'+input.nodeRunId,checkpoint:w.runtime.agents[input.nodeRunId],deadline,currentDeadline:()=>deadline,runModel:host.runModel,
+      htmlRequested:()=>{const current=this.get(id);return !review&&current.deliverable.required&&current.deliverable.format==='html'&&!current.artifacts.some(a=>a.mime==='text/html'&&a.validation.status==='valid');},
+      authorize:async()=>{await authorize();host.resolve(route);},
+      executeTool:role?.execute??host.execute,onDelta:review?undefined:host.onDelta,onActivity:review?undefined:host.onActivity,
+      watchModel:(controller,accepted)=>{
+       const turn={controller,accepted};this.modelTurns.set(id,turn);
+       if(this.get(id).inbox.some(i=>!i.applied&&!accepted.includes(i.id)))controller.abort();
+       return ()=>{if(this.modelTurns.get(id)===turn)this.modelTurns.delete(id);};
+      },
+      takeInput:async()=>this.get(id).inbox.map(i=>({id:i.id,message:{role:'user' as const,content:[{type:'text' as const,text:i.text}]}})),
+      persist:async(state,usage)=>{await this.update(id,v=>{
+       requireThat(v.epoch===epoch&&v.status==='running','工作状态已变化','CANCELLED');
+       const previous=v.runtime.agents[input.nodeRunId],remaining=v.runtime.deadline-Date.now();
+       v.runtime.agents[input.nodeRunId]=state;v.usage=usage;
+       if(!v.runtime.timeWindow?.autoExtended&&remaining>0&&remaining<=v.harness.graph.budget.maxDurationMs/2&&checkpointProgress(state)>checkpointProgress(previous)&&this.canRenewTime(v)){
+        this.renewTime(v,true);deadline=v.runtime.deadline;
+       }
+       host.checkpointMetrics?.();const accepted=new Set(state.acceptedInputIds);for(const i of v.inbox)if(accepted.has(i.id))i.applied=true;
+      });await role?.persist?.(state);}
+     });
+     w=this.get(id);const artifacts=[...new Map(w.artifacts.map(a=>[a.name.toLowerCase(),a])).values()].map(({id,sha256})=>({id,sha256}));const candidate:WorkCandidate={text:result.text,hash:digest([result.text,artifacts,w.revision]),artifacts};
+     if(!review)await this.update(id,v=>{const missing=w.inbox.find(i=>!result.state.acceptedInputIds.includes(i.id));v.runtime.candidateRevision=missing?missing.revision-1:w.revision;});return candidate;
+    },
+    verify:async(candidate)=>{
+     const w=this.get(id),errors:string[]=host.verify?await host.verify():[];if(w.runtime.candidateRevision!==w.revision)errors.push('候选未覆盖最新补充要求，请继续执行');if(!candidate?.text.trim()&&!candidate?.artifacts.length)errors.push('没有实际交付内容');
+     for(const ref of candidate?.artifacts??[]){try{const artifact=this.artifact(id,ref.id);requireThat(artifact.sha256===ref.sha256,'产物引用哈希不同');await this.artifacts.read(id,artifact);}catch{errors.push('候选产物引用无效：'+ref.id);}}
+     if(w.deliverable.required){const mime=w.deliverable.format==='html'?'text/html':w.deliverable.format==='markdown'?'text/markdown':'text/plain';const refs=candidate?.artifacts??[];const matching=w.artifacts.filter(a=>a.mime===mime&&refs.some(r=>r.id===a.id&&r.sha256===a.sha256));if(!matching.length)errors.push('尚未保存要求的 '+w.deliverable.format+' 文件');for(const a of matching){try{const checked=await this.validate(id,a.id);if(checked.validation.status!=='valid')errors.push(...checked.validation.errors);}catch{errors.push('产物读取或哈希校验失败：'+a.name);}}}
+     await this.update(id,v=>{if(v.epoch===epoch)v.runtime.verificationErrors=errors;});return {valid:errors.length===0,errors};
+    }});
+   await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','旧执行已失效','CANCELLED');w.status=result.status;if(result.reason)w.stopReason=result.reason;this.event(w,result.status,result.reason??'工作完成');});return {work:this.get(id),text:result.checkpoint.candidate?.text??''};
+  }catch(error){
+   const code=error instanceof AppError?error.code:signal.aborted?'CANCELLED':'REMOTE';await this.update(id,w=>{if(w.epoch!==epoch||w.status!=='running')return;if(error instanceof WorkInputRequired&&this.waiting(w)){w.status='waiting_user';w.stopReason=error.question.prompt;w.runtime.pausedRemainingMs=Math.max(0,w.runtime.deadline-Date.now());this.event(w,w.status,w.stopReason);return;}w.runtime.failureCode=error instanceof WorkTimeLimit?'WORK_TIME_LIMIT':code;if(w.status==='running'){w.status=code==='BUDGET_EXHAUSTED'?'budget_exhausted':code==='TOOL_OUTCOME_UNKNOWN'?'waiting_user':signal.aborted?'stopped':'failed';w.stopReason=error instanceof AppError?error.message:signal.aborted?'已停止':'模型请求失败';this.event(w,w.status,w.stopReason);}});throw error;
+  }
+ }
+}

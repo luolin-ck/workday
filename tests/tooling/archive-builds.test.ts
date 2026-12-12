@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
-const {archiveBuild,latestRollback,removeBuild}=createRequire(import.meta.url)('../../scripts/release/archive-builds.cjs');
+const {archiveBuild,latestRollback,removeBuild,resolveLiveApp}=createRequire(import.meta.url)('../../scripts/release/archive-builds.cjs');
 const roots:string[]=[];
 async function fixture(name='WorkDay-fixture-stage.app',id='local.workday.desktop'){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'workday-archive-test-'));roots.push(root);
@@ -15,6 +15,30 @@ async function fixture(name='WorkDay-fixture-stage.app',id='local.workday.deskto
  return {root,app,name};
 }
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>fs.rm(root,{recursive:true,force:true})));});
+describe.runIf(process.platform==='darwin')('locating the official WorkDay bundle',()=>{
+ it('selects the project bundle before migration and the installed bundle after migration',async()=>{
+  const {root,app}=await fixture('WorkDay.app');
+  const applications=path.join(root,'Applications'),installed=path.join(applications,'WorkDay.app');
+  expect(resolveLiveApp(root,applications)).toBe(app);
+  await fs.mkdir(applications);await fs.rename(app,installed);
+  expect(resolveLiveApp(root,applications)).toBe(installed);
+ });
+ it('requires a single real WorkDay bundle and preserves both copies on a conflict',async()=>{
+  const {root,app}=await fixture('WorkDay.app');
+  const applications=path.join(root,'Applications'),installed=path.join(applications,'WorkDay.app');
+  await fs.mkdir(applications);await fs.cp(app,installed,{recursive:true});
+  expect(()=>resolveLiveApp(root,applications)).toThrow('两份');
+  await fs.access(app);await fs.access(installed);
+  await fs.rm(installed,{recursive:true});await fs.symlink(app,installed);
+  expect(()=>resolveLiveApp(root,applications)).toThrow('真实目录');
+ });
+ it('does not select a different app with the same name',async()=>{
+  const {root,app}=await fixture('WorkDay.app','other.vendor.product');
+  const applications=path.join(root,'Applications');await fs.mkdir(applications);
+  await fs.rename(app,path.join(applications,'WorkDay.app'));
+  expect(()=>resolveLiveApp(root,applications)).toThrow('找不到');
+ });
+});
 describe('reversible build archives',()=>{
  it('keeps only the newest timestamped rollback rather than a stage build',()=>{
   expect(latestRollback(['previous-tabs-20261020-130148.app','WorkDay-new-stage.app','previous-headings-20261020-195802.app','previous-theme-20261015-172351.app'])).toBe('previous-headings-20261020-195802.app');

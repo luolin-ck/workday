@@ -12,11 +12,11 @@ export function pastedMessageText(text:string,names:string[]){
  return text;
 }
 export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,disabled}:{owner:ContextOwner;scope:string;value:ContextSelection;onChange:(value:ContextSelection)=>void;onBusyChange:(busy:boolean)=>void;disabled:boolean}){
- const {call}=useApp();
+ const {call,report}=useApp();
  const [error,setError]=useState(''),[previews,setPreviews]=useState<Record<string,string>>({}),[preparing,setPreparing]=useState(false);
- const runtime=useRef({scope,revision:0,alive:true,owner,value,onChange,onBusyChange,disabled,call});
+ const runtime=useRef({scope,revision:0,alive:true,owner,value,onChange,onBusyChange,disabled,call,report});
  if(runtime.current.scope!==scope)runtime.current.revision++;
- Object.assign(runtime.current,{scope,owner,value,onChange,onBusyChange,disabled,call});
+ Object.assign(runtime.current,{scope,owner,value,onChange,onBusyChange,disabled,call,report});
  const job=useRef<{id:symbol;revision:number}|null>(null);
  useEffect(()=>{runtime.current.alive=true;return()=>{runtime.current.alive=false;runtime.current.onBusyChange(false);};},[]);
  useEffect(()=>{setError('');setPreviews({});if(job.current&&job.current.revision!==runtime.current.revision){job.current=null;setPreparing(false);onBusyChange(false);}},[scope]);
@@ -27,7 +27,7 @@ export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,
   if(tokens)void runtime.current.call('context.attachments.preview',{owner,tokens:tokens.split(',')}).then(result=>{if(active&&runtime.current.revision===revision)setPreviews(result);}).catch(e=>{if(active&&runtime.current.revision===revision)setError(e.message);});
   return()=>{active=false;};
  },[scope,tokens]);
- function begin(){const r=runtime.current;if(!r.alive||r.disabled||job.current?.revision===r.revision)return null;const current={id:Symbol(),revision:r.revision};job.current=current;setError('');setPreparing(true);r.onBusyChange(true);return {...current,owner:{...r.owner},call:r.call};}
+ function begin(){const r=runtime.current;if(!r.alive||r.disabled||job.current?.revision===r.revision)return null;const current={id:Symbol(),revision:r.revision};job.current=current;setError('');setPreparing(true);r.onBusyChange(true);return {...current,owner:{...r.owner},call:r.call,report:r.report};}
  function valid(current:{revision:number}){return runtime.current.alive&&runtime.current.revision===current.revision;}
  function finish(current:{id:symbol}){if(job.current?.id===current.id){job.current=null;if(runtime.current.alive){setPreparing(false);runtime.current.onBusyChange(false);}}}
  async function upload(paste=false){
@@ -38,10 +38,10 @@ export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,
    const latest=runtime.current;
    if((latest.value.attachmentRefs?.length??0)+picked.length>CHAT_LIMITS.attachments){await current.call('context.attachments.remove',{owner:current.owner,tokens:picked.map(a=>a.token)});throw Error('每条消息最多 6 个附件，请先移除部分附件。');}
    latest.onChange({...latest.value,attachmentRefs:[...(latest.value.attachmentRefs??[]),...picked]});
-  }catch(e){if(valid(current))setError(e instanceof Error?e.message:'无法准备附件，请重试。');}
+  }catch(e){const message=e instanceof Error?e.message:'无法准备附件，请重试。';if(valid(current))setError(message);else current.report(message);}
   finally{finish(current);}
  }
- async function remove(token:string){const current=begin();if(!current)return;try{await current.call('context.attachments.remove',{owner:current.owner,tokens:[token]});if(valid(current)){const latest=runtime.current;latest.onChange({...latest.value,attachmentRefs:latest.value.attachmentRefs?.filter(a=>a.token!==token)});}}catch(e){if(valid(current))setError(e instanceof Error?e.message:'无法移除附件。');}finally{finish(current);}}
+ async function remove(token:string){const current=begin();if(!current)return;try{await current.call('context.attachments.remove',{owner:current.owner,tokens:[token]});if(valid(current)){const latest=runtime.current;latest.onChange({...latest.value,attachmentRefs:latest.value.attachmentRefs?.filter(a=>a.token!==token)});}}catch(e){const message=e instanceof Error?e.message:'无法移除附件。';if(valid(current))setError(message);else current.report(message);}finally{finish(current);}}
  function paste(event:ClipboardEvent<HTMLTextAreaElement>,onText:(text:string,start:number,end:number)=>void){
   const files=Array.from(event.clipboardData.files);if(!files.length)return;
   event.preventDefault();

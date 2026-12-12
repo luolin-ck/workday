@@ -14,6 +14,12 @@ async function build() {
    await fs.cp(source, path.join(destination, name), { recursive: true });
   }
  }
+ for (const name of ['workday-system','workday-tasks','workday-harness']) {
+  const source = path.join(root, 'src/main/cowork/capability',name);
+  await fs.access(path.join(source, 'SKILL.md'));
+  await fs.cp(source, path.join(root, 'dist/main/cowork/capability',name), { recursive: true });
+ }
+ await fs.copyFile(path.join(root,'scripts/evaluation/handbook.cjs'),path.join(root,'dist/main/cowork/handbook-eval.cjs'));
  const destination = path.join(root, 'dist/main/platform');
  await fs.mkdir(destination, { recursive: true });
  for (const name of ['description-zh.md', 'component-descriptions.zh.json']) {

@@ -91,7 +91,7 @@ async function main() {
           conversation.activeRequestId = requestId;
           fixture.inFlight = { conversationId: conversation.id, requestId };
           histories[conversation.id].push({ id: userMessageId, conversationId: conversation.id, requestId, role: 'user', content: input.text, status: 'complete', createdAt: now });
-          return ok({ requestId, userMessageId });
+          return ok({ conversationId: conversation.id, requestId, userMessageId });
         }
         if (op === 'weather.query') return ok({ status: 'unavailable', location: null, day: null, message: null });
         if (op === 'meetings.query') return ok({ startDate: input.startDate, endDate: input.endDate, timezone: input.timezone, status: 'notFound', meetings: [], message: null });
@@ -106,16 +106,16 @@ async function main() {
     const send = page.getByRole('button', { name: '发送消息', exact: true });
     const conversion = page.getByRole('checkbox', { name: '将已完成的工具结果作为明确标注的参考文本继续', exact: true });
     await openChat('项目查询历史');
-    await page.locator('.message.tool').waitFor();
+    await page.locator('.message.assistant .tool-result').waitFor();
     await input.fill('Synthetic first follow-up');
     assert.equal(await conversion.count(), 0, 'Project-only durable history must not require native tool conversion');
     assert.equal(await send.isEnabled(), true);
-    assert.equal(await page.locator('.message.tool .message-meta > span').first().textContent(), '项目查询');
+    assert.equal(await page.locator('.message.tool').count(), 0);
     assert.equal(await page.locator('.message.tool .message-content').count(), 0, 'Raw project command/result must not occupy message text');
-    const durableDetails = page.locator('.message.tool details.tool-result');
+    const durableDetails = page.locator('#message-assistant-0 details.tool-result');
     assert.equal(await durableDetails.evaluate(element => element.open), false);
     assert.equal(await durableDetails.locator('pre').isVisible(), false);
-    assert.match(await durableDetails.locator('summary').innerText(), /^项目查询/);
+    assert.match(await durableDetails.locator('summary').innerText(), /读取项目文件/);
     assert.equal(await page.getByText('MCP 工具', { exact: true }).count(), 0);
     await durableDetails.locator('summary').click();
     assert.match(await durableDetails.locator('pre').innerText(), /PROJECT_RAW_RESULT_SENTINEL/);
@@ -133,8 +133,8 @@ async function main() {
     await until(async () => await app.evaluate(() => globalThis.__projectContextUI.sent.length) === 1, 'first ordinary follow-up submitted');
     await page.getByRole('button', { name: '停止', exact: true }).waitFor();
     await app.evaluate(() => globalThis.__projectContextUI.startQuery());
-    await page.locator('.message.assistant details.tool-result summary').filter({ hasText: '项目查询' }).waitFor();
-    assert.equal(await page.locator('.message.assistant details.tool-result').evaluate(element => element.open), false);
+    await page.locator('.message.assistant').last().locator('details.tool-result summary').filter({ hasText: '项目文件' }).waitFor();
+    assert.equal(await page.locator('.message.assistant').last().locator('details.tool-result').evaluate(element => element.open), false);
     assert.equal(await conversion.count(), 0);
     await app.evaluate(() => globalThis.__projectContextUI.finish(true));
     await send.waitFor();
@@ -159,7 +159,7 @@ async function main() {
     await openChat('原生 MCP 历史');
     await conversion.waitFor(); await input.fill('Synthetic native follow-up');
     assert.equal(await send.isDisabled(), true);
-    assert.equal(await page.getByText('MCP 工具', { exact: true }).count(), 1);
+    assert.equal(await page.locator('.message.assistant summary').filter({hasText:'fixture-native'}).count(), 1);
     await conversion.check(); assert.equal(await send.isEnabled(), true);
     checks.push('native MCP history still requires explicit text conversion for an ordinary model');
     for (const title of ['旧版无类型工具历史', '旧版空工具历史']) {
@@ -171,7 +171,7 @@ async function main() {
 
     await openChat('项目查询历史');
     await input.fill('Synthetic restored history follow-up');
-    await until(async () => await page.locator('.message.tool').count() === 3 && await send.isEnabled(), 'restored completed project history works on an ordinary model');
+    await until(async () => await page.locator('.message.assistant .tool-result').count() === 3 && await send.isEnabled(), 'restored completed project history works on an ordinary model');
     assert.equal(await conversion.count(), 0);
     assert.ok((await page.locator('details.tool-result').evaluateAll(elements => elements.map(element => element.open))).every(open => !open));
     assert.equal(await page.locator('.message.tool .message-content').count(), 0);
@@ -180,7 +180,7 @@ async function main() {
     await page.reload();
     await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '项目', exact: true }).click();
     await openChat('项目查询历史'); await input.fill('Synthetic reload follow-up');
-    await until(async () => await send.isEnabled() && await page.locator('.message.tool').count() === 3, 'page reload restores project queries without native-tool gate');
+    await until(async () => await send.isEnabled() && await page.locator('.message.assistant .tool-result').count() === 3, 'page reload restores project queries without native-tool gate');
     assert.equal(await conversion.count(), 0);
     checks.push('conversation switching and renderer reload restore project query history without the native tool blocker');
     assert.deepEqual(errors, []);

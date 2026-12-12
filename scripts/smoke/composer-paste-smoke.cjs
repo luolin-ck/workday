@@ -28,10 +28,7 @@ async function main() {
     async function visit(relative = '') { for (const entry of (await fs.readdir(path.join(directory, relative), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) { const name = path.join(relative, entry.name); if (entry.isDirectory()) await visit(name); else if (entry.isFile()) files.push({ path: name, sha256: createHash('sha256').update(await fs.readFile(path.join(directory, name))).digest('hex') }); } }
     await visit(); return { sha256: createHash('sha256').update(JSON.stringify(files)).digest('hex'), fileCount: files.length };
   }
-  const server = http.createServer(async (req, res) => {
-    try { assert.equal(req.url, '/v1/chat/completions'); let raw = ''; for await (const chunk of req) { raw += chunk; assert.ok(raw.length < 20 * 1024 * 1024); } const body = JSON.parse(raw); assert.equal(body.model, 'paste-fixture'); requests.push(body); res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'PASTE_SYNTHETIC_REPLY' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n'); }
-    catch (error) { errors.push(String(error)); res.writeHead(500); res.end('Synthetic fixture failure'); }
-  });
+  const {server}=require('../fixtures/mock-model.cjs').createMockServer({onError:e=>errors.push(String(e)),respond:({body})=>{assert.equal(body.model,'paste-fixture');requests.push(body);return {text:'PASTE_SYNTHETIC_REPLY'};}});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); }); const base = `http://127.0.0.1:${server.address().port}`;
   let app, page;
   const input = () => page.getByRole('textbox', { name: '消息输入', exact: true });
@@ -62,7 +59,7 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
   }
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000 }, { mockHolidays: true, keychain: true });
+    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
     page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message)); await page.route(/^https?:\/\//, route => route.abort());
     await app.evaluate(({ app, BrowserWindow, clipboard, dialog, ipcMain, net }, { data, base, preloadFixture }) => {
       if (app.getPath('userData') !== data) throw Error('Fixture data isolation mismatch');
@@ -128,14 +125,15 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
       if (key) await input().press(key); else await page.getByRole('button', { name: '发送消息', exact: true }).click();
       await until(() => Promise.resolve(requests.length === before + 1), 'one real localhost HTTP body');
       const captured = await app.evaluate(() => globalThis.__pasteFixture.calls.filter(call => call.op === 'chat.send').at(-1));
-      await until(async () => !(await call('state.get')).conversations.find(item => item.id === captured.payload.conversationId)?.activeRequestId, 'synthetic reply ended');
+      const id = captured.payload.conversationId ?? captured.payload.owner.draftKey;
+      await until(async () => (await call('state.get')).conversations.some(item => item.id === id && !item.activeRequestId), 'synthetic reply ended');
       return { body: requests.at(-1), payload: captured.payload };
     }
     const homeSend = await sent('PASTE_HOME_SEND', 'Meta+Enter'), homeWire = JSON.stringify(homeSend.body);
     assert.match(homeWire, /PASTE_SELECTED_CODE_SENTINEL/); assert.match(homeWire, /SYNTHETIC ROOT PDF/); assert.match(homeWire, /PASTE_SELECTED_SKILL_SENTINEL/); assert.doesNotMatch(homeWire, /PASTE_REMOVED_SENTINEL|PASTE_METADATA_REMOVE/);
     assert.deepEqual(homeSend.payload.context.skillRef, { id: skill.id, version: skill.version }); assert.equal(homeSend.payload.context.attachmentRefs.length, 3);
-    const userContent = homeSend.body.messages.filter(message => message.role === 'user').at(-1).content; assert.equal(Array.isArray(userContent), true);
-    const sentImages = userContent.filter(part => part.type === 'image_url'); assert.equal(sentImages.length, 1); assert.equal(sentImages[0].image_url.url, 'data:image/png;base64,' + previewBytes.toString('base64'));
+    const userContent = homeSend.body.input.filter(message => message.role === 'user').at(-1).content; assert.equal(Array.isArray(userContent), true);
+    const sentImages = userContent.filter(part => part.type === 'input_image'); assert.equal(sentImages.length, 1); assert.equal(sentImages[0].image_url, 'data:image/png;base64,' + previewBytes.toString('base64'));
     assert.equal(await page.locator('.composer-attachment').count(), 0);
     const usedPreview = await page.evaluate(({ owner, token }) => window.workday.call('context.attachments.preview', { owner, tokens: [token] }), { owner: homeSend.payload.owner, token: imageRef.token }); assert.equal(usedPreview.ok, false);
     checks.push('Image, code and PDF traverse real normalization and localhost model request; mixed text inserts once; removal excludes bytes; @ Skill and Cmd+Enter preserve actual selection; consumed tokens cannot preview');
@@ -194,11 +192,11 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
     await frame('project-image-ready.png'); const projectSend = await sent('');
     assert.equal(projectSend.payload.conversationId, chatA.id); assert.equal(projectSend.payload.context.attachmentRefs.length, 1); assert.match(JSON.stringify(projectSend.body), /data:image\/png;base64,/);
     checks.push('Project chat accepts image-only send; preparing blocks duplicate/send but permits editing; A→B→A invalidates old import and removes its token');
-    const isolation = await app.evaluate(() => ({ blocked: globalThis.__pasteFixture.blocked, clipboardReads: globalThis.__pasteFixture.clipboardReads, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls }));
+    const isolation = await app.evaluate(() => ({ blocked: globalThis.__pasteFixture.blocked, clipboardReads: globalThis.__pasteFixture.clipboardReads, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(isolation.blocked, []); assert.equal(isolation.clipboardReads, 0); assert.equal(isolation.nativeCalls, 0); assert.equal(isolation.credentialCalls, 0); assert.deepEqual(errors, []);
     const runtime = await app.evaluate(({ app }, expectedData) => ({ app: app.getAppPath(), executable: app.getPath('exe'), processExecutable: process.execPath, dataDirectoryVerified: app.getPath('userData') === expectedData, isolated: app.getPath('userData') }), data);
     assert.equal(runtime.dataDirectoryVerified, true); assert.equal(runtime.executable, runtime.processExecutable);
-    const result = { passed: true, kind, startedAt, completedAt: new Date().toISOString(), source: await fingerprint(path.join(root, 'src')), compiled: await fingerprint(path.join(runtime.app, 'dist')), smokeScriptSha256: createHash('sha256').update(await fs.readFile(__filename)).digest('hex'), checks, frames, probes, actualHttpBodies: requests.length, httpEvidence: requests.map(body => ({ model: body.model, imageParts: body.messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(part => part.type === 'image_url').length, selectedCode: JSON.stringify(body).includes('PASTE_SELECTED_CODE_SENTINEL'), selectedPdf: JSON.stringify(body).includes('SYNTHETIC ROOT PDF'), removedFile: JSON.stringify(body).includes('PASTE_REMOVED_SENTINEL'), picker: JSON.stringify(body).includes('PASTE_PICKER_SENTINEL') })), nativePasteVerified: false, realModel: false, personalData: false, realCredentials: false, actualMcpCalls: 0, isolation, runtime };
+    const result = { passed: true, kind, startedAt, completedAt: new Date().toISOString(), source: await fingerprint(path.join(root, 'src')), compiled: await fingerprint(path.join(runtime.app, 'dist')), smokeScriptSha256: createHash('sha256').update(await fs.readFile(__filename)).digest('hex'), checks, frames, probes, actualHttpBodies: requests.length, httpEvidence: requests.map(body => ({ model: body.model, imageParts: body.input.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(part => part.type === 'input_image').length, selectedCode: JSON.stringify(body).includes('PASTE_SELECTED_CODE_SENTINEL'), selectedPdf: JSON.stringify(body).includes('SYNTHETIC ROOT PDF'), removedFile: JSON.stringify(body).includes('PASTE_REMOVED_SENTINEL'), picker: JSON.stringify(body).includes('PASTE_PICKER_SENTINEL') })), nativePasteVerified: false, realModel: false, personalData: false, realCredentials: false, actualMcpCalls: 0, isolation, runtime };
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
     await fs.writeFile(path.join(root, 'test-results', `paste-smoke-${kind}-result-${startedAt.replaceAll(':', '-')}.json`), JSON.stringify(result, null, 2));
     console.log(JSON.stringify({ passed: true, checks: checks.length, output }));

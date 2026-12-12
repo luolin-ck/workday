@@ -38,10 +38,13 @@ async function main() {
         if(op==='projects.save'){const old=fixture.projects.find(p=>p.id===input.id);const saved={...old,...input,id:old?.id||`project-${fixture.projects.length+1}`,version:(old?.version||0)+1,createdAt:'2026-10-20T00:00:00Z',updatedAt:'2026-10-20T00:00:00Z',archived:false};fixture.projects=old?fixture.projects.map(p=>p.id===saved.id?saved:p):fixture.projects.concat(saved);return ok(saved);}
         if(op==='git.preview'){await new Promise(r=>setTimeout(r,fixture.previewDelay));return ok({token:'fixture-preview',repository:'fixture-owner/second-repo',commit:'a'.repeat(40),paths:input.paths,content:repositoryText});}
         if(op==='git.import'){await new Promise(r=>setTimeout(r,fixture.importDelay));const knowledge={id:`knowledge-${fixture.knowledge.length+1}`,name:'github fixture-owner/second-repo',content:repositoryText,projectId:fixture.projects.find(p=>p.repository)?.id,version:1,removed:false,createdAt:'2026-10-20T00:00:00Z',updatedAt:'2026-10-20T00:00:00Z'};fixture.knowledge.push(knowledge);return ok(knowledge);}
-        if(op==='conversations.create'){const value={...input,id:'22222222-2222-4222-8222-222222222222',title:'Synthetic conversation',model,context:{date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]},version:1,createdAt:'2026-10-20T00:00:00Z',updatedAt:'2026-10-20T00:00:00Z',activeRequestId:null,archived:false};fixture.conversations.push(value);return ok(value);}
         if(op==='conversations.history')return ok([]);
         if(op==='conversations.context'){const current=fixture.conversations.find(value=>value.id===input.id);current.context=input.context;current.version++;return ok(current);}
-        if(op==='chat.send'){fixture.sent.push(input);return ok({requestId:'synthetic-request',userMessageId:'synthetic-user'});}
+        if(op==='chat.send'){
+          const conversationId=input.conversationId??input.owner.draftKey;
+          if(!input.conversationId)fixture.conversations.push({id:conversationId,title:input.text,projectId:input.owner.projectId,model,context:input.context,harness:input.harness,version:1,createdAt:'2026-10-20T00:00:00Z',updatedAt:'2026-10-20T00:00:00Z',activeRequestId:null,archived:false});
+          fixture.sent.push(input);return ok({conversationId,requestId:'synthetic-request',userMessageId:'synthetic-user'});
+        }
         if(['sources.models','sources.test','schedules.run','schedules.toggle'].includes(op))throw new Error('External operation blocked in Git UI fixture');
         return original(event,op,input);
       });
@@ -103,7 +106,7 @@ async function main() {
     await dialog('从仓库添加上下文').getByRole('button',{name:'添加到本次上下文',exact:true}).click();
     await dialog('从仓库添加上下文').waitFor({state:'detached'});
     assert.equal(await dialog('选择本次对话上下文').getByRole('checkbox',{name:/github fixture-owner\/second-repo/}).isChecked(),true);
-    assert.match(await dialog('选择本次对话上下文').getByLabel('实际发送片段（可编辑）',{exact:true}).inputValue(),/Explicit selected repository text/);
+    assert.match(await dialog('选择本次对话上下文').getByLabel('工具可读取的片段',{exact:true}).inputValue(),/Explicit selected repository text/);
     await dialog('选择本次对话上下文').getByRole('button',{name:'保存选择',exact:true}).click();await dialog('选择本次对话上下文').waitFor({state:'detached'});
     assert.match(await page.getByRole('button',{name:/^添加上下文/}).getAttribute('aria-label'),/1/);
     checks.push('preview actual file text, import, selected knowledge excerpt');

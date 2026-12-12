@@ -21,7 +21,7 @@ describe('calendar task summaries', () => {
       task('medium-only','P1','2026-10-20'), task('low-only','P2','2026-10-21'),
       task('other-day-due','P0','2026-10-23',{dueDate:'2026-10-21'}),
       task('done-only','P0','2026-10-22',{completed:true,completedDate:'2026-10-22'})];
-    const runtime:Runtime={state:{tasks,projects:[],conversations:[],sources:[],knowledge:[],skills:[],mcpServers:[],grants:[],plugins:[],drafts:[],schedules:[],runs:[],gitAccount:null,defaultModel:null,dataDirectory:'',appVersion:'test'},call:async()=>{throw new Error('No IPC in SSR');},refresh:async()=>{},report:()=>{},go:()=>{},openChat:()=>{},browseProject:()=>{}};
+    const runtime:Runtime={state:{tasks,projects:[],conversations:[],sources:[],knowledge:[],skills:[],mcpServers:[],grants:[],plugins:[],drafts:[],schedules:[],runs:[],gitAccount:null,defaultModel:null,imageGeneration:{primary:null,fallback:null},dataDirectory:'',appVersion:'test'},call:async()=>{throw new Error('No IPC in SSR');},refresh:async()=>{},report:()=>{},go:()=>{},openChat:()=>{},browseProject:()=>{}};
     const summary = (date:string) => {
       const html=renderToStaticMarkup(createElement(RuntimeContext.Provider,{value:runtime},createElement(Calendar,{date:'2026-10-19',onDate:()=>{}})));
       const cells=new Map([...html.matchAll(/<button[^>]*class="[^"]*\bday [^"]*"[^>]*aria-label="(\d{4}-\d{2}-\d{2})[^>]*>([\s\S]*?)<\/button>/g)].map(match=>[match[1],match[2]]));
@@ -44,7 +44,7 @@ describe('calendar task summaries', () => {
   it('renders one alarm count per execution day independently of task counts and names',()=>{
     vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-01T00:00:00Z'));
     const schedule:Schedule={id:'biweekly',name:'双周报完整名称',version:1,createdAt:'2026-09-01T00:00:00Z',updatedAt:'2026-09-01T00:00:00Z',prompt:'test',projectId:null,model:{sourceId:'fixture',modelId:'fixture'},context:emptyContext(),spec:{kind:'biweekly',startDate:'2026-10-09',time:'09:00',timezone:'Asia/Shanghai'},enabled:true,status:'active',pauseReason:null,nextRunAt:'2026-10-09T01:00:00Z',nextSlot:null,sourceVersion:1};
-    const runtime:Runtime={state:{tasks:[],projects:[],conversations:[],sources:[],knowledge:[],skills:[],mcpServers:[],grants:[],plugins:[],drafts:[],schedules:[schedule,{...schedule,id:'second'},{...schedule,id:'paused',enabled:false,status:'paused'}],runs:[],gitAccount:null,defaultModel:null,dataDirectory:'',appVersion:'test'},call:async()=>{throw new Error('no IPC in SSR');},refresh:async()=>{},report:()=>{},go:()=>{},openChat:()=>{},browseProject:()=>{}};
+    const runtime:Runtime={state:{tasks:[],projects:[],conversations:[],sources:[],knowledge:[],skills:[],mcpServers:[],grants:[],plugins:[],drafts:[],schedules:[schedule,{...schedule,id:'second'},{...schedule,id:'paused',enabled:false,status:'paused'}],runs:[],gitAccount:null,defaultModel:null,imageGeneration:{primary:null,fallback:null},dataDirectory:'',appVersion:'test'},call:async()=>{throw new Error('no IPC in SSR');},refresh:async()=>{},report:()=>{},go:()=>{},openChat:()=>{},browseProject:()=>{}};
     const html=renderToStaticMarkup(createElement(RuntimeContext.Provider,{value:runtime},createElement(Calendar,{date:'2026-10-09',onDate:()=>{}})));
     const cells=[...html.matchAll(/<button[^>]*class="[^"]*\bday [^"]*"[^>]*aria-label="(\d{4}-\d{2}-\d{2})[^>]*>([\s\S]*?)<\/button>/g)];
     const dates=cells.filter(cell=>cell[2].includes('class="schedule-count"')).map(cell=>{expect(cell[2]).toContain('aria-label="定时任务 2 项"');expect(cell[2]).toContain('lucide-alarm-clock');expect(cell[2]).not.toContain('pending-count');return cell[1];});
@@ -68,7 +68,7 @@ describe('calendar task summaries', () => {
       task('deleted-done', '2026-10-14', true, '2026-10-13', '2026-10-14T00:00:00Z')
     ];
     const runtime: Runtime = {
-      state: {tasks, projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null, dataDirectory:'', appVersion:'test'},
+      state: {tasks, projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null,imageGeneration:{primary:null,fallback:null}, dataDirectory:'', appVersion:'test'},
       call: async () => {throw new Error('Server rendering must not query holidays');},
       refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {}
     };
@@ -156,7 +156,7 @@ describe('Sunday-first month grid', () => {
 
   it('marks Sunday and Saturday as weekends while leaving Monday a weekday', () => {
     const runtime: Runtime = {
-      state: {tasks:[], projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null, dataDirectory:'', appVersion:'test'},
+      state: {tasks:[], projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null,imageGeneration:{primary:null,fallback:null}, dataDirectory:'', appVersion:'test'},
       call: async () => {throw new Error('Server rendering must not query holidays');},
       refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {}
     };
@@ -232,7 +232,7 @@ describe('selected calendar festivals', () => {
 
   it('keeps simultaneous names and the full lunar date in accessible cell descriptions', () => {
     const runtime: Runtime = {
-      state: {tasks:[], projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null, dataDirectory:'', appVersion:'test'},
+      state: {tasks:[], projects:[], conversations:[], sources:[], knowledge:[], skills:[], mcpServers:[], grants:[], plugins:[], drafts:[], schedules:[], runs:[], gitAccount:null,defaultModel:null,imageGeneration:{primary:null,fallback:null}, dataDirectory:'', appVersion:'test'},
       call: async () => {throw new Error('Server rendering must not query holidays');},
       refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {}
     };

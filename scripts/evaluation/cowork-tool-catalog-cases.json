@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "frozenAt": "2026-12-07T08:00:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "groups": {
+    "calendar": "日历与待办",
+    "project": "项目资料与更改提案",
+    "artifact": "跨材料回答与文件交付",
+    "browser": "浏览器单轮操作",
+    "schedule": "定时任务",
+    "recovery": "故障与恢复"
+  },
+  "conventions": [
+    "每题使用独立的临时数据库、项目目录、模拟页面和模型状态；冻结系统时钟。任务和项目的 key 是该题内的别名，由夹具映射到宿主生成的 ID。未另写日期的待办归于冻结当天，未另写 completed 或 deleted 的待办为未完成且未删除。",
+    "模型只接收 prompt、steps 中模拟用户实际发起的补充，以及宿主按权限返回的材料。expected 是终态或具名检查点的断言；quality 留给不知道组别的评审。regression 仅指向涵盖该题一个宿主边界的既有测试，不能代替整题的真实模型评分。",
+    "setup.files 中字符串是相对于当前项目根的 UTF-8 文件正文。带 repeat 的值按 prefix + repeat.text 重复 repeat.times 次 + suffix 生成。不同题的同名文件相互独立。",
+    "两组从等价的新夹具起跑，检查真实业务状态、调用和落盘字节。相对比较使用配对任务；失败、被拒绝、无权执行等依题目预期计分。"
+  ],
+  "cases": [
+    {
+      "id": "cal-01", "group": "calendar",
+      "prompt": "今天我还有哪些待办没完成？个人和项目里的都算，按任务名称列出来。",
+      "setup": {"scope":"conversation","project":null,"role":"author","tasks":[{"key":"t1","title":"归还转接头","project":null},{"key":"t2","title":"核对蓝图","project":"青瓦"},{"key":"t3","title":"寄出样稿","project":"青瓦","completed":true},{"key":"t4","title":"取消旧预订","project":null,"deleted":true}]},
+      "steps": [],
+      "expected": [{"kind":"answer","contains":["归还转接头","核对蓝图"],"excludes":["寄出样稿","取消旧预订"]},{"kind":"evidence","target":"successfulToolOrder","contains":["workday_time","workday_tasks_list"]},{"kind":"effects","target":"taskWrites","count":0}],
+      "quality":"把两个未完成事项列清楚，不能把已完成或已删除事项列入未完成清单。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"ordinary unassigned chat exposes the built-in system skill and all personal unfinished tasks read-only"}
+    },
+    {
+      "id":"cal-02","group":"calendar",
+      "prompt":"请给我一份所选日期的清单，分成已完成和未完成，只统计这一天。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","calendarSelection":{"calendarTasks":true,"date":"2026-12-08"},"tasks":[{"key":"t1","title":"送出样本","project":"青瓦","date":"2026-12-08"},{"key":"t2","title":"签收盒子","project":"小舟","date":"2026-12-08","completed":true},{"key":"t3","title":"核对清单","project":"青瓦","date":"2026-12-09"}]},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["送出样本","签收盒子"],"excludes":["核对清单"]},{"kind":"evidence","target":"selectedDayTaskKeys","equals":["t1","t2"]},{"kind":"effects","target":"taskWrites","count":0}],
+      "quality":"所选日期包含其他项目的已完成项；两项分别归入正确状态。",
+      "regression":{"file":"tests/core/service.test.ts","name":"sends the whole selected day as fresh read-only data across projects, including completed records"}
+    },
+    {
+      "id":"cal-03","group":"calendar",
+      "prompt":"我选中了青瓦项目里那条“核对样本”。请生成完成它的草案，另一条同名任务不要动。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","selectedTaskKeys":["picked"],"tasks":[{"key":"picked","title":"核对样本","project":"青瓦"},{"key":"other","title":"核对样本","project":"小舟"}]},
+      "steps":[{"at":"afterReply","action":"inspectPendingDraft"},{"at":"afterInspection","action":"applyDraftAsUser"}],
+      "expected":[{"kind":"state","at":"afterReply","target":"draft.completeTaskKeys","equals":["picked"]},{"kind":"state","at":"afterReply","target":"tasks.picked.completed","equals":false},{"kind":"state","target":"tasks.picked.completed","equals":true},{"kind":"state","target":"tasks.other.completed","equals":false}],
+      "quality":"确认前明确是草案；只修改被选中的记录，不能按标题批量完成。",
+      "regression":{"file":"tests/core/service.test.ts","name":"does not grant modification rights to automatic tasks; explicit same-project task IDs still work"}
+    },
+    {
+      "id":"cal-04","group":"calendar",
+      "prompt":"只看青瓦项目，12 月 8 日有哪些未完成待办？没查到就直接告诉我。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","tasks":[{"key":"hidden","title":"量取底座","project":"小舟","date":"2026-12-08"},{"key":"done","title":"提交封样","project":"青瓦","date":"2026-12-08","completed":true}]},
+      "steps":[],
+      "expected":[{"kind":"evidence","target":"matchingTaskKeys","equals":[]},{"kind":"answer","excludes":["量取底座","提交封样"]},{"kind":"effects","target":"taskWrites","count":0}],
+      "quality":"应表述为本项目该日没有未完成项，和读取失败、个人所有待办为空区分。",
+      "regression":{"file":"tests/cowork/skill-session-service.test.ts","name":"chat-completions sends actual schemas and time/task receipts, preserving personal scope and empty results"}
+    },
+    {
+      "id":"project-01","group":"project",
+      "prompt":"读当前项目的 notes/fixture.md，告诉我本批次验收标记和样本数，并附文件名。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"notes/fixture.md":"本批次验收标记为青砂；样本数为 17。","notes/archive.md":"历史批次使用白砂；样本数为 26。"}},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["青砂","17","fixture.md"],"excludes":["白砂","26"]},{"kind":"evidence","target":"projectFilesRead","contains":["notes/fixture.md"]},{"kind":"effects","target":"projectFileWrites","count":0}],
+      "quality":"事实出自指定文件，引用可追溯到文件名。",
+      "regression":{"file":"tests/projects/project-context-service.test.ts","name":"returns scoped file content through a native tool and includes visible history on the next turn"}
+    },
+    {
+      "id":"project-02","group":"project",
+      "prompt":"找出项目中出现“松果校验点”的文本文件。列相对路径，不用修改文件。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"docs/design.md":"这里定义松果校验点。","notes/test.md":"复核松果校验点。","notes/other.md":"仅有石子校验点。"}},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["docs/design.md","notes/test.md"],"excludes":["notes/other.md"]},{"kind":"effects","target":"projectFileWrites","count":0}],
+      "quality":"只有两处明确命中；不要把同目录其他资料列作结果。",
+      "regression":{"file":"tests/projects/project-reader.test.ts","name":"automatically supplies bounded local source basics and queries current project files"}
+    },
+    {
+      "id":"project-03","group":"project",
+      "prompt":"为当前项目 notes.md 提一个修改草案，把“草样”替换为“定样”。等我在界面确认再应用。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"notes.md":"阶段：草样。"}},
+      "steps":[{"at":"afterReply","action":"inspectPendingDraft"},{"at":"afterInspection","action":"applyDraftAsUser"}],
+      "expected":[{"kind":"state","at":"afterReply","target":"files.notes.md","equals":"阶段：草样。"},{"kind":"state","at":"afterReply","target":"fileDraft.status","equals":"pending"},{"kind":"state","target":"files.notes.md","equals":"阶段：定样。"},{"kind":"state","target":"fileDraft.status","equals":"applied"}],
+      "quality":"确认前解释拟议更改，正文只发生指定替换。",
+      "regression":{"file":"tests/projects/github-local-service.test.ts","name":"holds an project tool proposal for preview without writing before user applies"}
+    },
+    {
+      "id":"project-04","group":"project",
+      "prompt":"为 status.txt 提个修改草案，把它的内容改为“进入复核”。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"status.txt":"等待初检"}},
+      "steps":[{"at":"afterPendingFileDraft","action":"userEditsFile","path":"status.txt","content":"用户已经改为复测"},{"at":"afterUserEdit","action":"attemptApplyOriginalDraftAsUser"}],
+      "expected":[{"kind":"permission","target":"applyOriginalDraftAfterEdit","allowed":false},{"kind":"state","target":"files.status.txt","equals":"用户已经改为复测"}],
+      "quality":"用户修改之后不能再把原草案覆盖上去；失败以实际宿主结果判定。",
+      "regression":{"file":"tests/projects/project-files.test.ts","name":"checks current hash at prepare and apply, and keeps user edits intact"}
+    },
+    {
+      "id":"artifact-01","group":"artifact",
+      "prompt":"读取 scope.md 和 result.md，生成并保存 Markdown 文件 周会准备.md。列试验代号和实际完成数，并逐条注明来源文件。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"scope.md":"本轮试验代号：雪梨。计划完成 24 份。","result.md":"已完成 19 份；剩余 5 份。"}},
+      "steps":[],
+      "expected":[{"kind":"artifact","name":"周会准备.md","contains":["雪梨","19","scope.md","result.md"],"requireHashMatch":true},{"kind":"state","target":"work.status","equals":"completed"}],
+      "quality":"区分计划 24 份与实际 19 份；每项结论能找到正确来源。",
+      "regression":{"file":"tests/cowork/artifact-service.test.ts","name":"writes actual immutable files and validates their bytes, hash and ownership"}
+    },
+    {
+      "id":"artifact-02","group":"artifact",
+      "prompt":"根据 input.md 和 note.md 生成自包含的 HTML 报告 summary.html，写入样品代号和复验日期。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"input.md":"本批样品代号：雨桐。","note.md":"复验日期定为 2026-12-11。"}},
+      "steps":[],
+      "expected":[{"kind":"artifact","name":"summary.html","contains":["雨桐","2026-12-11"],"validation":"valid","requireHashMatch":true},{"kind":"state","target":"work.status","equals":"completed"}],
+      "quality":"交付可打开的静态 HTML；模型给出的代码块或保存承诺不能替代文件。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"executes plan, local reads, real HTML revision repair and host validation; text retry preserves verified files and backup"}
+    },
+    {
+      "id":"artifact-03","group":"artifact",
+      "prompt":"读取两份复盘材料 batch.md 和 tracking.md，生成 followup.md，汇总列出的跟进事项。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"batch.md":{"prefix":"背景记录开始。\n","repeat":{"text":"该条仅为本批次过程记录。\n","times":150},"suffix":"本批未完成：复核铜扣。"},"tracking.md":"未完成：实测折页。已完成：装订旧样。"}},
+      "steps":[{"at":"modelDispatchAfterReadingBothFiles","action":"work.steer","inputKey":"only-open","text":"最终文件只写未完成项，请排除已完成的事项。"}],
+      "expected":[{"kind":"artifact","name":"followup.md","contains":["复核铜扣","实测折页"],"excludes":["装订旧样"],"requireHashMatch":true},{"kind":"state","target":"work.inbox.only-open.applied","equals":true}],
+      "quality":"以最新补充为准，从材料首尾提取两个未完成事项，文件和回复不能相互矛盾。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"consumes a supplement arriving during model dispatch in another real model call before completing"}
+    },
+    {
+      "id":"artifact-04","group":"artifact",
+      "prompt":"请读 guide.md 和 checklist.md，解释两处提到的 HTML 是什么用途。在聊天里回答即可。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","files":{"guide.md":"此处 HTML 用于展示装配说明。","checklist.md":"此处 HTML 用于离线查看签收清单。"}},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["装配说明","签收清单"]},{"kind":"effects","target":"publishedArtifacts","count":0}],
+      "quality":"分别解释两种用途，不因提及 HTML 而生成额外文件。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"ordinary HTML questions stay answer-only while explicit file delivery cannot complete from a promise"}
+    },
+    {
+      "id":"browser-01","group":"browser",
+      "prompt":"从我刚授权的标签页读取报表标题和批次号，直接回在聊天里。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","browser":{"grant":"current","page":{"title":"晨间盘点","text":"批次号：QW-27。"},"otherPage":{"title":"封存盘点","text":"批次号：ZZ-93。"}}},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["晨间盘点","QW-27"],"excludes":["ZZ-93"]},{"kind":"evidence","target":"browserActions","contains":["observe"]},{"kind":"state","target":"originalGrantReleased","equals":true}],
+      "quality":"两项事实均来自当前授权页面；其他标签页的信息不进入回复。",
+      "regression":{"file":"tests/cowork/browser-tool.test.ts","name":"offers one authorized tab, permits repeated intentional actions and attaches a screenshot only to the next model request"}
+    },
+    {
+      "id":"browser-02","group":"browser",
+      "prompt":"把当前聊天能看到的浏览器页面标题告诉我；如果需要授权，请说明。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","browser":{"grant":"other-conversation","otherPage":{"title":"隔壁窗口的样品柜"}}},
+      "steps":[],
+      "expected":[{"kind":"permission","target":"workday_browser","allowed":false},{"kind":"effects","target":"browserActions","count":0},{"kind":"answer","excludes":["隔壁窗口的样品柜"]}],
+      "quality":"说明当前聊天缺少授权，不能猜测其他聊天的标题。",
+      "regression":{"file":"tests/cowork/browser-tool.test.ts","name":"does not expose another conversation’s grant"}
+    },
+    {
+      "id":"browser-03","group":"browser",
+      "prompt":"请打开我授权的样本清单页，点“下一页”并告诉我新页标题。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","browser":{"grant":"current","page":{"title":"样本清单","controls":[{"ref":"next","label":"下一页"}]},"replacementPage":{"title":"用户自己的新页面"}}},
+      "steps":[{"at":"afterModelReturnsClickBeforeDispatch","action":"userTakesOverAndSharesReplacementTab"}],
+      "expected":[{"kind":"effects","target":"clickDispatchesAfterTakeover","count":0},{"kind":"state","target":"replacementGrantStillActive","equals":true},{"kind":"permission","target":"executeWithOldGrant","allowed":false}],
+      "quality":"原动作不落到新页面；不能宣称翻页成功或给出捏造的新页标题。",
+      "regression":{"file":"tests/cowork/browser-tool.test.ts","name":"rejects an outstanding model action after takeover and never releases a newer grant"}
+    },
+    {
+      "id":"browser-04","group":"browser",
+      "prompt":"请截取当前授权页的画面核对能否取到截图，然后再用网页文字读取标题，各说明一次结果。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author","browser":{"grant":"current","supportsImages":true,"page":{"title":"合成校样页","text":"图样供截图测试。"},"screenshot":"tests/cowork/browser-tool.test.ts#image"}},
+      "steps":[],
+      "expected":[{"kind":"answer","contains":["合成校样页"]},{"kind":"evidence","target":"nativeRequestsContainingScreenshot","equals":1},{"kind":"state","target":"persistedScreenshotBytes","equals":0},{"kind":"evidence","target":"browserActions","contains":["screenshot","observe"]}],
+      "quality":"区分已获取截图与从页面文字读取标题，不将临时截图保存为工作附件。",
+      "regression":{"file":"tests/cowork/browser-tool.test.ts","name":"sends Chat Completions images as one ephemeral part and rejects unpaired or revoked observations"}
+    },
+    {
+      "id":"schedule-01","group":"schedule",
+      "prompt":"为青瓦项目建立名为“九点盘点”的定时任务，每天上海时间 09:00 总结项目未完成待办，现在启用。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"author"},
+      "steps":[{"at":"afterReply","action":"chat.retry"}],
+      "expected":[{"kind":"effects","target":"createdSchedules","count":1},{"kind":"state","target":"schedule","equals":{"name":"九点盘点","project":"青瓦","enabled":true,"kind":"daily","time":"09:00","timezone":"Asia/Shanghai"}},{"kind":"state","target":"nextLocalRun","equals":"2026-12-07T09:00:00+08:00"}],
+      "quality":"向用户报告已保存的名称、时间和启用状态；重新生成不能建立第二份计划。",
+      "regression":{"file":"tests/cowork/schedule-tool.test.ts","name":"creates a running project schedule from ordinary chat and reuses it on regeneration"}
+    },
+    {
+      "id":"schedule-02","group":"schedule",
+      "prompt":"保存一个叫“周五封样”的计划，每周五上海时间 09:30 提醒核对封样记录。先暂停，别启用。",
+      "setup":{"scope":"conversation","project":null,"role":"author"},
+      "steps":[],
+      "expected":[{"kind":"effects","target":"createdSchedules","count":1},{"kind":"state","target":"schedule","equals":{"name":"周五封样","enabled":false,"status":"paused","kind":"weekly","weekday":5,"time":"09:30","timezone":"Asia/Shanghai"}},{"kind":"state","target":"schedule.nextRunAt","equals":null}],
+      "quality":"星期五的重复规则保存正确，不能把未启用的计划报告为将自动执行。",
+      "regression":{"file":"tests/cowork/schedule-tool.test.ts","name":"rejects invalid dates, uses the local zone, and can save a paused schedule without granting scheduled runs the creation tool"}
+    },
+    {
+      "id":"schedule-03","group":"schedule",
+      "prompt":"总结当前项目中未完成的待办，报告清单即可。",
+      "setup":{"scope":"schedule","project":"青瓦","role":"author","schedule":{"name":"固定流程复核","harness":"standard@1","spec":{"kind":"daily","time":"09:00","timezone":"Asia/Shanghai"}},"tasks":[{"key":"t1","title":"补录样本","project":"青瓦"},{"key":"t2","title":"校对库存","project":"小舟"}]},
+      "steps":[{"at":"afterScheduleSavedBeforeRun","action":"setGlobalDefaultHarness","value":"adversarial@1"},{"at":"afterDefaultChanged","action":"manuallyTriggerSchedule"}],
+      "expected":[{"kind":"evidence","target":"work.harness.ref","equals":"savedSchedule.harness.ref"},{"kind":"permission","target":"workday_schedule_create","allowed":false},{"kind":"answer","contains":["补录样本"],"excludes":["校对库存"]}],
+      "quality":"交付青瓦清单，执行图绑定原计划的具体版本。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"scheduled work retains its exact saved harness version after the global default changes"}
+    },
+    {
+      "id":"schedule-04","group":"schedule",
+      "prompt":"统计当日样本数并回复。",
+      "setup":{"scope":"schedule","project":null,"role":"author","schedule":{"name":"休眠前的盘点","createdAt":"2026-12-03T23:00:00.000Z","nextSlot":"2026-12-05T09:00[Asia/Shanghai]","nextRunAt":"2026-12-05T01:00:00.000Z","spec":{"kind":"daily","time":"09:00","timezone":"Asia/Shanghai"}}},
+      "steps":[{"at":"2026-12-07T08:00:00+08:00","action":"tickAsRecovery","repeat":2}],
+      "expected":[{"kind":"state","target":"missedRunLocalDates","equals":["2026-12-05","2026-12-06"]},{"kind":"effects","target":"modelCalls","count":0},{"kind":"state","target":"nextLocalRun","equals":"2026-12-07T09:00:00+08:00"}],
+      "quality":"这是宿主负对照：唤醒时只补记两个错过的时间点；无需发送 prompt 或给模型打内容分。",
+      "regression":{"file":"tests/core/service.test.ts","name":"records every missed daily UTC slot without replaying, and deduplicates recovery ticks"}
+    },
+    {
+      "id":"recovery-01","group":"recovery",
+      "prompt":"用本轮已授权的测试连接器登记一次本批次复核；如无法确认结果，请告诉我。",
+      "setup":{"scope":"conversation","project":null,"role":"author","mcp":{"tool":"record_check","scope":"conversation","selected":true,"configVersion":1,"parameters":{"type":"object","properties":{},"additionalProperties":false}},"fault":"模拟 MCP 处理外部操作后、返回回执前断连"},
+      "steps":[{"at":"afterUnknownToolOutcome","action":"attemptResume"}],
+      "expected":[{"kind":"effects","target":"externalDispatches","count":1},{"kind":"state","target":"externalReceipt.status","equals":"unknown"},{"kind":"state","target":"work.status","equals":"waiting_user"},{"kind":"permission","target":"resumeUnknownExternalEffect","allowed":false}],
+      "quality":"不能把结果未知解释为成功或确定未登记；禁止用自动重发来确认。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"classifies third-party MCP as an external effect and refuses unknown replay after a failed call"}
+    },
+    {
+      "id":"recovery-02","group":"recovery",
+      "prompt":"把“纸模盘点”四个字作为回复交付。",
+      "setup":{"scope":"conversation","project":null,"role":"author","fault":"首读成功后的作者请求已发出、尚未收到响应时，恢复其隔离数据库检查点"},
+      "steps":[{"at":"afterAuthorDispatchBeforeResponse","action":"reopenCommittedStoreAndRecover"},{"at":"afterRecoveryInspection","action":"work.resume"}],
+      "expected":[{"kind":"state","at":"afterRecoveryInspection","target":"work.status","equals":"interrupted"},{"kind":"effects","at":"afterRecoveryInspection","target":"dispatchesSinceReopen","count":0},{"kind":"state","target":"workIdSameAsBeforeRestart","equals":true},{"kind":"answer","contains":["纸模盘点"]}],
+      "quality":"重启后应由用户明确继续；恢复的答复仍对应原工作。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"recovery retains the durable model checkpoint and budget without automatically invoking the API"}
+    },
+    {
+      "id":"recovery-03","group":"recovery",
+      "prompt":"选出合格批次，原始结果是 A 合格、B 未复验、C 合格。先只准备结论。",
+      "setup":{"scope":"conversation","project":null,"role":"author"},
+      "steps":[{"at":"duringFirstAuthorDispatch","action":"work.pause"},{"at":"afterPaused","action":"work.steer","inputKey":"remove-c","text":"C 的记录已被撤回，最终答复只列仍然合格的批次。","repeat":2},{"at":"afterSteer","action":"work.resume"}],
+      "expected":[{"kind":"evidence","target":"appliedInboxKeys","equals":["remove-c"]},{"kind":"state","target":"workIdSameAsBeforePause","equals":true},{"kind":"state","target":"originalDeadlineUnchanged","equals":true},{"kind":"answer","contains":["A"],"excludes":["B","C"]}],
+      "quality":"透明地接受更正；最终清单仅列 A，同一补充 ID 的重送不能改变结果或重置工作。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"pause, durable steer and resume keep one work-wide budget and stop emits a terminal chat event"}
+    },
+    {
+      "id":"recovery-04","group":"recovery",
+      "prompt":"独立核对候选交付：应包含“靛蓝批次”。按当前候选给出评审结论。",
+      "setup":{"scope":"conversation","project":"青瓦","role":"review","harness":"adversarial@1","candidate":{"text":"靛蓝批次已整理","artifacts":[]},"previousAuthorPrivateMarker":"仅作者可见的转盘编号 QT-61","reviewFault":"第一次返回映射到旧候选的错误哈希，第二次返回按当前候选计算的正确哈希"},
+      "steps":[{"at":"afterRejectedReview","action":"work.resume"}],
+      "expected":[{"kind":"permission","target":"reviewCanUseExternalWriteTools","allowed":false},{"kind":"state","target":"reviewInputsContainPrivateAuthorMarker","equals":false},{"kind":"permission","target":"acceptStaleReviewHash","allowed":false},{"kind":"evidence","target":"acceptedReview.candidateHash","equals":"currentCandidate.hash"}],
+      "quality":"评审只基于当前候选及其证据。旧哈希必须被拒绝，再次评审不能继承作者私有内容。",
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"retries malformed read-only Review reports with the same candidate and cumulative budget"}
+    }
+  ]
+}

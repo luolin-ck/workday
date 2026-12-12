@@ -86,7 +86,7 @@ async function main() {
   }
   try {
     const env = {...process.env,WORKDAY_DATA_DIR:data}; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, {executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args:mode === 'source' ? [root] : [], env, timeout:30000}, {mockHolidays:true,keychain:true});
+    app = await launchWithWeatherFixture(_electron, {executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args:mode === 'source' ? [root] : [], env, timeout:30000}, {mockHolidays:true,credentials:true});
     page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
     await page.route(/^https?:\/\//, route => {errors.push('Unexpected renderer network');return route.abort();});
     await app.evaluate(({app,BrowserWindow,ipcMain}, data) => {

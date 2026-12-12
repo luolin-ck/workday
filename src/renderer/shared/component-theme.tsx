@@ -28,6 +28,6 @@ const palette = {
     '--mantine-primary-color-light': 'var(--surface-selected)', '--mantine-primary-color-light-color': 'var(--accent-text)'
 };
 const cssVariablesResolver: CSSVariablesResolver = () => ({ variables: palette, light: palette, dark: palette });
-export function WorkDayProvider({ appearance, children }: { appearance: Appearance['theme']; children: ReactNode }) {
-  return <MantineProvider theme={componentTheme} forceColorScheme={getTheme(appearance).colorScheme} cssVariablesResolver={cssVariablesResolver}>{children}</MantineProvider>;
+export function WorkDayProvider({ appearance, custom, children }: { appearance: Appearance['theme']; custom?: Appearance['custom']; children: ReactNode }) {
+  return <MantineProvider theme={componentTheme} forceColorScheme={getTheme(appearance, custom).colorScheme} cssVariablesResolver={cssVariablesResolver}>{children}</MantineProvider>;
 }

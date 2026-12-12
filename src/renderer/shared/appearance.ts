@@ -1,35 +1,38 @@
-import { themes, themeConfig, getTheme, themeVariables, defaultCustomTheme, parseCustomTheme, type CustomTheme, type ThemeId } from './theme';
+import {InputError} from './feedback';
+import { themes, themeConfig, getTheme, themeVariables, defaultCustomTheme, defaultDensity, parseCustomTheme, type CustomTheme, type InterfaceDensity, type ThemeId } from './theme';
 import type { AppearanceStorage } from './appearance-storage';
 export const APPEARANCE_KEY = 'workday.appearance';
 export { themes } from './theme';
-export type Appearance = { theme: ThemeId; custom: CustomTheme; background: Blob | null };
+export type Appearance = { theme: ThemeId; density: InterfaceDensity; custom: CustomTheme; background: Blob | null };
 export type AppearancePatch = Partial<Appearance>;
-export const defaultAppearance = (): Appearance => ({ theme: themeConfig.defaultTheme, custom: { ...defaultCustomTheme }, background: null });
+export const defaultAppearance = (): Appearance => ({ theme: themeConfig.defaultTheme, density: defaultDensity, custom: { ...defaultCustomTheme }, background: null });
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 
 export function parseAppearance(value: unknown): Appearance | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const candidate = value as Record<string, unknown>;
-  if (Object.keys(candidate).some(key => !['theme', 'custom', 'background'].includes(key)) || !themes.some(theme => theme.id === candidate.theme)) return null;
+  if (Object.keys(candidate).some(key => !['theme', 'density', 'custom', 'background'].includes(key)) || !themes.some(theme => theme.id === candidate.theme)) return null;
+  const density = candidate.density === undefined ? defaultDensity : candidate.density;
+  if (density !== 'compact' && density !== 'standard') return null;
   const custom = parseCustomTheme(candidate.custom ?? {});
   if (!custom || (candidate.background !== null && (!(candidate.background instanceof Blob) || !candidate.background.size || !imageTypes.includes(candidate.background.type)))) return null;
-  return { theme: candidate.theme as ThemeId, custom, background: candidate.background as Blob | null };
+  return { theme: candidate.theme as ThemeId, density, custom, background: candidate.background as Blob | null };
 }
 
 export async function readBackground(file: Blob): Promise<Blob> {
-  if (!imageTypes.includes(file.type)) throw new Error('请选择 PNG、JPEG 或 WebP 图片');
-  if (!file.size) throw new Error('图片内容为空，请重新选择');
+  if (!imageTypes.includes(file.type)) throw new InputError('请选择 PNG、JPEG 或 WebP 图片');
+  if (!file.size) throw new InputError('图片内容为空，请重新选择');
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const text = String.fromCharCode(...bytes);
   const valid = file.type === 'image/png' ? text.startsWith('\x89PNG\r\n\x1a\n') : file.type === 'image/jpeg' ? text.startsWith('\xff\xd8\xff') : text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP';
-  if (!valid) throw new Error('图片内容与格式不符，请重新选择');
+  if (!valid) throw new InputError('图片内容与格式不符，请重新选择');
   const url = URL.createObjectURL(file);
   try {
     const image = new Image(); image.src = url;
     await image.decode();
     if (!image.naturalWidth || !image.naturalHeight) throw new Error('empty image');
     return file;
-  } catch { throw new Error('图片无法打开，请选择有效图片'); }
+  } catch { throw new InputError('图片无法打开，请选择有效图片'); }
   finally { URL.revokeObjectURL(url); }
 }
 
@@ -85,7 +88,7 @@ export async function saveAppearance(storage: AppearanceStorage, value: Appearan
 
 export function applyAppearance(root: HTMLElement, value: Appearance, backgroundUrl: string | null = null) {
   root.dataset.theme = value.theme;
-  for (const [name, token] of Object.entries(themeVariables(getTheme(value.theme, value.custom)))) root.style.setProperty(name, token);
+  for (const [name, token] of Object.entries(themeVariables(getTheme(value.theme, value.custom, value.density)))) root.style.setProperty(name, token);
   if (backgroundUrl) {
     root.dataset.background = 'true';
     root.style.setProperty('--background-image', `url("${backgroundUrl}")`);

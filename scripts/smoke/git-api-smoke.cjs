@@ -7,11 +7,14 @@ const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cj
 async function main(){
  const root=path.resolve(__dirname,'../..'),data=await fs.mkdtemp(path.join(os.tmpdir(),'workday-git-api-')),output=path.join(root,'output/playwright',process.env.WORKDAY_ELECTRON_EXECUTABLE?'git-api-stage':'git-api-source');
  await fs.mkdir(output,{recursive:true});let app;
+ const {server}=require('../fixtures/mock-model.cjs').createMockServer({respond:()=>({text:'Synthetic model OK'})});
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const localBase='http://127.0.0.1:'+server.address().port;
  try{
   const env={...process.env,WORKDAY_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:process.env.WORKDAY_ELECTRON_EXECUTABLE?[]:[root],env,timeout:30000},{mockHolidays:true});
   const page=await app.firstWindow();
-  await app.evaluate(({app,net,safeStorage,BrowserWindow})=>{
+  await app.evaluate(({app,net,safeStorage,BrowserWindow},localBase)=>{
    const load=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),{AppService}=load('./dist/main/service.js'),originalCall=AppService.prototype.call;AppService.prototype.call=function(op,p){globalThis.__legacyGitService=this;return originalCall.call(this,op,p);};
    const window=BrowserWindow.getAllWindows()[0];window.hide();window.webContents.setBackgroundThrottling(false);
    safeStorage.isEncryptionAvailable=()=>true;safeStorage.encryptString=text=>Buffer.from('fixture:'+text);safeStorage.decryptString=bytes=>bytes.toString().slice(8);
@@ -30,14 +33,14 @@ async function main(){
      throw Error('Unexpected synthetic Git route');
     }
     if(url.hostname==='model-fixture.invalid'){
-     const body=JSON.parse(init.body);fixture.systems.push(body.messages.find(message=>message.role==='system').content);
+     const body=JSON.parse(init.body);fixture.systems.push(body.instructions);
      if(fixture.failNext){fixture.failNext=false;return new Response('synthetic failure',{status:503});}
-     return new Response('data: '+JSON.stringify({choices:[{delta:{content:'Synthetic model OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+     return original(localBase+'/v1/responses',init);
     }
     if(['ipwho.is','api.open-meteo.com','geocoding-api.open-meteo.com','sousuo.www.gov.cn'].includes(url.hostname))return original(input,init);
     throw Error('Unexpected outbound domain blocked');
    };
-  });
+  },localBase);
   const call=async(operation,payload={})=>{const result=await page.evaluate(async({operation,payload})=>window.workday.call(operation,payload),{operation,payload});assert.equal(result.ok,true,JSON.stringify(result));return result.value;};
   const reject=async(operation,payload)=>{const result=await page.evaluate(async({operation,payload})=>window.workday.call(operation,payload),{operation,payload});assert.equal(result.ok,false);};
   const account=await call('git.connect',{secret:'SYNTHETIC_GIT_PAT'}),repositories=await call('git.repositories',{connectionId:account.connectionId,page:1});
@@ -48,7 +51,8 @@ async function main(){
   assert.equal((await call('state.get')).knowledge.length,0);const knowledge=await call('git.import',{token:preview.token});await reject('git.import',{token:preview.token});
   const source=await call('sources.save',{name:'Synthetic model',baseUrl:'https://model-fixture.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]}),model={sourceId:source.id,modelId:'fixture'};
   const conversation=await call('conversations.create',{projectId:project.id,date:null,model});
-  const send=async(context,fail=false)=>{if(fail)await app.evaluate(()=>globalThis.__gitAPI.failNext=true);const sent=await call('chat.send',{conversationId:conversation.id,text:'Synthetic request',model,context});for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id}),assistant=history.find(message=>message.requestId===sent.requestId&&message.role==='assistant');if(assistant&&assistant.status!=='running'){assert.equal(assistant.status,fail?'failed':'complete');return sent;}await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Synthetic chat did not complete');};
+  const reader=(await call('harness.list',{})).find(h=>h.name==='读知识库');
+  const send=async(context,fail=false)=>{if(fail)await app.evaluate(()=>globalThis.__gitAPI.failNext=true);const sent=await call('chat.send',{conversationId:conversation.id,text:'Synthetic request',model,context,harness:context.knowledgeRefs.length?{id:reader.id,version:1,hash:reader.versions[0].hash}:null});for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id}),assistant=history.find(message=>message.requestId===sent.requestId&&message.role==='assistant');if(assistant&&assistant.status!=='running'){assert.equal(assistant.status,fail?'failed':'complete');return sent;}await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Synthetic chat did not complete');};
   const empty={date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]};await send(empty);const selected={...empty,knowledgeRefs:[{id:knowledge.id,version:knowledge.version}]};const failed=await send(selected,true);
   const retry=await call('chat.retry',{conversationId:conversation.id,userMessageId:failed.userMessageId});
   for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id});if(history.some(message=>message.requestId===retry.requestId&&message.role==='assistant'&&message.status==='complete'))break;if(i===99)throw Error('Synthetic retry did not complete');await new Promise(resolve=>setTimeout(resolve,50));}
@@ -59,6 +63,6 @@ async function main(){
   const publicResult={passed:true,checks:['real IPC whitelist and service','single-account connect and paged fixed-domain Git API','pinned multi-file preview and one-time knowledge import','automatic bound README and unselected manual Knowledge isolation','explicit selected actual text in model','retry freezes source snapshot and new send rejects changed knowledge version','disconnect preserves local snapshot and invalidates remote binding'],gitRequests:await app.evaluate(()=>globalThis.__gitAPI.requests),runtime:await app.evaluate(({app})=>({version:process.versions.electron,executable:process.execPath,isolated:app.getPath('userData')}))};
   assert.ok(!JSON.stringify([state,systems]).includes('SYNTHETIC_GIT_PAT'));assert.ok(!JSON.stringify(state).includes('EXCLUDED_SYNTHETIC_REMOTE_TOKEN'));
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(publicResult,null,2));console.log(JSON.stringify({passed:true,checks:publicResult.checks.length,output}));
- }finally{if(app)await app.close();await fs.rm(data,{recursive:true,force:true});}
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));if(app)await app.close();await fs.rm(data,{recursive:true,force:true});}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

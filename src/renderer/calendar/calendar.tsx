@@ -1,11 +1,11 @@
 import { ActionIcon, Button, Checkbox, Menu, NativeSelect, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Solar } from 'lunar-typescript';
 import { DateTime } from 'luxon';
-import { calendarMeetings, calendarSchedules, taskCalendarDate } from '../../shared/dates';
+import { calendarMeetings, calendarSchedules, taskCalendarDate, dayTasks } from '../../shared/dates';
 import type { HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
-import { Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
+import { InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { WeatherBlock } from '../weather/weather';
 import emptyTasksArt from '../../../assets/illustrations/tasks-empty.png';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
@@ -158,11 +158,11 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
       if (result.year !== year || (result.data && result.data.year !== year)) throw new Error('节假日查询返回的年份不一致。');
       if (!mounted.current || requests.current.get(year) !== sequence) return;
       setHolidayResults(previous => ({ ...previous, [year]: { ...result, data: result.data ?? previous[year]?.data ?? null } }));
-      if (refresh && result.status === 'error') report(`${year}年节假日刷新失败，保留已有安排：${result.message ?? '请稍后重试'}`);
+      if (refresh && result.status === 'error') report('节假日刷新失败，已保留原有安排。');
     } catch (error) {
       if (!mounted.current || requests.current.get(year) !== sequence) return;
       setHolidayResults(previous => ({ ...previous, [year]: { year, data: previous[year]?.data ?? null, status: 'error', message: error instanceof Error ? error.message : String(error) } }));
-      if (refresh) report(`${year}年节假日刷新失败，保留已有安排：${error instanceof Error ? error.message : String(error)}`);
+      if (refresh) report('节假日刷新失败，已保留原有安排。');
     } finally {
       if (mounted.current && requests.current.get(year) === sequence) {
         setLoadingYears(previous => { const next = new Set(previous); next.delete(year); return next; });
@@ -179,7 +179,7 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
     }
   // Provider state updates must not start another annual query.
   }, [yearsKey]);
-  return <section className="calendar panel">
+  return <section className="calendar">
     <div className="section-heading">
       <div>
         <div className="calendar-title">
@@ -327,8 +327,66 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   const newInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const today = localDate();
-  const visible = state.tasks.filter(t => !t.deletedAt && taskCalendarDate(t) === date);
+  const visible = dayTasks(state.tasks, date);
   const creating = newTitles[date] !== undefined;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [insertion, setInsertion] = useState<{ id: string; after: boolean } | null>(null);
+  const drag = useRef<{ id: string; completed: boolean; date: string; signature: string; items: { id: string; expectedVersion: number }[] } | null>(null);
+  const dragPointer = useRef<{ x: number; y: number } | null>(null);
+  const signature = `${date}:${visible.map(t => `${t.id}/${t.version}`).join(',')}`;
+  const canReorder = visible.length > 1 && !busy && !editing && !creating && !saving.size && !visible.some(t => titles[t.id] !== undefined);
+  function clearDrag() { drag.current = null; dragPointer.current = null; setDragging(null); setInsertion(null); }
+  useEffect(clearDrag, [signature]);
+  useEffect(() => {
+    if (!dragging) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === 'Escape') clearDrag(); };
+    let frame: number;
+    let lastFrame = performance.now();
+    const scroll = (time: number) => {
+      const elapsed = Math.min(100, time - lastFrame); lastFrame = time;
+      const container = list.current, pointer = dragPointer.current;
+      if (!drag.current) return;
+      if (container && pointer) {
+        const bounds = container.getBoundingClientRect();
+        const edge = Math.min(bounds.height / 4, container.querySelector<HTMLElement>('.task-row')?.offsetHeight ?? bounds.height / 10);
+        if (pointer.x >= bounds.left && pointer.x <= bounds.right && pointer.y >= bounds.top && pointer.y <= bounds.bottom) {
+          const distance = pointer.y < bounds.top + edge ? pointer.y - bounds.top - edge : pointer.y > bounds.bottom - edge ? pointer.y - bounds.bottom + edge : 0;
+          const before = container.scrollTop;
+          container.scrollTop += distance * elapsed / 60;
+          if (before !== container.scrollTop) {
+            const target = document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>('.task-row[data-task-id]');
+            const rect = target?.getBoundingClientRect();
+            const next = target && rect && container.contains(target) && target.dataset.taskId !== drag.current.id && visible.find(task => task.id === target.dataset.taskId)?.completed === drag.current.completed
+              ? { id: target.dataset.taskId!, after: pointer.y >= rect.top + rect.height / 2 } : null;
+            setInsertion(previous => previous?.id === next?.id && previous?.after === next?.after ? previous : next);
+          }
+        }
+      }
+      frame = requestAnimationFrame(scroll);
+    };
+    frame = requestAnimationFrame(scroll);
+    window.addEventListener('keydown', cancel);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('keydown', cancel); };
+  }, [dragging]);
+  function validDrag(event: DragEvent, target?: Task) {
+    return canReorder && drag.current?.signature === signature && event.dataTransfer.types.includes('application/x-workday-task') && (!target || target.completed === drag.current?.completed);
+  }
+  function dropPosition(event: DragEvent<HTMLDivElement>, id: string) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return { id, after: event.clientY >= bounds.top + bounds.height / 2 };
+  }
+  function dropTask(event: DragEvent<HTMLDivElement>, targetTask: Task) {
+    if (!validDrag(event, targetTask)) return;
+    event.preventDefault();
+    const snapshot = drag.current!;
+    const target = dropPosition(event, targetTask.id);
+    clearDrag();
+    if (snapshot.id === target.id || event.dataTransfer.getData('application/x-workday-task') !== snapshot.id) return;
+    const items = snapshot.items.filter(item => item.id !== snapshot.id);
+    items.splice(items.findIndex(item => item.id === target.id) + Number(target.after), 0, snapshot.items.find(item => item.id === snapshot.id)!);
+    if (items.every((item, index) => item.id === snapshot.items[index].id)) return;
+    void run(() => call('tasks.reorder', { date: snapshot.date, items }));
+  }
   useEffect(() => {
     if (creating) {
       newInput.current?.focus({ preventScroll: true });
@@ -352,7 +410,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
     const base = bases.current.get(task.id) ?? task;
     const request = (async () => {
       try {
-        if (!title.trim()) throw new Error('内容不能为空');
+        if (!title.trim()) throw new InputError('内容不能为空');
         const saved = await call('tasks.save', { id: base.id, expectedVersion: base.version, title: title.trim(), notes: base.notes, date: base.date, dueDate: base.dueDate, projectId: base.projectId, completed: base.completed });
         changeTitle(task.id);
         return saved;
@@ -392,7 +450,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       setSaving(previous => { const next = new Set(previous); next.delete(key); return next; });
     }
   }
-  return <section className="day-panel panel">
+  return <section className="day-panel">
     <div className="section-heading day-heading">
       <div className="day-date">
         <h2>
@@ -408,18 +466,56 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       </div>
       <WeatherBlock date={date} preference={weatherPreference} />
     </div>
-    <div className="task-list" ref={list}>
+    <div className="task-list" ref={list} data-task-sorting={!!dragging || undefined}
+      onDragOver={event => {
+        if (!validDrag(event)) return;
+        event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+        dragPointer.current = { x: event.clientX, y: event.clientY };
+      }} onDragLeave={event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) { dragPointer.current = null; setInsertion(null); }
+      }} onDrop={clearDrag}>
       <DayMeetings date={date} result={meetings} loading={meetingsLoading} />
       <section className="day-group day-items" aria-label="事项">
         <DayGroupHeading icon="square" title="事项" count={visible.length} />
       {visible.map(t => {
+        const movable = canReorder && visible.some(other => other.id !== t.id && other.completed === t.completed);
         const project = state.projects.find(p => p.id === t.projectId);
         const projectName = t.projectId ? project?.name ?? '项目' : '空';
         const changeProject = (projectId: string | null) => {
           if (projectId === t.projectId) return;
           act(t, saved => call('tasks.save', { id: saved.id, expectedVersion: saved.version, title: saved.title, notes: saved.notes, date: saved.date, dueDate: saved.dueDate, projectId, completed: saved.completed }));
         };
-        return <div className={`task-row ${t.completed ? 'completed' : ''}`} data-task-id={t.id} key={t.id}>
+        return <div className={`task-row ${t.completed ? 'completed' : ''}`} data-task-id={t.id} key={t.id}
+          data-dragging={dragging === t.id || undefined} data-drop-position={insertion?.id === t.id ? insertion.after ? 'after' : 'before' : undefined}
+          onDragOver={event => {
+            if (!validDrag(event, t)) { setInsertion(null); return; }
+            event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+            setInsertion(t.id === drag.current!.id ? null : dropPosition(event, t.id));
+          }}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setInsertion(null); }}
+          onDrop={event => dropTask(event, t)}>
+          <UnstyledButton type="button" className="task-drag-handle" aria-label={`排序 ${t.title}`} aria-description="拖动或用上下方向键调整同状态事项的顺序" aria-disabled={!movable} draggable={movable}
+            onDragStart={event => {
+              if (!movable || pending.current.size || visible.some(task => drafts.current[task.id] !== undefined)) { event.preventDefault(); return; }
+              drag.current = { id: t.id, completed: t.completed, date, signature, items: visible.map(task => ({ id: task.id, expectedVersion: task.version })) };
+              event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-workday-task', t.id);
+              event.dataTransfer.setDragImage(event.currentTarget.parentElement!, 0, event.currentTarget.parentElement!.offsetHeight / 2);
+              setDragging(t.id);
+            }} onDragEnd={clearDrag}
+            onKeyDown={event => {
+              if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+              event.preventDefault();
+              if (!movable) return;
+              const index = visible.findIndex(task => task.id === t.id), next = index + (event.key === 'ArrowUp' ? -1 : 1);
+              if (next < 0 || next >= visible.length || visible[next].completed !== t.completed) return;
+              const ordered = [...visible], button = event.currentTarget;
+              [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
+              void run(async () => {
+                await call('tasks.reorder', { date, items: ordered.map(task => ({ id: task.id, expectedVersion: task.version })) });
+                if (button.isConnected) { button.focus({ preventScroll: true }); button.scrollIntoView({ block: 'nearest' }); }
+              });
+            }}><Icon name="grip-vertical" size="taskAction" /></UnstyledButton>
           <Checkbox aria-label={`完成 ${t.title}`} checked={t.completed} disabled={busy} onChange={() => act(t, saved =>
             call('tasks.save', { id: saved.id, expectedVersion: saved.version, title: saved.title, notes: saved.notes, date: saved.date, dueDate: saved.dueDate, projectId: saved.projectId, completed: !saved.completed })
           )} />

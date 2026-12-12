@@ -2,12 +2,32 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Message } from '../../src/shared/types';
-import { acceptRetryAttempt, failChatAttempt, mergeChatHistory, visibleChatMessages } from '../../src/renderer/chat/chat-attempts';
+import { acceptRetryAttempt, failChatAttempt, inlineToolMessages, mergeChatHistory, visibleChatMessages } from '../../src/renderer/chat/chat-attempts';
 
 const time = '2026-10-27T06:30:00.000Z';
 const user = (id = 'u1', requestId = 'r1', conversationId = 'c1'): Message => ({id, requestId, conversationId, role: 'user', content: 'same prompt', status: 'complete', createdAt: time});
 const assistant = (id: string, requestId: string, status: Message['status'], extra: Partial<Message> = {}): Message => ({id, requestId, conversationId: 'c1', role: 'assistant', content: status === 'failed' ? 'old partial answer' : 'new answer', status, createdAt: time, replyToMessageId: 'u1', ...extra});
 const ids = (messages: Message[]) => visibleChatMessages(messages).map(m => m.id);
+
+it.each(['success','skipped'] as const)('keeps a %s web receipt when the login snapshot is older than the live update',status=>{
+  const tool={id:'web',name:'workday_read_link',arguments:'{}',status,result:'settled'};
+  const live=assistant('a','r1','running',{toolCalls:[tool]});
+  const waiting:Message={...live,id:'receipt',role:'tool',toolCalls:[{...tool,status:'waiting_user',result:'waiting'}]};
+  expect(inlineToolMessages([live,waiting])[0].toolCalls).toEqual([tool]);
+});
+
+it('places tool receipts inside their own reply, preserving first-seen order and terminal outcomes', () => {
+  const tool = {id:'lookup',name:'workday_time',arguments:'{}',status:'running' as const};
+  const other = {...tool,id:'other'};
+  const first = assistant('a1','r1','running',{toolCalls:[tool,other]});
+  const second = assistant('a2','r2','complete',{replyToMessageId:'u2'});
+  const receipt:Message = {...first,id:'receipt',role:'tool',toolCalls:[{...tool,status:'success',result:'saved'}]};
+  const orphan = {...receipt,id:'orphan',requestId:'unlinked'};
+  const rows = inlineToolMessages([user(),first,receipt,user('u2','r2'),second,orphan]);
+  expect(rows.map(m => m.id)).toEqual(['u1','a1','u2','a2','orphan']);
+  expect(rows[1].toolCalls).toEqual([receipt.toolCalls![0],other]);
+  expect(rows[3].toolCalls).toBeUndefined();
+});
 
 describe('retry transcript presentation', () => {
   it('replaces completed articles only after a verified newer successful replacement, and folds chains', () => {

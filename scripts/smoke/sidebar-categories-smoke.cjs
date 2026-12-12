@@ -40,7 +40,7 @@ async function main() {
     app = await launchWithWeatherFixture(_electron, {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: kind === 'source' ? [appRoot] : [], env, timeout: 30000
-    }, { mockHolidays: true, keychain: true });
+    }, { mockHolidays: true, credentials: true });
     page = await app.firstWindow(); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
     await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
@@ -153,7 +153,7 @@ async function main() {
     await until(() => page.evaluate(() => innerWidth === 760), 'narrow width');
     await verifyLayout(); await frame('sidebar-categories-narrow.png');
     checks.push('The category hierarchy and action alignment remain usable at a narrow viewport');
-    const isolation = await app.evaluate(() => ({ blocked: globalThis.__categoriesFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls }));
+    const isolation = await app.evaluate(() => ({ blocked: globalThis.__categoriesFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(isolation.blocked, []); assert.equal(isolation.nativeCalls, 0); assert.equal(isolation.credentialCalls, 0); assert.deepEqual(errors, []);
     const runtime = await app.evaluate(({ app }, expected) => ({ app: app.getAppPath(), executable: app.getPath('exe'), dataDirectoryVerified: app.getPath('userData') === expected }), data);
     assert.ok(runtime.dataDirectoryVerified);

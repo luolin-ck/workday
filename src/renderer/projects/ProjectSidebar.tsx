@@ -20,16 +20,16 @@ export function ProjectSidebar({ children }: { children: ReactNode }) {
   const [values, setValues] = useState({ width: 0, min: 0, max: 0 });
 
   function update() {
-    const workspace = root.current?.closest<HTMLElement>('.workspace.projects');
-    if (!workspace || !workspace.clientWidth) return;
-    const style = getComputedStyle(workspace);
+    const content = root.current?.parentElement;
+    if (!content?.clientWidth) return;
+    const style = getComputedStyle(content);
     const px = (name: string) => parseFloat(style.getPropertyValue(name));
-    const room = Math.max(0, workspace.clientWidth - px('--size-projectChatMin'));
+    const room = Math.max(0, content.clientWidth - px('--size-projectChatMin'));
     const min = Math.min(px('--size-projectSidebarMin'), room);
     const max = Math.max(min, Math.min(px('--size-projectSidebarMax'), room));
     const width = Math.round(Math.min(max, Math.max(min, preferred.current ?? px('--project-sidebar-default'))));
     measured.current = { width, min, max, step: px('--size-projectSidebarStep') };
-    workspace.style.setProperty('--project-sidebar-width', `${width}px`);
+    content.style.setProperty('--project-sidebar-width', `${width}px`);
     setValues(previous => previous.width === width && previous.min === min && previous.max === max ? previous : { width, min, max });
   }
 
@@ -53,8 +53,9 @@ export function ProjectSidebar({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const workspace = root.current!.closest<HTMLElement>('.workspace.projects')!;
+    const content = root.current!.parentElement!;
     const observer = new ResizeObserver(update);
-    observer.observe(workspace);
+    observer.observe(content);
     const themeObserver = new MutationObserver(update);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-theme'] });
     const blur = () => finish(true);
@@ -63,7 +64,7 @@ export function ProjectSidebar({ children }: { children: ReactNode }) {
     return () => {
       observer.disconnect(); themeObserver.disconnect(); window.removeEventListener('blur', blur);
       drag.current = null;
-      workspace.style.removeProperty('--project-sidebar-width');
+      content.style.removeProperty('--project-sidebar-width');
       delete workspace.dataset.resizingSidebar;
     };
   }, []);

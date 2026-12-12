@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+const { fileURLToPath } = require('node:url');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
@@ -28,7 +29,8 @@ async function main() {
     assert.equal(result.ok, true, JSON.stringify(result)); return result.value;
   };
   const separator = () => page.getByRole('separator', { name: '调整项目侧栏宽度', exact: true });
-  const width = async () => (await page.locator('.workspace.projects > .primary-area').boundingBox()).width;
+  const sidebar = () => page.locator('.workspace-surface .project-sidebar');
+  const width = async () => (await sidebar().boundingBox()).width;
   const frame = async name => {
     const bytes = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
     await fs.writeFile(path.join(output, name), Buffer.from(bytes, 'base64')); frames.push(name);
@@ -48,9 +50,9 @@ async function main() {
     await page.mouse.move(x, y); await page.mouse.down();
     await page.mouse.move(target, y, { steps: 8 }); await page.mouse.up();
   };
-  const resizeWindow = async value => {
-    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 900), value);
-    await until(() => page.evaluate(w => innerWidth === w, value), 'window width ' + value);
+  const resizeWindow = async (width, height) => {
+    await app.evaluate(({ BrowserWindow }, [w,h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width,height]);
+    await until(() => page.evaluate(([w,h]) => innerWidth === w && innerHeight === h, [width,height]), 'window size ' + width + '×' + height);
   };
   const enterProjects = () => page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '项目', exact: true }).click();
   try {
@@ -58,12 +60,20 @@ async function main() {
     app = await launchWithWeatherFixture(_electron, {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: kind === 'source' ? [appRoot] : [], env, timeout: 30000
-    }, { mockHolidays: true, keychain: true });
+    }, { mockHolidays: true, credentials: true });
     page = await app.firstWindow(); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
+    const runtime = await app.evaluate(({ app }) => ({ app: app.getAppPath(), executable: process.execPath, dataDirectory: app.getPath('userData') }));
+    assert.equal(runtime.dataDirectory, data);
+    if (kind === 'stage') {
+      const executable = path.resolve(process.env.WORKDAY_ELECTRON_EXECUTABLE);
+      assert.equal(runtime.executable, executable);
+      assert.equal(runtime.app, path.resolve(path.dirname(executable), '../Resources/app'));
+      assert.equal(fileURLToPath(page.url()), path.join(runtime.app, 'dist/renderer/index.html'));
+    }
     await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
       if (app.getPath('userData') !== expected) throw Error('Data isolation mismatch');
-      const window = BrowserWindow.getAllWindows()[0]; window.setSize(1400, 900); window.showInactive(); window.webContents.setBackgroundThrottling(false);
+      const window = BrowserWindow.getAllWindows()[0]; window.setSize(1500, 800); window.showInactive(); window.webContents.setBackgroundThrottling(false);
       globalThis.__resizeFixture = { blocked: [] };
       const original = ipcMain._invokeHandlers.get('workday:call'); ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, input) => {
@@ -80,13 +90,14 @@ async function main() {
     await page.locator('.conversation-list').getByRole('button', { name: chat.title, exact: true }).click();
     const input = page.getByRole('textbox', { name: '消息输入', exact: true });
     await input.fill('拖动侧栏不会丢失此草稿');
-    assert.equal(await separator().count(), 1, 'BUSINESS RED: project sidebar requires an accessible draggable separator');
+    assert.equal(await sidebar().count(), 1, 'Project sidebar must be inside the shared workspace card');
+    assert.equal(await separator().count(), 1, 'Project sidebar requires one accessible draggable separator');
     await separator().waitFor({ state: 'visible' });
     assert.equal(await separator().getAttribute('aria-orientation'), 'vertical');
     assert.equal(await separator().getAttribute('tabindex'), '0');
     assert.ok(['col-resize', 'ew-resize'].includes(await separator().evaluate(e => getComputedStyle(e).cursor)));
     const initial = await width(), box = await separator().boundingBox();
-    const panel = await page.locator('.workspace.projects > .primary-area').boundingBox();
+    const panel = await sidebar().boundingBox();
     near(box.x + box.width / 2, panel.x + panel.width, 'Separator sits on the sidebar boundary');
     checks.push('Accessible, keyboard-focusable separator is positioned on the sidebar boundary');
 
@@ -155,22 +166,21 @@ async function main() {
     await frame('sidebar-resized.png'); checks.push('Preferred width survives renderer reload');
 
     await separator().press('End'); const widePreference = await width();
-    await resizeWindow(660); await until(async () => (await bounds()).max < widePreference, 'narrow viewport limits width');
+    await resizeWindow(660,620); await until(async () => (await bounds()).max < widePreference, 'narrow viewport limits width');
     const narrow = await bounds(), actual = await width(); assert.ok(actual <= narrow.max + 2);
     const layout = await page.evaluate(() => {
-      const main = document.querySelector('.workspace.projects'), chat = main.querySelector('.conversation-column');
-      return { viewport: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth, mainWidth: main.getBoundingClientRect().width, chatWidth: chat.getBoundingClientRect().width };
+      const main = document.querySelector('.workspace-surface .workspace-content'), chat = main.querySelector('.conversation-column');
+      return { viewport: [innerWidth, innerHeight], overflow: document.documentElement.scrollWidth > innerWidth, mainWidth: main.clientWidth, chatWidth: chat.getBoundingClientRect().width };
     });
     assert.equal(layout.overflow, false, 'No horizontal page overflow in a narrow window');
-    assert.ok(layout.chatWidth >= 250, 'Narrow window keeps usable conversation space');
+    assert.ok(layout.chatWidth >= 320, 'Narrow window keeps at least 320 px for conversation');
+    near(actual + layout.chatWidth, layout.mainWidth, 'Sidebar and conversation fill the card without a gutter');
     measurements.push({ initial, preferred, widePreference, narrow, layout });
-    await frame('sidebar-narrow.png'); await resizeWindow(1400); near(await width(), widePreference, 'Returning to a wide window restores user preference');
+    await frame('sidebar-narrow.png'); await resizeWindow(1500,800); near(await width(), widePreference, 'Returning to a wide window restores user preference');
     checks.push('Narrow window preserves usable conversation space without overwriting the wider preference');
 
-    const isolation = await app.evaluate(() => ({ blocked: globalThis.__resizeFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls }));
+    const isolation = await app.evaluate(() => ({ blocked: globalThis.__resizeFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(isolation.blocked, []); assert.equal(isolation.nativeCalls, 0); assert.equal(isolation.credentialCalls, 0); assert.deepEqual(errors, []);
-    const runtime = await app.evaluate(({ app }, expected) => ({ app: app.getAppPath(), executable: app.getPath('exe'), dataDirectoryVerified: app.getPath('userData') === expected }), data);
-    assert.ok(runtime.dataDirectoryVerified);
     const result = { passed: true, kind, startedAt, completedAt: new Date().toISOString(), runtime, checks, frames, measurements, isolation, errors, personalData: false, realModel: false, realCredentials: false, scriptSha256: createHash('sha256').update(await fs.readFile(__filename)).digest('hex') };
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify({ passed: true, kind, checks: checks.length, output }));
   } catch (error) {

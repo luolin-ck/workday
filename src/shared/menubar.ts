@@ -1,0 +1,25 @@
+import type {HolidayMark,Meeting,MeetingsResult,Result,Task,TaskPriority,WeatherLocation,WeatherResult} from './types';
+export type MenubarTask=Pick<Task,'id'|'version'|'title'|'priority'|'completed'>;
+export type MenubarTaskUpdate={id:string;expectedVersion:number;date:string}&({completed:boolean;priority?:never}|{priority:TaskPriority;completed?:never});
+export interface MenubarTaskResult {date:string;tasks:MenubarTask[]}
+export interface MenubarSnapshot {
+ date:string;
+ timezone:string;
+ now:string;
+ markerDates?:string[];
+ tasks:MenubarTask[];
+ meetings:{status:MeetingsResult['status'];message:string|null;items:Array<Pick<Meeting,'id'|'title'|'start'|'end'|'allDay'>>};
+}
+export interface MenubarBridge {
+ getToday():Promise<Result<MenubarSnapshot>>;
+ getDay(date:string):Promise<Result<MenubarSnapshot>>;
+ getHolidays(year:number):Promise<Result<HolidayMark[]>>;
+ getWeather(date:string,location:WeatherLocation|null):Promise<Result<WeatherResult>>;
+ openToday():Promise<Result<true>>;
+ hide():Promise<Result<true>>;
+ setHeight(height:number):Promise<Result<true>>;
+ addTask(title:string,date?:string):Promise<Result<true>>;
+ updateTask(request:MenubarTaskUpdate):Promise<Result<MenubarTaskResult>>;
+ subscribe(listener:()=>void):()=>void;
+}
+declare global {interface Window {workdayMenubar?:MenubarBridge}}

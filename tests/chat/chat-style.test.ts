@@ -1,8 +1,8 @@
 import {it,expect} from 'vitest';
-import {randomUUID} from 'node:crypto';
-import {fixture,done} from './chat-context.test';
+import {randomUUID,createHash} from 'node:crypto';
+import {fixture,done} from '../fixtures/chat-service';
 import {emptyContext} from '../../src/shared/types';
-import {sentAttachmentPreviews,sentUserProtocolHash} from '../../src/main/chat/sent-attachments';
+import {sentAttachmentPreviews} from '../../src/main/chat/sent-attachments';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDlKKKK+lPmz//Z','base64');
@@ -18,8 +18,8 @@ it('reads only the bound sent message images by complete attachment index after 
  expect(Object.keys(preview)).toEqual(['0','2']);
  expect((preview as any)['0']).toMatch(/^data:image\/png;base64,/);
  const request=f.store.get<any>('requests',second.requestId);
- expect(request.userProtocolIndex).toBeGreaterThan(f.store.get<any>('requests',first.requestId).userProtocolIndex);
- expect(request.protocol[request.userProtocolIndex].content[0].text).toMatch(/^NEXT_IMAGE/);
+ expect(request.userMessageId).not.toBe(first.userMessageId);
+ expect(request.input[0].text).toMatch(/^NEXT_IMAGE/);
  expect((f.service as any).attachments.size).toBe(0);
  const calls=f.bodies.length;
  await f.service.call('messages.attachments.preview' as any,{conversationId:f.chat.id,messageId:first.userMessageId});
@@ -37,15 +37,14 @@ it('rejects cross-conversation, non-user and foreign request bindings and extra 
   await expect(read({conversationId:f.chat.id,messageId:result.userMessageId})).rejects.toThrow();
  }
 });
-it('keeps the exact user protocol index after project user results and across retry',async()=>{
+it('keeps the exact current user input and preview across retry',async()=>{
  const f=await fixture(),result=await sent(f),request=f.store.get<any>('requests',result.requestId);
- request.protocol.push({role:'user',content:'PROJECT_TOOL_RESULT'});
  request.status='failed';
  await f.store.transaction(()=>f.store.put('requests',request));
  expect(Object.keys(await f.service.call('messages.attachments.preview',{conversationId:f.chat.id,messageId:result.userMessageId}))).toEqual(['0','2']);
  const retry=await f.service.call('chat.retry',{conversationId:f.chat.id,userMessageId:result.userMessageId});await done(f,retry);
  const retried=f.store.get<any>('requests',retry.requestId);
- expect(retried.userProtocolIndex).toBe(request.userProtocolIndex);expect(retried.userProtocolHash).toBe(request.userProtocolHash);
+ expect(retried.input).toEqual(request.input);expect(retried.inputHash).toBe(request.inputHash);
 });
 it('falls back without writes or requests when restored request data is absent',async()=>{
  const f=await fixture(),result=await sent(f);await f.store.transaction(()=>f.store.remove('requests',result.requestId));
@@ -53,43 +52,35 @@ it('falls back without writes or requests when restored request data is absent',
  expect(await f.service.call('messages.attachments.preview',{conversationId:f.chat.id,messageId:result.userMessageId})).toEqual({});
  expect(JSON.stringify(f.store.exportRows())).toBe(before);expect(f.bodies).toHaveLength(calls);
 });
-function protocolFixture(){
+const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+function inputFixture(){
  const url='data:image/png;base64,'+png.toString('base64');
- const entry={role:'user',content:[{type:'text',text:'ORIGINAL_TEXT'},{type:'image_url',image_url:{url}}]};
- return {message:{id:randomUUID(),conversationId:randomUUID(),requestId:randomUUID(),role:'user',content:'ORIGINAL_TEXT',status:'complete',createdAt:new Date().toISOString(),snapshot:{attachments:[{name:'same.png',mime:'image/png',size:png.length}]}} as any,request:{protocol:[entry],userProtocolIndex:0,userProtocolHash:sentUserProtocolHash(entry)} as any,url};
+ const entry=[{type:'text',text:'ORIGINAL_TEXT'},{type:'image',url}];
+ return {message:{id:randomUUID(),conversationId:randomUUID(),requestId:randomUUID(),role:'user',content:'ORIGINAL_TEXT',status:'complete',createdAt:new Date().toISOString(),snapshot:{attachments:[{name:'same.png',mime:'image/png',size:png.length}]}} as any,request:{input:entry,inputHash:digest(entry)} as any,url};
 }
-it.each(['negative-index','overflow-index','wrong-role','wrong-text','missing-hash','changed-index','remote','file','svg','noncanonical','large-image','dimensions','mime','image-count','metadata-count','parts','stripped'])('returns no partial previews for %s',mode=>{
- const f=protocolFixture(),entry=f.request.protocol[0];
- if(mode==='negative-index')f.request.userProtocolIndex=-1;
- if(mode==='overflow-index')f.request.userProtocolIndex=42;
- if(mode==='wrong-role')entry.role='assistant';
- if(mode==='wrong-text')entry.content[0].text='OTHER_TEXT';
- if(mode==='missing-hash')delete f.request.userProtocolHash;
- if(mode==='changed-index'){f.request.protocol.unshift({...entry,content:[{type:'text',text:'ORIGINAL_TEXT'}, {type:'image_url',image_url:{url:f.url.replace('image/png','image/jpeg')}}]});}
- if(mode==='remote')entry.content[1].image_url.url='https://remote.invalid/private.png';
- if(mode==='file')entry.content[1].image_url.url='file:///private/image.png';
- if(mode==='svg')entry.content[1].image_url.url='data:image/svg+xml;base64,PHN2Zy8+';
- if(mode==='noncanonical')entry.content[1].image_url.url=f.url+'=';
- if(mode==='large-image')entry.content[1].image_url.url='data:image/png;base64,'+Buffer.alloc(4*1024*1024+1).toString('base64');
- if(mode==='dimensions'){const bytes=Buffer.from(png);bytes.writeUInt32BE(4096,16);entry.content[1].image_url.url='data:image/png;base64,'+bytes.toString('base64');}
+it.each(['wrong-text','missing-hash','changed-input','remote','file','svg','noncanonical','large-image','dimensions','mime','image-count','metadata-count','parts','stripped'])('returns no partial previews for %s',mode=>{
+ const f=inputFixture(),entry=f.request.input;
+ if(mode==='wrong-text')entry[0].text='OTHER_TEXT';
+ if(mode==='missing-hash')delete f.request.inputHash;
+ if(mode==='changed-input')entry.unshift({type:'text',text:'spoof'});
+ if(mode==='remote')entry[1].url='https://remote.invalid/private.png';
+ if(mode==='file')entry[1].url='file:///private/image.png';
+ if(mode==='svg')entry[1].url='data:image/svg+xml;base64,PHN2Zy8+';
+ if(mode==='noncanonical')entry[1].url=f.url+'=';
+ if(mode==='large-image')entry[1].url='data:image/png;base64,'+Buffer.alloc(4*1024*1024+1).toString('base64');
+ if(mode==='dimensions'){const bytes=Buffer.from(png);bytes.writeUInt32BE(4096,16);entry[1].url='data:image/png;base64,'+bytes.toString('base64');}
  if(mode==='mime')f.message.snapshot.attachments[0].mime='image/jpeg';
- if(mode==='image-count')entry.content.push(entry.content[1]);
+ if(mode==='image-count')entry.push(entry[1]);
  if(mode==='metadata-count')f.message.snapshot.attachments=Array.from({length:7},()=>f.message.snapshot.attachments[0]);
- if(mode==='parts')entry.content.splice(1,0,{type:'text',text:'EXTRA_TEXT'});
- if(mode==='stripped')entry.content='ORIGINAL_TEXT';
- if(!['missing-hash','changed-index'].includes(mode))f.request.userProtocolHash=sentUserProtocolHash(entry);
+ if(mode==='parts')entry.splice(1,0,{type:'text',text:'EXTRA_TEXT'});
+ if(mode==='stripped')f.request.input=[];
+ if(!['missing-hash','changed-input'].includes(mode))f.request.inputHash=digest(f.request.input);
  expect(sentAttachmentPreviews(f.message,f.request)).toEqual({});
 });
-it('restores only an unambiguous image-only legacy turn and never picks later project/history users',()=>{
- const f=protocolFixture();delete f.request.userProtocolIndex;delete f.request.userProtocolHash;
- expect(sentAttachmentPreviews(f.message,f.request)).toEqual({'0':f.url});
- f.request.protocol.push({role:'user',content:'PROJECT_RESULT'});expect(sentAttachmentPreviews(f.message,f.request)).toEqual({});
- f.request.protocol=[f.request.protocol[0],f.request.protocol[0]];expect(sentAttachmentPreviews(f.message,f.request)).toEqual({});
-});
 it('accepts normalized JPEG bytes only with matching attachment MIME',()=>{
- const f=protocolFixture(),bytes=jpeg;
- const url='data:image/jpeg;base64,'+bytes.toString('base64');f.request.protocol[0].content[1].image_url.url=url;
- f.request.userProtocolHash=sentUserProtocolHash(f.request.protocol[0]);f.message.snapshot.attachments[0]={name:'same.jpg',mime:'image/jpeg',size:bytes.length};
+ const f=inputFixture(),bytes=jpeg;
+ const url='data:image/jpeg;base64,'+bytes.toString('base64');f.request.input[1].url=url;
+ f.request.inputHash=digest(f.request.input);f.message.snapshot.attachments[0]={name:'same.jpg',mime:'image/jpeg',size:bytes.length};
  expect(sentAttachmentPreviews(f.message,f.request)).toEqual({'0':url});
 });
 

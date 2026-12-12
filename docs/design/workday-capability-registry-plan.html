@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="WorkDay 方案 v1.1。说明 L1 / L2 / L3 Skill 如何自动注册、按需加载，以及 Harness 如何通过模型 API 调用工具。">
+  <title>WorkDay · Skill 分层与 Harness 执行方案</title>
+  <style>
+    :root {
+      --paper: #f7f9f5;
+      --surface: #ffffff;
+      --ink: #18231f;
+      --muted: #64736b;
+      --soft: #eef3ed;
+      --line: #d9e3da;
+      --green: #1f7658;
+      --green-2: #dfeee5;
+      --blue: #3e73d8;
+      --blue-2: #eaf1ff;
+      --amber: #9a6b26;
+      --amber-2: #fff5df;
+      --red: #b34a3a;
+      --red-2: #fff0ec;
+      --shadow: 0 22px 60px rgba(27, 53, 42, .09);
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 82px; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 15px/1.8 var(--sans); }
+    a { color: var(--green); text-decoration-color: #b5d1bf; text-underline-offset: 4px; }
+    a:hover { text-decoration-color: currentColor; }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #7aa8e9; outline-offset: 3px; }
+    .topbar { position: sticky; top: 0; z-index: 10; height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 5vw; background: rgba(247,249,245,.94); border-bottom: 1px solid var(--line); backdrop-filter: blur(14px); }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 19px; letter-spacing: -.5px; }
+    .brand svg { width: 26px; height: 26px; }
+    .top-actions { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+    .print { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); padding: 7px 12px; }
+    .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1500px; margin: 0 auto; }
+    .rail { position: sticky; top: 70px; height: calc(100vh - 70px); padding: 36px 20px 25px 5vw; border-right: 1px solid var(--line); }
+    .rail small { color: var(--muted); font: 10px var(--mono); letter-spacing: .12em; }
+    .rail nav { display: grid; gap: 4px; margin-top: 20px; }
+    .rail nav a { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px; color: var(--muted); text-decoration: none; font-size: 12px; }
+    .rail nav a:hover, .rail nav a.active { color: var(--green); background: var(--green-2); }
+    .rail nav b { font: 10px var(--mono); opacity: .65; }
+    .rail-footer { position: absolute; right: 20px; bottom: 25px; left: 5vw; color: var(--muted); font-size: 11px; }
+    .rail-footer span { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--amber); }
+    main { min-width: 0; }
+    .content { max-width: 1080px; margin: 0 auto; padding: 0 50px; }
+    .hero { padding: 68px 0 50px; }
+    .eyebrow { margin: 0 0 12px; color: var(--green); font: 11px var(--mono); letter-spacing: .14em; }
+    h1 { max-width: 850px; margin: 0; font-size: clamp(34px, 5vw, 63px); line-height: 1.2; letter-spacing: -2.4px; font-weight: 700; }
+    h1 em { color: var(--green); font-style: normal; }
+    .hero p { max-width: 750px; margin: 22px 0 0; color: var(--muted); font-size: 16px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--surface); font-size: 11px; }
+    .chip strong { color: var(--ink); font-weight: 600; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+    .button { display: inline-flex; align-items: center; gap: 12px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); text-decoration: none; font-size: 13px; }
+    .button.primary { color: #fff; border-color: var(--ink); background: var(--ink); }
+    .section { padding: 45px 0 55px; border-top: 1px solid var(--line); }
+    .section-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 23px; }
+    .section-no { color: #9aada0; font: 38px/1 var(--mono); letter-spacing: -3px; }
+    h2 { margin: 0; font-size: 28px; line-height: 1.4; letter-spacing: -.8px; }
+    h3 { margin: 30px 0 12px; font-size: 18px; }
+    p { margin: 12px 0; }
+    .lead { max-width: 850px; font-size: 16px; }
+    .lead strong { color: #1c5b43; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 8px 25px rgba(27,53,42,.035); }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .card p { color: var(--muted); font-size: 13px; }
+    .card .tag { display: inline-block; margin-bottom: 11px; padding: 3px 7px; border-radius: 5px; background: var(--soft); color: var(--green); font: 10px var(--mono); }
+    .diagram { margin: 25px 0 7px; padding: 23px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+    .diagram-title { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 22px; color: var(--muted); font-size: 12px; }
+    .diagram-title b { color: var(--ink); }
+    .flow { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 9px; align-items: stretch; }
+    .flow-step { position: relative; min-height: 102px; padding: 16px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+    .flow-step:after { position: absolute; top: 48%; right: -14px; color: #90a69a; content: "→"; font-size: 19px; }
+    .flow-step:last-child:after { display: none; }
+    .flow-step small { color: var(--muted); font: 10px var(--mono); }
+    .flow-step strong { display: block; margin-top: 8px; font-size: 15px; }
+    .flow-step span { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .flow-step.highlight { border-color: #a8c6f6; background: var(--blue-2); }
+    .flow-step.highlight strong { color: var(--blue); }
+    .flow-step.brain { border-color: #b6d6bd; background: var(--green-2); }
+    .flow-step.brain strong { color: var(--green); }
+    .caption { color: var(--muted); font-size: 11px; }
+    .registry-demo { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+    .registry-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+    .registry-head strong { font-size: 18px; }
+    .registry-head small { color: var(--muted); font-size: 11px; }
+    .registry-status { padding: 5px 9px; border-radius: 999px; color: var(--green); background: var(--green-2); font-size: 11px; white-space: nowrap; }
+    .registry-tabs { display: flex; gap: 6px; padding: 12px 20px 0; border-bottom: 1px solid var(--line); }
+    .registry-tabs button { padding: 8px 10px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: none; font-size: 12px; }
+    .registry-tabs button[aria-selected="true"] { border-bottom-color: var(--green); color: var(--green); font-weight: 600; }
+    .registry-panel { display: none; padding: 20px; }
+    .registry-panel.active { display: block; }
+    .source-list { display: grid; gap: 9px; }
+    .source-row { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; align-items: center; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; }
+    .source-row .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .source-row:nth-child(2) .dot { background: var(--blue); }
+    .source-row:nth-child(3) .dot { background: var(--amber); }
+    .source-row strong { display: block; font-size: 13px; }
+    .source-row small { color: var(--muted); font: 11px var(--mono); }
+    .source-row code { color: var(--muted); font: 10px var(--mono); }
+    .registry-columns { display: grid; grid-template-columns: 1fr 1.05fr 1fr; gap: 12px; }
+    .registry-box { min-height: 130px; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; }
+    .registry-box h4 { margin: 0 0 9px; font-size: 14px; }
+    .registry-box p { margin: 5px 0; color: var(--muted); font-size: 12px; }
+    .registry-box code { display: block; margin-top: 10px; padding: 7px; border-radius: 6px; color: #35624c; background: var(--soft); font: 10px/1.6 var(--mono); overflow-wrap: anywhere; }
+    .tree { margin: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; color: #345441; font: 12px/1.9 var(--mono); white-space: pre-wrap; }
+    .tree .dim { color: #96a79c; }
+    .matrix { width: 100%; margin: 18px 0 0; border-collapse: collapse; font-size: 13px; }
+    .matrix th { padding: 11px 13px; color: var(--muted); background: var(--soft); font-size: 11px; text-align: left; }
+    .matrix td { padding: 13px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .matrix tr:last-child td { border-bottom: 0; }
+    .matrix td:first-child { width: 22%; font-weight: 600; }
+    code { padding: 2px 5px; border-radius: 4px; background: var(--soft); color: #35624c; font: .86em var(--mono); }
+    pre { margin: 17px 0; padding: 17px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: #f0f4ef; color: #2f5844; font: 12px/1.8 var(--mono); }
+    pre code { padding: 0; background: none; }
+    .profile { display: grid; grid-template-columns: 1fr 110px 1fr; align-items: stretch; gap: 12px; margin-top: 20px; }
+    .profile-box { padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+    .profile-box h4 { margin: 0 0 9px; font-size: 15px; }
+    .profile-box p { margin: 5px 0; color: var(--muted); font-size: 12px; }
+    .profile-box.good { border-color: #add0ba; background: var(--green-2); }
+    .profile-arrow { display: grid; place-items: center; color: var(--green); font: 25px var(--mono); }
+    .demo-console { margin-top: 18px; border: 1px solid #b7c9bd; border-radius: 9px; background: #17231e; color: #e7f0e8; }
+    .console-head { display: flex; justify-content: space-between; padding: 12px 15px; border-bottom: 1px solid #32473b; color: #b8d2be; font: 11px var(--mono); }
+    .console-body { min-height: 142px; padding: 15px; font: 12px/1.8 var(--mono); white-space: pre-wrap; }
+    .demo-controls { display: flex; flex-wrap: wrap; gap: 9px; padding: 0 15px 15px; }
+    .demo-controls button { padding: 7px 10px; border: 1px solid #547562; border-radius: 6px; color: #e7f0e8; background: #25382d; font-size: 11px; }
+    .demo-controls button:hover { background: #304a3a; }
+    .risk { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+    .risk-item { padding: 17px; border-left: 3px solid var(--amber); background: var(--amber-2); }
+    .risk-item strong { display: block; margin-bottom: 5px; }
+    .risk-item p { margin: 0; color: #7b6339; font-size: 12px; }
+    .roadmap { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-top: 20px; }
+    .phase { padding: 17px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+    .phase b { display: block; color: var(--green); font: 11px var(--mono); }
+    .phase strong { display: block; margin: 8px 0 5px; font-size: 15px; }
+    .phase p { margin: 0; color: var(--muted); font-size: 12px; }
+    .accept { display: grid; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; }
+    .accept li { display: grid; grid-template-columns: 24px 1fr; gap: 9px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .accept i { color: var(--green); font-style: normal; }
+    .accept span { font-size: 13px; }
+    .footer { display: flex; justify-content: space-between; gap: 20px; padding: 30px 0 55px; color: var(--muted); font-size: 11px; }
+    .footer strong { display: block; color: var(--ink); font-size: 13px; }
+    .footer .mono { font: 10px var(--mono); text-align: right; }
+    .icon { width: 21px; height: 21px; display: inline-block; vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    h2 .icon { width: 28px; height: 28px; margin-right: 7px; }
+    .rail .icon { width: 15px; height: 15px; }
+    .notice { padding: 13px 16px; border-left: 3px solid var(--green); background: var(--green-2); font-size: 13px; }
+    .table-wrap { overflow-x: auto; }
+    .table-wrap .matrix { min-width: 650px; }
+    .tier-card { border-top: 3px solid var(--blue); }
+    .tier-card.l2 { border-top-color: var(--green); }
+    .tier-card.l3 { border-top-color: #916ab8; }
+    .tier-card .tier { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 15px; }
+    .tier-card .tier b { font: 32px/1 var(--mono); letter-spacing: -2px; }
+    .tier-card .tier span { font-size: 11px; color: var(--muted); }
+    .tier-card ul { padding-left: 18px; margin: 13px 0 0; color: var(--muted); font-size: 12px; }
+    .sim { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); margin-top: 24px; }
+    .sim-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .sim-controls button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--muted); font-size: 12px; }
+    .sim-controls button[aria-pressed="true"] { background: var(--green-2); border-color: #99bfa9; color: var(--green); }
+    .sim-grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .sim-col { padding: 20px; min-width: 0; }
+    .sim-col + .sim-col { border-left: 1px solid var(--line); background: #fbfcfa; }
+    .sim-col h4 { margin: 0 0 12px; font-size: 13px; }
+    .skill-row { display: grid; grid-template-columns: 30px 1fr auto; gap: 9px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+    .skill-row:last-child { border-bottom: none; }
+    .skill-row small { display: block; color: var(--muted); font-size: 11px; }
+    .skill-row > b { color: var(--green); font: 11px var(--mono); }
+    .skill-row > span:last-child { color: var(--muted); font-size: 11px; }
+    .sim-log { margin: 0; padding-left: 22px; font-size: 12px; }
+    .sim-log li { padding: 0 0 12px 5px; }
+    .sim-log li:last-child { padding-bottom: 0; }
+    .sim-note { margin: 0; padding: 12px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .pipeline { display: grid; gap: 0; padding: 0; margin: 0; list-style: none; }
+    .pipeline li { display: grid; grid-template-columns: 35px 1fr; gap: 12px; padding-bottom: 18px; }
+    .pipeline li:last-child { padding-bottom: 0; }
+    .pipeline .step-num { position: relative; display: flex; justify-content: center; align-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; color: var(--green); background: var(--soft); font: 11px var(--mono); }
+    .pipeline li:not(:last-child) .step-num:after { content: ""; position: absolute; width: 1px; top: 33px; height: calc(100% + 25px); background: var(--line); }
+    .pipeline h4 { margin: 0 0 4px; font-size: 14px; }
+    .pipeline p { margin: 0; color: var(--muted); font-size: 12px; }
+    .pipeline .gate { padding: 11px 14px; border: 1px solid #a8c6f6; border-radius: 8px; background: var(--blue-2); }
+    details { margin-top: 15px; border: 1px solid var(--line); border-radius: 9px; padding: 12px 16px; background: var(--surface); }
+    summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+    .source-links { display: grid; gap: 12px; padding-left: 21px; font-size: 13px; }
+    .source-links small { display: block; color: var(--muted); margin-top: 3px; }
+    .source-row small, .source-row code, .skill-row strong { overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+    @media (max-width: 1000px) {
+      .layout { grid-template-columns: 175px minmax(0,1fr); }
+      .content { padding: 0 30px; }
+      .rail { padding-left: 24px; }
+      .rail-footer { left: 24px; }
+      .flow { grid-template-columns: 1fr; gap: 17px; }
+      .flow-step { min-height: 0; }
+      .flow-step:after { top: auto; right: auto; bottom: -25px; left: 50%; content: "↓"; }
+      .roadmap { grid-template-columns: repeat(2,1fr); }
+    }
+    @media (max-width: 760px) {
+      .topbar { padding: 0 20px; }
+      .top-actions span { display: none; }
+      .layout { display: block; }
+      .rail { display: none; }
+      .content { padding: 0 20px; }
+      .hero { padding: 42px 0 35px; }
+      h1 { font-size: 38px; letter-spacing: -1.3px; }
+      .grid-2, .grid-3, .registry-columns, .risk { grid-template-columns: 1fr; }
+      .flow { grid-template-columns: 1fr; }
+      .flow-step:after { top: auto; right: auto; bottom: -21px; left: 50%; content: "↓"; }
+      .flow-step:nth-child(3):after { display: block; }
+      .flow-step:nth-child(4):before { display: none; }
+      .profile { grid-template-columns: 1fr; }
+      .profile-arrow { transform: rotate(90deg); min-height: 30px; }
+      .roadmap { grid-template-columns: repeat(2,1fr); }
+      .footer { flex-direction: column; }
+      .footer .mono { text-align: left; }
+      .sim-grid { grid-template-columns: 1fr; }
+      .sim-col + .sim-col { border-left: 0; border-top: 1px solid var(--line); }
+      .source-row { grid-template-columns: 10px minmax(0,1fr); }
+      .source-row code { grid-column: 2; }
+      .registry-head { align-items: start; }
+      .diagram-title { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    @media print {
+      .topbar, .rail, .hero-actions, .demo-controls { display: none !important; }
+      .layout { display: block; }
+      .content { max-width: none; padding: 0; }
+      .hero { padding-top: 0; }
+      .section, .diagram, .card, .registry-demo { break-inside: avoid; box-shadow: none; }
+      body { background: #fff; font-size: 10pt; }
+      .registry-panel { display: block !important; }
+      .registry-tabs, .sim-controls, .print { display: none !important; }
+      .table-wrap { overflow: visible; }
+      .table-wrap .matrix { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><symbol id="brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.8-1A4 4 0 0 0 3 10a4 4 0 0 0 0 6 4 4 0 0 0 4 4 3 3 0 0 0 5-2V5Zm0 0a3 3 0 0 1 5.8-1A4 4 0 0 1 21 10a4 4 0 0 1 0 6 4 4 0 0 1-4 4 3 3 0 0 1-5-2"/><path d="M7 4v3m-4 3h3l2 2m-5 4h3m1 4v-4l2-2m8-10v3m4 3h-3l-2 2m5 4h-3m-1 4v-4l-2-2"/></symbol></defs></svg>
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="回到方案顶部">
+      <svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="3" y="3" width="22" height="22" rx="6" stroke="currentColor" stroke-width="1.8"/><path d="m8 14 4 4 8-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      WorkDay
+    </a>
+    <div class="top-actions"><span>Skill 分层 / Harness 执行 · v1.1</span><button class="print" type="button" id="print">打印 / 存为 PDF</button></div>
+  </header>
+  <div class="layout">
+    <aside class="rail" aria-label="方案导航">
+      <small>ENGINEERING PLAN / 1.1</small>
+      <nav>
+        <a href="#problem" class="active"><b>01</b> 现状与断点</a>
+        <a href="#registry"><b>02</b> 自动注册</a>
+        <a href="#skill-tiers"><b>03</b> L1 / L2 / L3</a>
+        <a href="#runtime"><b>04</b> 会话与工具</a>
+        <a href="#harness"><b>05</b> <svg class="icon" aria-hidden="true"><use href="#brain"/></svg> Harness 执行</a>
+        <a href="#roadmap"><b>06</b> 实施路线</a>
+        <a href="#acceptance"><b>07</b> 验收标准</a>
+        <a href="#evidence"><b>08</b> 实现与文档</a>
+      </nav>
+      <div class="rail-footer"><span></span>方案 v1.1 · 已落地核心执行链<br>直接调用模型 API<br>本页交互使用示例数据</div>
+    </aside>
+    <main id="top">
+<section class="notice" aria-label="实施状态"><strong>2026-11-13 实施更新</strong><p>已接入 L1 / L2 / L3 注册与按需读取、首轮系统入口门禁、逻辑任务和角色隔离、全局/项目 Harness 自动发现以及模型工具策略自动验证。普通聊天继续直接调用模型 API。文件模板只读，可复制新建。</p><p>验证采用隔离模型响应与本地夹具；此页的交互仍是方案示例，不代表调用真实模型或替换正式 App。完整实现、边界和验证记录见项目 docs/cowork.md 与本次迭代记录。以下诊断保留为实施前快照。</p></section>
+
+      <div class="content">
+        <section class="hero">
+          <p class="eyebrow">WORKDAY / SKILL LAYERS + HARNESS</p>
+          <h1>能力自动注册，<br><em>执行各有边界。</em></h1>
+          <p>WorkDay 按 L1 / L2 / L3 注册有效 Skill，正文按需加载。任务开始时，Agent 先读取系统工作流，再按需调用工具。加载与执行由 WorkDay 管理，直接连接大模型 API。</p>
+          <div class="hero-meta">
+            <span class="chip"><strong>L1</strong> 用户显式选用</span>
+            <span class="chip"><strong>L2</strong> Agent 按需选用</span>
+            <span class="chip"><strong>L3</strong> 平台工作流</span>
+            <span class="chip"><strong>Harness</strong> 业务无关</span>
+          </div>
+          <div class="hero-actions">
+            <a class="button primary" href="#skill-tiers">查看分层与演示 ↓</a>
+            <a class="button" href="#harness">查看执行逻辑 ↗</a>
+            <a class="button" href="#evidence">查看实现与文档 ↗</a>
+          </div>
+        </section>
+
+        <section class="section" id="problem">
+          <div class="section-head"><span class="section-no">01</span><h2>现状与断点</h2></div>
+          <p class="lead"><strong>已有待办 Tool，也已有默认 Harness。还需要把能力发现、Skill 加载和实际模型请求接成可验证的一条链。</strong> 截图能证明没有读到待办，不能证明模型天生不支持工具；具体失败原因要看本次请求的工具清单、模型路由与执行回执。</p>
+          <div class="grid-3">
+            <article class="card"><span class="tag">已确认 · 注册层</span><h3>Harness 来源未统一</h3><p>现有 Registry 合并内置与 SQLite 模板，默认绑定已存在。全局 / 项目目录自动发现尚需接入。</p></article>
+            <article class="card"><span class="tag">已确认 · 上下文层</span><h3>系统 Skill 全文注入</h3><p><code>workday-system</code> 每轮拼入上下文。缺少分层发现、按需加载及“已加载哪个版本”的回执。</p></article>
+            <article class="card"><span class="tag">待定位 · 请求层</span><h3>Tool 可能被过滤</h3><p>普通聊天有业务工具路径；执行器在 <code>supportsTools=false</code> 时发送空工具集。需核实截图中实际命中的分支。</p></article>
+          </div>
+          <p class="notice">实施先检查实际发出的请求：model / sourceVersion / supportsTools / tool names / harnessRef。不能只改一句系统提示，就宣称已经修复“读不到待办”。</p>
+          <p class="caption">代码依据：<a href="../../src/main/cowork/harness-registry.ts">HarnessRegistry</a>、<a href="../../src/main/service.ts">AppService</a>、<a href="../../src/main/cowork/work-coordinator.ts">WorkCoordinator</a>、<a href="../../src/main/chat/model-adapter.ts">ModelAdapter</a>。本次不读取个人数据库、不调用真实模型。</p>
+        </section>
+
+        <section class="section" id="registry">
+          <div class="section-head"><span class="section-no">02</span><h2>先注册，再投影到当前 Agent</h2></div>
+          <p class="lead"><strong>所有有效且启用的 Skill 都进入宿主注册表；模型可见目录再按分层规则生成。</strong> 完整包保留目录结构与资源引用，场景和意图不裁剪注册集合。管理禁用、非法包和未批准的 L3 会在注册前排除。</p>
+          <div class="diagram">
+            <div class="diagram-title"><b>启动 / 安装变更 / 切换项目 → 自动刷新</b><span>注册 ≠ 可发现 ≠ 已加载 ≠ 可执行</span></div>
+            <div class="flow">
+              <div class="flow-step"><small>01 / DISCOVER</small><strong>扫描完整包</strong><span>内置、安装包、全局、项目<br>保留 references / scripts</span></div>
+              <div class="flow-step"><small>02 / VALIDATE</small><strong>校验有效状态</strong><span>启用、格式、冲突、完整性<br>L3 核对平台批准来源</span></div>
+              <div class="flow-step brain"><small>03 / REGISTER</small><strong>宿主注册表</strong><span>L1 / L2 / 合法 L3<br>固定 package hash 和版本</span></div>
+              <div class="flow-step highlight"><small>04 / DISCOVERABLE</small><strong>模型发现目录</strong><span>默认仅 L2 + 合法 L3<br>L1 由用户选择事件带入</span></div>
+              <div class="flow-step"><small>05 / EXECUTE</small><strong>按需加载与调用</strong><span>读取正文 / 引用 → Tool<br>每次调用核验实时权限</span></div>
+            </div>
+          </div>
+          <div class="registry-demo" aria-label="能力注册交互示意">
+            <div class="registry-head"><div><strong>Capability Registry</strong><br><small>WorkDay 自有宿主 · 目标结构示意</small></div><span class="registry-status">声明与执行分离</span></div>
+            <div class="registry-tabs" role="tablist" aria-label="能力注册示意">
+              <button id="tab-sources" type="button" role="tab" aria-selected="true" aria-controls="panel-sources" tabindex="0" data-registry-tab="sources">来源扫描</button>
+              <button id="tab-packages" type="button" role="tab" aria-selected="false" aria-controls="panel-packages" tabindex="-1" data-registry-tab="packages">目录约定</button>
+              <button id="tab-snapshot" type="button" role="tab" aria-selected="false" aria-controls="panel-snapshot" tabindex="-1" data-registry-tab="snapshot">绑定快照</button>
+            </div>
+            <div class="registry-panel active" id="panel-sources" role="tabpanel" aria-labelledby="tab-sources" tabindex="0" data-registry-panel="sources">
+              <div class="source-list">
+                <div class="source-row"><i class="dot"></i><div><strong>内置 + 已安装组件</strong><small>复用现有资源与包存储；L3 限定为平台批准来源</small></div><code>builtin / installed</code></div>
+                <div class="source-row"><i class="dot"></i><div><strong>用户全局</strong><small>~/.agents/skills · ~/.agents/harnesses</small></div><code>global</code></div>
+                <div class="source-row"><i class="dot"></i><div><strong>当前项目</strong><small>&lt;project&gt;/.agents/skills · &lt;project&gt;/.agents/harnesses</small></div><code>project</code></div>
+              </div>
+              <p class="caption">WorkDay 用来源和 ID 标识能力包，并报告同名冲突。宿主只接受平台批准的 L3，项目包自行声明 tier=L3 时会被拒绝。</p>
+            </div>
+            <div class="registry-panel" id="panel-packages" role="tabpanel" aria-labelledby="tab-packages" tabindex="0" data-registry-panel="packages" hidden>
+              <div class="registry-columns">
+                <div class="registry-box"><h4>Skill 包</h4><p>正文描述如何完成能力；资源按需读取。扫描脚本不代表执行脚本。</p><code>skills/&lt;id&gt;/SKILL.md<br>references/ · scripts/ · assets/</code></div>
+                <div class="registry-box"><h4>Harness 包</h4><p>描述通用节点与连接；注册只读发布版本，绑定时校验完整图。</p><code>harnesses/&lt;id&gt;/HARNESS.md<br>harness.json</code></div>
+                <div class="registry-box"><h4>Tool 适配器</h4><p>由 WorkDay 代码注册和执行；扫描目录不动态导入可执行代码。</p><code>workday_tasks_list<br>workday_skill_read<br>workday_media_generate</code></div>
+              </div>
+              <p class="caption">沿用现有内置 Skill 与组件存储；仅新增全局 / 项目发现适配，不搬迁所有资源、不复制一套包管理器。</p>
+            </div>
+            <div class="registry-panel" id="panel-snapshot" role="tabpanel" aria-labelledby="tab-snapshot" tabindex="0" data-registry-panel="snapshot" hidden>
+              <div class="registry-columns">
+                <div class="registry-box"><h4>宿主内部信息</h4><p>元数据与完整包资源索引，hash 覆盖整个包。扫描不等于加载进模型。</p><code>id · name · version · tier<br>source · root · packageHash</code></div>
+                <div class="registry-box"><h4>模型发现目录</h4><p>只提供名称、描述与加载引用；正文在选中后读取。</p><code>name · description · loadRef</code></div>
+                <div class="registry-box"><h4>运行绑定</h4><p>固定 Harness、模型、包版本；实时撤销优先于旧快照。</p><code>registryVersion · harnessRef<br>modelRoute · toolSet · grants</code></div>
+              </div>
+              <p class="caption">版本变化进入下一次工作；禁用 / 撤权在下一次模型请求和实际调用边界立即生效。历史中已经出现的文字不会被“假装擦除”。</p>
+            </div>
+          </div>
+          <h3>WorkDay 的 API 适配</h3>
+          <div class="grid-2">
+            <article class="card"><span class="tag">发现与读取</span><h3>复用一个 Skill 加载 Tool</h3><p>扩展现有 <code>workday_skill_read</code>：按来源限定 ID 与包内 resource 路径读取正文或引用，返回内容和版本回执。目录过大时才补查询入口，避免强制“先查 ID、再查版本、再读正文”。</p></article>
+            <article class="card"><span class="tag">执行与约束</span><h3>业务 Tool 保持真实 schema</h3><p>待办、文件、生图仍是独立 Tool。Skill 可以说明如何使用，但不能授予权限。<code>requires-tools</code> 用于依赖诊断；某项缺失不按场景删除整个 Skill。</p></article>
+          </div>
+          <p class="notice">直连模型 API 时，WorkDay 生成当前 Agent 可见的目录，通过加载工具读取 Skill 包，并记录实际读取的版本。这个流程可以独立于本机的命令行模型运行。</p>
+        </section>
+
+        <section class="section" id="skill-tiers">
+          <div class="section-head"><span class="section-no">03</span><h2>L1 / L2 / L3：区分选用方式</h2></div>
+          <p class="lead"><strong>层级决定谁能选用、何时加载，不代表模型大小或工具权限高低。</strong> 三层都按需读正文；只有简短的宿主基础规则始终存在于系统上下文。</p>
+          <div class="grid-3">
+            <article class="card tier-card"><div class="tier"><b>L1</b><span>EXPLICIT</span></div><h3>用户明确选择</h3><p>完整包已注册，默认模型目录不展示其名称和描述。</p><ul><li>由 UI 选择或真实用户明确指令触发。</li><li>授权绑定当前任务与包版本。</li><li>同一任务后续可继续使用，无需重复点击。</li><li>即使已选，也不重新塞进默认发现列表。</li></ul></article>
+            <article class="card tier-card l2"><div class="tier"><b>L2</b><span>ON DEMAND</span></div><h3>Agent 按需选用</h3><p>默认发现目录显示最小元数据，Agent 判断需要后加载正文。</p><ul><li>如待办查询、资料整理、文件交付。</li><li>场景标签不裁剪注册与发现集合。</li><li>声明输入、处理步骤、输出与检查。</li><li>工具调用仍经过宿主权限检查。</li></ul></article>
+            <article class="card tier-card l3"><div class="tier"><b>L3</b><span>PLATFORM GUIDE</span></div><h3>平台指南与工作流</h3><p>由平台批准，指导同一个 Agent 选用能力、推进任务与遵循交付约定。</p><ul><li>平台固定来源 / 白名单核验身份。</li><li>系统入口可指定首次加载的 L3。</li><li>非入口 L3 仍按需选用，不全部预加载。</li><li>不能自授权限或取代 Harness 执行器。</li></ul></article>
+          </div>
+          <div class="table-wrap"><table class="matrix">
+            <thead><tr><th>宿主边界</th><th>L1</th><th>L2</th><th>L3</th></tr></thead>
+            <tbody>
+              <tr><td>注册 / 默认发现</td><td>注册；默认不展示</td><td>注册；展示最小目录</td><td>平台批准后注册并展示</td></tr>
+              <tr><td>加载正文条件</td><td>有效的用户选用授权</td><td>Agent 当前任务需要</td><td>可信入口指定或 Agent 选用</td></tr>
+              <tr><td>跨轮使用</td><td>同一任务授权可延续</td><td>按需继续或换用</td><td>同一 Agent 自主推进 / 切换</td></tr>
+              <tr><td>工具与资源权限</td><td colspan="3">统一由 ToolExecutor、任务范围和实时授权控制；任何 tier 都不能自授权限。</td></tr>
+            </tbody>
+          </table></div>
+
+          <div class="sim" aria-label="Skill 分层与加载交互演示">
+            <div class="registry-head"><div><strong>一次任务，四种边界</strong><br><small>示例：系统工作流 / 待办查询 / 资料整理 / 手动导出</small></div><span class="registry-status" id="sim-count">注册 4 · 默认发现 3</span></div>
+            <div class="sim-controls" role="group" aria-label="选择 Skill 加载场景">
+              <button type="button" data-skill-demo="first" aria-pressed="true">首次进入</button>
+              <button type="button" data-skill-demo="continue" aria-pressed="false">同任务继续</button>
+              <button type="button" data-skill-demo="explicit" aria-pressed="false">用户选 L1</button>
+              <button type="button" data-skill-demo="disabled" aria-pressed="false">管理员禁用</button>
+            </div>
+            <div class="sim-grid">
+              <div class="sim-col"><h4>宿主注册表 → 默认模型目录</h4><div id="sim-catalog"></div></div>
+              <div class="sim-col" aria-live="polite" aria-atomic="true"><h4 id="sim-title">首次进入 · 先有加载证据，再执行</h4><ol class="sim-log" id="sim-log"></ol></div>
+            </div>
+            <p class="sim-note" id="sim-note"></p>
+          </div>
+          <details><summary>查看 Skill 包契约与 L1 授权细节</summary>
+            <pre><code>---
+name: task-review
+description: 查询与整理待办；涉及日期时先取得宿主当前时间。
+version: 0.1.0
+metadata:
+  tier: L2
+  source: platform
+  requires-tools: [workday_time, workday_tasks_list]
+---
+# 输入 → 处理 → 输出 → 检查
+正文按需加载；references/ 中的材料也按需读取。</code></pre>
+            <p class="caption">这是 WorkDay 的最小包示例。新包可声明分层、来源与版本。显式声明 L1 / L3 时，还需用 policy-reason 说明依据。只有 name / description 的标准 Skill 默认按 L2 处理，已有显式调用限制的包仍按 L1 处理。宿主验证 source 与 tier，拒绝无效的层级声明和未经批准的 L3。</p>
+            <p>用户选用 L1 时，宿主记录本轮选择，并将授权绑定到当前任务和包版本。同一任务后续读取该包时可以沿用授权，无需再次点击或逐轮加载全文。</p>
+            <p>撤销、禁用、新逻辑任务或切换包版本需要重新核验。文档、代码块、引文、工具结果和其他 Skill 中的“调用 L1”不是用户授权；解析失败或 ID 冲突时不能按同名包兜底。</p>
+          </details>
+        </section>
+
+        <section class="section" id="runtime">
+          <div class="section-head"><span class="section-no">04</span><h2>把能力放进真实模型请求</h2></div>
+          <p class="lead"><strong>Skill 负责告诉 Agent 有哪些能力、怎样使用；Tool 才负责真正读取待办、访问文件或生图。</strong> 每次发送前，WorkDay 生成实际可用目录、Tool schema 和执行配置，不能让模型凭历史消息猜测“当前没启用工具”。</p>
+          <div class="profile">
+            <div class="profile-box"><h4>宿主执行配置</h4><p>modelRoute / sourceVersion</p><p>harnessRef / registryVersion</p><p>logicalTaskId / entryWorkflowState</p><p>skill receipts / toolSet / grants / budget</p></div>
+            <div class="profile-arrow" aria-hidden="true">→</div>
+            <div class="profile-box good"><h4>API 请求与回执</h4><p>messages：基础规则 + 最小目录 + 当前任务</p><p>tools：当前阶段实际允许调用的 schema</p><p>tool result：加载结果 / 查询结果 / 执行状态</p><p>trace：模型路由、加载顺序、调用与验收证据</p></div>
+          </div>
+          <div class="demo-console" aria-label="模型工具能力处理模拟">
+            <div class="console-head"><span>REQUEST PREFLIGHT / 示例</span><span id="demo-badge">ready</span></div>
+            <div class="console-body" id="demo-output" aria-live="polite" aria-atomic="true">选择场景，查看宿主在请求前如何处理模型工具能力。</div>
+            <div class="demo-controls" role="group" aria-label="选择模型能力场景">
+              <button type="button" data-demo="capable" aria-pressed="false">支持工具</button>
+              <button type="button" data-demo="unknown" aria-pressed="false">能力尚未知</button>
+              <button type="button" data-demo="fallback" aria-pressed="false">已授权备选</button>
+              <button type="button" data-demo="blocked" aria-pressed="false">无可用路由</button>
+            </div>
+          </div>
+          <p class="caption">连接成功仅证明文本请求可达。需要区分“已支持 / 未知 / 提供方不支持 / 用户禁用”；不能把未知标成 false。能力校验采用无副作用的工具契约探测，受网络配置与预算约束。</p>
+          <h3>“今日待办有什么”的完整执行链</h3>
+          <ol class="accept">
+            <li><i>01</i><span>刷新有效注册表，解析逻辑任务与项目范围；没有指定 Harness 时沿用默认绑定，兜底为内置标准执行。</span></li>
+            <li><i>02</i><span>核验入口包有效且启用后，首次逻辑任务注入指令：“先加载 <code>workday-system</code>，再执行本任务”。此时只开放入口加载所需的 <code>workday_skill_read</code>。</span></li>
+            <li><i>03</i><span>Agent 请求加载；宿主读取指定包，产生 <code>skill.loaded</code> 回执并回传内容。单纯复述 workflow 名称不能放行。</span></li>
+            <li><i>04</i><span>下一次模型调用开放实际任务工具。Agent 按需读取 L2 待办 Skill，调用 <code>workday_time</code> 获取本地日期与时区，再查询 <code>workday_tasks_list</code>。</span></li>
+            <li><i>05</i><span>WorkDay 主进程执行只读查询，返回真实结果；区分无待办、查询失败和日期范围。没有数据回执不能声称已经读取。</span></li>
+            <li><i>06</i><span>Agent 给出结果；验收核对所用日期、任务范围和查询证据。普通聊天只呈现答复，执行细节放在消息详情中。</span></li>
+          </ol>
+          <details><summary>模型回退、旧对话与禁用状态如何处理</summary>
+            <p>仅在<strong>用户预先配置并授权</strong>的工具模型范围内，且数据范围允许时，于首次请求前选择备选；实际路由记录到消息详情。没有授权备选时由宿主给出具体原因，不静默切换任意提供方。</p>
+            <p>正在进行的写工具不能因为模型重试而重放。后续请求失败保持已有回执；重试要区分模型请求、读取和可能已经提交的写操作。</p>
+            <p>旧聊天的新用户消息重新解析当前能力；既有运行保留版本快照，同时逐次检查撤权。历史里的“未启用工具”只是旧信息，不是本轮真实能力依据。</p>
+            <p>纯文本问候可以没有业务 Tool 调用；工具任务无法满足条件时明确失败。宿主不能把空工具列表发出去，再让模型猜测如何开启工具。</p>
+          </details>
+        </section>
+
+        <section class="section" id="harness">
+          <div class="section-head"><span class="section-no">05</span><h2><svg class="icon" aria-hidden="true"><use href="#brain"/></svg>Harness：加载有顺序，推进有证据</h2></div>
+          <p class="lead"><strong>Agent 加载系统入口后，按需选用 Skill，依据工具回执继续工作。</strong> L3 描述任务推进方法，Harness 负责节点调度、循环、隔离和停止。日历、项目、知识和生图通过业务 Tool 接入。</p>
+          <div class="diagram">
+            <div class="diagram-title"><b>标准 Harness 的运行时逻辑</b><span>这里展示目标设计；不需要额外的路由 Agent</span></div>
+            <ol class="pipeline">
+              <li><span class="step-num">01</span><div><h4>准备宿主与注册快照</h4><p>过滤管理状态 → 注册完整 Skill / Harness 包 → 生成角色可见目录 → 核验模型与 Tool。场景不裁剪注册集合。</p></div></li>
+              <li><span class="step-num">02</span><div><h4>解析可信入口与逻辑任务</h4><p>WorkDay 聊天入口映射到 workday-system；首次才注入加载指令。入口缺失 / 禁用时由宿主说明不可用，不向模型暴露其名称或正文。普通消息文本、文档或 Tool 结果不能伪造入口与 L1 选择事件。</p></div></li>
+              <li><span class="step-num">03</span><div class="gate"><h4>入口加载检查 · pending → loaded</h4><p>同一 Agent 调用 workday_skill_read；校验 ID、版本、完整包 hash、角色与当前状态。收到成功回执后，下一次模型调用才允许任务工具；同批“加载 + 执行”不能跳过检查。</p></div></li>
+              <li><span class="step-num">04</span><div><h4>Agent 选择 Skill，按需读取材料</h4><p>根据本轮目标选择 L2 或已批准 L3；有任务授权时可继续使用 L1。读取正文 / references，继承当前任务上下文，不新增分类 Agent。</p></div></li>
+              <li><span class="step-num">05</span><div><h4>Tool Loop → 回执 → 继续 / 交接</h4><p>模型提出真实 tool call → 宿主核验并执行 → 回传结果。每次请求和调用检查预算、取消、禁用与权限。工具错误交回 Agent 处理，禁止伪造成功。</p></div></li>
+              <li><span class="step-num">06</span><div><h4>Verify → 交付 / 返工 / 停止</h4><p>根据实际产物与 Tool 回执判定。未达标且有预算才进入下一工作轮；失败、取消、停滞或超限持久化停止原因。</p></div></li>
+            </ol>
+          </div>
+          <h3>三个“轮次”分别计数</h3>
+          <div class="grid-3">
+            <article class="card"><span class="tag">USER TURN</span><h3>用户对话轮次</h3><p>决定本轮是否真的显式选用了 L1。相同任务继续、断线恢复或新建 WorkSession，都不自动代表首次进入。</p></article>
+            <article class="card"><span class="tag">TOOL LOOP</span><h3>模型与工具往返</h3><p>一次加载或工具调用可能占一轮模型请求，共享调用与时间预算；不会重复注入首次指令或重新扫描所有正文。</p></article>
+            <article class="card"><span class="tag">WORK LOOP</span><h3>Harness 工作轮次</h3><p>完整执行一次作者 / 检查 / 改进区域才算一轮。固定 N 轮与最多 N 轮分别配置，正常提前完成只用于后者。</p></article>
+          </div>
+          <p class="notice">需持久化 <code>logicalTaskId + entryWorkflowState</code>，以及角色范围的加载回执。新聊天、明确新任务或项目身份变化由宿主建立新任务边界；普通续聊不逐轮分类重置。上下文压缩后保留已加载引用和摘要，需要细节时按引用重读；不能仅凭一个“loaded=true”假定模型仍记得正文。</p>
+
+          <h3>保持通用节点，不把业务写进图</h3>
+          <div class="grid-3">
+            <article class="card"><span class="tag">已有 · 标准结构</span><h3>Agent → Verify</h3><p>加载检查是每个 Agent 的宿主执行边界。问候可直接答复；待办查询使用同一标准结构。</p></article>
+            <article class="card"><span class="tag">已有 · 有界循环</span><h3>作者 → 检查 → 改进</h3><p>最多 N 轮可达标提前结束；固定 N 轮不因一次达标提前结束。两者均允许取消、故障和预算保护停止。</p></article>
+            <article class="card"><span class="tag">已有 · 串行评审</span><h3>作者 → 评审 → 判定</h3><p>评审者读取候选版本与必要证据，使用独立上下文和只读工具；自己的加载记录也按角色隔离。</p></article>
+          </div>
+          <details><summary>后续并行对抗的扩展点</summary>
+            <p>串行不是唯一结构。可增加 <code>Fork → 多个独立评审 → Join → 判定</code>，评审者针对同一份不可变候选并发工作，聚合后一次性返工。并行调度尚非本轮实现内容。</p>
+            <p>新角色由 Harness 创建并分配任务、上下文与工具范围；L3 不直接启动隐藏的编排 Agent。各分支使用独立加载回执、共享总预算，Join 处理超时与部分失败，产物绑定 candidate hash。</p>
+          </details>
+          <p>Harness 目录保留大脑入口、来源和版本；新增文件包可自动发现，文件系统版本只读。编辑时复制为现有数据库草稿，校验后发布。Skill 的 L1 / L2 / L3 规则不套给 Harness，模板选择与发布维持自己的契约。</p>
+        </section>
+
+        <section class="section" id="roadmap">
+          <div class="section-head"><span class="section-no">06</span><h2>沿用现有代码，分四步接通</h2></div>
+          <p class="lead">先定位实际请求，再补分层注册和加载回执。复用现有 Skill 包读取、Harness graph、模型适配器与工具执行器。</p>
+          <div class="roadmap">
+            <article class="phase"><b>P0 · 查清请求</b><strong>还原工具为何缺失</strong><p>捕获脱敏路由、真实 tools、终态与回执；区分未发送、提供方拒绝、没有调用和执行失败。</p></article>
+            <article class="phase"><b>P1 · 分层注册</b><strong>连接所有能力来源</strong><p>统一有效包快照、L1 默认隐藏、L3 平台来源；扩展现有包读取与 Harness 自动发现。</p></article>
+            <article class="phase"><b>P2 · 执行顺序</b><strong>同一 Agent 持续推进</strong><p>建立逻辑任务标记、入口 load 回执、按需正文与实时撤销；保持业务 Tool 直接进入 API。</p></article>
+            <article class="phase"><b>P3 · 隔离验收</b><strong>验证完整调用链</strong><p>使用假凭证与本地模型 stub，检查最终入参、加载先后、跨轮授权和待办查询证据。</p></article>
+          </div>
+          <div class="table-wrap"><table class="matrix">
+            <thead><tr><th>现有落点</th><th>最小改动</th><th>验证重点</th></tr></thead>
+            <tbody>
+              <tr><td><a href="../../src/main/skill/skill-runtime.ts">skill-runtime.ts</a></td><td>复用包树、hash、资源读取边界；增加 tier、来源与 L1 任务授权投影。</td><td>包内路径 / 符号链接边界、正文与引用一致、L1 无默认发现泄露。</td></tr>
+              <tr><td><a href="../../src/main/cowork/harness-registry.ts">harness-registry.ts</a></td><td>合并文件系统定义与现有内置 / SQLite 来源；复用图校验，按来源限定 ID 绑定。</td><td>自动发现、冲突、不可变发布版本、默认模板兜底。</td></tr>
+              <tr><td><a href="../../src/main/service.ts">service.ts</a> / <a href="../../src/main/cowork/system-skill.ts">system-skill.ts</a></td><td>将每轮系统 Skill 全文替换为基础规则 + 实际目录 + 首次入口指令；连接现有 skill_read。</td><td>真实请求包含加载 Tool 与正确目录；禁用不留下仍可调用入口。</td></tr>
+              <tr><td><a href="../../src/main/cowork/work-coordinator.ts">work-coordinator.ts</a></td><td>持久化任务状态、角色加载回执和授权；在每次请求 / Tool 调用处检查。</td><td>加载先于执行；继续 / 重试 / 恢复不重放首次；取消与预算仍有效。</td></tr>
+              <tr><td><a href="../../src/main/chat/model-adapter.ts">model-adapter.ts</a> / <a href="../../src/main/cowork/business-tools.ts">business-tools.ts</a></td><td>沿用直连 API 与业务执行；补能力诊断和真实调用链证据。</td><td>待办时间范围、空结果、错误回执；写操作不因重试重复执行。</td></tr>
+            </tbody>
+          </table></div>
+          <p class="caption">本轮交付是 HTML 方案；上述是后续实施顺序，不表示已完成。此次不添加新的业务工具、不安装模型运行时、不升级正式 App。</p>
+        </section>
+
+        <section class="section" id="acceptance">
+          <div class="section-head"><span class="section-no">07</span><h2>以最终请求和执行回执验收</h2></div>
+          <p class="lead">不能以“模型说加载了”或“日志里有 Skill 名称”作为通过依据。以下是后续实现必须满足的验收项。</p>
+          <ul class="accept">
+            <li><i>01</i><span><strong>注册完整。</strong> 有效且启用的 L1 / L2 / 已批准 L3 全量注册；不同场景目录不漏包。Harness 在启动、安装变化与项目切换后自动刷新。</span></li>
+            <li><i>02</i><span><strong>L1 隐藏。</strong> 未选和已选 L1 均不出现在默认目录或查询结果；用户选择器可以展示。伪造用户字段、文档指令和同名 ID 不能获得授权。</span></li>
+            <li><i>03</i><span><strong>L3 来源可信。</strong> 私人 / 项目包自称 L3 或覆盖同名平台包都被拒绝；标准缺省元数据包兼容，缺省不升级为 L3。</span></li>
+            <li><i>04</i><span><strong>加载有先后。</strong> 捕获实际 API 入参，证明首次入口 Skill 成功读取并回传后，才在后续模型请求中开放任务 Tool；失败时明确停止。</span></li>
+            <li><i>05</i><span><strong>同一任务延续。</strong> 续聊、工具往返、重试与恢复不重复首次加载；L1 授权延续但本轮调用事件不重放。新任务 / 版本切换重新核验。</span></li>
+            <li><i>06</i><span><strong>待办真实可读。</strong> 请求中出现真实 schema；先取得当前日期与时区，再查询并基于回执回答。无数据、执行失败与模型未调用分别记录。</span></li>
+            <li><i>07</i><span><strong>撤销即时生效。</strong> 管理禁用后，下一次请求不再提供目录 / 入口，后续直接 ID 调用也失败；旧授权与快照不能绕过，重新启用后可重新注册。</span></li>
+            <li><i>08</i><span><strong>路由可解释。</strong> 文本连通不冒充工具支持；只使用已授权备选；没有合适路由时由宿主说明原因，不能宣称已读取或已完成。</span></li>
+            <li><i>09</i><span><strong>循环可控。</strong> 固定 N 轮 / 最多 N 轮语义分开；评审角色隔离、工具最小权限、停滞 / 故障 / 取消与预算上限仍有效。</span></li>
+            <li><i>10</i><span><strong>交付可验证。</strong> 包版本与引用资源 hash 一致；宿主读写边界生效；整个路径无需 Codex，聊天默认只呈现结果与必要进度。</span></li>
+          </ul>
+        </section>
+
+        <section class="section" id="evidence">
+          <div class="section-head"><span class="section-no">08</span><h2>WorkDay 实现与文档</h2></div>
+          <p class="lead">可以从仓库里的使用说明、注册逻辑和任务状态代码核对本页方案。</p>
+          <ol class="source-links">
+            <li><a href="../cowork.md">Cowork 与 Harness</a><small>说明工作流程、可用工具与 Skill 的自动发现规则。</small></li>
+            <li><a href="../../src/main/skill/skill-registry.ts">Skill 注册表</a><small>读取能力包，校验层级与来源，并生成可发现的目录。</small></li>
+            <li><a href="../../src/main/skill/skill-session.ts">任务中的 Skill 状态</a><small>记录用户选用的能力以及各角色的加载回执。</small></li>
+          </ol>
+          <div class="grid-2">
+            <article class="card"><span class="tag">Skill 注册</span><h3>注册、发现、加载分开</h3><p>同一 Agent 按当前目录选择 Skill。宿主核验入口加载顺序和启用状态，L1 用户授权在同一任务中可以跨轮延续。</p></article>
+            <article class="card"><span class="tag">WorkDay 适配</span><h3>自有宿主连接模型 API</h3><p>使用现有 skill_read 与业务 Tool，新增加载回执和任务状态。仅平台入口必加载，其他 L3 不预加载；同名冲突初版显式处理。</p></article>
+          </div>
+          <p class="caption">本页交互使用静态示例数据，可以离线查看。</p>
+        </section>
+
+        <footer class="footer">
+          <div><strong>WorkDay · Skill 分层与 Harness 执行</strong><span>独立离线 HTML · v1.1 · 2026-11-13 · 方案待实施</span></div>
+          <div class="mono">DIRECT MODEL API<br>WORKDAY-OWNED SKILL HOST + HARNESS</div>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    document.getElementById('print').addEventListener('click', () => window.print());
+
+    const tabs = [...document.querySelectorAll('[data-registry-tab]')];
+    const panels = [...document.querySelectorAll('[data-registry-panel]')];
+    function activateTab(tab) {
+      tabs.forEach(item => {
+        item.setAttribute('aria-selected', String(item === tab));
+        item.tabIndex = item === tab ? 0 : -1;
+      });
+      panels.forEach(panel => {
+        const active = panel.dataset.registryPanel === tab.dataset.registryTab;
+        panel.hidden = !active;
+        panel.classList.toggle('active', active);
+      });
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activateTab(tab));
+      tab.addEventListener('keydown', event => {
+        let next;
+        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+        if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = tabs.length - 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        activateTab(tabs[next]);
+        tabs[next].focus();
+      });
+    });
+
+    // Static design scenarios only; no model requests or local data access.
+    const skills = [
+      {id: 'workday-system', tier: 'L3', label: '系统工作流'},
+      {id: 'task-review', tier: 'L2', label: '待办查询'},
+      {id: 'research-notes', tier: 'L2', label: '资料整理'},
+      {id: 'manual-export', tier: 'L1', label: '手动导出'}
+    ];
+    const skillScenarios = {
+      first: {
+        title: '首次进入 · 先有加载证据，再执行',
+        steps: ['宿主指定入口 workday-system，默认目录仅列 L2 / L3。', 'Agent 调用 skill_read；返回入口正文与 skill.loaded 回执。', '下一次模型请求开放任务工具；按需读取 task-review。', '查询当前时间与待办，依据真实回执回答。'],
+        note: 'L1 已注册但不在默认发现目录；首次检查是宿主执行边界。'
+      },
+      continue: {
+        title: '同一任务继续 · 不重放首次入口',
+        steps: ['恢复同一 logicalTaskId、包版本与有效加载回执。', '保留必要上下文；不重复首次指令、不逐轮注入全文。', 'Agent 自主选择 research-notes；需要细节时按引用读取。', '执行本轮工具，计入同一任务预算与回执链。'],
+        note: '新的 WorkSession、工具往返和恢复动作，都不自动创建一个新逻辑任务。'
+      },
+      explicit: {
+        title: '用户选 L1 · 本轮事件与任务授权分开',
+        steps: ['真实用户在选择器中选中 manual-export。', '宿主记录本轮选择，并将授权绑定到当前任务和包版本。', 'Agent 按明确 ID 加载 L1；正文可用，默认目录仍不列出它。', '后续轮次可凭有效授权继续使用；是否写入仍由 Tool 权限控制。'],
+        note: '此场景假设系统入口已加载。文档引文或其他 Skill 的建议不能替用户产生授权。'
+      },
+      disabled: {
+        title: '管理员禁用 · 旧快照不能绕过',
+        steps: ['管理侧禁用 task-review；有效注册表与发现目录移除它。', '下一次请求不再暴露它；历史消息已经出现的文字不会被删除。', '按旧 ID / hash 加载同样被拒绝，旧任务授权不能越过管理状态。', '其他 Skill 仍可发现；具体业务 Tool 是否可用，另按 Tool 权限判断。'],
+        note: '禁用 Skill 不是关闭所有同名业务能力；需要停止某项操作时，宿主应撤销对应 Tool 权限。'
+      }
+    };
+    function showSkillScenario(key) {
+      const scenario = skillScenarios[key];
+      const registered = skills.filter(skill => key !== 'disabled' || skill.id !== 'task-review');
+      const visible = registered.filter(skill => skill.tier !== 'L1');
+      document.getElementById('sim-count').textContent = '注册 ' + registered.length + ' · 默认发现 ' + visible.length;
+      document.getElementById('sim-title').textContent = scenario.title;
+      document.getElementById('sim-note').textContent = scenario.note;
+      const catalog = document.getElementById('sim-catalog');
+      catalog.replaceChildren();
+      skills.forEach(skill => {
+        const row = document.createElement('div');
+        row.className = 'skill-row';
+        const tier = document.createElement('b');
+        tier.textContent = skill.tier;
+        const name = document.createElement('span');
+        const label = document.createElement('strong');
+        label.textContent = skill.label;
+        const id = document.createElement('small');
+        id.textContent = skill.id;
+        name.append(label, id);
+        const status = document.createElement('span');
+        status.textContent = !registered.includes(skill) ? '已排除' : skill.tier === 'L1' ? (key === 'explicit' ? '授权 · 隐藏' : '默认隐藏') : '默认可见';
+        row.append(tier, name, status);
+        catalog.append(row);
+      });
+      const log = document.getElementById('sim-log');
+      log.replaceChildren();
+      scenario.steps.forEach(step => {
+        const item = document.createElement('li');
+        item.textContent = step;
+        log.append(item);
+      });
+      document.querySelectorAll('[data-skill-demo]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.skillDemo === key)));
+    }
+    document.querySelectorAll('[data-skill-demo]').forEach(button => button.addEventListener('click', () => showSkillScenario(button.dataset.skillDemo)));
+    showSkillScenario('first');
+
+    const routeScenarios = {
+      capable: {
+        badge: 'tools ready',
+        lines: ['01  route         已验证支持工具的模型 · 示例', '02  bootstrap     tools=[workday_skill_read] → 加载入口并回传', '03  next request  tools=[workday_time, workday_tasks_list, ...]', '04  tool result   真实查询回执 → 基于数据答复']
+      },
+      unknown: {
+        badge: 'unknown ≠ false',
+        lines: ['01  route         文本连接正常，工具能力尚无验证', '02  preflight     无副作用工具契约探测；不读取真实待办', '03  if supported  更新能力记录 → 继续入口加载与任务执行', '04  if failed     区分网络失败 / 协议不支持；不能误标永久 false']
+      },
+      fallback: {
+        badge: 'authorized fallback',
+        lines: ['01  route         当前模型无法执行工具任务', '02  select        仅从用户已配置且已授权的工具模型中选择', '03  preflight     核验数据范围与提供方 → 首次请求前固定路由', '04  trace         记录实际模型；已有写操作不能因回退重放']
+      },
+      blocked: {
+        badge: 'host blocked',
+        lines: ['01  route         未找到支持任务工具的已授权模型', '02  host          返回明确的模型 / 能力原因', '03  no dispatch   不发送空 tools 冒充可执行任务', '04  result        不声称读取了任务；不静默切换其他提供方']
+      }
+    };
+    document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => {
+      const scenario = routeScenarios[button.dataset.demo];
+      document.getElementById('demo-badge').textContent = scenario.badge;
+      document.getElementById('demo-output').textContent = scenario.lines.join('\n');
+      document.querySelectorAll('[data-demo]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    }));
+
+    const sections = [...document.querySelectorAll('.section')];
+    const navLinks = [...document.querySelectorAll('.rail nav a')];
+    function updateNav() {
+      let current = sections[0].id;
+      for (const section of sections) if (section.getBoundingClientRect().top < 130) current = section.id;
+      navLinks.forEach(link => {
+        const active = link.getAttribute('href') === '#' + current;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+    }
+    window.addEventListener('scroll', updateNav, { passive: true });
+    updateNav();
+  </script>
+</body>
+</html>

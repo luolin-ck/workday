@@ -3,11 +3,11 @@ const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const { installWeatherFixture } = require('./weather-fixture.cjs');
 const { installMeetingsFixture } = require('./meetings-fixture.cjs');
-const { installKeychainFixture } = require('./keychain-fixture.cjs');
+const { installCredentialFixture } = require('./credentials-fixture.cjs');
 
 // Install at the app entry breakpoint: Electron's initial inspect-brk pause is
 // before Node bootstrap, when requiring Electron is not available yet.
-async function launchWithWeatherFixture(electron, options, fixture = {}) {
+async function launchWithWeatherFixture(electron, options, fixture = {}, beforeEntrySource) {
   if (!options.env?.WORKDAY_DATA_DIR) throw new Error('Electron fixture requires an isolated data directory');
   const server = http.createServer();
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -47,21 +47,32 @@ async function launchWithWeatherFixture(electron, options, fixture = {}) {
     const processResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:'process.pid'});
     fixturePid=processResult.result?.result?.value;
     if(!Number.isInteger(fixturePid)||fixturePid<=0)throw new Error('Isolated fixture PID unavailable');
-    const notificationResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(() => { const Notifications=require(${JSON.stringify(path.join(path.dirname(entry),'calendar/task-notifications.js'))}).DesktopTaskNotifications; globalThis.__priorityNotifications={calls:[]}; Notifications.prototype.show=async function(tasks){globalThis.__priorityNotifications.calls.push(JSON.parse(JSON.stringify(tasks)));return true;}; })()`});
+    // Fixture data isolation also covers automatic package discovery. Never scan
+    // the developer's real ~/.agents tree from an Electron smoke test.
+    const registryResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(() => { const skill=require(${JSON.stringify(path.join(path.dirname(entry),'skill/skill-registry.js'))}), harness=require(${JSON.stringify(path.join(path.dirname(entry),'cowork/harness-registry.js'))}); const Skill=skill.SkillRegistry, Harness=harness.HarnessRegistry; skill.SkillRegistry=class extends Skill { constructor(options={}) { super({...options,globalRoot:null}); } }; harness.HarnessRegistry=class extends Harness { constructor(store,options={}) { super(store,{...options,globalRoot:null}); } }; globalThis.__registryFixture={installedBeforeEntry:true,globalRootsDisabled:true}; })()`});
+    if(registryResult.error||registryResult.result?.exceptionDetails)throw new Error('Registry isolation fixture installation failed');
+    // Optional test-only instrumentation runs at the matched application entry,
+    // before application imports. Default fixture callers retain prior behavior.
+    if(beforeEntrySource){
+      const entryResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:beforeEntrySource});
+      if(entryResult.error||entryResult.result?.exceptionDetails)throw new Error('Before-entry fixture installation failed: '+JSON.stringify(entryResult));
+    }
+    const notificationResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(() => { const Notifications=require(${JSON.stringify(path.join(path.dirname(entry),'calendar/task-notifications.js'))}).DesktopTaskNotifications; globalThis.__priorityNotifications={calls:[]}; globalThis.__feedbackNotifications={calls:[]}; Notifications.prototype.show=async function(tasks){globalThis.__priorityNotifications.calls.push(JSON.parse(JSON.stringify(tasks)));return true;}; Notifications.prototype.showMessage=async function(message){globalThis.__feedbackNotifications.calls.push(message);return true;}; })()`});
     if(notificationResult.error||notificationResult.result?.exceptionDetails)throw new Error('Priority notification fixture installation failed');
     const result = await call('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: `(${installWeatherFixture.toString()})(${JSON.stringify(fixture)}, require('electron').net)` });
     if (result.error || result.result?.exceptionDetails) throw new Error('Fixture installation failed: ' + JSON.stringify(result));
     const meetingResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(${installMeetingsFixture.toString()})(${JSON.stringify(fixture.meetings??{})},require(${JSON.stringify(path.join(path.dirname(entry),'calendar/meetings.js'))}).Meetings)`});
     if(meetingResult.error||meetingResult.result?.exceptionDetails)throw new Error('Meeting fixture installation failed');
-    if(fixture.keychain){
-      const keychainResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(${installKeychainFixture.toString()})(require(${JSON.stringify(path.join(path.dirname(entry),'keychain-access.js'))}).KeychainAccess,require('electron').safeStorage,${JSON.stringify(path.resolve(path.dirname(entry),'../../native/keychain-access'))})`});
-      if(keychainResult.error||keychainResult.result?.exceptionDetails)throw new Error('Keychain fixture installation failed');
+    if(fixture.credentials){
+      const credentialResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(${installCredentialFixture.toString()})(require('electron').safeStorage)`});
+      if(credentialResult.error||credentialResult.result?.exceptionDetails)throw new Error('Credential guard installation failed');
     }
     await call('Debugger.resume'); socket.close(); socket = null;
     app = await launched;
     if (!await app.evaluate(() => globalThis.__weatherFixture?.installedBeforeEntry)) throw new Error('Missing main-process fixture');
     if (!await app.evaluate(() => globalThis.__meetingsFixture?.installedBeforeEntry)) throw new Error('Missing meeting fixture before main entry');
     if (!await app.evaluate(() => Array.isArray(globalThis.__priorityNotifications?.calls))) throw new Error('Missing priority notification fixture before main entry');
+    if (!await app.evaluate(() => globalThis.__registryFixture?.globalRootsDisabled)) throw new Error('Missing registry isolation fixture before main entry');
     return app;
   } catch (error) {
     // A failed pre-entry fixture must never resume the unisolated application.
@@ -72,4 +83,14 @@ async function launchWithWeatherFixture(electron, options, fixture = {}) {
     throw error;
   }
 }
-module.exports = { launchWithWeatherFixture };
+async function getMainFixturePage(app) {
+  await app.firstWindow();
+  for (let attempt = 0; attempt < 200; attempt++) {
+    for (const page of app.windows()) {
+      if (await page.evaluate(() => !!window.workday?.call).catch(() => false)) return page;
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error('WorkDay main window bridge unavailable');
+}
+module.exports = { launchWithWeatherFixture, getMainFixturePage };

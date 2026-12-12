@@ -38,13 +38,16 @@ const monoPalette = {
   "surface-soft": "#eceff3",
   "surface-selected": "#e7eaf0",
   "surface-strong": "#e6eaf0",
+  "activity-1": "#cce6ff",
+  "activity-2": "#69b4ff",
+  "activity-3": "#1087fa",
+  "activity-4": "#075499",
   "plugin-hero-start": "#b7c9ee",
   "plugin-hero-end": "#ded5f4",
   "plugin-hero-glow": "#f5f1fd",
   "day-background": "#ffffff66",
   "weekend-background": "#f0f2f6aa",
   "day-hover": "#e9edf2",
-  "day-selected": "#e9edf3",
   "day-card": "#f4f5f7",
   "day-card-hover": "#ebeef2",
   "deadline-stripe": "#ffffff99",
@@ -94,7 +97,7 @@ const bluePalette: Palette = { ...monoPalette,
   "border-hover": "#cbd5e1",
   "border-subtle": "#eceff3",
   "border-strong": "#d1d5db",
-  "app-surface": "#ffffff",
+  "app-surface": "#f5f6f8",
   "app-glow": "#ffffff00",
   "navigation-top": "#ffffff",
   "navigation-bottom": "#ffffff",
@@ -111,7 +114,6 @@ const bluePalette: Palette = { ...monoPalette,
   "day-background": "#ffffff00",
   "weekend-background": "#fafafa99",
   "day-hover": "#f5f7fa",
-  "day-selected": "#f0f6ff",
   "day-card": "#ffffff",
   "day-card-hover": "#f6f7f9",
   "deadline-underlay": "#1677ff16",
@@ -175,7 +177,7 @@ export const themeDefaults = {
   },
   "space": {
     "workspaceGutter": "5px",
-    "homeColumnGap": "4px",
+    "homeColumnGap": "0px",
     "1": "1px",
     "2": "2px",
     "3": "3px",
@@ -231,6 +233,7 @@ export const themeDefaults = {
   },
   "material": {
     "blur": "22px",
+    "chromeTint": "60%",
     "saturation": "1.25",
     "surface": "62%",
     "card": "52%",
@@ -249,9 +252,9 @@ export const themeDefaults = {
   "shadow": {
     "button": "0 2px 10px var(--accent-shadow)",
     "navigation": "0 1px 9px var(--accent-shadow)",
-    "panel": "var(--material-inset),0 12px 32px color-mix(in srgb,var(--text) 7%,transparent)",
-    "day": "inset 0 0 0 2px var(--mint)",
+    "panel": "0 1px 3px color-mix(in srgb,var(--text) 5%,transparent)",
     "tooltip": "0 4px 16px var(--panel-shadow)",
+    "messageInfo": "0 4px 16px var(--modal-shadow)",
     "composer": "var(--material-inset),0 4px 16px var(--panel-shadow)",
     "selected": "inset 0 0 0 1px var(--mint)",
     "source": "inset 0 0 0 1px var(--accent-shadow)",
@@ -286,14 +289,27 @@ export const themeDefaults = {
   },
   // Mantine numeric props originally became rem; keep that scale separate from CSS px geometry.
   "size": {
+    "navigationWidth": "52px",
+    "newChatRow": "36px",
+    "projectRow": "30px",
+    "conversationRow": "31px",
+    "harnessCatalog": "208px",
+    "harnessProperties": "280px",
+    "harnessNode": "300px",
+    "artifactPreviewHeight": "480px",
+    "menubarBrand": "20px",
+    "menubarTime": "52px",
+    "menubarOpen": "36px",
     "projectSidebar": "240px",
     "projectSidebarNarrow": "200px",
     "projectSidebarCompact": "176px",
     "projectSidebarMin": "176px",
     "projectSidebarMax": "480px",
     "projectChatMin": "320px",
+    "browserMin": "350px",
+    "browserTab": "200px",
+    "browserHeader": "44px",
     "projectSidebarHandle": "8px",
-    "projectSidebarIndicator": "2px",
     "projectSidebarStep": "16px",
     "composerAttachmentImage":"68px",
     "messageReadingWidth":"800px",
@@ -326,6 +342,9 @@ export const themeDefaults = {
     "compactInput": "32px",
     "completionDate": "10rem",
     "settingsSidebar": "200px",
+    "activityTip": "216px",
+    "activityHeight": "142px",
+    "activityWidth": "100%",
     "settingsControl": "30px",
     "weatherSettings": "560px",
     "tab": "32px",
@@ -457,8 +476,50 @@ export function parseCustomTheme(value: unknown): CustomTheme | null {
   }
   return result;
 }
-export function getTheme(id: ThemeId, custom: Partial<CustomTheme> = {}) {
+// The crossover is where black and white have equal WCAG contrast on a solid colour.
+function needsLightInk(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(index => {
+    const channel = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * r + .7152 * g + .0722 * b < .179;
+}
+
+export type InterfaceDensity = 'compact' | 'standard';
+export const defaultDensity: InterfaceDensity = 'compact';
+
+// Adjust chrome and row spacing independently of the native window, reading area,
+// file previews and resize handles. Custom theme multipliers apply afterwards.
+function compactLayout(tokens: ThemeTokens) {
+  Object.assign(tokens.lineHeight, {projectSelect:'23px', modelSelect:'25px'});
+  Object.assign(tokens.fontSize, {
+    sm: '11.5px', md: '12px', content: '13px', lg: '14px',
+    xl: '16px', title: '17px', heading: '18px', display: '20px'
+  });
+  for (const [key, value] of Object.entries(tokens.space)) {
+    if (/^\d+$/.test(key) && Number(key) >= 4)
+      tokens.space[key as keyof ThemeTokens['space']] = Math.round(parseFloat(value) * .75) + 'px';
+  }
+  Object.assign(tokens.mantineSpace, {xs:'.5rem', sm:'.5625rem', md:'.75rem', lg:'1rem', xl:'1.5rem'});
+  Object.assign(tokens.iconSize, {sm:'13px', folder:'14px', md:'15px', default:'16px', nav:'18px', empty:'26px'});
+  Object.assign(tokens.radius, {md:'6px', control:'7px', card:'10px', panel:'12px', lg:'14px'});
+  const sizes: Partial<ThemeTokens['size']> = {
+    navigationWidth:'44px', navButton:'32px', newChatRow:'30px', projectRow:'26px', conversationRow:'26px',
+    projectSidebar:'212px', projectSidebarNarrow:'188px', browserHeader:'36px', browserTab:'174px',
+    action:'28px', actionSmall:'22px', actionAdd:'24px', button:'29px', input:'32px', compactInput:'27px',
+    inlineInput:'25px', tab:'28px', messageAction:'24px', chatScrollButton:'28px',
+    settingsSidebar:'176px', settingsControl:'26px', settingsModelCardMin:'156px', settingsModelCardHeight:'35px',
+    settingsModelList:'200px', activityWidth:'635px', activityHeight:'82px', activityTip:'190px',
+    pluginListRow:'52px', pluginListIcon:'34px', componentIcon:'28px', pluginListAction:'28px',
+    pluginDetailIcon:'50px', pluginDetailHero:'182px', calendarRefresh:'26px', calendarDay:'24px',
+    dayListRow:'36px', emptyTasksArt:'128px', emptyArt:'104px', emptyArtCompact:'52px'
+  };
+  Object.assign(tokens.size, sizes);
+}
+
+export function getTheme(id: ThemeId, custom: Partial<CustomTheme> = {}, density: InterfaceDensity = 'standard') {
   const resolved = resolveTheme(themeConfig.themes[id]);
+  if (density === 'compact') compactLayout(resolved.tokens);
   if (id !== 'custom') return resolved;
   const config = parseCustomTheme(custom);
   if (!config) throw new Error('自定义主题变量无效，请检查颜色或数值范围');
@@ -475,6 +536,24 @@ export function getTheme(id: ThemeId, custom: Partial<CustomTheme> = {}) {
         }
       }
     }
+  }
+  resolved.palette['accent-ink'] = needsLightInk(config.accent) ? '#ffffff' : '#111111';
+  if (needsLightInk(config.surface)) {
+    resolved.colorScheme = 'dark';
+    const faint = 'color-mix(in srgb,var(--surface),var(--text) 6%)';
+    const hover = 'color-mix(in srgb,var(--surface),var(--text) 12%)';
+    const selected = 'color-mix(in srgb,var(--surface),var(--mint) 18%)';
+    Object.assign(resolved.palette, {
+      'surface-subtle': faint, 'surface-soft': faint, 'surface-strong': hover, 'surface-selected': selected,
+      'activity-1': '#244763', 'activity-2': '#276ca7', 'activity-3': '#3d97e9', 'activity-4': '#9cd7ff',
+      button: faint, 'button-hover': hover, 'mint-dark': selected, 'message-background': faint,
+      'day-background': 'transparent', 'weekend-background': faint, 'day-hover': hover,
+      'rest-text': '#a0dab1', 'rest-background': 'color-mix(in srgb,var(--surface),#578e64 18%)',
+      'work-text': '#f3c589', 'work-background': 'color-mix(in srgb,var(--surface),#af8243 18%)',
+      danger: '#ffb3a8', 'priority-p0-text': '#ffb3a8', 'priority-p0-background': '#522c30',
+      'priority-p1-text': '#f0cd80', 'priority-p1-background': '#4e412b',
+      'priority-p2-text': '#accfff', 'priority-p2-background': '#2c415b'
+    } satisfies Partial<Palette>);
   }
   resolved.preview = { canvas: resolved.palette['app-surface'], panel: resolved.palette.surface, border: resolved.palette.border, accent: resolved.palette.mint };
   return resolved;

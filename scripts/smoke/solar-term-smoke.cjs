@@ -36,8 +36,8 @@ async function main() {
     assert.equal(await page.getByRole('combobox', { name: '所属项目', exact: true }).inputValue(), '不在项目中');
     checks.push('November terms are present and the compact optional-project Home composer remains intact');
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '主题', exact: true }).click();
-      await page.getByRole('button', { name: label, exact: true }).click(); await page.getByRole('button', { name: 'Home', exact: true }).click();
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label }); await page.getByRole('button', { name: 'Home', exact: true }).click();
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme); await month(2026, 11);
       for (const width of [1500, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);

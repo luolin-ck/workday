@@ -185,12 +185,13 @@ async function main() {
 
     await nav('设置').click();
     const modelTab = page.getByRole('tab', {name: '模型源', exact: true});
-    await modelTab.focus(); await page.keyboard.press('ArrowRight');
-    await until(() => page.getByRole('tab', {name: '主题', exact: true}).evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
-    assert.equal(await page.getByRole('tabpanel', {name: '主题', exact: true}).isVisible(), true);
+    await modelTab.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    await until(() => page.getByRole('tab', {name: '系统', exact: true}).evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
+    assert.equal(await page.getByRole('tabpanel', {name: '系统', exact: true}).isVisible(), true);
     assert.equal(await page.getByRole('tabpanel', {name: '模型源', exact: true}).count(), 0);
-    await page.keyboard.press('ArrowLeft');
-    await page.getByRole('button', {name: '添加', exact: true}).click(); modal = dialog('添加模型源');
+    await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
+    await page.getByRole('button', {name: '添加模型源', exact: true}).click(); modal = dialog('添加模型源');
+    await modal.getByText('自定义兼容源', {exact: true}).click();
     await modal.getByLabel('源名称', {exact: true}).fill('仅表单测试');
     await modal.getByLabel('Base URL', {exact: true}).fill('http://127.0.0.1:1/v1');
     const addModel = modal.getByRole('button', {name: '手动添加', exact: true});
@@ -236,8 +237,8 @@ async function main() {
     record('Project picker keeps one character with full hover/focus tooltips, opens by keyboard and exposes full project names plus the empty choice');
 
     for (const [theme, name] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
-      await nav('设置').click(); await page.getByRole('tab', {name: '主题', exact: true}).click();
-      await page.getByRole('button', {name, exact: true}).click();
+      await nav('设置').click(); await page.getByRole('tab', {name: '系统', exact: true}).click();
+      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: name });
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       await nav('Home').click(); await badge.hover();
       const tooltip = page.getByRole('tooltip', {name: projectName, exact: true}); await tooltip.waitFor();
@@ -258,25 +259,6 @@ async function main() {
     assert.deepEqual(themeEvidence[0].tooltip, themeEvidence[1].tooltip, 'Default custom theme retains mono tooltip colors');
     record('Custom, mono and blue themes propagate to portaled dialogs and tooltips, with distinct foreground/background and matching light color scheme');
 
-    await nav('知识库').click(); await page.getByRole('button', {name: '创建资料', exact: true}).click();
-    modal = dialog('创建知识资料');
-    await modal.getByLabel('资料名称', {exact: true}).fill('组件知识资料');
-    await modal.getByLabel('内容（文本 / Markdown）', {exact: true}).fill('第一版 isolated knowledge');
-    await selectDropdown(modal.getByRole('combobox', {name: '所属项目', exact: true}), project.id);
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
-    const search = page.getByRole('textbox', {name: '搜索知识资料', exact: true});
-    await search.fill('nonexistent'); assert.equal(await page.getByRole('heading', {name: '组件知识资料', exact: true}).count(), 0);
-    await search.fill('isolated'); await page.getByRole('heading', {name: '组件知识资料', exact: true}).waitFor();
-    await selectDropdown(page.getByRole('combobox', {name: '所属项目', exact: true}), '');
-    assert.equal(await page.getByRole('heading', {name: '组件知识资料', exact: true}).count(), 0);
-    await page.getByRole('checkbox', {name: '全部项目', exact: true}).check();
-    await page.getByRole('button', {name: '查看 / 编辑', exact: true}).click(); modal = dialog('编辑知识资料');
-    await modal.getByLabel('内容（文本 / Markdown）', {exact: true}).fill('第二版 isolated knowledge');
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
-    const knowledge = (await call('state.get', {})).knowledge.find(k => k.name === '组件知识资料');
-    assert.equal(knowledge.content, '第二版 isolated knowledge'); assert.equal(knowledge.version, 2);
-    record('Knowledge input/textarea/project picker save and edit, search filters content, and All projects Checkbox restores filtered results');
-
     const source = await call('sources.save', {name: '仅配置不调用', baseUrl: 'http://127.0.0.1:1/v1', models: [{id: 'fixture-model', name: '隔离模型', supportsTools: false}]});
     await nav('定时任务').click(); await page.getByRole('button', {name: '创建计划', exact: true}).click(); modal = dialog('创建定时任务');
     await modal.getByLabel('计划名称', {exact: true}).fill('组件隔离计划');
@@ -291,7 +273,8 @@ async function main() {
     let schedule = (await call('state.get', {})).schedules[0];
     assert.deepEqual(schedule.spec, {kind: 'once', date: futureDate, time: '23:45', timezone: 'Asia/Shanghai'});
     assert.equal(schedule.enabled, false); assert.equal(schedule.model.sourceId, source.id);
-    await page.getByRole('button', {name: '编辑绑定', exact: true}).click(); modal = dialog('编辑定时任务');
+    const scheduleCard = page.getByRole('listitem').filter({has: page.getByRole('button', {name: '查看 组件隔离计划', exact: true})});
+    await scheduleCard.getByRole('button', {name: '编辑绑定', exact: true}).click(); modal = dialog('编辑定时任务');
     await modal.getByLabel('执行频率', {exact: true}).selectOption('weekly');
     await modal.getByLabel('星期', {exact: true}).selectOption('5');
     await modal.getByLabel('当地执行时间', {exact: true}).fill('18:30');

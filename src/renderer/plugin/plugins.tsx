@@ -1,9 +1,10 @@
-import { ActionIcon, Button, Checkbox, Menu, NativeSelect, Tabs, TextInput, Textarea, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Menu, NativeSelect, Tabs, TextInput, Textarea } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { ComponentIcon } from '../shared/ComponentIcon';
+import { CatalogListItem } from '../shared/CatalogListItem';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Grant, McpServer, Plugin, ComponentMigrationPreview, ComponentKind, ComponentIntent, Skill } from '../../shared/types';
-import { Confirm, Empty, Field, Hint, Modal, stamp, useAction, useApp } from '../shared/ui';
+import { InputError, Confirm, Empty, Field, Hint, Modal, stamp, useAction, useApp } from '../shared/ui';
 import { SkillDetail } from '../skill/SkillDetail';
 import { PluginDetail } from './PluginDetail';
 import { planPluginTrial, preparePluginPicker, takePluginManagement } from './plugin-trial';
@@ -42,27 +43,16 @@ function ComponentActions({ kind, busy, onCreate, onImport, children }: {
 function objectJson(text: string): Record<string, unknown> {
   const value: unknown = JSON.parse(text);
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('请输入 JSON 对象。');
+    throw new InputError('请输入 JSON 对象。');
   return value as Record<string, unknown>;
 }
 function PluginListItem({ name, description, meta, kind, enabled, onOpen, children }: {
   name: string; description: string; meta: string; kind: ComponentKind; enabled: boolean; onOpen: () => void; children: ReactNode;
 }) {
-  return <article className="plugin-list-item" role="listitem">
-    <Hint label={[name, description, meta].filter(Boolean).join('\n')} className="plugin-item-tooltip" interactive>
-      <UnstyledButton type="button" className="plugin-item-main" aria-label={`查看 ${name}`} onClick={onOpen}>
-        <span className="plugin-item-icon"><ComponentIcon kind={kind} /></span>
-        <span className="plugin-item-copy"><span className="plugin-item-title">{name}</span><span className="plugin-item-description">{description || '暂无说明'}</span></span>
-      </UnstyledButton>
-    </Hint>
-    <div className="plugin-item-end">
-      <span className="plugin-item-status" role="img" aria-label={enabled ? '已启用' : '已停用'}><Icon name={enabled ? 'check' : 'circle'} size="sm" /></span>
-      <Menu position="bottom-end" withinPortal width="var(--size-pluginListMenu)">
-        <Menu.Target><ActionIcon type="button" className="plugin-item-more" size="var(--size-pluginListAction)" aria-label={`更多操作 ${name}`}><Icon name="ellipsis" size="md" /></ActionIcon></Menu.Target>
-        <Menu.Dropdown className="plugin-item-menu"><Menu.Label>{meta}</Menu.Label>{children}</Menu.Dropdown>
-      </Menu>
-    </div>
-  </article>;
+  return <CatalogListItem name={name} description={description || '暂无说明'} meta={meta} icon={<ComponentIcon kind={kind} />}
+    status={enabled ? { icon: 'check', label: '已启用' } : { icon: 'circle', label: '已停用' }} onOpen={onOpen}>
+    {children}
+  </CatalogListItem>;
 }
 function SkillEditor({ skill, onClose }: {
   skill?: Skill;
@@ -112,7 +102,7 @@ function McpEditor({ server, onClose }: {
     onSubmit: async () => {
       const parsed: unknown = JSON.parse(args);
       if (!Array.isArray(parsed) || parsed.some(a => typeof a !== 'string'))
-        throw new Error('参数必须是 JSON 字符串数组。');
+        throw new InputError('参数必须是 JSON 字符串数组。');
       await call('mcp.save', { ...(server ? { id: server.id, expectedVersion: server.version } : {}), name: name.trim(), transport, command: transport === 'stdio' ? command : '', args: transport === 'stdio' ? parsed : [], url: transport === 'http' ? url : '', ...(secret ? { secret } : {}) });
       setSecret('');
     }
@@ -167,7 +157,7 @@ function GrantEditor({ server, scope, capability, grant, onClose }: {
   return <Modal title={grant ? '编辑只读授权范围' : '授予具体只读能力'} wide onClose={onClose} submit={grant ? '替换授权范围' : '授予只读权限'} onSubmit={async () => {
     const allowedSchema = objectJson(schema);
     if (!confirmed)
-      throw new Error('请确认服务可信、能力只读与具体允许范围。');
+      throw new InputError('请确认服务可信、能力只读与具体允许范围。');
     if (grant && !revoked.current) {
       await call('grants.revoke', { id: grant.id, expectedVersion: grant.version });
       revoked.current = true;
@@ -266,11 +256,11 @@ function ManualCall({ server, scope, capability, onClose }: {
         await call('knowledge.save', { name: `${server.name} · ${capability.name}`.slice(0, 200), content: result, projectId });
         setSaved(true);
       })}>
-        保存为知识资料
+        保存为对话参考
       </Button>
-      {saved && <p className="notice" role="status">已保存为知识资料，可在对话上下文中主动选择。</p>}
+      {saved && <p className="notice" role="status">已保存为对话参考，可在对话上下文中主动选择。</p>}
       <p className="muted">
-        返回值作为数据保存；不会自动加入模型请求。
+        在对话中选中这份参考后，模型即可读取。
       </p>
     </div>}
   </Modal>;
@@ -554,7 +544,7 @@ export function PluginsPage() {
   function skillItem(s:Skill){return <PluginListItem key={s.id} name={s.name} description={componentDescription(s)} meta={`v${s.version} · ${s.installation?'已安装指令与资源，依赖未验证':'独立指令'}`} kind="skill" enabled={s.enabled} onOpen={()=>setSkillDetailId(s.id)}>
     <Menu.Item onClick={()=>s.installation?setSkillDetailId(s.id):setSkillEdit(s)}>{s.installation?'查看':'查看 / 编辑'}</Menu.Item><Menu.Item disabled={busy} onClick={()=>void run(()=>call('skills.toggle',{id:s.id,expectedVersion:s.version,enabled:!s.enabled}))}>{s.enabled?'停用':'启用'}</Menu.Item>
   </PluginListItem>;}
-  return <section className="page panel">
+  return <section className="page">
     {componentPlugin ? <PluginDetail plugin={componentPlugin}
       skills={state.skills.filter(s=>s.ownerPluginId===componentPlugin.id&&componentPlugin.skillIds.includes(s.id))}
       servers={state.mcpServers.filter(m=>m.ownerPluginId===componentPlugin.id&&componentPlugin.mcpIds.includes(m.id))}
@@ -577,7 +567,7 @@ export function PluginsPage() {
     </Tabs></>}
     {skillEdit&&<SkillEditor skill={skillEdit} onClose={()=>setSkillEdit(null)}/>}
     {skillDetail&&!skillEdit&&<SkillDetail key={skillDetail.id} skill={skillDetail} onClose={()=>setSkillDetailId(null)} {...(!skillDetail.installation&&!skillDetail.ownerPluginId?{onEdit:()=>setSkillEdit(skillDetail)}:{})}/>}
-    {migration&&<Modal title="整理旧导入" wide onClose={()=>setMigration(null)} {...(migration.completed?{}:{submit:'迁移组件',onSubmit:async()=>{const r=await call('components.migrate',{token:migration.token});report(`已整理 ${r.skills} 项 Skill、${r.plugins} 个真实插件；恢复记录已保存。`);}})}><p>{migration.completed?'这份来源已完成迁移。':`保留 ${migration.preserved} 个 Skill ID；新增 ${migration.added} 项；共 ${migration.skills} 项 Skill、${migration.plugins} 个真实插件。`}</p><p className="notice">完整目录独立复制；不复制账号凭证、不自动连接 MCP 或运行脚本。受影响的定时计划暂停。</p>{migration.items.map((v,i)=><p key={i}><strong>{v.name}</strong> · {v.skills} 项 Skill<br/><small>{v.reason}</small></p>)}</Modal>}
+    {migration&&<Modal title="整理旧导入" wide onClose={()=>setMigration(null)} {...(migration.completed?{}:{submit:'迁移组件',onSubmit:async()=>{const r=await call('components.migrate',{token:migration.token});report('组件已整理。');}})}><p>{migration.completed?'这份来源已完成迁移。':`保留 ${migration.preserved} 个 Skill ID；新增 ${migration.added} 项；共 ${migration.skills} 项 Skill、${migration.plugins} 个真实插件。`}</p><p className="notice">完整目录独立复制；不复制账号凭证、不自动连接 MCP 或运行脚本。受影响的定时计划暂停。</p>{migration.items.map((v,i)=><p key={i}><strong>{v.name}</strong> · {v.skills} 项 Skill<br/><small>{v.reason}</small></p>)}</Modal>}
     {componentPlugin&&management&&!skillDetail&&!skillEdit&&<Modal title={'管理 · '+componentPlugin.name} wide onClose={closeManagement}>
       <div className="plugin-management">
         <div className="plugin-management-summary">

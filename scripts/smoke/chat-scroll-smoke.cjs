@@ -4,25 +4,8 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
-const { deflateSync } = require('node:zlib');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
-
-// A deliberately plain, synthetic PNG fixture. It is never read from personal files.
-function fixturePng(width = 640, height = 1000) {
-  const chunk = (name, bytes) => {
-    const body = Buffer.concat([Buffer.from(name), bytes]); let crc = 0xffffffff;
-    for (const byte of body) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
-    const result = Buffer.alloc(body.length + 8); result.writeUInt32BE(bytes.length); body.copy(result, 4); result.writeUInt32BE((crc ^ 0xffffffff) >>> 0, result.length - 4); return result;
-  };
-  const header = Buffer.alloc(13); header.writeUInt32BE(width); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
-  const pixels = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const offset = y * (width * 3 + 1) + 1 + x * 3;
-    pixels[offset] = 190 + (Math.floor(y / 100) % 2) * 25; pixels[offset + 1] = 215; pixels[offset + 2] = 230;
-  }
-  return 'data:image/png;base64,' + Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
-}
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source';
@@ -30,7 +13,7 @@ async function main() {
   const output = path.resolve(process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/chat-scroll-' + kind));
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-chat-scroll-')));
   const startedAt = new Date().toISOString(), checks = [], frames = [], errors = [], observations = {};
-  let app, page;
+  let app, page, mainWindow;
   await fs.mkdir(output, { recursive: true });
   await fs.rm(path.join(output, 'result.json'), { force: true });
   const until = async (predicate, label) => {
@@ -44,8 +27,7 @@ async function main() {
   };
   const frame = async name => {
     await page.mouse.move(0, 0);
-    const bytes = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
-    await fs.writeFile(path.join(output, name), Buffer.from(bytes, 'base64')); frames.push(name);
+    await page.screenshot({path:path.join(output,name)}); frames.push(name);
   };
   const log = () => page.getByRole('log', { name: '对话记录', exact: true });
   const bottomButton = () => page.getByRole('button', { name: '滚动到底部', exact: true });
@@ -53,12 +35,7 @@ async function main() {
   const atBottom = async () => (await position()).remaining < 3;
   const openChat = title => page.locator('.conversation-list').getByRole('button', { name: title, exact: true }).click();
   const seed = (id, messages) => app.evaluate((_, { id, messages }) => { globalThis.__scrollFixture.histories[id] = messages; }, { id, messages });
-  const event = value => app.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].webContents.send('workday:event', value), value);
-  const releaseMedia = artifactId => app.evaluate((_, { artifactId, dataUrl }) => {
-    const fixture = globalThis.__scrollFixture; fixture.mediaReady[artifactId] = { ok: true, value: { dataUrl } };
-    for (const resolve of fixture.mediaPending[artifactId] || []) resolve(fixture.mediaReady[artifactId]);
-    delete fixture.mediaPending[artifactId];
-  }, { artifactId, dataUrl: fixturePng() });
+  const event = value => app.evaluate((_, value) => globalThis.__scrollFixture.window.webContents.send('workday:event',value),value);
   const scrollUp = async () => {
     const box = await log().boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -100000); await until(async () => (await position()).top < 2, 'wheel scroll reaches older messages');
@@ -71,28 +48,32 @@ async function main() {
   }).flat();
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [appRoot] : [], env, timeout: 30000 }, { mockHolidays: true, keychain: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(7000);
+    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [appRoot] : [], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
+    page = await getMainFixturePage(app); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
+    mainWindow = await app.browserWindow(page);
+    const windowId = await mainWindow.evaluate(w => w.id);
+    await app.evaluate(({ app, BrowserWindow, ipcMain, nativeImage }, {expected, windowId}) => {
       if (app.getPath('userData') !== expected) throw Error('Data isolation mismatch');
-      const window = BrowserWindow.getAllWindows()[0]; window.setSize(1400, 900); window.showInactive(); window.webContents.setBackgroundThrottling(false);
-      globalThis.__scrollFixture = { histories: {}, mediaPending: {}, mediaReady: {}, mediaReads: [], blocked: [] };
+      const window = BrowserWindow.fromId(windowId); window.setSize(1400, 900); window.showInactive(); window.webContents.setBackgroundThrottling(false);
+      const png = nativeImage.createFromBitmap(Buffer.alloc(640*1000*4,255),{width:640,height:1000}).toDataURL();
+      globalThis.__scrollFixture = { window, histories: {}, media:new Map(), png, blocked: [] };
       const original = ipcMain._invokeHandlers.get('workday:call'); ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, input) => {
         const fixture = globalThis.__scrollFixture;
         if (op === 'conversations.history' && Object.hasOwn(fixture.histories, input.id)) return { ok: true, value: structuredClone(fixture.histories[input.id]) };
         if (op === 'media.read') {
-          fixture.mediaReads.push(input);
-          if (fixture.mediaReady[input.artifactId]) return fixture.mediaReady[input.artifactId];
-          return new Promise(resolve => { (fixture.mediaPending[input.artifactId] ||= []).push(resolve); });
+          const item = fixture.media.get(input.artifactId);
+          if (!item || item.messageId!==input.messageId) throw Error('Unexpected media read');
+          item.reads++;
+          return item.ready.then(()=>({ok:true,value:{dataUrl:fixture.png}}));
         }
         if (['chat.send', 'chat.retry', 'chat.continue', 'sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call', 'git.connect', 'git.repositories', 'git.import', 'projects.download', 'skills.approveRun', 'grants.save', 'media.open'].includes(op)) {
           fixture.blocked.push(op); throw Error('External operation blocked');
         }
         return original(event, op, input);
       });
-    }, data);
+    }, {expected:data, windowId});
     await page.route(/^https?:\/\//, route => { errors.push('Unexpected renderer network'); return route.abort(); });
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     // Observe real scroll/resize callbacks without changing the component's layout or behavior.
@@ -157,32 +138,43 @@ async function main() {
     checks.push('Existing rail navigation still works; switching back enters at bottom without a stale control');
 
     const appendMedia = async label => {
-      const artifactId = randomUUID(), messageId = randomUUID();
-      messages.push({ id: messageId, conversationId: first.id, requestId: randomUUID(), role: 'assistant', content: label, status: 'complete', createdAt: new Date().toISOString(),
+      const artifactId = randomUUID(), messageId = randomUUID(), requestId = randomUUID();
+      await app.evaluate((_,{artifactId,messageId})=>{
+        let deliver;
+        const ready=new Promise(resolve=>{deliver=resolve;});
+        globalThis.__scrollFixture.media.set(artifactId,{messageId,ready,deliver,reads:0});
+      },{artifactId,messageId});
+      await event({ type: 'chatStarted', conversationId: first.id, requestId });
+      messages.push({ id: messageId, conversationId: first.id, requestId, role: 'assistant', content: label, status: 'complete', createdAt: new Date().toISOString(),
         media: [{ id: artifactId, jobId: randomUUID(), name: 'source.png', mime: 'image/png', bytes: 4096, sha256: 'fixture-only', width: 640, height: 1000, frameCount: 1, relativePath: 'fixture/source.png' }] });
-      await seed(first.id, messages); await event({ type: 'chatDone', conversationId: first.id, requestId: randomUUID() });
+      await seed(first.id, messages); await event({ type: 'chatDone', conversationId: first.id, requestId });
       const article = log().locator(`article[data-message-id="${messageId}"]`); await article.waitFor();
-      await until(() => app.evaluate((_, artifactId) => !!globalThis.__scrollFixture.mediaPending[artifactId]?.length, artifactId), 'media IPC is pending');
-      assert.equal(await article.locator('img').count(), 0, 'Image starts as a genuinely pending local media read');
-      return { artifactId, article };
+      const tile=article.locator('.message-artifacts .message-artifact');
+      await tile.waitFor({state:'attached'});
+      return {tile,
+        reads:()=>app.evaluate((_,id)=>globalThis.__scrollFixture.media.get(id).reads,artifactId),
+        release:()=>app.evaluate((_,id)=>globalThis.__scrollFixture.media.get(id).deliver(),artifactId)};
     };
-    const pinnedMedia = await appendMedia('延迟图片验收：已在底部时继续跟随');
-    await until(atBottom, 'media placeholder follows while pinned');
-    const placeholder = await position(); await releaseMedia(pinnedMedia.artifactId);
-    await until(async () => await pinnedMedia.article.locator('img').evaluate(image => image.complete && image.naturalHeight === 1000), 'delayed media is decoded');
-    await until(atBottom, 'delayed image layout growth keeps pinned reader at bottom');
-    assert.ok((await position()).height > placeholder.height + 200, 'The image genuinely enlarges the transcript after its placeholder');
-    observations.pinnedImageGrowth = (await position()).height - placeholder.height;
-    await frame('delayed-image-following.png');
-    checks.push('A delayed local image grows naturally and preserves bottom following');
-    const readingMedia = await appendMedia('延迟图片验收：阅读历史时不抢滚动');
-    await until(atBottom, 'second media placeholder follows'); await scrollUp();
-    const readingBefore = await position(); await releaseMedia(readingMedia.artifactId);
-    await until(async () => await readingMedia.article.locator('img').evaluate(image => image.complete && image.naturalHeight === 1000), 'second delayed image is decoded');
-    await until(async () => (await position()).height > readingBefore.height + 200, 'second image changes real layout');
-    await page.waitForTimeout(150);
-    assert.ok(Math.abs((await position()).top - readingBefore.top) < 2, 'Media decoded below the reader must not yank history to bottom');
-    checks.push('A delayed image below a history reader leaves their scroll position unchanged');
+    const pinned=await appendMedia('已生成图片');
+    await until(atBottom,'pinned reader follows generated image');
+    const pendingPosition=await position();
+    await pinned.release();
+    await until(()=>pinned.tile.locator('img').evaluateAll(images=>images.some(image=>image.complete && image.naturalHeight===1000)),'image decodes in the reply');
+    const bounds=await pinned.tile.locator('img').boundingBox();
+    assert.ok(bounds.width>100 && bounds.height>100 && Math.abs(bounds.width/bounds.height-.64)<.02,'portrait image preserves its shape');
+    await until(atBottom,'pinned reader stays at bottom after image decode');
+    observations.imageLayoutShift=(await position()).height-pendingPosition.height;
+    assert.ok(Math.abs(observations.imageLayoutShift)<3,'Image dimensions reserve the frame while the file is loading');
+    assert.equal(await pinned.reads(),1);
+    await frame('visible-image-following.png');
+    await scrollUp();
+    const readingBefore=await position();
+    const next=await appendMedia('又生成了一张图片');
+    await next.release();
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.ok(Math.abs((await position()).top-readingBefore.top)<2,'A new image below the reader does not disturb history');
+    assert.equal(await next.reads(),0,'Far-offscreen images are deferred while reading older messages');
+    checks.push('Visible generated images preserve their aspect ratio, follow the bottom and leave readers in history');
 
     const requestId = randomUUID(), streamId = `stream-${requestId}`, stream = log().locator(`article[data-message-id="${streamId}"]`);
     await event({ type: 'chatStarted', conversationId: first.id, requestId });
@@ -240,7 +232,7 @@ async function main() {
     assert.ok(Math.abs((await position()).top - finishReading.top) < 2);
     checks.push('Reduced motion stops bouncing; clicking during a stream resumes following including tool content; completion restores the idle arrow');
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 700));
+    await mainWindow.evaluate(w => w.setSize(760, 700));
     await until(() => page.evaluate(() => innerWidth === 760), 'narrow viewport');
     const narrow = await bottomButton().evaluate(button => {
       const r = button.getBoundingClientRect(), composer = document.querySelector('.composer').getBoundingClientRect();
@@ -251,13 +243,13 @@ async function main() {
     assert.equal(narrow.overflow, false); assert.ok(narrow.outer.every(([, top]) => top === 0), 'Scrolling stays confined to the transcript');
     observations.narrow = narrow; await frame('narrow-reading-history.png');
     await bottomButton().focus(); await bottomButton().press('Enter'); await until(atBottom, 'keyboard can scroll narrow layout to bottom');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900));
+    await mainWindow.evaluate(w => w.setSize(1400, 900));
     await until(() => page.evaluate(() => innerWidth === 1400), 'resize pinned viewport back to wide');
     await until(atBottom, 'pinned reader remains at bottom when viewport and text reflow');
     assert.equal(await bottomButton().count(), 0);
     checks.push('The control works at narrow width and by keyboard without scrolling outer containers; a pinned viewport resize stays at bottom');
 
-    const isolation = await app.evaluate(() => ({ blocked: globalThis.__scrollFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls }));
+    const isolation = await app.evaluate(() => ({ blocked: globalThis.__scrollFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(isolation.blocked, []); assert.equal(isolation.nativeCalls, 0); assert.equal(isolation.credentialCalls, 0); assert.deepEqual(errors, []);
     const runtime = await app.evaluate(({ app }, expected) => ({ app: app.getAppPath(), executable: app.getPath('exe'), dataDirectoryVerified: app.getPath('userData') === expected }), data);
     const result = { passed: true, kind, startedAt, completedAt: new Date().toISOString(), runtime, checks, frames, geometry, observations, isolation, errors, personalData: false, realModel: false, realCredentials: false, scriptSha256: createHash('sha256').update(await fs.readFile(__filename)).digest('hex') };

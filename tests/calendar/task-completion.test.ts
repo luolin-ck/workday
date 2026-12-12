@@ -1,8 +1,10 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {rehashBackup} from '../fixtures/backup';
 import {Settings} from 'luxon';
+import {createTurnFixture} from '../fixtures/codex-turn';
 import {AppService} from '../../src/main/service';
 import {Credentials} from '../../src/main/storage/credentials';
 import {Store,atomicWrite} from '../../src/main/storage/store';
@@ -19,9 +21,10 @@ async function fixture(persist=atomicWrite){
  const dir=await fs.mkdtemp(path.join(root,'completion-')),store=await Store.open(path.join(dir,'workday.sqlite'),persist);
  const credentials=new Credentials(path.join(dir,'credentials.json'),{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from('test:'+s),decryptString:b=>b.toString().slice(5)});await credentials.init();
  let backupFile:string|null=null;
- const service=new AppService(store,credentials,{openProject:async()=>null,openText:async()=>null,openSkill:async()=>null,openPlugin:async()=>null,saveBackup:async()=>backupFile,openBackup:async()=>backupFile,openExternal:async()=>{},openDirectory:async()=>{}},dir);
+ const host=createTurnFixture();
+ const service=new AppService(store,credentials,{openProject:async()=>null,openText:async()=>null,openSkill:async()=>null,openPlugin:async()=>null,saveBackup:async()=>backupFile,openBackup:async()=>backupFile,openExternal:async()=>{},openDirectory:async()=>{}},dir,host.run,{globalSkillRoot:null,globalHarnessRoot:null});
  cleanups.push(async()=>{await service.dispose();store.close();await fs.rm(dir,{recursive:true,force:true});});
- return {store,service,dir,setBackup:(file:string)=>{backupFile=file;}};
+ return {store,service,dir,host,setBackup:(file:string)=>{backupFile=file;}};
 }
 const fields={title:'合成完成日期事项',notes:'保留备注',date:'2028-05-22',dueDate:'2028-05-23',projectId:null,completed:false};
 const identity=()=>({id:randomUUID(),version:3,createdAt:'2025-01-01T00:00:00.000Z',updatedAt:'2025-02-01T00:00:00.000Z'});
@@ -81,17 +84,15 @@ describe('task completion dates',()=>{
   await f.service.call('tasks.save',{...fields,date:'2099-05-20',completed:true,completedDate:'2099-05-19'});
   const removed=await f.service.call('tasks.save',{...fields,date:'2099-05-20'});await f.service.call('tasks.delete',{id:removed.id,expectedVersion:removed.version});
   const source=await f.service.call('sources.save',{name:'合成模型源',baseUrl:'https://model.test/v1',models:[{id:'synthetic',name:'合成模型',supportsTools:false}]}),model={sourceId:source.id,modelId:'synthetic'},c=await f.service.call('conversations.create',{projectId:null,date:'2099-05-20',model});
-  const request=vi.fn(async()=>new Response('data: '+JSON.stringify({choices:[{delta:{content:'合成回复'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'));vi.stubGlobal('fetch',request);
-  await f.service.call('chat.send',{conversationId:c.id,text:'合成问题',model,context:{...emptyContext(),date:'2099-05-20',calendarTasks:true}});await vi.waitFor(()=>expect(f.store.list<any>('requests')[0]?.status).toBe('complete'));
-  const body=JSON.parse((request.mock.calls[0] as unknown as [unknown,RequestInit])[1].body as string),system=body.messages.find((message:any)=>message.role==='system').content;
-  const rows=JSON.parse(system.match(/Calendar tasks for [^\n]+\n([^\n]+)/)[1]);expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({id:included.id,date:'2099-05-22',completedDate:'2099-05-20',projectName:project.name});
+  await f.service.call('chat.send',{conversationId:c.id,text:'合成问题',model,context:{...emptyContext(),date:'2099-05-20',calendarTasks:true}});await vi.waitFor(()=>expect(f.store.list<any>('requests')[0]?.status).toBe('complete'),{timeout:5000});
+  const system=f.host.turns[0].instructions;
+  const rows=JSON.parse(system.match(/Calendar tasks for [^\n]+\n([^\n]+)/)![1]);expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({id:included.id,date:'2099-05-22',completedDate:'2099-05-20',projectName:project.name});
  });
  it('restores old and new backups with completion dates and keeps validation before transformation',async()=>{
   clock();const f=await fixture(),task=await f.service.call('tasks.save',{...fields,completed:true,completedDate:'2028-05-18'}),original=await f.service.backup(),file=path.join(f.dir,'completion-backup.json');f.setBackup(file);
-  const rehash=(b:any)=>{b.sha256=createHash('sha256').update(JSON.stringify({format:b.format,version:b.version,rows:b.rows,packages:b.packages,...(b.version===2?{skillFiles:b.skillFiles}:{})})).digest('hex');};
-  for(const legacy of [false,true]){const backup=structuredClone(original);if(legacy)delete backup.rows.tasks[0].completedDate;rehash(backup);await fs.writeFile(file,JSON.stringify(backup));const preview=await f.service.call('data.validate',{}),restored=await f.service.call('data.restoreCopy',{token:preview!.token}),copy=await Store.open(path.join(restored.path,'workday.sqlite'));try{expect(copy.get('tasks',task.id)).toEqual({...task,completedDate:legacy?fields.date:'2028-05-18'});}finally{copy.close();}}
+  for(const legacy of [false,true]){const backup=structuredClone(original);if(legacy)delete backup.rows.tasks[0].completedDate;rehashBackup(backup);await fs.writeFile(file,JSON.stringify(backup));const preview=await f.service.call('data.validate',{}),restored=await f.service.call('data.restoreCopy',{token:preview!.token}),copy=await Store.open(path.join(restored.path,'workday.sqlite'));try{expect(copy.get('tasks',task.id)).toEqual({...task,completedDate:legacy?fields.date:'2028-05-18'});}finally{copy.close();}}
   const tampered=structuredClone(original);tampered.rows.tasks[0].completedDate='2028-05-17';await fs.writeFile(file,JSON.stringify(tampered));await expect(f.service.call('data.validate',{})).rejects.toThrow('校验和');
-  for(const completedDate of [null,'2028-02-30','',5]){const backup=structuredClone(original);backup.rows.tasks[0].completedDate=completedDate;rehash(backup);await fs.writeFile(file,JSON.stringify(backup));await expect(f.service.call('data.validate',{})).rejects.toMatchObject({code:'INVALID'});}
+  for(const completedDate of [null,'2028-02-30','',5]){const backup=structuredClone(original);backup.rows.tasks[0].completedDate=completedDate;rehashBackup(backup);await fs.writeFile(file,JSON.stringify(backup));await expect(f.service.call('data.validate',{})).rejects.toMatchObject({code:'INVALID'});}
   expect(f.store.get('tasks',task.id)).toEqual(task);
  });
 });

@@ -7,12 +7,12 @@ async function main() {
   const output = path.join(root, 'output/playwright', process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'connection-result-stage' : 'connection-result'); await fs.mkdir(output, {recursive: true});
   let mode = 'success', release, requests = 0, app;
   const server = http.createServer(async (req, res) => {
-    if (req.url !== '/v1/chat/completions') { res.writeHead(404); res.end(); return; }
+    if (req.url !== '/v1/responses') { res.writeHead(404); res.end(); return; }
     for await (const _ of req) {} requests++;
     const outcome = mode;
     if (outcome === 'hold') await new Promise(resolve => { release = resolve; });
     res.writeHead(outcome === 'fail' ? 500 : 200, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify({choices: [{message: {content: 'OK'}}]}));
+    res.end(JSON.stringify({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'OK'}]}]}));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const env = {...process.env, WORKDAY_DATA_DIR: data}; delete env.ELECTRON_RUN_AS_NODE;

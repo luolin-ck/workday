@@ -16,9 +16,10 @@ async function main() {
     if (req.url === '/abort') { res.on('close', () => { abortClosed = true; }); return; }
     if (req.url === '/stream' || req.url === '/stream-abort') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('data: {"choices":[{"delta":{"content":"中文"},"finish_reason":null}]}\n\n');
-      if (req.url === '/stream') return res.end('data: {"choices":[{"delta":{"content":" reply"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-      const timer = setInterval(() => res.write('data: {"choices":[{"delta":{"content":"."},"finish_reason":null}]}\n\n'), 50);
+      const frame=data=>'data: '+JSON.stringify(data)+'\n\n';
+      res.write(frame({type:'response.output_text.delta',delta:'中文'}));
+      if(req.url==='/stream')return res.end(frame({type:'response.output_text.delta',delta:' reply'})+frame({type:'response.completed',response:{output:[]}}));
+      const timer=setInterval(()=>res.write(frame({type:'response.output_text.delta',delta:'.'})),50);
       res.on('close', () => { clearInterval(timer); streamClosed = true; }); return;
     }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'response-cookie=ignored; Path=/' });
@@ -31,7 +32,8 @@ async function main() {
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'packaged' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true });
     const result = await app.evaluate(async ({ app, session }, { base, fake }) => {
       const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
-      const { safeFetch, readCompletion } = require('./dist/main/network.js');
+      const {forwardResponseEvents}=require('./dist/main/chat/codex-app-server-gateway.js');
+      const {safeFetch} = require('./dist/main/network.js');
       const { modelUrl } = require('./dist/main/validation.js');
       const headers = { Authorization: 'Bearer ' + fake }, result = { versions: { electron: process.versions.electron, node: process.versions.node }, executable: process.execPath };
       await session.defaultSession.cookies.set({ url: base, name: 'session-cookie', value: 'not-for-models' });
@@ -41,10 +43,11 @@ async function main() {
       try { await safeFetch(base + '/redirect', { headers, redirect: 'follow' }, modelUrl); result.redirectRejected = false; } catch { result.redirectRejected = true; }
       try { await safeFetch(base + '/abort', { headers, signal: AbortSignal.timeout(150) }, modelUrl); result.abortRejected = false; } catch { result.abortRejected = true; }
       const response = await safeFetch(base + '/stream', { headers }, modelUrl); let deltas = '';
-      result.stream = await readCompletion(response, text => { deltas += text; }); result.deltas = deltas;
+      const writer=fn=>({writeHead(){},write(block){const value=JSON.parse(block.split('\n').find(v=>v.startsWith('data: ')).slice(6));fn(value);return true;},end(){}});
+      await forwardResponseEvents(response,writer(value=>{if(value.type==='response.output_text.delta')deltas+=value.delta;}),false,new AbortController().signal,()=>{});result.deltas=deltas;
       const controller = new AbortController();
       const streaming = await safeFetch(base + '/stream-abort', { headers, signal: controller.signal }, modelUrl);
-      try { await readCompletion(streaming, () => controller.abort()); result.streamAbortRejected = false; } catch { result.streamAbortRejected = true; }
+      try { await forwardResponseEvents(streaming,writer(()=>controller.abort()),false,controller.signal,()=>{}); result.streamAbortRejected = false; } catch { result.streamAbortRejected = true; }
       return result;
     }, { base, fake });
     assert.equal(result.catalog.data[0].id, 'local-model'); assert.equal(result.secondCatalog.data[0].id, 'local-model');
@@ -56,8 +59,8 @@ async function main() {
     for (let i = 0; i < 100 && (!abortClosed || !streamClosed); i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(abortClosed, true); assert.equal(streamClosed, true);
     checks.push('timeout before headers and AbortSignal during streaming reject and close server connections');
-    assert.equal(result.stream.content, '中文 reply'); assert.equal(result.deltas, result.stream.content); assert.deepEqual(result.stream.calls, []);
-    checks.push('SSE UTF-8 deltas, finish reason and DONE complete through production readCompletion');
+    assert.equal(result.deltas,'中文 reply');
+    checks.push('Responses text events and explicit completion stream through the production gateway');
     const receipt = { passed: true, kind, ...result, checks, requests: seen, targetRequests, abortClosed, streamClosed, dataDirectory: data, personalCredentials: false, actualPublicModelNetwork: false, network: 'real Chromium net.fetch to controlled local HTTP servers' };
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(receipt, null, 2)); console.log(JSON.stringify({ passed: true, kind, checks: checks.length, output }));
   } finally { if (app) await app.close(); for (const current of [server, target]) { current.closeAllConnections(); await new Promise(resolve => current.close(resolve)); } }

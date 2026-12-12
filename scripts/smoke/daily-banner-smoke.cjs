@@ -56,7 +56,7 @@ async function main() {
     await page.locator(`.day[aria-label^="${yesterday}"]`).click();
     assert.match(await summary(), /今日还有 2 项待办/); assert.match(await summary(), /16–25℃/);
     await page.getByRole('button', {name:'设置',exact:true}).click();
-    await page.getByRole('tab', {name:'天气',exact:true}).click();
+    await page.getByRole('tab', {name:'系统',exact:true}).click();
     await page.getByRole('textbox', {name:'天气城市',exact:true}).fill('北京');
     await page.getByRole('button', {name:'搜索天气城市',exact:true}).click();
     await page.getByRole('button', {name:'使用天气城市 北京 · 北京市 · 中国',exact:true}).click();
@@ -74,8 +74,8 @@ async function main() {
     await page.getByRole('button',{name:'Home',exact:true}).click();
     await page.emulateMedia({ reducedMotion:'no-preference' });
     for (const [theme,label] of [['custom','自定义'],['mono','黑白'],['blue','蓝白']]) {
-      await page.getByRole('button',{name:'设置',exact:true}).click(); await page.getByRole('tab',{name:'主题',exact:true}).click();
-      await page.getByRole('button',{name:label,exact:true}).click(); await page.getByRole('button',{name:'Home',exact:true}).click();
+      await page.getByRole('button',{name:'设置',exact:true}).click(); await page.getByRole('tab',{name:'系统',exact:true}).click();
+      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label }); await page.getByRole('button',{name:'Home',exact:true}).click();
       await until(() => page.evaluate(theme => document.documentElement.dataset.theme === theme, theme));
       for (const width of [1500,660]) {
         await app.evaluate(({BrowserWindow},width) => BrowserWindow.getAllWindows()[0].setSize(width,850),width);
@@ -87,7 +87,7 @@ async function main() {
     }
     await app.evaluate(() => {globalThis.__weatherFixture.forecastQueue.push({error:true});});
     await page.getByRole('button',{name:'设置',exact:true}).click();
-    await page.getByRole('tab',{name:'天气',exact:true}).click();
+    await page.getByRole('tab',{name:'系统',exact:true}).click();
     await page.getByRole('textbox',{name:'天气城市',exact:true}).fill('失败城市'); await page.getByRole('button',{name:'搜索天气城市',exact:true}).click();
     await page.getByRole('button',{name:'使用天气城市 失败城市 · 浙江省 · 中国',exact:true}).click();
     await until(async () => (await summary()).includes('今日天气暂不可用'));

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {rememberPDF} from '../browser/attachments';
 import {CHAT_LIMITS,type AttachmentMaterial} from '../../shared/chat-context';
 import {AppError,requireThat} from '../validation';
 function cancelled(signal?:AbortSignal){if(signal?.aborted)throw new AppError('CANCELLED','附件读取已取消');}
@@ -56,7 +57,7 @@ export async function normalizeChatAttachment(fileName:string,bytes:Buffer,signa
  requireThat(Buffer.isBuffer(bytes)&&bytes.length<=CHAT_LIMITS.fileBytes,'附件最多 10 MiB，请缩小后重试','LIMIT');
  const name=path.basename(fileName).replace(/[\u0000-\u001f\u007f]/g,'').slice(0,255),extension=path.extname(name).toLowerCase(),kind=byteKind(bytes),length=bytes.length;
   requireThat(name.length>0,'附件名称无效');
-  if(kind!=='text'){requireThat(kind==='pdf'?extension==='.pdf':imageExtensions.get(extension)===kind,'附件扩展名与真实格式不匹配','FILE');return {name,size:length,...await normalize(bytes,kind,signal)};}
+  if(kind!=='text'){requireThat(kind==='pdf'?extension==='.pdf':imageExtensions.get(extension)===kind,'附件扩展名与真实格式不匹配','FILE');const material={name,size:length,...await normalize(bytes,kind,signal)};if(kind==='pdf')rememberPDF(material,bytes);return material;}
   requireThat(!imageExtensions.has(extension)&&extension!=='.pdf'&&(!extension||textExtensions.has(extension)),'暂不支持此附件格式，请使用图片、PDF 或 UTF-8 文本代码','FILE');
   let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('FILE','附件不是有效 UTF-8 文本');}
   requireThat(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'附件包含二进制内容','FILE');requireThat(text.length<=CHAT_LIMITS.attachmentText,'附件文字最多 30,000 字符，请缩减后重试','LIMIT');

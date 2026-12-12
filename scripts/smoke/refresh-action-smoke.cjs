@@ -33,45 +33,18 @@ async function main() {
   const checks = [], frames = [], errors = [], requests = [], pending = new Map(), attempts = new Map();
   const startedAt = new Date().toISOString(), initialSource = await fingerprint(path.join(root, 'src'));
   let app, page;
-  const usage = n => ({prompt_tokens: 100 + n, completion_tokens: 10 + n, total_tokens: 110 + 2 * n});
+  const usage = n => ({input_tokens: 100 + n, output_tokens: 10 + n, total_tokens: 110 + 2 * n});
   const content = (fixture, attempt) => fixture === 'MAIN' ? `合成刷新答复 MAIN_${attempt}。` : `合成成功答复 ${fixture}_${attempt}。`;
-  function finish(key, success) {
-    const entry = pending.get(key);
-    assert.ok(entry, 'Expected pending fixture: ' + key);
-    pending.delete(key);
-    if (entry.res.destroyed) return;
-    if (success) entry.res.write(event({choices: [{delta: {}, finish_reason: 'stop'}]}));
-    entry.res.write(event({choices: [], usage: usage(entry.attempt)}));
-    entry.res.end(success ? 'data: [DONE]\n\n' : '');
-  }
-  const server = http.createServer(async (req, res) => {
-    try {
-      assert.equal(req.url, '/v1/chat/completions');
-      let raw = '';
-      for await (const chunk of req) { raw += chunk; assert.ok(raw.length < 1024 * 1024); }
-      const body = JSON.parse(raw);
-      assert.equal(body.model, 'refresh-action-fixture');
-      assert.deepEqual(body.stream_options, {include_usage: true});
-      const text = body.messages.filter(m => m.role === 'user').at(-1)?.content;
-      assert.equal(typeof text, 'string');
-      const fixture = /REFRESH_(MAIN_NEXT|MAIN|ARCHIVE|PREFLIGHT)/.exec(text)?.[1];
-      assert.ok(fixture, 'Expected synthetic input');
-      const attempt = (attempts.get(fixture) || 0) + 1;
-      attempts.set(fixture, attempt);
-      requests.push({fixture, attempt, body});
-      const key = fixture + ':' + attempt;
-      const entry = {fixture, attempt, res};
-      pending.set(key, entry);
-      res.on('close', () => pending.delete(key));
-      res.writeHead(200, {'Content-Type': 'text/event-stream'});
-      res.write(event({choices: [{delta: {content: content(fixture, attempt)}, finish_reason: null}]}));
-      if (fixture !== 'MAIN' || attempt === 1) finish(key, true);
-    } catch (error) {
-      errors.push(String(error));
-      if (!res.headersSent) res.writeHead(500);
-      res.end('Fixture error');
-    }
-  });
+  const {createMockServer}=require('../fixtures/mock-model.cjs');
+  const finish=(key,ok)=>{const resume=pending.get(key);assert.ok(resume,'Expected pending '+key);resume(ok);};
+  const {server}=createMockServer({onError:e=>errors.push(String(e)),respond:({body,res})=>{
+    assert.equal(body.model,'refresh-action-fixture');const texts=body.input.filter(m=>m.role==='user').flatMap(m=>m.content.map(p=>p.text||''));
+    const fixture=texts.map(text=>/REFRESH_(MAIN_NEXT|MAIN|ARCHIVE|PREFLIGHT)/.exec(text)?.[1]).filter(Boolean).at(-1);
+    assert.ok(fixture);const attempt=(attempts.get(fixture)||0)+1;attempts.set(fixture,attempt);requests.push({fixture,attempt,body});
+    const reply={text:content(fixture,attempt),usage:usage(attempt),delay:0};
+    if(fixture==='MAIN'&&attempt>1){const key=fixture+':'+attempt;reply.finish=new Promise(resolve=>pending.set(key,resolve));res.once('close',()=>pending.delete(key));}
+    return reply;
+  }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const base = 'http://127.0.0.1:' + server.address().port;
   async function rawCall(op, input = {}) {
@@ -131,7 +104,7 @@ async function main() {
   try {
     const env = {...process.env, WORKDAY_DATA_DIR: data};
     delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, {executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000}, {mockHolidays: true, keychain: true});
+    app = await launchWithWeatherFixture(_electron, {executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000}, {mockHolidays: true, credentials: true});
     page = await app.firstWindow();
     page.setDefaultTimeout(12000);
     page.on('pageerror', e => errors.push(e.message));
@@ -201,10 +174,9 @@ async function main() {
     assert.equal(attempts.get('MAIN'), 2);
     assert.equal(await article(first.id).count(), 1);
     await until(async () => await isDisabled(refresh(first.id)), 'refresh disabled while running');
-    assert.deepEqual(requests[1].body.messages, requests[0].body.messages);
-    assert.ok(!JSON.stringify(requests[1].body.messages).includes(content('MAIN', 1)));
+    assert.ok(JSON.stringify(requests[1].body.input).includes(content('MAIN',1)));assert.ok(JSON.stringify(requests[1].body.input.at(-1)).includes('重新回答'));
     assert.equal((await history(main.id)).filter(m => m.role === 'user').length, 1);
-    checks.push('Double click starts one refresh; old success stays visible while busy; outbound messages retain original input and exclude old final answer');
+    checks.push('Double click starts one refresh; old success stays visible while busy; the same Codex thread receives one regeneration instruction');
     await frame('refresh-running-old-answer.png');
     finish('MAIN:2', true);
     await waitIdle(main.id);
@@ -231,7 +203,7 @@ async function main() {
     await refresh(second.id).click();
     await until(() => pending.has('MAIN:3'), 'failing refresh streaming');
     assert.equal(await article(second.id).count(), 1);
-    assert.deepEqual(requests[2].body.messages, requests[0].body.messages);
+    assert.ok(JSON.stringify(requests[2].body.input.at(-1)).includes('重新回答'));
     finish('MAIN:3', false);
     await waitIdle(main.id);
     rows = await history(main.id); current = latestAssistant(rows);
@@ -268,7 +240,7 @@ async function main() {
     assert.deepEqual(rows.find(m => m.id === first.id).metrics, firstMetrics);
     assert.deepEqual(current.metrics.usage, {inputTokens: 105, outputTokens: 15, totalTokens: 120});
     assert.equal(current.snapshot.replacesMessageId, second.id);
-    for (const request of requests.filter(r => r.fixture === 'MAIN')) assert.deepEqual(request.body.messages, requests[0].body.messages);
+    for(const request of requests.filter(r=>r.fixture==='MAIN'))assert.equal(request.body.input.filter(m=>m.role==='user'&&m.content.some(p=>p.text===user.content)).length,1);
     await reloadChat(main, current);
     assert.equal(await page.locator('article.assistant').count(), 1);
     assert.equal(await article(first.id).count(), 0);
@@ -284,11 +256,11 @@ async function main() {
     await until(async () => await isDisabled(refresh(current.id)), 'earlier successful turn disabled');
     await keyboardFocusRefresh(current.id);
     await until(async () => (await page.getByRole('tooltip').allTextContents()).some(text => /仅支持重新生成最新一轮/.test(text)), 'earlier-turn reason');
-    const outbound = requests.find(r => r.fixture === 'MAIN_NEXT').body.messages;
-    assert.ok(outbound.some(m => m.role === 'user' && m.content === user.content));
-    assert.ok(outbound.some(m => m.role === 'assistant' && m.content === current.content));
-    assert.ok(outbound.some(m => m.role === 'user' && m.content === 'REFRESH_MAIN_NEXT：下一轮合成输入。'));
-    assert.ok(!JSON.stringify(outbound).includes(content('MAIN', 1)));
+    const outbound = requests.find(r => r.fixture === 'MAIN_NEXT').body.input;
+    assert.ok(outbound.some(m => m.role === 'user' && m.content.some(p=>p.text===user.content)));
+    assert.ok(outbound.some(m => m.role === 'assistant' && m.content.some(p=>p.text===current.content)));
+    assert.ok(outbound.some(m => m.role === 'user' && m.content.some(p=>p.text==='REFRESH_MAIN_NEXT：下一轮合成输入。')));
+    assert.equal(outbound.filter(m=>m.role==='user'&&m.content.some(p=>p.text===user.content)).length,1);
     const beforeOldRejection = structuredClone(rows), beforeOldRequests = requests.length;
     const olderResult = await rawCall('chat.retry', {conversationId: main.id, userMessageId: user.id});
     assert.equal(olderResult.ok, false);
@@ -325,7 +297,7 @@ async function main() {
     checks.push('Actual disabled-source preflight rejection leaves successful answer, metrics, and history intact without sending another request');
     await frame('preflight-rejected-old-answer.png');
 
-    const isolation = await app.evaluate(() => ({blocked: globalThis.__refreshFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls, retries: globalThis.__refreshFixture.retryResults.length}));
+    const isolation = await app.evaluate(() => ({blocked: globalThis.__refreshFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls, retries: globalThis.__refreshFixture.retryResults.length}));
     assert.deepEqual(isolation.blocked, []);
     assert.equal(isolation.nativeCalls, 0);
     assert.equal(isolation.credentialCalls, 0);

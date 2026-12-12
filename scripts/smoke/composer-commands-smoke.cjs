@@ -1,10 +1,11 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
+const {createMockServer}=require('../fixtures/mock-model.cjs');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
+const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
@@ -18,17 +19,10 @@ async function main() {
   await fs.rm(path.join(output, red ? 'red.json' : 'result.json'), { force: true });
   await fs.rm(path.join(output, red ? 'red-failure.json' : 'failure.json'), { force: true });
   const checks = [], frames = [], errors = [], requests = [];
-  const server = http.createServer(async (req, res) => {
-    try {
-      assert.equal(req.url, '/v1/chat/completions');
-      let raw = '';
-      for await (const chunk of req) { raw += chunk; assert.ok(raw.length < 1000000); }
-      const body = JSON.parse(raw); requests.push(body);
-      assert.equal(body.model === 'plain' || body.model === 'alternate', true);
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'COMPOSER_SYNTHETIC_REPLY' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
-    } catch (error) { errors.push(String(error)); res.writeHead(500); res.end('Synthetic fixture failure'); }
-  });
+  const {server}=createMockServer({respond:({body})=>{
+    if (!body.tools?.length) return {text:'[]'};
+    requests.push(body);assert.ok(['plain','alternate'].includes(body.model));return {text:'COMPOSER_SYNTHETIC_REPLY'};
+  }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const base = `http://127.0.0.1:${server.address().port}`;
   let app, page;
@@ -49,8 +43,8 @@ async function main() {
   }
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000 }, { mockHolidays: true, keychain: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
+    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
+    page = await getMainFixturePage(app); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
     await page.route(/^https?:\/\//, route => route.abort());
     await app.evaluate(({ app, BrowserWindow, dialog, ipcMain, net }, { data, base }) => {
       if (app.getPath('userData') !== data) throw Error('Fixture data directory mismatch');
@@ -66,8 +60,9 @@ async function main() {
       ipcMain.handle('workday:call', async (event, op, payload) => {
         const fixture = globalThis.__composerFixture;
         if (['sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call', 'mcp.readResource', 'git.connect', 'git.repositories', 'git.import', 'projects.download', 'skills.approveRun', 'grants.save'].includes(op)) { fixture.blocked.push(op); throw Error('External operation blocked'); }
-        if (['chat.send', 'conversations.create', 'context.attachments.pick'].includes(op)) fixture.calls.push({ op, payload });
-        return original(event, op, payload);
+        const result = await original(event, op, payload);
+        if (op === 'chat.send' && result.ok) fixture.calls.push({op, payload, conversationId: result.value.conversationId});
+        return result;
       });
       const fetch = net.fetch.bind(net);
       net.fetch = (url, init) => {
@@ -142,31 +137,60 @@ async function main() {
       const before = requests.length;
       await input().fill(text); await page.getByRole('button', { name: '发送消息', exact: true }).click();
       await until(async () => requests.length === before + 1, 'one captured local HTTP request');
-      const captured = await app.evaluate(() => globalThis.__composerFixture.calls.filter(call => call.op === 'chat.send').at(-1));
-      await until(async () => !(await call('state.get')).conversations.find(item => item.id === captured.payload.conversationId)?.activeRequestId, 'generation ended');
+      let captured;
+      await until(async () => {
+        captured = await app.evaluate((_, text) => globalThis.__composerFixture.calls.findLast(call => call.payload.text === text), text);
+        return !!captured;
+      }, 'first or existing conversation send is accepted');
+      await until(async () => (await call('state.get')).conversations.find(item => item.id === captured.conversationId)?.activeRequestId === null, 'generation ended');
       return { body: requests.at(-1), payload: captured.payload };
     }
 
+    const picker=page.getByRole('combobox',{name:'选择 Harness',exact:true});
+    const reader=(await call('harness.list')).find(h=>h.builtin&&h.name==='读知识库');
+    const readerValue=JSON.stringify([reader.id,reader.versions[0].version,reader.versions[0].hash]);
+    await mention('全局资料');
+    await selectDropdown(picker,readerValue);
+    await selectDropdown(picker,'');
+    await page.getByRole('button',{name:'移除上下文 全局资料',exact:true}).waitFor();
+    await selectDropdown(picker,readerValue);
+    await input().fill('@其他项目资料');
+    assert.equal(await list('上下文建议').getByRole('option').filter({ hasText: '其他项目资料' }).count(), 0);
+    await input().press('Escape');
+    checks.push('Ordinary chat offers current-project knowledge mentions and preserves their references across Harness changes');
+    if(process.argv.includes('--knowledge')){
+      const withReader=await sent('KNOWLEDGE_READER_SELECTED');
+      assert.equal(withReader.payload.harness.id,reader.id);
+      assert.deepEqual(withReader.payload.context.knowledgeRefs,[{id:knowledge.id,version:knowledge.version}]);
+      assert.ok(withReader.body.tools.some(t=>t.name==='workday_knowledge'));
+      assert.ok(!JSON.stringify(withReader.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
+      await page.getByRole('button',{name:'移除上下文 全局资料',exact:true}).waitFor();
+      await selectDropdown(picker,'');await frame('reader-deselected.png');
+      const ordinary=await sent('KNOWLEDGE_READER_DESELECTED');
+      assert.equal(ordinary.payload.harness,null);assert.deepEqual(ordinary.payload.context.knowledgeRefs,[{id:knowledge.id,version:knowledge.version}]);
+      assert.ok(ordinary.body.tools.some(t=>t.name==='workday_knowledge'));
+      assert.ok(!JSON.stringify(ordinary.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
+      checks.push('Both modes offer the read tool and send a selected document by reference only');
+      assert.deepEqual(errors,[]);
+      await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,checks,frames,actualHttpBodies:requests.length,realModel:false,personalData:false},null,2));
+      return;
+    }
     await mention('引用对话', 'Tab', '请参考 ');
     assert.equal(await input().inputValue(), '请参考 '); await page.getByRole('button', { name: '移除上下文 引用对话', exact: true }).waitFor();
     await mention('写作规范', 'Enter');
     await page.getByRole('button', { name: '移除上下文 写作规范', exact: true }).waitFor();
-    await mention('全局资料');
-    await input().fill('@其他项目资料');
-    assert.equal(await list('上下文建议').getByRole('option').filter({ hasText: '其他项目资料' }).count(), 0);
-    await input().press('Escape');
     await frame('home-selected-context.png');
     const homeSend = await sent('HOME_COMPOSER_CONTEXT_SEND');
     assert.ok(JSON.stringify(homeSend.body).includes('SELECTED_CONVERSATION_SENTINEL'));
     assert.ok(JSON.stringify(homeSend.body).includes('SELECTED_SKILL_SENTINEL'));
-    assert.ok(JSON.stringify(homeSend.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
+    assert.ok(!JSON.stringify(homeSend.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
     assert.doesNotMatch(JSON.stringify(homeSend.body), /UNSELECTED_KNOWLEDGE_SENTINEL|WRONG_PROJECT_KNOWLEDGE_SENTINEL|SELECTED_PLUGIN_SKILL_SENTINEL/);
     assert.deepEqual(homeSend.payload.context.skillRef, { id: skill.id, version: skill.version });
     assert.deepEqual(homeSend.payload.context.knowledgeRefs, [{ id: knowledge.id, version: knowledge.version }]);
     assert.equal(homeSend.payload.context.conversationRefs.length, 1);
     assert.equal(homeSend.payload.context.conversationRefs[0].id, reference.id);
     assert.ok(homeSend.payload.context.conversationRefs[0].digest); assert.ok(homeSend.payload.context.conversationRefs[0].version);
-    checks.push('Home @ conversation/Skill/knowledge select real versioned references; exact selected contents reach local HTTP and unselected/wrong-project materials do not');
+    checks.push('Home mentions send the chosen conversation and Skill, and identify the selected knowledge document without embedding its text');
 
     await mention('上下文插件');
     const pluginDialog = page.getByRole('dialog', { name: '选择插件组件', exact: true }); await pluginDialog.waitFor();
@@ -231,16 +255,14 @@ async function main() {
     await list('快捷命令').waitFor();
     const beforeNew = (await call('state.get')).conversations.map(item => item.id);
     await input().press('Enter');
-    await until(async () => (await call('state.get')).conversations.length === beforeNew.length + 1, '/new creates exactly one conversation');
-    await new Promise(resolve => setTimeout(resolve, 100));
-    const afterNew = (await call('state.get')).conversations.filter(item => !beforeNew.includes(item.id));
-    assert.equal(afterNew.length, 1); assert.equal(afterNew[0].projectId, project.id);
-    assert.equal((await call('conversations.history', { id: afterNew[0].id })).length, 0);
     await until(async () => await input().inputValue() === '', 'new chat opens with empty draft');
+    assert.deepEqual((await call('state.get')).conversations.map(item => item.id), beforeNew);
+    assert.equal(await page.locator('.conversation-row.selected').count(), 0);
+    assert.equal(await page.getByRole('combobox', {name: '所属项目', exact: true}).inputValue(), project.name);
     await page.locator('.conversation-list').getByRole('button', { name: projectChat.title, exact: true }).click();
     await until(async () => await input().inputValue() === ' 保留原项目草稿', 'original project draft restored');
     assert.equal(await input().inputValue(), ' 保留原项目草稿');
-    checks.push('/new creates exactly one unsent chat in current project and retains the original draft after consuming its command');
+    checks.push('/new opens an unsaved draft in the current project and retains the original input after consuming the command');
 
     await page.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
@@ -271,7 +293,7 @@ async function main() {
     assert.ok(inputBounds && inputBounds.y >= 0 && inputBounds.y + inputBounds.height <= viewportHeight, 'narrow input is in view');
     await frame('home-slash-narrow.png');
     checks.push('Home and existing chat share all five commands; narrow popover remains inside viewport');
-    const isolation = await app.evaluate(() => ({ blocked: globalThis.__composerFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls }));
+    const isolation = await app.evaluate(() => ({ blocked: globalThis.__composerFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(isolation.blocked, []); assert.equal(isolation.nativeCalls, 0); assert.equal(isolation.credentialCalls, 0); assert.deepEqual(errors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, checks, frames, actualHttpBodies: requests.length, realModel: false, personalData: false, realCredentials: false, actualMcpCalls: 0, isolation, runtime: await app.evaluate(({ app }) => ({ app: app.getAppPath(), executable: process.execPath, isolated: app.getPath('userData') })) }, null, 2));
     console.log(JSON.stringify({ passed: true, checks: checks.length, output }));

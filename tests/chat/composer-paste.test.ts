@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import * as attachment from '../../src/main/chat/chat-attachments';
-import {fixture,done} from './chat-context.test';
+import {fixture,done} from '../fixtures/chat-service';
 import {emptyContext} from '../../src/shared/types';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 const owner=(chat:string|null)=>({projectId:null,conversationId:chat,draftKey:randomUUID()});
@@ -18,7 +18,7 @@ it('pasted image and text are owner-bound, previewable, and reach the actual req
  const previews:any=await f.service.call('context.attachments.preview' as any,{owner:o,tokens:refs.map((a:any)=>a.token)});
  expect(previews[refs[0].token]).toMatch(/^data:image\/png;base64,/);expect(previews[refs[1].token]).toBeUndefined();
  const result=await f.service.call('chat.send',{conversationId:f.chat.id,text:'',model:f.model,owner:o,context:{...emptyContext(),attachmentRefs:refs}});
- await done(f,result);expect(JSON.stringify(f.bodies)).toContain('PASTED_TEXT');expect(JSON.stringify(f.bodies)).toContain('image_url');
+ await done(f,result);expect(JSON.stringify(f.bodies)).toContain('PASTED_TEXT');expect(JSON.stringify(f.bodies)).toContain('data:image/png;base64,');
  await expect(f.service.call('context.attachments.preview' as any,{owner:o,tokens:[refs[0].token]})).rejects.toThrow();
 });
 it('pasted batches are atomic and cumulative imports cannot exceed six files',async()=>{

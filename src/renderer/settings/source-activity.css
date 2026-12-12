@@ -1,0 +1,80 @@
+.source-activity {
+  container-type: inline-size;
+  max-width: var(--size-activityWidth);
+  margin-bottom: var(--space-20);
+  color: var(--text);
+}
+.source-activity .activity-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-10);
+  margin-bottom: var(--space-12);
+}
+.source-activity h3 { font-size: var(--text-content); font-weight: var(--weight-medium) }
+.source-activity .activity-heading [role=group] { margin-left: auto; display: flex; gap: var(--space-12) }
+.source-activity .activity-heading button,
+.source-activity .activity-heading button:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  padding: var(--space-4) 0;
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+.source-activity .activity-heading button[aria-pressed=true],
+.source-activity .activity-heading button:hover:not(:disabled) { color: var(--text) }
+.source-activity .activity-heading button[aria-pressed=true] { font-weight: var(--weight-semibold) }
+.activity-grid, .activity-months {
+  display: grid;
+  grid-template-columns: repeat(53, minmax(0, 1fr));
+  column-gap: min(var(--space-4), .4cqw);
+}
+.activity-grid {
+  position: relative;
+  height: min(var(--size-activityHeight), 12.85cqw);
+  grid-auto-flow: column;
+  font-variant-numeric: tabular-nums;
+}
+.activity-day { grid-template-rows: repeat(7, minmax(0, 1fr)); row-gap: min(var(--space-4), .4cqw) }
+.activity-cell { min-height: 0; cursor: crosshair }
+.activity-day .activity-cell, .activity-cell i {
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  border-radius: min(var(--radius-small), .45cqw);
+}
+.activity-cell.active { outline: var(--border-width-thin) solid var(--text); outline-offset: var(--space-1) }
+.activity-grid:focus-visible { outline: var(--border-width-focus) solid var(--mint); outline-offset: var(--space-4) }
+.activity-day [data-level="1"], [data-level="1"].activity-cell i { background: var(--activity-1) }
+.activity-day [data-level="2"], [data-level="2"].activity-cell i { background: var(--activity-2) }
+.activity-day [data-level="3"], [data-level="3"].activity-cell i { background: var(--activity-3) }
+.activity-day [data-level="4"], [data-level="4"].activity-cell i { background: var(--activity-4) }
+.activity-cell:has(i) { display: flex; align-items: flex-end }
+.activity-cell i { width: 100%; min-height: var(--space-3); border-bottom-left-radius: 0; border-bottom-right-radius: 0 }
+.activity-months {
+  margin-top: var(--space-8);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.activity-month-end { justify-self: end }
+.activity-tip {
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + var(--space-6));
+  width: min(100%, var(--size-activityTip));
+  background: var(--message-info-background);
+  color: var(--message-info-text);
+  padding: var(--space-8) var(--space-12);
+  border: var(--border-width-thin) solid var(--message-info-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-tooltip);
+  font-size: var(--text-sm);
+  line-height: var(--line-normal);
+}
+.activity-tip strong { display: block; font-size: var(--text-content) }
+@container (max-width: 560px) {
+  .activity-months span:nth-child(even) { visibility: hidden }
+}
+@container (max-width: 410px) {
+  .source-activity .activity-heading [role=group] { margin-left: 0; width: 100% }
+}

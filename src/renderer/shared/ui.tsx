@@ -2,8 +2,11 @@ import { taskCalendarDate } from '../../shared/dates';
 import { Button, Checkbox, Modal as MantineModal, NativeSelect, Select, TextInput, Textarea, Tooltip, type SelectProps, type TooltipProps } from '@mantine/core';
 import { Icon } from './icons';
 import { createContext, useContext, useEffect, cloneElement, isValidElement, useId, useRef, useState, type ReactElement, type ReactNode, type FormEvent } from 'react';
-import type { Operations } from '../../shared/api';
+import { reportFailure, type Call } from './feedback';
+export { InputError } from './feedback';
+export type { Call } from './feedback';
 import type { AppState, ModelRef, ContextSelection } from '../../shared/types';
+import type { BrowserTarget } from '../../shared/browser';
 import pluginsArt from '../plugin/assets/empty.png';
 import knowledgeArt from '../../../assets/illustrations/empty-states/knowledge.png';
 import schedulesArt from '../../../assets/illustrations/empty-states/schedules.png';
@@ -14,15 +17,16 @@ import runHistoryArt from '../../../assets/illustrations/empty-states/run-histor
 import chatArt from '../chat/assets/empty.png';
 import { RepositorySnapshot } from '../settings/git-links';
 const emptyArt = { plugins: pluginsArt, knowledge: knowledgeArt, schedules: schedulesArt, skills: skillsArt, mcp: mcpArt, models: modelsArt, runHistory: runHistoryArt, chat: chatArt };
-export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | '设置';
-export type Call = <K extends keyof Operations>(operation: K, input: Operations[K]['input']) => Promise<Operations[K]['output']>;
+export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | 'Harness' | '设置';
 export type Runtime = {
   state: AppState;
   call: Call;
   refresh: () => Promise<void>;
   report: (text: string) => void;
-  go: (page: Page, tab?: 'models' | 'weather' | 'links') => void;
-  openChat: (id: string, projectId?: string | null) => void;
+  chatScope?: string;
+  openBrowser?: (target: BrowserTarget) => void;
+  go: (page: Page, tab?: 'models' | 'system' | 'weather' | 'links') => void;
+  openChat: (id: string, projectId?: string | null, messageId?: string) => void;
   browseProject: (id: string | null) => void;
 };
 export const RuntimeContext = createContext<Runtime | null>(null);
@@ -33,7 +37,9 @@ export function useApp() {
   return app;
 }
 export function useAction(onError?: (text: string) => void) {
-  const { report } = useApp();
+  const { report, chatScope } = useApp();
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   return {
@@ -47,7 +53,7 @@ export function useAction(onError?: (text: string) => void) {
         return await work();
       }
       catch (e) {
-        (onError ?? report)(e instanceof Error ? e.message : String(e));
+        reportFailure(e, report, mounted.current ? onError : undefined, !!chatScope);
         return undefined;
       }
       finally {
@@ -68,7 +74,7 @@ export const parseModel = (value: string): ModelRef | null => {
   const [sourceId, modelId] = JSON.parse(value);
   return { sourceId, modelId };
 };
-type DropdownWidth = 'fill' | 'content' | number;
+export type DropdownWidth = 'fill' | 'content' | number;
 export function Dropdown({ width = 'fill', className, ...props }: Omit<SelectProps, 'w' | 'width'> & { width?: DropdownWidth }) {
   return <Select classNames={{ dropdown: 'dropdown-menu' }} {...props} className={`dropdown dropdown-${typeof width === 'number' ? 'fixed' : width} ${className ?? ''}`}
     w={typeof width === 'number' ? `${width}px` : undefined} />;
@@ -89,20 +95,23 @@ export function ModelPicker({ value, onChange, disabled = false, required = fals
   useEffect(()=>{if(openRequest&&!disabled){setDropdownOpened(true);pickerRef.current?.focus();}},[openRequest]);
   useEffect(()=>{if(disabled)setDropdownOpened(false);},[disabled]);
   const current = value && state.sources.find(s => s.id === value.sourceId);
-  const missing = value && (!current?.enabled || !current.models.some(m => m.id === value.modelId));
+  const currentModel = current?.models.find(m => m.id === value?.modelId && m.supportsChat !== false);
+  const selectable = current?.enabled && currentModel && current.chatModelIds?.includes(currentModel.id);
+  // Keep an existing binding's label and form value, but exclude it from menu choices.
+  const retained = value && !selectable ? [{ value: modelValue(value), label: current?.enabled && currentModel ? currentModel.name : `${value.modelId}（不可用）`, disabled: true }] : [];
+  const groups = state.sources.filter(s => s.enabled).map(s => ({
+    group: <span className="model-source-name" title={s.name}>{s.name}</span>,
+    items: s.models.filter(m => m.supportsChat !== false && s.chatModelIds?.includes(m.id))
+      .map(m => ({ value: modelValue({ sourceId: s.id, modelId: m.id }), label: m.name }))
+  })).filter(group => group.items.length);
   return <Dropdown width={width} className="model-picker" classNames={{ dropdown: 'dropdown-menu model-picker-dropdown' }}
     ref={pickerRef} dropdownOpened={dropdownOpened} onDropdownOpen={()=>setDropdownOpened(true)} onDropdownClose={()=>setDropdownOpened(false)} id={id} aria-describedby={describedBy} aria-label="选择模型与模型源"
     value={value ? modelValue(value) : null} onChange={next => onChange(parseModel(next ?? ''))}
     disabled={disabled} required={required} placeholder="选择模型" allowDeselect={false}
     checkIconPosition="right" maxDropdownHeight="var(--size-modelMenuMaxHeight)"
     comboboxProps={{ width: 'var(--size-modelMenu)', position: 'bottom-end' }}
-    nothingFoundMessage="暂无可用模型"
-    data={[
-      ...(missing ? [{ value: modelValue(value), label: `${value.modelId}（不可用）`, disabled: true }] : []),
-      ...state.sources.filter(s => s.enabled).map(s => ({ group: s.name,
-        items: s.models.map(m => ({ value: modelValue({ sourceId: s.id, modelId: m.id }), label: m.name }))
-      }))
-    ]} />;
+    nothingFoundMessage="请先在设置中添加对话模型"
+    data={[...retained, ...groups]} filter={() => groups} />;
 }
 export function ProjectPicker({ value, onChange, includeArchived = false, disabled = false, width = 'fill', id, 'aria-describedby': describedBy }: {
   id?: string;
@@ -169,8 +178,10 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
   wide?: boolean;
   confirmation?: boolean;
 }) {
+  const { report, chatScope } = useApp();
+  const mounted = useRef(true);
   const [opened, setOpened] = useState(false);
-  useEffect(() => setOpened(true), []);
+  useEffect(() => { mounted.current = true; setOpened(true); return () => { mounted.current = false; }; }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -187,7 +198,7 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
       setOpened(false);
     }
     catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      reportFailure(e, report, mounted.current ? setError : undefined, !!chatScope);
     }
     finally {
       lock.current = false;
@@ -221,7 +232,7 @@ export function Confirm({ title, children, onClose, onConfirm, submit = '确认'
     {children}
   </Modal>;
 }
-export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, onNavigate, dateReadOnly = false, initialSection, businessComponentsDisabled=false }: {
+export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, onNavigate, dateReadOnly = false, initialSection, businessComponentsDisabled=false,knowledgeEnabled=false }: {
   value: ContextSelection;
   onChange: (v: ContextSelection) => void;
   projectId: string | null;
@@ -231,17 +242,18 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
   dateReadOnly?: boolean;
   initialSection?: 'mcp';
   businessComponentsDisabled?:boolean;
+  knowledgeEnabled?:boolean;
 }) {
   const { state, go } = useApp();
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const mcpSection=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{if(initialSection==='mcp'){mcpSection.current?.scrollIntoView({block:'start'});mcpSection.current?.querySelector('summary')?.focus();}},[initialSection]);
-  const currentScope = `${projectId}:${scopeType}:${scopeId}`;
+  const currentScope = `${projectId}:${scopeType}:${scopeId}:${knowledgeEnabled}`;
   const latest = useRef({currentScope,value,onChange}); latest.current = {currentScope,value,onChange};
   useEffect(() => setSnapshotOpen(false), [currentScope]);
   const project = state.projects.find(item => item.id === projectId);
   const validRepository = project?.repository && !project.archived && state.gitAccount?.credentialConfigured && project.repository.connectionId === state.gitAccount.connectionId;
-  const knowledge = state.knowledge.filter(k => !k.removed && k.projectId === projectId);
+  const knowledge = knowledgeEnabled ? state.knowledge.filter(k => !k.removed && k.projectId === projectId) : [];
   const tasks = state.tasks.filter(t => !t.deletedAt && t.projectId === projectId && (!value.date || taskCalendarDate(t) === value.date));
   const grants = state.grants.filter(g => !g.revoked && g.capabilityType === 'tool' && g.scopeType === scopeType && g.scopeId === scopeId);
   const patch = (v: Partial<ContextSelection>) => onChange({ ...value, ...v });
@@ -279,9 +291,9 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         </option>)}
       </NativeSelect>
     </Field>
-    <details open>
+    {knowledgeEnabled && <details open>
       <summary>
-        知识资料 ·
+        知识条目 ·
         {value.knowledgeRefs.length}
         项
       </summary>
@@ -291,15 +303,15 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         return <div className="knowledge-choice" key={k.id}>
           <Checkbox className="check" label={<>{k.name}<small>v{ref?.version ?? k.version}</small></>}
             checked={!!ref} onChange={e => patch({ knowledgeRefs: e.target.checked ? [...value.knowledgeRefs, { id: k.id, version: k.version }] : value.knowledgeRefs.filter(r => r.id !== k.id) })} />
-          {ref && <Field label="实际发送片段（可编辑）" hint={(ref.excerpt?.length ?? 0) > 30000 ? '内容超过30000字，请选取并编辑需要发送的片段。' : '仅发送这里显示的内容。'}>
+          {ref && <Field label="工具可读取的片段" hint={(ref.excerpt?.length ?? 0) > 30000 ? '内容超过30000字，请缩短片段。' : '调用知识库工具时可读取此片段。'}>
             <Textarea rows={3} value={ref.excerpt ?? k.content} onChange={e => patch({ knowledgeRefs: value.knowledgeRefs.map(r => r.id === k.id ? { ...r, excerpt: e.target.value } : r) })} />
           </Field>}
         </div>;
       })}
       {!knowledge.length && <p className="muted">
-        先在知识库创建或导入资料。
+        当前范围还没有可引用的知识条目。
       </p>}
-    </details>
+    </details>}
     <details open ref={mcpSection}>
       <summary tabIndex={0}>
         MCP 已授权能力
@@ -323,7 +335,7 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         </fieldset>;
       })}
       <p className="muted">
-        资源在插件页按此范围授权、读取后，可保存为知识资料并主动选择。只展示此
+        资源在插件页按此范围授权、读取后，可保存为对话参考并主动选择。只展示此
         {scopeType === 'conversation' ? '聊天' : '计划'}
         的有效只读授权。
         {!scopeId ? '保存后可在插件 → MCP 中授权。' : ''}
@@ -332,7 +344,7 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         管理 MCP 授权
       </Button>
     </details>
-    {snapshotOpen && validRepository && projectId && <RepositorySnapshot key={currentScope} projectId={projectId} onClose={() => setSnapshotOpen(false)} onImported={knowledge => {
+    {knowledgeEnabled && snapshotOpen && validRepository && projectId && <RepositorySnapshot key={currentScope} projectId={projectId} onClose={() => setSnapshotOpen(false)} onImported={knowledge => {
       const current = latest.current;
       if (current.currentScope !== currentScope || knowledge.projectId !== projectId) return;
       current.onChange({...current.value, knowledgeRefs:[...current.value.knowledgeRefs.filter(ref => ref.id !== knowledge.id), {id:knowledge.id,version:knowledge.version}]});

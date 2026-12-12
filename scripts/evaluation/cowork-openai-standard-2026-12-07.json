@@ -1,0 +1,4 @@
+{
+ "gpt-6.2-astra":{"input":8,"cachedInput":0.4,"cacheWrite":10,"maxCacheWrite":20,"output":40,"window":922000,"contextWindow":1050000,"maxOutput":128000,"shortContext":272000,"longInputMultiplier":2,"longOutputMultiplier":1.5,"source":"https://developers.openai.com/api/docs/models/gpt-6.2-astra","asOf":"2026-12-07","currency":"USD","tier":"Standard"},
+ "gpt-6.2-sol":{"input":2,"cachedInput":0.1,"cacheWrite":2.5,"maxCacheWrite":5,"output":10,"window":922000,"contextWindow":1050000,"maxOutput":128000,"shortContext":272000,"longInputMultiplier":2,"longOutputMultiplier":1.5,"source":"https://developers.openai.com/api/docs/models/gpt-6.2-sol","asOf":"2026-12-07","currency":"USD","tier":"Standard"}
+}

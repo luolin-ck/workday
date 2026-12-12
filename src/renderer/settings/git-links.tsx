@@ -1,7 +1,7 @@
 import { Button, PasswordInput, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import type { GitPreview, Knowledge, RepoSummary, RepositoryRef } from '../../shared/types';
-import { Confirm, Field, Modal, useAction, useApp } from '../shared/ui';
+import { InputError, Confirm, Field, Modal, useAction, useApp } from '../shared/ui';
 
 export function GitLinks() {
   const { state, call } = useApp();
@@ -88,7 +88,7 @@ export function RepositorySnapshot({projectId, onClose, onImported}: {projectId:
   useEffect(() => setPreview(null), [scope]);
   const active = () => mounted.current && latest.current === scope;
   return <Modal title="从仓库添加上下文" wide onClose={onClose} submit="添加到本次上下文" onSubmit={preview ? async () => {
-    if (!active()) throw new Error('项目已变化，请重新读取');
+    if (!active()) throw new InputError('项目已变化，请重新读取');
     const knowledge = await call('git.import', {token:preview.token});
     if (active()) onImported(knowledge);
   } : undefined}>
@@ -98,7 +98,7 @@ export function RepositorySnapshot({projectId, onClose, onImported}: {projectId:
     </Field>
     <Button type="button" disabled={busy} loading={busy} onClick={() => void run(async () => {
       const selected = [...new Set(paths.split('\n').map(path => path.trim()).filter(Boolean))];
-      if (!selected.length || selected.length > 5) throw new Error('请输入 1 至 5 个文件路径');
+      if (!selected.length || selected.length > 5) throw new InputError('请输入 1 至 5 个文件路径');
       setPreview(null);
       const result = await call('git.preview', {projectId,paths:selected});
       if (active()) setPreview(result);

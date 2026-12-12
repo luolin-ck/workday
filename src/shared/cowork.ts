@@ -1,0 +1,61 @@
+import type {ContextSelection,Entity,ModelRef} from './types';
+
+/** Portable configuration only. No provider credentials or private model history. */
+export type ModelProtocol = 'responses' | 'chat-completions' | 'codex-cli';
+export type ExecutionScope = 'personal'|'project'|'schedule';
+export interface ExecutionPolicy {version:1|2;compactCatalog:boolean;discovery:boolean;feedback:boolean;memory:boolean}
+export interface ExecutionRule {model:ModelRef;scope:ExecutionScope;policy:ExecutionPolicy}
+export const BASE_EXECUTION_POLICY:ExecutionPolicy={version:1,compactCatalog:false,discovery:false,feedback:false,memory:false};
+export interface WorkBudget {maxModelCalls:number;maxToolCalls:number;maxDurationMs:number;maxAgentRounds:number}
+export const DEFAULT_WORK_BUDGET:WorkBudget = {maxModelCalls:32,maxToolCalls:64,maxDurationMs:600000,maxAgentRounds:12};
+export const BUILTIN_HARNESS_IDS={
+ standard:'e922a8bc-0131-4ac2-b6e4-51fa28aba101',
+ iteration:'e922a8bc-0131-4ac2-b6e4-51fa28aba102',
+ adversarial:'e922a8bc-0131-4ac2-b6e4-51fa28aba103',
+ knowledge:'e922a8bc-0131-4ac2-b6e4-51fa28aba104'
+} as const;
+export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;instructions:string;model:ModelRef|null}
+export interface HarnessLoopNode {id:string;type:'loop';label:string;mode:'exact'|'at_most';iterations:number;body:HarnessAgentNode[]}
+export interface HarnessVerifyNode {id:string;type:'verify';label:string}
+export type HarnessNode = HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
+export interface HarnessGraph {nodes:HarnessNode[];budget:WorkBudget}
+export interface HarnessRef {id:string;version:number;hash:string}
+export function contextForHarness(context:ContextSelection,harness?:HarnessRef|null):ContextSelection{
+ return context.knowledgeRefs.length&&harness?.id!==BUILTIN_HARNESS_IDS.knowledge?{...context,knowledgeRefs:[]}:context;
+}
+export interface HarnessVersion {version:number;hash:string;graph:HarnessGraph;publishedAt:string}
+export interface HarnessIssue {nodeId?:string;message:string}
+export interface HarnessValidation {valid:boolean;hash:string;issues:HarnessIssue[]}
+export interface HarnessTrial extends HarnessValidation {trace:{nodeId:string;iteration:number;role:string}[]}
+export interface HarnessDefinition extends Entity {
+ source?:'builtin'|'user'|'global'|'project';readOnly?:boolean;
+ name:string;description:string;builtin:boolean;archived:boolean;versions:HarnessVersion[];
+ draft:HarnessGraph|null;validatedHash?:string;trialHash?:string;
+}
+export interface HarnessBinding {ref:HarnessRef;name:string;graph:HarnessGraph}
+export type WorkStatus = 'running'|'paused'|'waiting_user'|'completed'|'failed'|'stopped'|'interrupted'|'budget_exhausted';
+export interface WorkUsage {modelCalls:number;toolCalls:number;inputTokens?:number;outputTokens?:number}
+export interface WorkArtifactValidation {status:'pending'|'valid'|'invalid';checks:string[];errors:string[];checkedAt?:string}
+export interface WorkArtifact {
+ id:string;workId:string;name:string;revision:number;mime:'text/html'|'text/markdown'|'text/plain';
+ relativePath:string;bytes:number;sha256:string;createdAt:string;validation:WorkArtifactValidation;
+}
+export interface WorkEvent {seq:number;at:string;type:string;message:string;nodeId?:string;iteration?:number;attempt?:number}
+export interface WorkInput {id:string;text:string;revision:number;createdAt:string;applied:boolean}
+export interface WorkQuestion {id:string;kind:'question'|'browser_login';prompt:string;options:string[];allowText:boolean}
+export interface WorkPlanStep {id:string;title:string;status:'pending'|'running'|'completed'}
+export interface DeliverableSpec {format:'answer'|'html'|'markdown'|'text';required:boolean}
+/** Renderer-safe projection. Runtime checkpoints and API history stay in the main process. */
+export interface WorkSession {
+ question?:WorkQuestion;
+ canResumeTimeLimit?:boolean;
+ id:string;conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;
+ goal:string;revision:number;epoch:number;status:WorkStatus;createdAt:string;updatedAt:string;
+ harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;
+ deliverable:DeliverableSpec;usage:WorkUsage;events:WorkEvent[];inbox:WorkInput[];
+ currentNodeId?:string;iteration?:number;stopReason?:string;artifacts:WorkArtifact[];plan?:WorkPlanStep[];
+}
+export interface ReviewReport {
+ candidateHash:string;verdict:'pass'|'revise';findings:{message:string;evidence:string}[];
+}
+export interface WorkCandidate {text:string;hash:string;artifacts:{id:string;sha256:string}[]}

@@ -1,89 +1,324 @@
-const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
-const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path'), assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const { randomUUID } = require('node:crypto');
+const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+
+const root = path.resolve(__dirname, '../..');
+const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
+const kind = executable ? 'stage' : 'source';
+const output = path.resolve(process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright', 'workspace-spacing-' + kind));
+const near = (a, b, label) => assert.ok(Math.abs(a - b) <= 1, label + ': ' + a + ' vs ' + b);
+
+// Read layout from the live renderer, including both sides of each possible seam.
+function measure() {
+  const find = selector => document.querySelector(selector);
+  const rect = element => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return { left, right, top, bottom };
+  };
+  const surface = find('.workspace-surface'), host = find('.workspace');
+  const sidebar = find('.project-sidebar'), box = rect(surface), work = rect(host);
+  const style = getComputedStyle(surface);
+  const paint = (element, pseudo) => {
+    const s = getComputedStyle(element, pseudo);
+    return { color: s.backgroundColor, image: s.backgroundImage, shadow: s.boxShadow, blur: s.backdropFilter,
+      radius: s.borderRadius, edges: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat) };
+  };
+  const shell = find('.app-shell');
+  const handle = sidebar?.querySelector('.project-sidebar-resizer');
+  const line = handle && getComputedStyle(handle, '::after');
+  const parts = Object.fromEntries(['.navigation', '.titlebar', '.project-sidebar', '.project-page', '.calendar', '.primary-area', '.conversation-column', '.daily-wrapper', '.day-panel', '.chat', '.page'].flatMap(selector => {
+    const node = find(selector);
+    return node?.getBoundingClientRect().height ? [[selector, { ...paint(node), rect: rect(node) }]] : [];
+  }));
+  return {
+    box, work, gutters: [box.top-work.top, work.right-box.right, work.bottom-box.bottom, box.left-work.left],
+    gutterToken: parseFloat(style.getPropertyValue('--space-workspaceGutter')),
+    card: paint(surface), clip: [style.overflowX, style.overflowY], parts,
+    shell: [paint(shell), paint(shell, '::before'), paint(shell, '::after')],
+    standalone: !['.navigation','.titlebar'].some(s => surface.contains(find(s))),
+    contained: [...host.querySelectorAll('.page,.calendar,.day-panel,.chat,.project-sidebar')].every(n => surface.contains(n)),
+    seam: handle && { inCard: ['.project-new-chat','.projects-section','.projectless-section','.conversation-column'].every(s => surface.contains(find(s))),
+      handle: rect(handle), handlePaint: paint(handle), width: parseFloat(line.width), height: parseFloat(line.height),
+      color: line.backgroundColor, themeColor: style.borderTopColor, content: line.content, resting: !handle.matches(':hover,:focus-visible'),
+      before: getComputedStyle(handle, '::before').content, seamPaint: paint(handle, '::after') },
+    overflow: document.documentElement.scrollWidth > innerWidth + 1 || surface.scrollWidth > surface.clientWidth + 1,
+    background: document.documentElement.dataset.background, theme: document.documentElement.dataset.theme
+  };
+}
 
 async function main() {
-  const root = path.resolve(__dirname, '../..'), data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-workspace-spacing-'));
-  const kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source', output = path.join(root, 'output/playwright', `workspace-spacing-${kind}`);
-  await fs.mkdir(output, { recursive: true }); await fs.rm(path.join(output, 'result.json'), { force: true });
-  const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
-  let app, page; const layouts = [], errors = [], checks = [];
-  const record = message => { checks.push(message); console.log(JSON.stringify({ check: checks.length, message })); };
-  const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
-  const size = async width => {
-    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);
-    await page.waitForFunction(width => innerWidth === width, width);
+  const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-surface-')));
+  const checks = [], layouts = {}, frames = [], errors = [];
+  let app, page;
+  const check = message => { checks.push(message); console.log(message); };
+  const nav = name => page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const tab = name => page.getByRole('tab', { name, exact: true });
+  const call = async (op, input) => {
+    const r = await page.evaluate(({ op, input }) => window.workday.call(op, input), { op, input });
+    assert.equal(r.ok, true, JSON.stringify(r)); return r.value;
   };
-  const measure = () => page.locator('.workspace').evaluate(element => {
-    const style = getComputedStyle(element), bounds = selector => { const item = document.querySelector(selector); if (!item) return null; const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-    return { padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(parseFloat), gap: [style.rowGap, style.columnGap].map(parseFloat), columnGap: parseFloat(getComputedStyle(document.querySelector('.conversation-column')).rowGap), workspace: bounds('.workspace'), calendar: bounds('.calendar'), column: bounds('.conversation-column'), daily: bounds('.daily-wrapper'), chat: bounds('.chat'), composer: bounds('.composer-input'), overflow: element.scrollWidth > element.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, scrollTop: element.scrollTop, viewportHeight: innerHeight };
-  });
-  try {
-    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: process.env.WORKDAY_ELECTRON_EXECUTABLE ? [] : [root], env, timeout: 30000 }, { mockHolidays: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ BrowserWindow, ipcMain }) => {
-      const window = BrowserWindow.getAllWindows()[0]; window.webContents.setBackgroundThrottling(false); window.hide();
-      const original = ipcMain._invokeHandlers.get('workday:call'); globalThis.__spacingBlocked = [];
-      ipcMain.removeHandler('workday:call'); ipcMain.handle('workday:call', (event, operation, input) => {
-        if (['chat.send', 'chat.retry', 'sources.models', 'sources.test', 'mcp.call', 'schedules.run'].includes(operation)) { globalThis.__spacingBlocked.push(operation); throw new Error('External operations disabled in spacing fixture'); }
-        return original(event, operation, input);
-      });
-    });
-    await page.getByRole('navigation', { name: '全局导航' }).waitFor();
-    await setFixtureTheme(page, 'mono'); await page.locator('.day-panel').waitFor();
-    const saved = await page.evaluate(async () => {
-      const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-      return Promise.all(['合成布局事项', '另一条合成事项'].map(title => window.workday.call('tasks.save', { title, notes: '', date, dueDate: null, priority: 'P2', completed: false, projectId: null })));
-    });
-    assert.ok(saved.every(result => result.ok)); await page.locator('.task-row[data-task-id]').first().waitFor();
-    for (const width of [1500, 1100, 660]) {
-      await size(width); await page.locator('.workspace').evaluate(element => { element.scrollTop = 0; });
-      const measured = await measure(); layouts.push({ width, measured }); console.log(JSON.stringify({ width, measured }));
-      const oldPadding = width <= 740 ? 10 : width <= 1160 ? 14 : 19, oldGap = width <= 1160 ? 12 : 15;
-      assert.ok(measured.padding.every(value => value <= oldPadding / 2), `Workspace padding must be at most half of ${oldPadding}px: ${measured.padding}`);
-      assert.deepEqual(measured.padding, [5, 5, 5, 5]); assert.deepEqual(measured.gap, [5, 5]);
-      assert.ok(measured.gap.every(value => value <= oldGap / 2)); assert.equal(measured.columnGap, 4); assert.equal(measured.overflow, false);
-      near(measured.calendar.left - measured.workspace.left, 5, 'Calendar left gutter');
-      near(measured.calendar.top - measured.workspace.top, 5, 'Calendar top gutter');
-      near(measured.workspace.right - measured.column.right, 5, 'Right column outer gutter');
-      near(measured.chat.top - measured.daily.bottom, 4, 'Day panel to chat gap');
-      if (width > 970) {
-        near(measured.column.left - measured.calendar.right, 5, 'Desktop column gap');
-        near(measured.column.top - measured.workspace.top, 5, 'Right column top gutter');
-        near(measured.workspace.bottom - measured.calendar.bottom, 5, 'Calendar bottom gutter');
-        near(measured.workspace.bottom - measured.column.bottom, 5, 'Right column bottom gutter');
-        assert.ok(measured.composer.bottom <= measured.workspace.bottom - 4 && measured.workspace.bottom <= measured.viewportHeight + 1);
-        assert.ok(measured.scrollHeight <= measured.clientHeight + 1, 'Desktop workspace must not scroll vertically');
-      } else {
-        near(measured.column.top - measured.calendar.bottom, 5, 'Stacked panel gap');
-        assert.ok(measured.scrollHeight > measured.clientHeight, 'Narrow layout should scroll vertically');
-        await page.locator('.workspace').evaluate(element => { element.scrollTop = element.scrollHeight; });
-        const end = await measure(); layouts.push({ width, scrolled: end });
-        assert.ok(end.scrollTop > 0 && end.composer.top >= end.workspace.top && end.composer.bottom <= end.workspace.bottom - 4, 'Composer must be fully reachable at the bottom');
-        assert.equal(end.overflow, false); near(end.workspace.bottom - end.column.bottom, 5, 'Narrow bottom gutter');
+  const size = async (w, h) => {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [w, h]);
+    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [w, h]);
+  };
+  const frame = async name => {
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+    frames.push(name + '.png');
+  };
+  const capture = async name => {
+    await page.mouse.move(1, 1);
+    await page.locator('.project-sidebar-resizer').evaluateAll(async handles => {
+      for (const handle of handles) {
+        handle.blur();
+        getComputedStyle(handle, '::after').backgroundColor;
+        await Promise.all(handle.getAnimations({subtree:true}).map(animation => animation.finished));
       }
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
-      const contentSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
-      await page.waitForFunction(size => innerWidth === size[0] && innerHeight === size[1], contentSize);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await page.screenshot({ path: path.join(output, `mono-${width}.png`), animations: 'disabled' });
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-      record(`${width}px: uniform 5px workspace gutters/gap, 4px inner gap, contained panels and reachable composer`);
+    });
+    const m = layouts[name] = await page.evaluate(measure);
+    assert.equal(m.shell.filter(layer => /blur\([1-9]/.test(layer.blur)).length, 1, name + ' one shared glass layer');
+    assert.ok(m.card.color !== 'rgba(0, 0, 0, 0)' || m.card.image !== 'none', name + ' main card has a visible fill');
+    assert.ok(m.standalone && m.contained && !m.overflow, name + ': main contents sit inside the card and chrome outside, without horizontal overflow');
+    assert.ok(m.gutterToken > 0);
+    m.gutters.forEach((value, i) => near(value, m.gutterToken, name + ' gutter ' + i));
+    assert.ok(parseFloat(m.card.radius) > 0 && m.clip.every(v => ['clip','hidden','auto'].includes(v)), name + ': rounded clipped card');
+    if (m.seam) {
+      const seam = m.seam, left = m.parts['.project-sidebar'].rect, right = m.parts['.conversation-column'];
+      assert.ok(seam.inCard && seam.resting, name + ' project controls and chat share one card at rest');
+      near(left.left, m.box.left + m.card.edges[3], 'Sidebar at inner left edge');
+      near(right.rect.right, m.box.right - m.card.edges[1], 'Chat at inner right edge');
+      near(left.right, right.rect.left, 'Sidebar meets chat');
+      near(seam.handle.top, m.box.top + m.card.edges[0], 'Divider starts at inner top edge');
+      near(seam.handle.bottom, m.box.bottom - m.card.edges[2], 'Divider ends at inner bottom edge');
+      near((seam.handle.left + seam.handle.right) / 2, left.right, 'Handle centered on seam');
+      near(seam.height, seam.handle.bottom - seam.handle.top, 'Painted line covers handle height');
+      assert.ok(seam.handle.right - seam.handle.left > seam.width, 'Drag target is wider than its painted line');
+      assert.equal(seam.width, 1, 'Single 1px divider');
+      assert.equal(seam.content, '""'); assert.equal(seam.before, 'none');
+      assert.equal(seam.color, seam.themeColor, 'Resting divider uses the theme border color');
+      assert.notEqual(seam.color, 'rgba(0, 0, 0, 0)');
+      assert.equal(seam.handlePaint.color, 'rgba(0, 0, 0, 0)');
+      for (const paint of [seam.handlePaint, seam.seamPaint]) {
+        assert.deepEqual(paint.edges, [0,0,0,0]); assert.equal(paint.shadow, 'none');
+      }
+      assert.equal(right.edges[3], 0, 'Chat does not add a second left border');
     }
-    await size(1100); await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '项目', exact: true }).click();
-    await page.locator('.workspace.projects').waitFor(); const projects = await measure();
-    assert.deepEqual(projects.padding, [0, 0, 0, 0]); assert.deepEqual(projects.gap, [0, 0]); assert.equal(projects.overflow, false);
-    await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '设置', exact: true }).click();
-    await page.locator('.settings-page').waitFor(); const settings = await measure();
-    assert.deepEqual(settings.padding, [5, 5, 5, 5]); assert.equal(settings.overflow, false);
-    record('Project workspace remains edge-to-edge; Settings uses the shared compact outer gutter');
-    assert.deepEqual(await app.evaluate(() => globalThis.__spacingBlocked), []); assert.deepEqual(errors, []);
-    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, checks, layouts, projects, settings, dataDirectory: data, personalData: false, modelRequests: 0, executable: await app.evaluate(() => process.execPath) }, null, 2));
-    console.log(JSON.stringify({ passed: true, output }));
-  } catch (error) {
-    if (page && !page.isClosed()) { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive()).catch(() => {}); await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {}); }
+    for (const selector of ['.titlebar','.navigation','.project-sidebar','.project-page']) {
+      const chrome = m.parts[selector];
+      if (!chrome) continue;
+      assert.deepEqual(chrome.edges, [0,0,0,0], name + ' seamless ' + selector);
+      assert.equal(chrome.image, 'none', selector + ' transparent chrome');
+      assert.equal(chrome.color, 'rgba(0, 0, 0, 0)', selector + ' transparent chrome');
+      assert.equal(chrome.shadow, 'none', selector + ' has no dividing shadow');
+      assert.equal(chrome.blur, 'none', selector + ' uses the common glass layer');
+    }
+    for (const selector of ['.calendar', '.day-panel', '.page', '.chat']) {
+      const inner = m.parts[selector];
+      if (!inner) continue;
+      assert.equal(parseFloat(inner.radius), 0, name + ' flat inner section ' + selector);
+      assert.equal(inner.shadow, 'none', name + ' no inner card shadow ' + selector);
+      assert.equal(inner.image, 'none', name + ' no inner card gradient ' + selector);
+    }
+    await frame(name);
+    return m;
+  };
+  const scrollToEnd = async (last, name) => {
+    const before = await page.evaluate(measure);
+    const owner = await last.evaluateHandle(el => {
+      for (let p=el.parentElement; p; p=p.parentElement)
+        if (['auto','scroll'].includes(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p;
+    });
+    assert.ok(owner.asElement(), name + ' contains a real scrollable region');
+    await owner.evaluate(el => { el.scrollTop = 0; });
+    await last.scrollIntoViewIfNeeded();
+    const pos = await owner.evaluate(el => el.scrollTop);
+    const final = await last.boundingBox();
+    assert.ok(pos > 0 && final.y >= before.box.top-1 && final.y + final.height <= before.box.bottom+1, name + ' last control reachable inside the card');
+    assert.deepEqual((await page.evaluate(measure)).box, before.box, name + ' card frame is fixed');
+    await owner.dispose();
+  };
+  try {
+    await fs.mkdir(output, { recursive: true });
+    const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
+    app = await launchWithWeatherFixture(_electron, { executablePath: executable || require('electron'), args: executable ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
+    page = await app.firstWindow();
+    page.setDefaultTimeout(7500);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route(/^https?:\/\//, route => { errors.push('unexpected renderer network'); return route.abort(); });
+    const runtime = await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
+      if (app.getPath('userData') !== expected) throw Error('Data isolation mismatch');
+      const window = BrowserWindow.getAllWindows()[0]; window.webContents.setBackgroundThrottling(false); window.showInactive();
+      const original = ipcMain._invokeHandlers.get('workday:call');
+      globalThis.__surfaceFixture = { blocked: [], histories: {} };
+      ipcMain.removeHandler('workday:call');
+      ipcMain.handle('workday:call', (event, op, input) => {
+        if (op === 'conversations.history' && Object.hasOwn(globalThis.__surfaceFixture.histories, input.id))
+          return { ok: true, value: globalThis.__surfaceFixture.histories[input.id] };
+        if (['chat.send','chat.retry','chat.continue','sources.models','sources.test','schedules.run','mcp.discover','mcp.call','mcp.readResource','git.connect','git.repositories','git.import','projects.download','skills.approveRun'].includes(op)) {
+          globalThis.__surfaceFixture.blocked.push(op); throw Error('External operation disabled');
+        }
+        return original(event, op, input);
+      });
+      return { executable: process.execPath, app: app.getAppPath(), isolated: true };
+    }, data);
+    if (executable) {
+      const appRoot = path.resolve(path.dirname(executable), '../Resources/app');
+      assert.equal(runtime.executable, path.resolve(executable)); assert.equal(runtime.app, appRoot);
+      assert.equal(fileURLToPath(page.url()), path.join(appRoot, 'dist/renderer/index.html'));
+    }
+    await setFixtureTheme(page, 'mono');
+    await size(1500, 800);
+    const date = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()));
+    for (const title of ['核对版本说明', '整理验收记录'])
+      await call('tasks.save', { title, date, notes:'', dueDate:null, priority:'P2', completed:false, projectId:null });
+    await page.locator('.task-row[data-task-id]').first().waitFor();
+    assert.equal(await page.locator('.workspace-surface').count(), 1, 'Home should contain one shared main surface for calendar and schedule');
+    const surface = await page.locator('.workspace-surface').elementHandle();
+    const source = await call('sources.save', { name:'工作区示例', baseUrl:'http://127.0.0.1:1/v1', models:[{id:'offline',name:'离线模型',supportsTools:false}] });
+    const model = {sourceId:source.id, modelId:'offline'};
+    const directory=path.join(data,'release-notes'); await fs.mkdir(directory);
+    const projectFixture=await call('projects.save',{name:'版本验收',description:'用于隔离界面验证',directory});
+    for (const name of ['工作区规范','验收手册']) {
+      const schedule=await call('schedules.save',{name:name+'复核',prompt:'合成验收数据',projectId:projectFixture.id,model,
+        context:{date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]},spec:{kind:'weekly',weekday:1,time:'09:00',timezone:'Asia/Shanghai'}});
+      assert.equal(schedule.enabled,false,'Fixture schedules remain paused');
+    }
+    await call('skills.save',{name:'布局复核',description:'核对窗口、目录和表单的可见边界。',content:'# 工作区验收'});
+    const chat = await call('conversations.create', { title:'本周交付记录', projectId:projectFixture.id, date:null, model });
+    for (let i = 1; i <= 28; i++)
+      await call('conversations.create', { title:'独立滚动记录 ' + i, projectId:null, date:null, model:null });
+    const history = Array.from({length:24}, (_, i) => ({id:randomUUID(),conversationId:chat.id,requestId:randomUUID(),role:i % 2 ? 'assistant':'user',content: i % 2 ? '已核对首页、目录和设置中的布局。交互验收记录保存在本次迭代中。':'请核对第 ' + (i+1) + ' 项验收记录。',status:'complete',createdAt:new Date().toISOString()}));
+    await app.evaluate((_, {id,history}) => { globalThis.__surfaceFixture.histories[id]=history; }, {id:chat.id,history});
+
+    for (const [label, slug] of [['Home','home'],['项目','projects'],['定时任务','schedules'],['知识库','knowledge'],['插件','plugins'],['设置','settings']]) {
+      await nav(label);
+      if (label === '知识库') {
+        await page.getByRole('region',{name:'项目经验',exact:true}).waitFor();
+        await page.getByRole('region',{name:'我的工作链路',exact:true}).waitFor();
+      }
+      if (label === '项目') {
+        const group = button(projectFixture.name);
+        if (await group.getAttribute('aria-expanded') === 'true') await group.click();
+        assert.equal(await group.getAttribute('aria-expanded'),'false');
+        await group.click();
+        await page.locator('.conversation-list').getByRole('button',{name:chat.title,exact:true}).click();
+        await page.getByRole('log',{name:'对话记录'}).locator('article').last().waitFor();
+      }
+      assert.ok(await surface.evaluate(el => el === document.querySelector('.workspace-surface')), label + ' retains the mounted surface');
+      const m = await capture('mono-' + slug);
+      assert.deepEqual(m.card, layouts['mono-home'].card, label + ' same card paint');
+      if (label === '定时任务') {
+        const rows=page.locator('.plugin-list .plugin-list-item');
+        assert.equal(await rows.count(),2,label + ' shows both fixture entries');
+        assert.ok(await rows.evaluateAll(items=>items.every(el=>{
+          const style=getComputedStyle(el);
+          return style.boxShadow==='none'&&el.querySelector('.plugin-item-main')&&el.querySelector('.plugin-item-more');
+        })),label + ' uses the compact plugin list within the workspace');
+      }
+    }
+    check('Six real navigation entries retain the same main card, gutters, material, chrome and clipping.');
+    await button('添加模型源').click();
+    const dialog = page.getByRole('dialog');
+    assert.ok(await dialog.getByRole('radio',{name:'OpenAI 官方 API',exact:true}).isChecked());
+    assert.equal(await dialog.getByLabel('API Key',{exact:true}).getAttribute('type'),'password');
+    await frame('settings-official-form');
+    await dialog.getByRole('button',{name:'取消',exact:true}).click();
+    await tab('系统').click(); await capture('settings-appearance');
+
+    await nav('Home');
+    for (const [w,h] of [[1500,800],[1100,800],[660,620]]) {
+      await size(w,h);
+      const m = await capture('home-' + w);
+      const [cal,right,daily,chat] = ['.calendar','.conversation-column','.daily-wrapper','.chat'].map(s=>m.parts[s].rect);
+      const wide = w > 970;
+      near(wide ? right.left-cal.right : right.top-cal.bottom, 0, 'Home modules meet');
+      near(chat.top-daily.bottom, 0, 'Day and composer meet');
+      const composerSeam = m.parts['.day-panel'].edges[2] + m.parts['.daily-wrapper'].edges[2] + m.parts['.chat'].edges[0];
+      assert.equal(composerSeam, 1, 'One horizontal line between schedule and composer');
+      const lines = ['.calendar','.primary-area','.conversation-column'].reduce((n, s) => n + m.parts[s].edges[s === '.conversation-column' ? wide ? 3 : 0 : wide ? 1 : 2], 0);
+      near(lines,1,'Home seam'); assert.ok(lines >= 1 && lines <= 1.25, 'One dividing line');
+      if (!wide) {
+        await scrollToEnd(page.getByRole('textbox',{name:'消息输入'}),'Narrow Home');
+        await frame('home-660-composer');
+      }
+    }
+    check('1500, 1100 and minimum 660×620 Home share one card, with one seam that follows the layout; the narrow composer is reachable.');
+
+    await nav('项目');
+    await page.locator('.conversation-list').getByRole('button',{name:chat.title,exact:true}).click();
+    const handle=page.getByRole('separator',{name:'调整项目侧栏宽度'});
+    await handle.press('End');
+    const project=await capture('project-660');
+    const minChat=await handle.evaluate(el=>parseFloat(getComputedStyle(el).getPropertyValue('--size-projectChatMin')));
+    assert.ok(project.parts['.conversation-column'].rect.right-project.parts['.conversation-column'].rect.left >= minChat-1, 'Project preserves the theme chat minimum width');
+    await size(1100,800); await handle.dblclick();
+    const start=Number(await handle.getAttribute('aria-valuenow'));
+    const hit=await handle.boundingBox(); await page.mouse.move(hit.x+hit.width/2,hit.y+60); await page.mouse.down();
+    await page.mouse.move(hit.x+hit.width/2+48,hit.y+60,{steps:4}); await page.mouse.up();
+    assert.ok(Number(await handle.getAttribute('aria-valuenow')) >= start+40, 'Pointer resizes the real sidebar');
+    await handle.press('ArrowLeft'); assert.ok(Number(await handle.getAttribute('aria-valuenow')) < start+48);
+    await handle.dblclick(); near(Number(await handle.getAttribute('aria-valuenow')),start,'Double-click resets sidebar');
+    const messages=page.getByRole('log',{name:'对话记录'});
+    const tree=page.locator('.project-page');
+    const lastScroll = await messages.evaluate(el => el.scrollTop);
+    const treeBox = await tree.boundingBox();
+    await page.mouse.move(treeBox.x+treeBox.width/2, treeBox.y+treeBox.height/2); await page.mouse.wheel(0,4000);
+    await page.waitForFunction(() => document.querySelector('.project-page').scrollTop > 0);
+    assert.equal(await messages.evaluate(el => el.scrollTop),lastScroll,'Scrolling the project tree leaves history stationary');
+    await tree.evaluate(el => { el.scrollTop=0; });
+    const log=await messages.boundingBox();
+    await page.mouse.move(log.x+log.width/2, log.y+log.height/2); await page.mouse.wheel(0,-4000);
+    await button('滚动到底部').waitFor(); await button('滚动到底部').click();
+    await page.waitForFunction(()=>{ const m=document.querySelector('.messages');return m.scrollHeight-m.clientHeight-m.scrollTop<3; });
+    assert.equal(await tree.evaluate(el=>el.scrollTop),0,'Scrolling history leaves the tree stationary');
+    const draft=page.getByRole('textbox',{name:'消息输入'}); await draft.fill('待整理的本地草稿');
+    await nav('知识库'); await nav('项目');
+    await page.locator('.conversation-list').getByRole('button',{name:chat.title,exact:true}).click();
+    assert.equal(await draft.inputValue(),'待整理的本地草稿');
+    check('Project sidebar responds to pointer, keyboard and reset; narrow history scrolls independently and the conversation draft survives navigation.');
+
+    await nav('设置'); await tab('系统').click();
+    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '蓝白' }); await page.waitForFunction(()=>document.documentElement.dataset.theme==='blue');
+    await nav('Home'); await capture('blue-home');
+    await nav('项目'); await capture('blue-projects');
+    await nav('设置'); await tab('系统').click(); await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '自定义' });
+    await page.getByText('更多外观设置', { exact: true }).click();
+    for(const [label,value] of [['工作台底色','#182436'],['面板色','#263447'],['正文色','#edf3ff'],['次级文字色','#b4c6dc'],['边框色','#71869b'],['强调色','#96d5eb'],['事项卡片色','#34465a']])
+      await page.getByLabel(label,{exact:true}).fill(value);
+    await button('应用').click(); await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#263447');
+    const png=await page.evaluate(()=>{
+      const c=document.createElement('canvas'); c.width=320;c.height=160;
+      const ctx=c.getContext('2d'),g=ctx.createLinearGradient(0,0,320,160);
+      g.addColorStop(0,'#365275');g.addColorStop(.45,'#526488');g.addColorStop(.8,'#2f6370');g.addColorStop(1,'#22304b');
+      ctx.fillStyle=g;ctx.fillRect(0,0,320,160);return c.toDataURL().split(',')[1];
+    });
+    await page.getByLabel('上传背景图片',{exact:true}).setInputFiles({name:'horizon.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+    await page.waitForFunction(()=>document.documentElement.dataset.background==='true');
+    await size(660,620); await scrollToEnd(button('更换图片'),'Settings appearance'); await capture('dark-settings-660');
+    await size(1500,800); await nav('Home');
+    const dark=await capture('dark-background-home'); assert.ok(dark.shell.some(s=>s.image.includes('blob:')), 'Custom background is painted on the shared window shell');
+    assert.notDeepEqual(dark.card,layouts['mono-home'].card);
+    await nav('项目'); await capture('dark-background-projects');
+    check('Official model dialog, settings tabs, long settings scroll, blue theme and dark custom theme with a real uploaded background work in the same shell.');
+    const isolation=await app.evaluate(()=>({blocked:globalThis.__surfaceFixture.blocked,native:globalThis.__credentialFixture.nativeCalls,credentials:globalThis.__credentialFixture.credentialCalls}));
+    assert.deepEqual(isolation,{blocked:[],native:0,credentials:0}); assert.deepEqual(errors,[]);
+    await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,runtime,checks,frames,layouts,isolation,errors},null,2));
+    console.log(JSON.stringify({passed:true,kind,output}));
+  } catch(error) {
+    if(page && !page.isClosed()) await frame('failure').catch(()=>{});
+    await fs.writeFile(path.join(output,'failure.json'),JSON.stringify({error:String(error),stack:error.stack,checks,frames,layouts,errors},null,2));
     throw error;
-  } finally { if (app) await app.close(); }
+  } finally {
+    if(app) await app.close();
+    await fs.rm(data,{recursive:true,force:true});
+  }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error=>{console.error(error);process.exitCode=1;});

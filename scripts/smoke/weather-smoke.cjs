@@ -3,7 +3,7 @@ const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'packaged' : 'source';
@@ -17,7 +17,7 @@ async function main() {
   const checks = [], errors = [], illustrations = []; let app, page, versions, executable;
   async function launch(fixture = {}) {
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'packaged' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, ...fixture });
-    page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
+    page = await getMainFixturePage(app); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
   }
   async function ready(city, date = today, temperature) {
@@ -26,9 +26,9 @@ async function main() {
     if (temperature) assert.equal(await page.locator('.weather-temperature').textContent(), temperature);
   }
   async function control(value) { await app.evaluate((_, value) => Object.assign(globalThis.__weatherFixture, value), value); }
-  async function settings() { await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '天气', exact: true }).click(); await page.getByRole('search', { name: '天气城市搜索' }).waitFor(); }
+  async function settings() { await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await page.getByRole('search', { name: '天气城市搜索' }).waitFor(); }
   async function search(name) { await page.getByRole('textbox', { name: '天气城市', exact: true }).fill(name); await page.getByRole('button', { name: '搜索天气城市', exact: true }).click(); }
-  async function select(name, region) { await search(name); await page.getByRole('button', { name: `使用天气城市 ${name} · ${region} · 中国`, exact: true }).click(); await page.locator('.weather-saved').waitFor(); }
+  async function select(name, region) { await search(name); await page.getByRole('button', { name: `使用天气城市 ${name} · ${region} · 中国`, exact: true }).click(); await page.locator('.weather-current').filter({ hasText: name }).waitFor(); }
   async function home() { await page.getByRole('button', { name: 'Home', exact: true }).click(); }
   // Seed fixture data through the existing service, then reload the renderer to display it.
   // This is test setup, not a weather refresh control in the UI.
@@ -93,17 +93,19 @@ async function main() {
     checks.push('calendar selection displays weather for the selected date');
 
     await settings(); await select('北京', '北京市'); await home(); await ready('北京', today, '2–11℃');
-    checks.push('global Settings → Weather changes the displayed city');
+    checks.push('System settings weather selection changes the displayed city');
     await settings(); await control({ searchDelays: { '旧城': 650 } }); await search('旧城'); await search('杭州');
     await page.getByRole('button', { name: '使用天气城市 杭州 · 浙江省 · 中国', exact: true }).waitFor(); await wait(750);
     assert.equal(await page.locator('.weather-candidate').count(), 2); assert.equal(await page.getByRole('button', { name: /使用天气城市 旧城/ }).count(), 0);
-    await page.getByRole('button', { name: '使用天气城市 杭州 · 浙江省 · 中国', exact: true }).click(); await page.locator('.weather-saved').waitFor();
+    await page.getByRole('button', { name: '使用天气城市 杭州 · 浙江省 · 中国', exact: true }).click(); await page.locator('.weather-current').filter({ hasText: '杭州' }).waitFor();
     checks.push('new city search wins delayed older search, with region/country candidates');
 
     const oldPreference = await page.evaluate(() => localStorage.getItem('workday.weather'));
     await page.evaluate(() => { globalThis.__originalWeatherWrite = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'workday.weather') throw new Error('quota'); return globalThis.__originalWeatherWrite.call(this, key, value); }; });
     await search('北京'); await page.getByRole('button', { name: '使用天气城市 北京 · 北京市 · 中国', exact: true }).click();
-    await page.getByRole('alert').getByText('原设置保留', { exact: false }).waitFor();
+    const reportedFailure=()=>app.evaluate(()=>globalThis.__feedbackNotifications.calls.some(message=>message.startsWith('操作失败')));
+    for(let i=0;i<80&&!await reportedFailure();i++)await wait(50);
+    assert.ok(await reportedFailure(),'Storage failure should emit system feedback');
     assert.equal(await page.evaluate(() => localStorage.getItem('workday.weather')), oldPreference); assert.match(await page.locator('.weather-current').textContent(), /杭州/);
     await page.evaluate(() => { Storage.prototype.setItem = globalThis.__originalWeatherWrite; delete globalThis.__originalWeatherWrite; });
     await home(); await ready('杭州', today, '16–25℃'); await app.close(); app = null; await launch(); await ready('杭州', today, '16–25℃');
@@ -150,7 +152,13 @@ async function main() {
     assert.doesNotMatch(await page.locator('.day-panel').textContent(), /待办已更新/);
     checks.push('retained task create, complete, reopen, edit and delete controls; deleted task and update/undo bar are absent');
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1500, 980));
+    // The fixed artwork edge measurements below use the standard layout's panel padding.
+    await settings();
+    await page.getByRole('group',{name:'界面密度'}).getByRole('button',{name:'标准',exact:true}).click();
+    await page.getByRole('button',{name:'标准',exact:true,pressed:true}).waitFor();
+    await home();await ready('出口城市',today);
+    const mainWindow=await app.browserWindow(page);
+    await mainWindow.evaluate(window=>window.setSize(1500,980));
     await page.waitForFunction(() => innerWidth === 1500);
     const artSources = new Set();
     for (const [code, illustration] of [[0, 'clear'], [2, 'partly-cloudy'], [3, 'overcast'], [45, 'fog'], [53, 'drizzle'], [63, 'rain'], [73, 'snow'], [67, 'sleet'], [95, 'thunderstorm']]) {
@@ -166,10 +174,10 @@ async function main() {
     await artwork('overcast');
 
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '主题', exact: true }).click(); await page.getByRole('button', { name: label, exact: true }).click();
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label });
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme); await home(); await ready('出口城市');
       for (const width of [1500, 760, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);
+        await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);
         await page.waitForFunction(width => innerWidth === width, width); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         const placement = await page.locator('.day-panel .day-heading').evaluate(el => { const date = el.querySelector('.day-date').getBoundingClientRect(), weather = el.querySelector('.weather-block').getBoundingClientRect(), panel = el.getBoundingClientRect(); return weather.left >= date.right && weather.right <= panel.right + 1 && weather.width > 45; }); assert.equal(placement, true);
         await artwork('overcast');
@@ -199,7 +207,7 @@ async function main() {
     }
     const titlebar = await page.locator('.titlebar').evaluate(el => ({ height: el.getBoundingClientRect().height, left: getComputedStyle(el).paddingLeft }));
     assert.equal(titlebar.height, 49); assert.equal(titlebar.left, '88px');
-    assert.deepEqual(await app.evaluate(({ BrowserWindow }) => ({ min: BrowserWindow.getAllWindows()[0].getMinimumSize()[0], traffic: BrowserWindow.getAllWindows()[0].getWindowButtonPosition() })), { min: 660, traffic: { x: 12, y: 17 } });
+    assert.deepEqual(await mainWindow.evaluate(window=>({ min: window.getMinimumSize()[0], traffic: window.getWindowButtonPosition() })), { min: 660, traffic: { x: 12, y: 17 } });
     checks.push('three themes at 1500/760/660 pixels, local weather backdrop contained right of date with unobstructed foreground text, no horizontal overflow, compact titlebar and native traffic lights');
     assert.deepEqual(errors, []);
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls, searchCalls: globalThis.__weatherFixture.searchCalls }));

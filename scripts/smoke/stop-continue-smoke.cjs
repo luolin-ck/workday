@@ -2,12 +2,11 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
+const {createMockServer}=require('../fixtures/mock-model.cjs');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {_electron} = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const {launchWithWeatherFixture} = require('../fixtures/electron-fixture-launch.cjs');
-const event = value => 'data: ' + JSON.stringify(value) + '\n\n';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function fingerprint(directory) {
@@ -33,45 +32,17 @@ async function main() {
   const checks = [], frames = [], errors = [], requests = [], pending = new Map(), attempts = new Map();
   const startedAt = new Date().toISOString(), initialSource = await fingerprint(path.join(root, 'src'));
   let app, page;
-  const usage = n => ({prompt_tokens: 100 + n, completion_tokens: 10 + n, total_tokens: 110 + 2 * n});
+  const usage = n => ({input_tokens: 100 + n, output_tokens: 10 + n, total_tokens: 110 + 2 * n});
   const fragments = ['PREFIX_A：第一段合成正文。', 'PREFIX_B：第二段合成正文。', 'TAIL_C：末段合成正文。'];
   const content = (fixture, attempt) => fixture === 'MAIN' ? fragments[attempt - 1] : fixture === 'NEW' && attempt === 1 ? 'NEW_PREFIX：中断前已收到的正文。' : `DONE_${fixture}：新要求已接续。`;
-  function finish(key, success) {
-    const entry = pending.get(key);
-    assert.ok(entry, 'Expected pending fixture: ' + key);
-    pending.delete(key);
-    if (entry.res.destroyed) return;
-    if (success) entry.res.write(event({choices: [{delta: {}, finish_reason: 'stop'}]}));
-    entry.res.write(event({choices: [], usage: usage(entry.attempt)}));
-    entry.res.end(success ? 'data: [DONE]\n\n' : '');
-  }
-  const server = http.createServer(async (req, res) => {
-    try {
-      assert.equal(req.url, '/v1/chat/completions');
-      let raw = '';
-      for await (const chunk of req) { raw += chunk; assert.ok(raw.length < 1024 * 1024); }
-      const body = JSON.parse(raw);
-      assert.equal(body.model, 'stop-continue-fixture');
-      assert.deepEqual(body.stream_options, {include_usage: true});
-      const text = body.messages.map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
-      const fixture = text.includes('STOP_NEW_ORIGINAL') ? 'NEW' : text.includes('STOP_FOLLOW') ? 'FOLLOW' : text.includes('STOP_MAIN_ORIGINAL') ? 'MAIN' : null;
-      assert.ok(fixture, 'Expected synthetic input');
-      const attempt = (attempts.get(fixture) || 0) + 1;
-      attempts.set(fixture, attempt);
-      requests.push({fixture, attempt, body});
-      const key = fixture + ':' + attempt;
-      const entry = {fixture, attempt, res};
-      pending.set(key, entry);
-      res.on('close', () => pending.delete(key));
-      res.writeHead(200, {'Content-Type': 'text/event-stream'});
-      res.write(event({choices: [{delta: {content: content(fixture, attempt)}, finish_reason: null}]}));
-      if ((fixture === 'MAIN' && attempt === 3) || (fixture === 'NEW' && attempt === 2) || fixture === 'FOLLOW') finish(key, true);
-    } catch (error) {
-      errors.push(String(error));
-      if (!res.headersSent) res.writeHead(500);
-      res.end('Fixture error');
-    }
-  });
+  const {server}=createMockServer({respond:({body,user,res})=>{
+    assert.equal(body.model,'stop-continue-fixture');const text=JSON.stringify(body.input);
+    const fixture=user.includes('STOP_FOLLOW')?'FOLLOW':text.includes('STOP_NEW_ORIGINAL')?'NEW':text.includes('STOP_MAIN_ORIGINAL')?'MAIN':null;
+    assert.ok(fixture,'Expected synthetic input');const attempt=(attempts.get(fixture)||0)+1;attempts.set(fixture,attempt);requests.push({fixture,attempt,body});
+    const hold=(fixture==='MAIN'&&attempt<3)||(fixture==='NEW'&&attempt===1);
+    if(hold){const key=fixture+':'+attempt;pending.set(key,true);res.once('close',()=>pending.delete(key));}
+    return {text:content(fixture,attempt),usage:usage(attempt),hold,delay:0};
+  }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const base = 'http://127.0.0.1:' + server.address().port;
   async function rawCall(op, input = {}) {
@@ -119,7 +90,7 @@ async function main() {
   try {
     const env = {...process.env, WORKDAY_DATA_DIR: data};
     delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, {executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000}, {mockHolidays: true, keychain: true});
+    app = await launchWithWeatherFixture(_electron, {executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000}, {mockHolidays: true, credentials: true});
     page = await app.firstWindow();
     page.setDefaultTimeout(12000);
     page.on('pageerror', e => errors.push(e.message));
@@ -163,7 +134,7 @@ async function main() {
     const input = () => page.getByRole('textbox', {name: '消息输入', exact: true});
     const stop = () => page.getByRole('button', {name: /^停止(?:生成)?$/});
     const continueButton = id => article(id).getByRole('button', {name: '继续生成', exact: true});
-    const countText = (body, token) => body.messages.reduce((n, message) => n + (JSON.stringify(message.content).split(token).length - 1), 0);
+    const countText = (body, token) => body.input.filter(m=>m.role==='user'||m.role==='assistant').reduce((n,m)=>n+(JSON.stringify(m.content).split(token).length-1),0);
     async function create(fixture) {
       const chat = await call('conversations.create', {title: '中断隔离 ' + fixture, projectId: null, date: null, model});
       await choose(chat.title);
@@ -301,7 +272,7 @@ async function main() {
     checks.push('Narrow composer remains usable without horizontal overflow');
     await frame('narrow-composer.png');
 
-    const isolation = await app.evaluate(() => ({blocked: globalThis.__stopFixture.blocked, nativeCalls: globalThis.__keychainFixture.nativeCalls, credentialCalls: globalThis.__keychainFixture.credentialCalls, retries: globalThis.__stopFixture.retryResults.length}));
+    const isolation = await app.evaluate(() => ({blocked: globalThis.__stopFixture.blocked, nativeCalls: globalThis.__credentialFixture.nativeCalls, credentialCalls: globalThis.__credentialFixture.credentialCalls, retries: globalThis.__stopFixture.retryResults.length}));
     assert.deepEqual(isolation.blocked, []);
     assert.equal(isolation.nativeCalls, 0);
     assert.equal(isolation.credentialCalls, 0);

@@ -13,9 +13,18 @@ beforeEach(() => vi.stubGlobal('Image', class { src = ''; naturalWidth = 1; natu
 afterEach(() => vi.unstubAllGlobals());
 
 describe('atomic local appearance preferences', () => {
+  it('defaults old records to compact without rewriting them and remembers standard across reloads', async () => {
+    const storage = memory({schemaVersion:1, theme:'blue', custom:{}, background:null});
+    const {appearance} = await readAppearance(storage, legacy());
+    expect(appearance.density).toBe('compact');
+    expect(storage.write).not.toHaveBeenCalled();
+    await saveAppearance(storage, {...appearance, density:'standard'});
+    expect((await readAppearance(storage, legacy())).appearance).toMatchObject({theme:'blue', density:'standard'});
+    expect(parseAppearance({...appearance, density:'invalid'})).toBeNull();
+  });
   it('round trips every theme, custom config and original Blob in one record', async () => {
     for (const theme of themes) {
-      const value = { theme: theme.id, custom: { ...defaultCustomTheme, accent: '#7c3aed' }, background: pngBlob() };
+      const value = { ...defaultAppearance(), theme: theme.id, custom: { ...defaultCustomTheme, accent: '#7c3aed' }, background: pngBlob() };
       const storage = memory(); await saveAppearance(storage, value);
       expect(storage.write).toHaveBeenCalledWith({ schemaVersion: 1, ...value });
       expect((await readAppearance(storage, legacy())).appearance).toEqual(value);
@@ -70,9 +79,9 @@ describe('atomic local appearance preferences', () => {
   it('clears only background CSS when removed and restores all preset tokens after custom', () => {
     const values = new Map<string, string>();
     const root = { dataset: {} as Record<string,string>, style: { setProperty: (k:string,v:string) => values.set(k,v), removeProperty: (k:string) => values.delete(k) } };
-    applyAppearance(root as unknown as HTMLElement, { ...defaultAppearance(), theme: 'custom', custom: { ...defaultCustomTheme, fontScale: 1.2 } }, 'blob:local');
+    applyAppearance(root as unknown as HTMLElement, { ...defaultAppearance(), density:'standard', theme: 'custom', custom: { ...defaultCustomTheme, fontScale: 1.2 } }, 'blob:local');
     expect(root.dataset.background).toBe('true'); expect(values.get('--text-sm')).toBe('14.4px');
-    applyAppearance(root as unknown as HTMLElement, defaultAppearance());
+    applyAppearance(root as unknown as HTMLElement, {...defaultAppearance(), density:'standard'});
     expect(root.dataset).toEqual({ theme: 'mono' }); expect(values.has('--background-image')).toBe(false); expect(values.get('--text-sm')).toBe('12px');
   });
 });

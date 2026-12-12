@@ -2,7 +2,8 @@ import { Button, TextInput } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { WeatherLocation, WeatherPreference, WeatherResult } from '../../shared/types';
 import { Hint, useApp } from '../shared/ui';
-import { locationLabel, weatherArtKind, weatherCondition } from './weather-preference';
+import {reportFailure} from '../shared/feedback';
+import { describeWeather, locationLabel, validWeatherResult } from './weather-preference';
 import { weatherArt } from './weather-art';
 
 type WeatherView = { key: string; result: WeatherResult | null; error: string; loading: boolean };
@@ -22,11 +23,7 @@ export function useWeather(date: string, preference: WeatherPreference) {
     refreshRequested.current = false;
     setView({ key, result: null, error: '', loading: true });
     void callRef.current('weather.query', { date, location, ...(force ? { refresh: true } : {}) }).then(result => {
-      if (result.status === 'ready' && (
-        !result.location || !result.day || result.day.date !== date ||
-        !Number.isFinite(result.day.temperatureMin) || !Number.isFinite(result.day.temperatureMax) ||
-        result.day.temperatureMin > result.day.temperatureMax
-      )) {
+      if (!validWeatherResult(result,date)) {
         throw new Error('所选日期天气数据无效，请重试。');
       }
       if (current) setView({ key, result, error: '', loading: false });
@@ -39,20 +36,11 @@ export function useWeather(date: string, preference: WeatherPreference) {
   const active = view?.key === key ? view : null;
   const loading = !active || active.loading;
   const result = active?.result;
-  const day = result?.status === 'ready' ? result.day : null;
-  const city = result?.location ?? location;
-  const cityName = city?.name ?? (loading ? '自动定位中…' : 'IP 自动定位');
-  const condition = day ? weatherCondition(day.code) : loading ? '天气加载中…' : active?.error ? '天气获取失败' : '该日期暂无天气';
-  const artKind = weatherArtKind(day?.code);
-  const temperature = day ? [day.temperatureMin, day.temperatureMax]
-    .map(value => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 })).join('–') + '℃' : '';
-  const message = active?.error || result?.message || '';
-  const summary = `${date}，${city ? locationLabel(city) : cityName}，${condition}${day ? `，最低 ${day.temperatureMin} 摄氏度，最高 ${day.temperatureMax} 摄氏度` : ''}${message ? `，${message}` : ''}`;
   const refreshWeather = useCallback((force = true) => {
     refreshRequested.current = force;
     setRefresh(value => value + 1);
   }, []);
-  return { loading, failed: !!active?.error, status: result?.status, cityName, condition, artKind, temperature, message, summary, refreshWeather };
+  return { loading, failed: !!active?.error, status: result?.status, ...describeWeather(date,location,result,active?.error??'',loading), refreshWeather };
 }
 
 export function WeatherBlock({ date, preference }: {
@@ -76,7 +64,7 @@ export function WeatherSettings({ preference, onChange }: {
   preference: WeatherPreference;
   onChange: (value: WeatherPreference) => void;
 }) {
-  const { call } = useApp();
+  const { call, report } = useApp();
   const callRef = useRef(call);
   callRef.current = call;
   const sequence = useRef(0);
@@ -85,7 +73,6 @@ export function WeatherSettings({ preference, onChange }: {
   const [locations, setLocations] = useState<WeatherLocation[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; sequence.current++; };
@@ -96,23 +83,21 @@ export function WeatherSettings({ preference, onChange }: {
     setBusy(true);
     setLocations(null);
     setError('');
-    setSaved('');
     try {
       const result = await callRef.current('weather.search', { query: query.trim() });
       if (mounted.current && request === sequence.current) setLocations(result);
     } catch (failure) {
-      if (mounted.current && request === sequence.current) setError(failure instanceof Error ? failure.message : String(failure));
+      reportFailure(failure,report,mounted.current&&request===sequence.current?setError:undefined);
     } finally {
       if (mounted.current && request === sequence.current) setBusy(false);
     }
   }
   function save(value: WeatherPreference) {
     setError('');
-    setSaved('');
     try {
       onChange(value);
-      setSaved(value.mode === 'auto' ? '已恢复 IP 自动定位。' : `天气城市已保存：${locationLabel(value.location)}`);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      report('天气位置已保存。');
+    } catch (failure) { reportFailure(failure,report,setError); }
   }
   return <div className="weather-settings">
     <div className="weather-preference">
@@ -131,13 +116,11 @@ export function WeatherSettings({ preference, onChange }: {
         setLocations(null);
         setBusy(false);
         setError('');
-        setSaved('');
       }} />
       <Button aria-label="搜索天气城市" disabled={query.trim().length < 2} type="submit">{busy ? '重新搜索' : '搜索'}</Button>
     </form>
     {busy && <p className="muted" role="status">正在搜索城市…</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {saved && <p className="muted weather-saved" role="status">{saved}</p>}
     {locations && !locations.length && <p className="muted" role="status">没有匹配城市，请尝试其他名称。</p>}
     {!!locations?.length && <div className="weather-candidates">
       {locations?.map((candidate, index) => {

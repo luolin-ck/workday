@@ -95,7 +95,7 @@ async function main() {
       return !conversation.activeRequestId && (await call('conversations.history', { id })).some(m => m.role === 'assistant' && m.status === 'complete');
     }, 'assistant committed for ' + id);
   }
-  const systemText = () => mock.requests.at(-1).body.messages.find(message => message.role === 'system').content;
+  const systemText = () => require('../fixtures/mock-responses.cjs').workdayContext(mock.requests.at(-1).body);
   const calendarTasks = (text = systemText()) => JSON.parse(text.match(/Calendar tasks for [^\n]+\n(\[[^\n]*\])/)[1]);
   async function day(date, count) {
     await page.locator(`.day[aria-label^="${date}"]`).click();
@@ -115,7 +115,7 @@ async function main() {
     await completed(created[0].id); return created[0];
   }
   try {
-    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'packaged' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, keychain: true });
+    app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'packaged' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
     page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
     await page.route(/^https?:\/\//, route => { errors.push('Unexpected renderer network'); return route.abort(); });
     await app.evaluate(({ app, net, ipcMain }, { data, localBase }) => {
@@ -276,27 +276,28 @@ async function main() {
     });
     const beforeRejected = new Set((await call('state.get', {})).conversations.map(c => c.id)), rejectedText = '发送拒绝后保留的问题';
     await input().fill(rejectedText); await page.getByRole('button', { name: '发送消息', exact: true }).click();
-    await page.getByRole('alert').getByText(/本地首发拒绝测试/).waitFor(); await page.locator('.workspace.projects').waitFor();
+    await page.getByRole('alert').getByText(/本地首发拒绝测试/).waitFor(); await page.locator('.workspace.home').waitFor();
     assert.equal(await input().inputValue(), rejectedText);
     const rejected = (await call('state.get', {})).conversations.filter(c => !beforeRejected.has(c.id));
-    assert.equal(rejected.length, 1); assert.equal(rejected[0].context.date, yesterday); assert.equal(rejected[0].context.calendarTasks, true);
-    assert.equal((await call('conversations.history', { id: rejected[0].id })).length, 0);
-    await home(); await day(today, 4); await page.getByRole('button', { name: '项目', exact: true }).click();
-    assert.equal(await input().inputValue(), rejectedText);
-    assert.equal((await storedContext(rejected[0].id)).date, yesterday);
-    await page.getByRole('button', { name: '发送消息', exact: true }).click(); await completed(rejected[0].id);
-    assert.equal((await call('conversations.history', { id: rejected[0].id })).filter(m => m.role === 'user').length, 1);
+    assert.equal(rejected.length, 0);
+    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'), new RegExp('^' + yesterday));
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await page.locator('.workspace.projects').waitFor();
+    const accepted = (await call('state.get', {})).conversations.find(c => !beforeRejected.has(c.id));
+    assert.equal(accepted.context.date, yesterday); assert.equal(accepted.context.calendarTasks, true);
+    await completed(accepted.id);
+    assert.equal((await call('conversations.history', { id: accepted.id })).filter(m => m.role === 'user').length, 1);
     assert.equal((await call('state.get', {})).conversations.length, beforeRejected.size + 1);
     assert.equal(await app.evaluate(() => globalThis.__homeRejectedOnce), true);
     assert.match(systemText(), new RegExp('Selected date: ' + yesterday));
     assert.deepEqual(calendarTasks().map(task => task.title), ['前一天的完成记录']);
-    checks.push('first-send rejection persists selected day/auto mode and draft; changing Home day does not affect retry in the created conversation');
+    checks.push('Home keeps the selected day and unsent input after first-send rejection; retry creates one chat with the original calendar context');
 
     await home();
     await until(async () => (await input().inputValue()) === '', 'Home draft cleared after rejected first-send retry');
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '主题', exact: true }).click();
-      await page.getByRole('button', { name: label, exact: true }).click(); await home();
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label }); await home();
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       for (const width of [1500, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);
@@ -312,9 +313,9 @@ async function main() {
     }
     checks.push('three themes at 1500 and 660 pixels keep the compact composer within the window');
     assert.deepEqual(errors, []); assert.equal(mock.requests.length, 6);
-    const keychain = await app.evaluate(() => globalThis.__keychainFixture); assert.equal(keychain.nativeCalls, 0); assert.equal(keychain.credentialCalls, 0); assert.ok(mock.requests.every(r => !r.authorization));
+    const keychain = await app.evaluate(() => globalThis.__credentialFixture); assert.equal(keychain.nativeCalls, 0); assert.equal(keychain.credentialCalls, 0); assert.ok(mock.requests.every(r => !r.authorization));
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls }));
-    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, realElectron: true, executable, versions, checks, fixture, dataDirectory: data, modelRequests: mock.requests.length, requestEvidence: mock.requests.map(request => ({ system: request.body.messages[0].content, user: request.body.messages.filter(message => message.role === 'user').at(-1).content })), modelNetwork: '127.0.0.1 controlled HTTP fixture', weatherAndHolidays: 'fixtures installed before main entry', actualPublicModelNetwork: false, personalData: false, personalCredentials: false }, null, 2));
+    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, realElectron: true, executable, versions, checks, fixture, dataDirectory: data, modelRequests: mock.requests.length, requestEvidence: mock.requests.map(request => ({ system: require('../fixtures/mock-responses.cjs').workdayContext(request.body), user: request.body.input.filter(message => message.role === 'user').at(-1).content })), modelNetwork: '127.0.0.1 controlled HTTP fixture', weatherAndHolidays: 'fixtures installed before main entry', actualPublicModelNetwork: false, personalData: false, personalCredentials: false }, null, 2));
     console.log(JSON.stringify({ passed: true, kind, checks: checks.length, output }));
   } catch (error) {
     if (page && !page.isClosed()) {

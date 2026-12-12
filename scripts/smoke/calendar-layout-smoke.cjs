@@ -81,8 +81,8 @@ async function main() {
     await resize(1500, 980);
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
       await page.getByRole('button', { name: '设置', exact: true }).click();
-      await page.getByRole('tab', { name: '主题', exact: true }).click();
-      await page.getByRole('button', { name: label, exact: true }).click();
+      await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label });
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       await page.getByRole('button', { name: 'Home', exact: true }).click(); await month(2026, 10);
       const colors = {};
@@ -94,7 +94,7 @@ async function main() {
           if (action === 'hover') await cell.hover();
           if (action === 'selected') { await cell.click(); await page.mouse.move(0, 0); }
           await page.waitForFunction(({ date, expected }) => getComputedStyle(document.querySelector(`.day[aria-label^="${date}"]`)).backgroundColor === expected, { date, expected });
-          if (action === 'selected') assert.notEqual(await cell.evaluate(el => getComputedStyle(el).boxShadow), 'none', `${theme}/${date}: selection border retained`);
+          if (action === 'selected') assert.equal(await cell.evaluate(el => getComputedStyle(el).boxShadow), 'none', `${theme}/${date}: holiday selection has no frame`);
         }
         colors[kind] = expected;
       }
@@ -128,7 +128,7 @@ async function main() {
     assert.match(await page.locator('.calendar h1').textContent(), /2027年5月/);
     checks.push('refresh beside the month title reloads saved tasks without a page reload or month change');
     const deadlines = await page.evaluate(() => [-1, 0, 1].map(offset => { const day = new Date(); day.setDate(day.getDate() + offset); return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-'); }));
-    const longTitle = '同日布局待办 1：检查长标题与项目首字同一行展示，保留完整提示且不挤出编辑删除按钮', projectName = 'done-design-项目展示与长标题布局验证';
+    const longTitle = '同日布局待办 1：检查长标题与项目首字同一行展示，保留完整提示且不挤出编辑删除按钮', projectName = 'demo-design-项目展示与长标题布局验证';
     const projectFolder = path.join(data, 'layout-project'); await fs.mkdir(projectFolder);
     const project = await call('projects.save', { name: projectName, description: '', directory: projectFolder });
     const fixtureTasks = [];

@@ -1,23 +1,100 @@
 import fs from 'node:fs/promises';
+import {constants} from 'node:fs';
+import path from 'node:path';
+import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {atomicWrite} from './store';
 import {AppError,requireThat} from '../validation';
+// Kept only for explicit import of old records. Normal storage never calls it.
 export interface CryptoStorage {isEncryptionAvailable():boolean;encryptString(text:string):Buffer;decryptString(bytes:Buffer):string}
+type LocalState={version:1;values:Record<string,string>;handled:string[]};
+const empty=():LocalState=>({version:1,values:{},handled:[]});
+const validId=(id:string)=>id.length>0&&id.length<=256&&!['__proto__','constructor','prototype'].includes(id);
+const validBase64=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=65536&&Buffer.from(value,'base64').toString('base64')===value;
+const error=(message='本机凭证文件不可用，请检查文件权限或恢复本机备份；原文件已保留')=>new AppError('CREDENTIAL',message);
 export class Credentials {
- private values:Record<string,string>={};
+ private legacy:Record<string,string>={};
+ private state=empty();
+ private key!:Buffer;
+ private ready=false;
+ private recoveryNeeded=false;
+ private busyIds=new Set<string>();
  private queue:Promise<unknown>=Promise.resolve();
- constructor(private file:string,private crypto:CryptoStorage){}
- async init(){try{this.values=JSON.parse(await fs.readFile(this.file,'utf8'));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
- configured(id:string){return !!this.values[id];}
- get(id:string){if(!this.values[id])return '';requireThat(this.crypto.isEncryptionAvailable(),'系统安全存储不可用','CREDENTIAL');return this.crypto.decryptString(Buffer.from(this.values[id],'base64'));}
- async set(id:string,secret:string){const run=this.queue.then(async()=>{requireThat(secret.length<=4096,'密钥过长');const next={...this.values};if(secret){requireThat(this.crypto.isEncryptionAvailable(),'系统安全存储不可用，无法保存密钥','CREDENTIAL');next[id]=this.crypto.encryptString(secret).toString('base64');}else delete next[id];await atomicWrite(this.file,JSON.stringify(next));this.values=next;});this.queue=run.catch(()=>undefined);await run;}
- // Keep ciphertext opaque: deleting a source must not require decrypting its key.
- async removeWithRollback<T>(id:string,commit:()=>Promise<T>):Promise<T>{
-  const run=this.queue.then(async()=>{
-   const previous={...this.values},next={...previous};delete next[id];
-   await atomicWrite(this.file,JSON.stringify(next));
-   try{const result=await commit();this.values=next;return result;}
-   catch(error){try{await atomicWrite(this.file,JSON.stringify(previous));}catch{throw new AppError('CREDENTIAL','删除未完成，凭证恢复失败；请检查磁盘后重新配置 API Key');}throw error;}
-  });this.queue=run.catch(()=>undefined);return run;
+ private migration?:Promise<{imported:number;pending:number}>;
+ private directory:string;
+ private localFile:string;
+ private keyFile:string;
+ private recoveryFile:string;
+ constructor(private file:string,private crypto:CryptoStorage){
+  this.directory=path.join(path.dirname(file),'credentials-private');this.localFile=path.join(this.directory,'credentials-v1.json');this.keyFile=path.join(this.directory,'master-key');this.recoveryFile=path.join(this.directory,'rollback.json');
  }
+ private owner(stat:{uid:number;mode:number;nlink:number},mode:number){return (process.getuid===undefined||stat.uid===process.getuid())&&(stat.mode&0o777)===mode&&stat.nlink===1;}
+ private async privateDirectory(){const s=await fs.lstat(this.directory);requireThat(s.isDirectory()&&!s.isSymbolicLink()&&(s.mode&0o777)===0o700&&(process.getuid===undefined||s.uid===process.getuid()),'本机凭证目录权限应为当前账号独占（0700）；请恢复正确权限','CREDENTIAL');}
+ private async readPrivate(file:string):Promise<Buffer|undefined>{
+  let handle;try{handle=await fs.open(file,constants.O_RDONLY|constants.O_NOFOLLOW);const s=await handle.stat();requireThat(s.isFile()&&this.owner(s,0o600)&&s.size<=16*1024*1024,'本机凭证文件权限或结构异常；原文件已保留','CREDENTIAL');return await handle.readFile();}
+  catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw error();}finally{await handle?.close();}
+ }
+ private parseValues(value:unknown):Record<string,string>{requireThat(!!value&&typeof value==='object'&&!Array.isArray(value),'凭证格式损坏；原文件已保留','CREDENTIAL');for(const [id,encoded]of Object.entries(value))requireThat(validId(id)&&validBase64(encoded),'凭证格式损坏；原文件已保留','CREDENTIAL');return value as Record<string,string>;}
+ private parseState(value:unknown):LocalState{
+  const v=value as LocalState;requireThat(!!v&&v.version===1&&Object.keys(v).sort().join(',')==='handled,values,version'&&Array.isArray(v.handled)&&v.handled.every(id=>typeof id==='string'&&validId(id))&&new Set(v.handled).size===v.handled.length,'本机凭证格式损坏；原文件已保留','CREDENTIAL');this.parseValues(v.values);requireThat(Object.keys(v.values).every(id=>v.handled.includes(id)),'本机凭证状态损坏；原文件已保留','CREDENTIAL');return v;
+ }
+ async init(){
+  try{
+   const legacy=await this.readPrivate(this.file);if(legacy)this.legacy=this.parseValues(JSON.parse(legacy.toString('utf8')));
+   await fs.mkdir(this.directory,{mode:0o700});
+  }catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e instanceof AppError?e:error();}
+  try{
+   await this.privateDirectory();if(await this.readPrivate(this.recoveryFile))throw error('凭证事务未完成，保留了私有回滚记录；请恢复本机备份后再试');
+   const local=await this.readPrivate(this.localFile);let key=await this.readPrivate(this.keyFile);
+   if(!key){requireThat(!local,'本机凭证密钥缺失，请恢复本机备份；不会重建或覆盖原凭证','CREDENTIAL');const handle=await fs.open(this.keyFile,'wx',0o600);try{key=randomBytes(32);await handle.writeFile(key);await handle.sync();}finally{await handle.close();}}
+   requireThat(key.length===32,'本机凭证密钥损坏；原文件已保留','CREDENTIAL');this.key=key;
+   if(local)this.state=this.parseState(JSON.parse(local.toString('utf8')));
+   for(const [id,value]of Object.entries(this.state.values))this.decrypt(id,value);
+   this.ready=true;
+  }catch(e){throw e instanceof AppError?e:error();}
+ }
+ private usable(){requireThat(this.ready&&!this.recoveryNeeded,'凭证存储需要恢复，请检查私有回滚记录或恢复本机备份','CREDENTIAL');}
+ private enqueue<T>(fn:()=>Promise<T>):Promise<T>{const run=this.queue.then(fn);this.queue=run.catch(()=>undefined);return run;}
+ status(id:string):'local'|'legacy'|'missing'{if(Object.hasOwn(this.state.values,id))return 'local';return !this.state.handled.includes(id)&&Object.hasOwn(this.legacy,id)?'legacy':'missing';}
+ configured(id:string){return this.status(id)!=='missing';}
+ migrationStatus(){return {pending:Object.keys(this.legacy).filter(id=>this.status(id)==='legacy').length};}
+ get(id:string){this.usable();requireThat(!this.busyIds.has(id),'凭证正在保存，请稍后重试','CREDENTIAL');const status=this.status(id);if(status==='missing')return '';requireThat(status!=='legacy','旧凭证尚未导入，请在设置的模型源中点击「导入已有密钥」，或重新填写此凭证','CREDENTIAL');return this.decrypt(id,this.state.values[id]);}
+ private encrypt(id:string,secret:string){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.key,iv);cipher.setAAD(Buffer.from(id));const bytes=Buffer.concat([cipher.update(secret,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]).toString('base64');}
+ private decrypt(id:string,value:string){try{const bytes=Buffer.from(value,'base64');if(bytes.length<29)throw Error();const cipher=createDecipheriv('aes-256-gcm',this.key,bytes.subarray(0,12));cipher.setAAD(Buffer.from(id));cipher.setAuthTag(bytes.subarray(12,28));return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8');}catch{throw error('本机凭证认证失败，请恢复本机备份；原文件已保留');}}
+ private async writePrivate(file:string,state:LocalState){
+  try{await this.privateDirectory();for(const candidate of [file,file+'.tmp']){const s=await fs.lstat(candidate).catch(e=>{if(e.code!=='ENOENT')throw e;return null;});if(s&&(!s.isFile()||!this.owner(s,0o600)))throw error();}await atomicWrite(file,JSON.stringify(state));}
+  catch{throw error('本机凭证保存失败，请检查磁盘空间和私有文件权限');}
+ }
+ async set(id:string,secret:string){await this.replaceWithRollback(id,secret,async()=>undefined);}
  async remove(id:string){await this.set(id,'');}
+ removeWithRollback<T>(id:string,commit:()=>Promise<T>){return this.replaceWithRollback(id,'',commit);}
+ // Serialize the credential and business commit. Snapshots remain encrypted,
+ // including legacy suppression IDs; no rollback ever reads an old plaintext.
+ replaceWithRollback<T>(id:string,secret:string|undefined,commit:()=>Promise<T>):Promise<T>{return this.enqueue(async()=>{
+  this.usable();requireThat(validId(id)&& (secret===undefined||secret.length<=4096),'凭证参数无效');if(secret===undefined)return commit();
+  const previous=this.state,next:LocalState={version:1,values:{...previous.values},handled:[...new Set([...previous.handled,id])]};
+  if(secret)next.values[id]=this.encrypt(id,secret);else delete next.values[id];
+  await this.writePrivate(this.recoveryFile,previous);
+  try{await this.writePrivate(this.localFile,next);}catch(e){try{await fs.rm(this.recoveryFile);}catch{this.recoveryNeeded=true;}throw e;}
+  this.state=next;this.busyIds.add(id);let result:T;
+  try{result=await commit();}catch(e){
+   try{await this.writePrivate(this.localFile,previous);this.state=previous;await fs.rm(this.recoveryFile);}
+   catch{this.recoveryNeeded=true;throw error('业务保存未完成，凭证回滚失败；已保留私有恢复记录，请恢复本机备份');}
+   throw e;
+  }finally{this.busyIds.delete(id);}
+  try{await fs.rm(this.recoveryFile);}catch{this.recoveryNeeded=true;throw error('数据已保存，但凭证事务清理失败；已保留私有恢复记录');}
+  return result;
+ });}
+ importLegacy():Promise<{imported:number;pending:number}>{
+  if(this.migration)return this.migration;
+  const run=this.enqueue(async()=>{
+   this.usable();const ids=Object.keys(this.legacy).filter(id=>this.status(id)==='legacy');if(!ids.length)return {imported:0,pending:0};
+   const next:LocalState={version:1,values:{...this.state.values},handled:[...new Set([...this.state.handled,...ids])]};
+   try{
+    requireThat(this.crypto.isEncryptionAvailable(),'系统未允许导入旧凭证','CREDENTIAL');
+    for(const id of ids){const secret=this.crypto.decryptString(Buffer.from(this.legacy[id],'base64'));requireThat(secret.length>0&&secret.length<=4096,'旧凭证内容无效','CREDENTIAL');next.values[id]=this.encrypt(id,secret);}
+   }catch{throw error('未导入已有密钥：系统授权已取消或读取失败。原密钥保留，不会自动重试；可重新点击导入或填写凭证');}
+   await this.writePrivate(this.localFile,next);this.state=next;return {imported:ids.length,pending:this.migrationStatus().pending};
+  });
+  this.migration=run.finally(()=>{this.migration=undefined;});return this.migration;
+ }
 }

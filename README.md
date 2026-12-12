@@ -9,17 +9,28 @@ WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI c
 ## What is being built
 
 - **Calendar and tasks:** daily tasks, notes, deadlines, completion and undo, lunar dates, solar terms, holidays, and city weather. Holiday names and official rest/workday arrangements are displayed separately.
-- **AI conversations:** streaming Chat Completions compatible model sources, attachments, selected conversation context, task drafts, and chat archiving.
-- **Project context:** local folders and GitHub repositories, bounded file browsing and search, and single-file text create/update proposals that require explicit confirmation. The application does not automatically commit or push project changes.
+- **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay owns the Cowork runtime and configurable Harness graphs.
+- **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
 - **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
-- **Runtime schedules:** one-time, daily, weekly, and biweekly tasks with a selected model, context, and tool permissions.
+- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules use their bound model, context, and tool permissions while WorkDay is running.
 - **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus configurable themes and background images.
 
 These features are still evolving. Their presence in the source does not imply that the first version has passed a complete acceptance review.
 
+## Browser and file previews in project chats
+
+Open a chat under **项目** (Projects) and click the globe in the upper right. Enter an HTTP or HTTPS address, use **+** for another tab, or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
+
+- **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of newly sent PDFs are excluded from business backups.
+- **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Previews have size limits and local HTML has restricted network access. Chat attachments have separate format and size limits.
+- **Quote a passage.** Select text on the page and click the quotation marks. The title, source, and passage are appended to your draft for review before sending. This works without granting AI control. Some built-in viewers require manual copying.
+- **Let AI use the current tab.** Select a tool-capable model, click the sparkles button **允许 AI 操作此页**, confirm, and send your request. You can start from a blank tab and ask the model to open a URL. The model can inspect, click, type, and scroll. Screenshots require image support. Page text and screenshots may reach your selected model provider. Review the page first and handle sign-in and sensitive input yourself. Click **接管** to withdraw access. This does not undo completed actions. Access expires after the turn, when switching tabs or chats, or when collapsing the pane.
+
+Pages run locally in WorkDay. A grant covers the selected browser tab and excludes other desktop applications.
+
 ## Development requirements
 
-- **macOS:** the current build compiles Swift helpers for file access, attachments, image conversion, and Keychain access. A complete Windows or Linux build is not currently supported.
+- **macOS:** the current build compiles Swift helpers for file access, attachments, and image conversion. A complete Windows or Linux build is not currently supported.
 - **Xcode Command Line Tools:** `xcrun`, the macOS SDK, Swift compiler, and `codesign` must be available. Install the tools with `xcode-select --install` if needed.
 - **Node.js 22.12 or newer**, with Node.js 24 recommended, and npm.
 - Network access for the initial dependency installation. Real AI services require your own compatible endpoint and, where applicable, credentials.
@@ -35,6 +46,16 @@ WORKDAY_DATA_DIR="$PWD/test-data/development" npm start
 ```
 
 The last command uses an isolated development data directory. To use the normal application data directory instead, run `npm start` without `WORKDAY_DATA_DIR`. Rebuild after changing the source.
+
+Chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
+
+### Use a local Codex CLI
+
+Check that `codex --version` works in a terminal and complete the CLI's login or provider setup. In **设置 → 模型源 → ＋** (Settings → Model sources → Add), select **本地 Codex CLI** and save. Choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. If the desktop app cannot find your executable, set `WORKDAY_CODEX_CLI` to its absolute path when launching WorkDay.
+
+This integration uses the Codex `app-server` protocol. When both a standalone CLI and a desktop-bundled CLI are installed, WorkDay prefers the newer version. Set `WORKDAY_CODEX_CLI` to pin a specific executable. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
+
+When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select the checkbox before sending a follow-up that refers to earlier work. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
 
 ### Try the local mock model
 
@@ -53,7 +74,9 @@ In WorkDay, open **设置 → 模型源** (Settings → model sources) and add a
 | API key | Leave empty |
 | Tools | Enable support explicitly |
 
-This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, supply a Chat Completions compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
+After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. Each source has separate image, video, and audio selectors. A model can belong to multiple groups. Video and audio selections are saved for configuration only. Generation for these two formats is not yet available.
+
+This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
 
 ### Generate the example Plugin
 
@@ -73,7 +96,7 @@ npm run build
 
 Tests use synthetic fixtures; some integration tests need local loopback listeners, and native helper tests need the macOS development tools. Test and application data, generated builds, and verification output are excluded from Git.
 
-Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](tests/fixtures/platform-copies/README.md). The current development baseline still has a known failing check for corrupt-history submission; `npm test` is not yet fully passing.
+Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](tests/fixtures/platform-copies/README.md). The direct API / Cowork migration and its full regression results are recorded in the [iteration log](docs/iterations/2026-11-12-1559-cowork-api.md).
 
 The optional desktop smoke check uses Playwright's Electron API:
 
@@ -81,18 +104,20 @@ The optional desktop smoke check uses Playwright's Electron API:
 npm run smoke
 ```
 
+On macOS, `npm run smoke` starts with the menu bar window checks in compact and standard density. Run `npm run smoke:menubar` to check the menu bar on its own.
+
 It requires an already available Playwright module; alternatively, set `WORKDAY_PLAYWRIGHT_MODULE` to its module path. It uses isolated data under `test-data/` and writes results under `output/playwright/`. It also checks the public government holiday service, so it needs network access. Running this command is a development check, not a complete product acceptance test.
 
 ## Data and service boundaries
 
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
-- Model and GitHub credentials are stored separately from business data using the operating system's secure storage through Electron safeStorage and macOS Keychain integration. Credential storage is refused if secure storage is unavailable. Credentials and authorizations are excluded from business backups.
+- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Daily use and restart never call OS storage. Existing Keychain-encrypted records are retained and imported only through Settings → Model Sources → Import existing keys; cancellation or failure never automatically retries. Credentials, encryption keys, and authorizations are excluded from business backups.
 - Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
 - Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. File selection filters and size limits reduce exposure but are not a complete secret detector.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
 - Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
 - Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
-- Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused.
+- Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
 
 ## Current limits
 

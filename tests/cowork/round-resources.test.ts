@@ -1,0 +1,54 @@
+import {expect,it} from 'vitest';
+import {readModelCatalog} from '../../src/main/model-catalog';
+import {catalogResources,estimateCost,prepareResourceRound} from '../../src/main/cowork/resource-feedback';
+import {deferredTools} from '../../src/main/cowork/tool-discovery';
+import {messageMetricsSchema,MessageMeter} from '../../src/main/chat/message-metrics';
+import {messageDetailRows} from '../../src/renderer/chat/ChatMessageContent';
+import type {ResourceRound,Source,Message} from '../../src/shared/types';
+import type {AgentCheckpoint,ModelTurnInput,RuntimeTool} from '../../src/main/cowork/runtime-contracts';
+const rates={input:8,output:40,cachedInput:0.4,currency:'USD' as const,asOf:'2026-12-01T00:00:00Z'};
+const sourceId='3f30808a-cefb-47c5-8247-8a31ef473cee';
+const input={instructions:'hello',nativeHistory:[],tools:[],route:{sourceId,sourceVersion:3,modelId:'A'}} as unknown as ModelTurnInput;
+const budget={maxModelCalls:12,maxToolCalls:18,maxDurationMs:60000,maxAgentRounds:12},usage={modelCalls:3,toolCalls:2};
+const read:RuntimeTool={name:'workday_skill_read',description:'load',effect:'read',parameters:{type:'object'}};
+
+it('keeps custom gateway prices unknown unless the model catalog explicitly publishes USD, units and a timestamp',async()=>{
+ const source={baseUrl:'https://fixture.invalid/v1',models:[]} as unknown as Source;
+ const pricing={...rates,unit:'per_million_tokens'};
+ const models=await readModelCatalog(new Response(JSON.stringify({data:[{id:'A',context_length:64000,pricing},{id:'B',pricing:{...pricing,currency:'CNY'}},{id:'C'}]})),source);
+ expect(models[0].resources).toMatchObject({contextWindow:64000,rates});
+ expect(models[1].resources).toBeUndefined();expect(models[2].resources).toBeUndefined();
+ expect(catalogResources({pricing:{input:5,output:1}})).toBeUndefined();
+});
+it('compares only routes of the same version; reports unknown and partial costs including cache reads',()=>{
+ expect(estimateCost({inputTokens:100,cachedInputTokens:20,outputTokens:3},rates)).toEqual({estimatedUSD:(80*8+20*.4+3*40)/1e6,costCoverage:'reported'});
+ expect(estimateCost({inputTokens:100,outputTokens:3},rates).costCoverage).toBe('partial');
+ expect(estimateCost({inputTokens:10,cachedInputTokens:11},rates)).toEqual({costCoverage:'unknown'});
+ expect(estimateCost(undefined,rates)).toEqual({costCoverage:'unknown'});
+ const meter=new MessageMeter();
+ const previous=prepareResourceRound(input,{rates},[],budget,usage,Date.now()+10000,0).round;
+ meter.trackResource(previous);meter.settleResource(previous,{inputTokens:100,outputTokens:10},rates);
+ const before=prepareResourceRound(input,{contextWindow:9000,rates},meter.resourceRounds,budget,usage,Date.now()+10000,1);
+ expect(before.line).toContain('previous input=100 reported');expect(before.line).toContain('partial estimate');
+ expect(before.line).toContain('window=9000');expect(before.round.estimatedInputTokens).toBeGreaterThan(0);
+ const other=prepareResourceRound({...input,route:{...input.route,sourceVersion:4}},undefined,meter.resourceRounds,budget,usage,Date.now()+10000,0);
+ expect(other.round.previousInputTokens).toBeUndefined();
+ const metrics=messageMetricsSchema.parse(meter.snapshot());
+ expect(messageDetailRows({role:'assistant',status:'complete',metrics} as Message,'A')).toContainEqual(expect.objectContaining({label:'预估费用',note:'部分统计'}));
+ const multimodal=prepareResourceRound({...input,nativeHistory:[{content:[{type:'input_image',image_url:'data:image/png;base64,fixture'}]}]},undefined,[],budget,usage,Date.now()+1000,0);
+ expect(multimodal.round.estimatedInputTokens).toBeUndefined();
+});
+it('paginates only the role-scoped catalog and pins the offered discovery page for the full tool batch',()=>{
+ const tools=Array.from({length:30},(_,i):RuntimeTool=>({name:'wd_'+i,description:'Tool',effect:'external',parameters:{type:'object'}}));
+ const bindings=Object.fromEntries(tools.map((t,i)=>[t.name,{name:'ledger '+i}]));
+ expect(deferredTools([read,...tools.slice(0,2)],bindings)).toBeUndefined();
+ const directory=deferredTools([read,...tools],bindings)!;
+ const first=directory.search({query:'ledger',offset:0}),second=directory.search({query:'ledger',offset:6});
+ expect(JSON.parse(first)).toMatchObject({total:30,nextOffset:6});expect(JSON.parse(first).matches).toHaveLength(6);
+ expect(JSON.parse(directory.search({query:'unknown'}))).toMatchObject({total:0,nextOffset:null});
+ const state={receipts:[{callId:'a',name:'workday_mcp_discover',status:'complete',result:first},{callId:'b',name:'workday_mcp_discover',status:'complete',result:second}],pendingCalls:[{id:'b'}]} as unknown as AgentCheckpoint;
+ expect(directory.prepare([read],state)).toEqual([read]);
+ expect(directory.prepare(directory.nativeTools,state).slice(2)).toEqual(tools.slice(0,6));
+ delete state.pendingCalls;
+ expect(directory.prepare(directory.nativeTools,state).slice(2)).toEqual(tools.slice(6,12));
+});

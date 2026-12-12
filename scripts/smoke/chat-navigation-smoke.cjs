@@ -185,8 +185,8 @@ async function main() {
     await closePreview();
     checks.push('660x620 retains keyboard/mouse jumping, fixed composer and in-viewport preview without horizontal overflow');
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('tab', { name: '主题', exact: true }).click();
-    await page.getByRole('button', { name: '黑白', exact: true }).click();
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '黑白' });
     await page.getByRole('button', { name: '项目', exact: true }).click();
     await jump(2); await preview(2, turns[2].reply);
     await page.screenshot({ path: path.join(output, 'chat-navigation-mono.png'), animations: 'disabled' });

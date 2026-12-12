@@ -10,7 +10,7 @@ import type { Task } from '../../src/shared/types';
 const date = '2027-05-15';
 function render(priority: Task['priority'] = 'P2', completed = false) {
   const task: Task = { id: 'priority', version: 1, createdAt: '', updatedAt: '', title: '合成优先级事项', notes: '', date, dueDate: date, priority, projectId: null, completed, completedDate: completed ? date : null, deletedAt: null };
-  const runtime: Runtime = { state: { tasks: [task], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null, dataDirectory: '', appVersion: 'test' }, call: async () => { throw new Error('SSR must not query'); }, refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {} };
+  const runtime: Runtime = { state: { tasks: [task], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null,imageGeneration:{primary:null,fallback:null}, dataDirectory: '', appVersion: 'test' }, call: async () => { throw new Error('SSR must not query'); }, refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {} };
   return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono', children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(DayTasks, { date, weatherPreference: { mode: 'auto' } })) }));
 }
 function luminance(hex: string) {

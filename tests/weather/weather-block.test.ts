@@ -12,7 +12,7 @@ const preferences: WeatherPreference[] = [{ mode: 'auto' }, { mode: 'manual', lo
 function render(children: ReturnType<typeof createElement>) {
   const call = vi.fn(async () => { throw new Error('SSR must not query'); });
   const runtime: Runtime = {
-    state: { tasks: [], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null, dataDirectory: '', appVersion: 'test' },
+    state: { tasks: [], projects: [], conversations: [], sources: [], knowledge: [], skills: [], mcpServers: [], grants: [], plugins: [], drafts: [], schedules: [], runs: [], gitAccount: null, defaultModel: null,imageGeneration:{primary:null,fallback:null}, dataDirectory: '', appVersion: 'test' },
     call: call as Runtime['call'], refresh: async () => {}, report: () => {}, go: () => {}, openChat: () => {}, browseProject: () => {},
   };
   const html = renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono', children: createElement(RuntimeContext.Provider, { value: runtime }, children) }));

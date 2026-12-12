@@ -1,8 +1,22 @@
 import {DateTime} from 'luxon';
 import type {Meeting, Schedule, ScheduleRun, ScheduleSpec, Task} from './types';
 type CompletionRecord=Pick<Task,'completed'|'date'> & {completedDate?:string|null};
+export function localCalendarDate(instant:string):string|null {
+ return DateTime.fromISO(instant).toISODate();
+}
+
+// Input is already a local calendar date. Walk date labels without DST offsets.
+export function activityCalendarDays(today: string): string[] {
+ const end = DateTime.fromISO(today, {zone: 'utc'});
+ const first = end.startOf('week').minus({weeks: 52});
+ return Array.from({length: 52 * 7 + end.weekday}, (_, i) => first.plus({days: i}).toISODate()!);
+}
 export function taskCalendarDate(task:CompletionRecord):string {
  return task.completed?task.completedDate??task.date:task.date;
+}
+export function dayTasks(tasks:Task[],date:string):Task[] {
+ const position=(task:Task)=>task.dayOrder?.date===date?task.dayOrder.position:Number.MAX_SAFE_INTEGER;
+ return tasks.filter(task=>!task.deletedAt&&taskCalendarDate(task)===date).sort((a,b)=>Number(a.completed)-Number(b.completed)||position(a)-position(b));
 }
 export function taskCompletionDate(completed:boolean,previous?:CompletionRecord,selected?:string|null):string|null {
  if(!completed)return null;

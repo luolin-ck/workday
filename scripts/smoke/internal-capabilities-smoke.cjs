@@ -47,29 +47,24 @@ async function main() {
   await fs.rm(results, { force: true });
   await fs.rm(path.join(output, 'failure.json'), { force: true });
 
-  const server = http.createServer(async (req, res) => {
-    try {
-      assert.equal(req.url, '/v1/chat/completions', 'Only synthetic model completions are permitted');
-      let raw = '';
-      for await (const part of req) { raw += part; assert.ok(raw.length < 2_000_000); }
-      const body = JSON.parse(raw);
+  const {createMockServer}=require('../fixtures/mock-model.cjs');
+  const {workdayContext,toolOutput}=require('../fixtures/mock-responses.cjs');
+  const {server}=createMockServer({onError:e=>fixtureErrors.push(String(e)),respond:({body,user:text})=>{
       bodies.push(body);
-      const text = JSON.stringify(body.messages.filter(message => message.role === 'user').at(-1)?.content);
-      if (/ORDINARY_BUSINESS_(SKILL|PLUGIN)/.test(text)) {
-        assert.ok(!(body.tools ?? []).some(tool => /^workday_component_/.test(tool.function.name)), 'Ordinary business chat must not gain platform tools');
-        assert.ok(JSON.stringify(body).includes(text.includes('ORDINARY_BUSINESS_SKILL') ? 'CUSTOM_BUSINESS_EXTENSION_SENTINEL' : 'Read the supplied document'), 'Selected business extension instructions reach the actual model request');
-        res.writeHead(200, {'Content-Type':'text/event-stream'});
-        res.end('data: '+JSON.stringify({choices:[{delta:{content:'普通业务扩展已正常应用。'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
-        return;
+      if(/ORDINARY_BUSINESS_(SKILL|PLUGIN)/.test(text)){
+       assert.ok(!workdayContext(body).includes('"name":"workday_component_propose"'));
+       assert.ok(JSON.stringify(body).includes(text.includes('ORDINARY_BUSINESS_SKILL')?'CUSTOM_BUSINESS_EXTENSION_SENTINEL':'Read the supplied document'));
+       return {text:'普通业务扩展已正常应用。'};
       }
       const entry = [...plans].find(([marker]) => text.includes(marker));
       assert.ok(entry, 'No synthetic scenario matches the user message');
       const [marker, plan] = entry;
-      const tools = body.tools.map(tool => tool.function.name);
-      assert.deepEqual(tools.sort(), ['workday_component_propose', 'workday_component_read']);
-      const toolMessages = body.messages.filter(message => message.role === 'tool');
+      const tools=body.tools.map(t=>t.name);assert.deepEqual(tools,['workday_tool']);
+      const operations=workdayContext(body);
+      for(const name of ['workday_component_propose','workday_component_read'])assert.ok(operations.includes(name));
+      const toolMessages = body.input.filter(item=>item.type==='function_call_output');
       const readResult = toolMessages.map(message => {
-        try { return JSON.parse(message.content); } catch { return null; }
+        try { return JSON.parse(toolOutput(message)); } catch { return null; }
       }).find(value => value?.materials?.length);
       const token = readResult?.materials[0]?.token;
       let action;
@@ -81,16 +76,9 @@ async function main() {
       } else if (toolMessages.length === (plan.intent === 'import' ? 3 : 1)) {
         action = { name: 'workday_component_propose', arguments: plan.intent === 'import' ? { materialToken: token } : plan.proposal };
       }
-      const delta = action ? { tool_calls: [{ index: 0, id: `component-call-${bodies.length}`, type: 'function', function: { name: action.name, arguments: JSON.stringify(action.arguments) } }] } : { content: '已准备安装提案，请检查文件和组件后确认安装。' };
-      if (action) wireCalls.push({ marker, name: action.name });
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: action ? 'tool_calls' : 'stop' }] }) + '\n\ndata: [DONE]\n\n');
-    } catch (error) {
-      fixtureErrors.push(String(error));
-      if (!res.headersSent) res.writeHead(500);
-      res.end('Synthetic component fixture failed');
-    }
-  });
+      if(action){wireCalls.push({marker,name:action.name});return {tool:{name:'workday_tool',args:{name:action.name,argumentsJson:JSON.stringify(action.arguments)}}};}
+      return {text:'已准备安装提案，请检查文件和组件后确认安装。'};
+  }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const modelBase = `http://127.0.0.1:${server.address().port}/v1`;
 
@@ -173,7 +161,7 @@ async function main() {
     app = await launchWithWeatherFixture(_electron, {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: mode === 'source' ? [root] : [], env, timeout: 30000,
-    }, { mockHolidays: true, keychain: true });
+    }, { mockHolidays: true, credentials: true });
     page = await app.firstWindow();
     page.setDefaultTimeout(15000);
     page.on('pageerror', error => errors.push(error.message));
