@@ -70,7 +70,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
   service.comfy.cloud=new ComfyCloudWindow();
   composer=new ComposerVault(directory);
-  registerUpdates(()=>window,allowedUrl,service);
+  registerUpdates(()=>window,allowedUrl,service,showMain);
   ipcMain.handle('workday:composer-draft',async(event,command)=>{
    if(!composer||!window||window.isDestroyed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return {ok:false};
    return composer.invoke(command);

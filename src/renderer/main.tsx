@@ -244,7 +244,7 @@ function App() {
   return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <div className="app-shell">
       <header className="titlebar">
-        <AppUpdates currentVersion={state.appVersion} />
+        <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
         <DailyBanner preference={weatherPreference} />
         <QuickOpen onOpen={quickOpen} />
         <ShotMenu />
@@ -281,6 +281,7 @@ function App() {
           </div>
         </div>
       </main>
+      <AppUpdates currentVersion={state.appVersion} />
     </div>
   </RuntimeContext.Provider></WorkDayProvider>;
 }

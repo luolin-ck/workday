@@ -1,5 +1,5 @@
 import { customThemeFields, defaultCustomTheme, parseCustomTheme } from '../shared/theme';
-import { ActionIcon, Button, Checkbox, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { Model, ModelRef, Source, WeatherPreference } from '../../shared/types';
@@ -369,7 +369,15 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
   return <section className="page settings-page">
     <Tabs value={tab} onChange={value => { if (value) setTab(value as typeof tab); }} keepMounted={false}>
       <header className="settings-topbar">
-        <h1>设置</h1>
+        <Group justify="space-between" gap="sm">
+          <h1>设置</h1>
+          <div className="actions" role="group" aria-label="更新应用">
+            <small>WorkDay {state.appVersion}</small>
+            <Button type="button" aria-label="检查更新" onClick={() => window.dispatchEvent(new CustomEvent('workday:check-updates'))}>
+              检查更新
+            </Button>
+          </div>
+        </Group>
       <Tabs.List className="tabs" aria-label="设置分类">
         <Tabs.Tab type="button" value="models">模型源</Tabs.Tab>
         <Tabs.Tab type="button" value="images">生图</Tabs.Tab>

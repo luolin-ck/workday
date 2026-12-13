@@ -18,8 +18,14 @@ const bridge:WorkDayBridge={
   install:()=>ipcRenderer.invoke('workday:update','install'),
   subscribe(listener){
    const handler=(_event:unknown,state:import('../shared/updates').UpdateState)=>listener(state);
+   const check=()=>window.dispatchEvent(new Event('workday:check-updates'));
    ipcRenderer.on('workday:update-state',handler);
-   return ()=>ipcRenderer.removeListener('workday:update-state',handler);
+   ipcRenderer.on('workday:check-updates',check);
+   ipcRenderer.send('workday:update-ready');
+   return ()=>{
+    ipcRenderer.removeListener('workday:update-state',handler);
+    ipcRenderer.removeListener('workday:check-updates',check);
+   };
   }
  },
  draft:command=>ipcRenderer.invoke('workday:composer-draft',command),

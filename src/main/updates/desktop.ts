@@ -1,4 +1,4 @@
-import { app, ipcMain, net, powerMonitor, type BrowserWindow } from 'electron';
+import { app, ipcMain, Menu, MenuItem, net, powerMonitor, type BrowserWindow } from 'electron';
 import { trustedCapture } from '../screenshots/geometry';
 import type { AppService } from '../service';
 import { appVersion } from '../version';
@@ -6,7 +6,39 @@ import { readRelease, UpdateClient, type FetchUpdate } from './client';
 import { installedBundle, stageUpdate } from './install';
 import { confirmUpdateExit } from './swap';
 
-export function registerUpdates(main: () => BrowserWindow | null, url: string, service: AppService) {
+function registerUpdateMenu(main: () => BrowserWindow | null, url: string, showMain: () => void) {
+  const menu = Menu.getApplicationMenu() ?? Menu.buildFromTemplate([
+    {role:'appMenu'}, {role:'fileMenu'}, {role:'editMenu'}, {role:'viewMenu'}, {role:'windowMenu'},
+  ]);
+  let pending = false;
+  let ready: Electron.WebContents | undefined;
+  function deliver() {
+    const window = main();
+    if (!pending || !window || window.isDestroyed() || window.webContents !== ready || ready.getURL() !== url) return;
+    pending = false;
+    ready.send('workday:check-updates');
+  }
+  // The app menu can be used before the main window has mounted, or after it was closed.
+  ipcMain.on('workday:update-ready', event => {
+    const window = main();
+    if (!window || window.isDestroyed() || !trustedCapture(window.webContents, event, url)) return;
+    ready = event.sender;
+    ready.once('did-start-loading', () => { if (ready === event.sender) ready = undefined; });
+    deliver();
+  });
+  menu.items[0].submenu!.insert(1, new MenuItem({
+    id:'workday-check-updates', label:'检查更新…',
+    click:() => {
+      pending = true;
+      showMain();
+      deliver();
+    },
+  }));
+  Menu.setApplicationMenu(menu);
+}
+
+export function registerUpdates(main: () => BrowserWindow | null, url: string, service: AppService, showMain: () => void) {
+  if (process.platform === 'darwin') registerUpdateMenu(main, url, showMain);
   const live = app.isPackaged ? installedBundle() : undefined;
   const abort = new AbortController();
   const request: FetchUpdate = (resource, init) => net.fetch(resource, {

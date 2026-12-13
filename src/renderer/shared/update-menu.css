@@ -1,35 +1,18 @@
-.titlebar .update-trigger {
-  -webkit-app-region:no-drag;
-  border:0;
-  border-radius:var(--radius-control);
-  background:transparent;
-  padding:var(--space-4) var(--space-6);
-  margin-inline:calc(-1 * var(--space-6));
-  color:var(--text)
-}
-.titlebar .update-trigger:is(:hover,[aria-expanded=true]) {background:var(--button-hover)}
-.update-chevron {transform:rotate(90deg);color:var(--muted)}
-.update-trigger[aria-expanded=true] .update-chevron {transform:rotate(-90deg)}
-.update-hint {
-  padding:var(--space-2) var(--space-6);
-  color:var(--accent-text);
-  background:var(--surface-selected);
-  border-radius:var(--radius-compact);
-  font-size:var(--text-xs);
-  font-weight:var(--weight-medium);
-  letter-spacing:normal
-}
-.update-card.mantine-Popover-dropdown {
-  -webkit-app-region:no-drag;
+.update-card {
+  position:fixed;
+  right:var(--space-20);
+  bottom:var(--space-20);
+  z-index:90;
   display:grid;
-  gap:var(--space-10);
-  max-width:calc(100vw - var(--space-24));
+  gap:var(--space-12);
+  width:calc(var(--size-modelMenu) + var(--space-30));
+  max-width:calc(100vw - 2 * var(--space-20));
   max-height:75vh;
   overflow:auto;
   color:var(--text);
   background:var(--surface);
   border:var(--border-width-thin) solid var(--border);
-  border-radius:var(--radius-card);
+  border-radius:var(--radius-panel);
   box-shadow:var(--shadow-messageInfo);
   padding:var(--space-16);
   font-size:var(--text-md);
@@ -37,11 +20,24 @@
   overflow-wrap:anywhere
 }
 .update-heading,.update-actions {display:flex;align-items:center;gap:var(--space-8)}
+.update-mark {
+  flex:none;
+  width:var(--space-30);
+  height:var(--space-30);
+  border-radius:var(--radius-control);
+  color:var(--accent-ink);
+  background:var(--mint)
+}
 .update-heading {font-size:var(--text-content)}
 .update-heading strong {font-weight:var(--weight-semibold)}
-.update-heading span {margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.update-heading span {font-variant-numeric:tabular-nums}
+.update-heading button {margin-left:auto;align-self:flex-start}
+.update-version {font-size:var(--text-sm);color:var(--muted)}
 .update-notes,.update-error {max-height:6lh;overflow:auto;white-space:pre-line;user-select:text;color:var(--soft-text)}
 .update-error {color:var(--danger)}
-.update-version {font-size:var(--text-sm);color:var(--muted)}
 .update-card progress {width:100%;height:var(--space-8);accent-color:var(--mint)}
 .update-actions {justify-content:flex-end;flex-wrap:wrap;margin-top:var(--space-4)}
+@media (prefers-reduced-motion:no-preference) {
+  .update-card {animation:update-enter var(--motion-fast) ease-out}
+  @keyframes update-enter {from {opacity:0;transform:translateY(var(--space-8))}}
+}

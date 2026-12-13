@@ -11,17 +11,19 @@ function render(state: UpdateState, opened = true) {
   return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono', children:menu})).split('</style>').at(-1)!;
 }
 
-it('offers a one-click update in the title bar card with version, restart notice, and inert release notes', () => {
+it('offers a one-click update in a floating card with version, restart notice, and inert release notes', () => {
   const html = render({...available, notes:'修复换页\n<img src=x onerror=alert(1)>'});
   for (const item of ['0.1.0','0.2.0','修复换页','立即更新','稍后','重启']) expect(html).toContain(item);
   expect(html).not.toContain('<img');
   expect(html).toContain('&lt;img');
   expect(html).not.toContain('role="dialog"');
+  expect(html).not.toContain('wordmark');
+  expect(html).toContain('关闭更新提示');
 });
 
-it('keeps the title bar action reachable when the card is dismissed or no update is available', () => {
+it('frees the title bar and workspace when the update card is dismissed', () => {
   const closed = render(available,false);
-  expect(closed).toContain('查看更新');
+  expect(closed).not.toMatch(/查看更新|update-trigger|wordmark/);
   expect(closed).not.toContain('立即更新');
   const current = render({status:'current',currentVersion:'0.1.0'});
   expect(current).toContain('已是最新版本');

@@ -26,36 +26,52 @@ export function newer(candidate: string, current: string) {
   return false;
 }
 
-async function* bytes(request: FetchUpdate, asset: string, limit: number, timeout: number) {
-  const response = await request(releases + asset, {
-    credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(timeout),
-  });
-  if (response.url) {
-    const {origin} = new URL(response.url);
-    if (!['https://github.com','https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(origin))
-      throw new UpdateError('更新包来源不正确。');
-  }
-  if (!response.ok || !response.body) throw new UpdateError('暂时无法从 GitHub 获取更新，请稍后重试。');
-  const reader = response.body.getReader();
-  let count = 0;
+async function* bytes(request: FetchUpdate, asset: string, limit: number, kind: 'manifest' | 'archive') {
+  const controller = new AbortController();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  // The small manifest has a fixed deadline. Archives only time out when the transfer stalls.
+  const deadline = setTimeout(() => {
+    controller.abort();
+    void reader?.cancel().catch(() => {});
+  }, kind === 'archive' ? 90_000 : 20_000);
   try {
+    const response = await request(releases + asset, {
+      credentials: 'omit', cache: 'no-store', signal: controller.signal,
+    });
+    reader = response.body?.getReader();
+    controller.signal.throwIfAborted();
+    if (response.url) {
+      const {origin} = new URL(response.url);
+      if (!['https://github.com','https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(origin))
+        throw new UpdateError('更新包来源不正确。');
+    }
+    if (!response.ok || !reader) throw new UpdateError('暂时无法从 GitHub 获取更新，请稍后重试。');
+    let count = 0;
     for (;;) {
       const {done, value} = await reader.read();
+      controller.signal.throwIfAborted();
       if (done) return;
+      if (!value.length) continue;
+      if (kind === 'archive') deadline.refresh();
       count += value.length;
       if (count > limit) throw new UpdateError('更新文件大小异常，已停止下载。');
       yield value;
     }
+  } catch (error) {
+    if (controller.signal.aborted) throw new UpdateError(kind === 'archive'
+      ? '下载已 90 秒无进展，请检查网络后重试。' : '检查更新超时，请检查网络后重试。');
+    throw error;
   } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
+    clearTimeout(deadline);
+    await reader?.cancel().catch(() => {});
+    reader?.releaseLock();
   }
 }
 
 export async function readRelease(arch: string, request: FetchUpdate): Promise<Release> {
   if (arch !== 'arm64' && arch !== 'x64') throw new UpdateError('当前架构暂不支持更新。');
   const chunks: Uint8Array[] = [];
-  for await (const part of bytes(request, '/latest/download/WorkDay-mac-' + arch + '.json', 16384, 20000))
+  for await (const part of bytes(request, '/latest/download/WorkDay-mac-' + arch + '.json', 16384, 'manifest'))
     chunks.push(part);
   const release = manifest.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   if (release.arch !== arch) throw new UpdateError('更新包与这台 Mac 的架构不匹配。');
@@ -68,7 +84,7 @@ export async function download(release: Release, file: string, request: FetchUpd
   const hash = createHash('sha256');
   let total = 0, last = 0;
   const stream = async function* () {
-    for await (const part of bytes(request, asset, size, 15 * 60_000)) {
+    for await (const part of bytes(request, asset, size, 'archive')) {
       hash.update(part);
       total += part.length;
       const percent = Math.floor(total * 100 / size);
@@ -89,7 +105,8 @@ export function safeEntry(name: string) {
 /** No URL, file name, or version supplied by the renderer is ever installed. */
 export class UpdateClient {
   state: UpdateState;
-  private running?: Promise<UpdateState>;
+  private checking?: Promise<UpdateState>;
+  private installing?: Promise<UpdateState>;
   constructor(
     private currentVersion: string,
     private latest: () => Promise<Release>,
@@ -103,13 +120,21 @@ export class UpdateClient {
     this.changed(this.state);
     return this.state;
   }
-  check() { return this.run(false); }
-  install() { return this.run(true); }
-  private run(install: boolean) {
-    if (this.running) return this.running;
-    if (this.state.status === 'installing' || (install && !this.state.version)) return Promise.resolve(this.state);
-    this.running = this.refresh(install).finally(() => { this.running = undefined; });
-    return this.running;
+  check() {
+    if (this.installing) return this.installing;
+    if (this.state.status === 'installing') return Promise.resolve(this.state);
+    return this.checking ??= this.refresh(false).finally(() => { this.checking = undefined; });
+  }
+  install() {
+    if (this.installing) return this.installing;
+    if (!this.state.version || this.state.status === 'installing') return this.checking ?? Promise.resolve(this.state);
+    // A background check can overlap a click on an already visible card.
+    // Queue one install, but only if the check still offers an update.
+    const pending = this.checking
+      ? this.checking.then(state => state.version ? this.refresh(true) : state)
+      : this.refresh(true);
+    this.installing = pending.finally(() => { this.installing = undefined; });
+    return this.installing;
   }
   private async refresh(install: boolean) {
     const previous = this.state;

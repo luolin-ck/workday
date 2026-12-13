@@ -160,7 +160,7 @@ The first version is unfinished. Compatibility with arbitrary model endpoints an
 
 There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits. The desktop app commits SQLite changes directly to disk.
 
-Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Click the WorkDay title to check manually. Choose **立即更新** to download, verify, and restart. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
+Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. In 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **立即更新** to download, verify, and restart. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
 
 ## Source guide and contributing
 

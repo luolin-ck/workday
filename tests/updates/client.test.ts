@@ -1,4 +1,4 @@
-import {it, expect, vi} from 'vitest';
+import {afterEach, beforeEach, describe, it, expect, vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {mkdtemp, rm, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -59,6 +59,29 @@ it('announces only newer releases and refreshes the version before install, coal
   expect(client.state).toMatchObject({status:'installing',version:'0.11.0'});
   expect(changes).toHaveBeenCalledWith(expect.objectContaining({status:'downloading'}));
 });
+it('queues one intentional install behind a background check and rereads the latest version',async()=>{
+  const latest=vi.fn(async()=>release), stage=vi.fn(async()=>{});
+  const client=new UpdateClient('0.2.0',latest,stage,vi.fn());
+  await client.check();
+  latest.mockResolvedValueOnce({...release,version:'0.11.0'}).mockResolvedValueOnce({...release,version:'0.12.0'});
+  const check=client.check();
+  const clicks=[client.install(),client.install()];
+  expect(latest).toHaveBeenCalledTimes(2);
+  expect(await check).toMatchObject({status:'available',version:'0.11.0'});
+  for(const pending of clicks)expect(await pending).toMatchObject({status:'installing',version:'0.12.0'});
+  expect(latest).toHaveBeenCalledTimes(3);
+  expect(stage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({version:'0.12.0'}),expect.any(Function));
+});
+it('drops an install when the background check withdraws the available version',async()=>{
+  const latest=vi.fn(async()=>release), stage=vi.fn(async()=>{});
+  const client=new UpdateClient('0.2.0',latest,stage,vi.fn());
+  await client.check();
+  latest.mockResolvedValueOnce({...release,version:'0.2.0'});
+  await Promise.all([client.check(),client.install(),client.install()]);
+  expect(client.state.status).toBe('current');
+  expect(latest).toHaveBeenCalledTimes(2);
+  expect(stage).not.toHaveBeenCalled();
+});
 it('never shows a downgrade or installs a retracted release, and recovers from an offline check',async()=>{
   const stage=vi.fn(), latest=vi.fn(async()=>release);
   const client=new UpdateClient('0.2.0',latest,stage,vi.fn());
@@ -89,4 +112,85 @@ it('prevents restarts during active work and blocks new work only while committi
   await expect(service.call('projects.save',{name:'Example',description:'',directory:null})).rejects.toThrow(/更新/);
   service.cancelUpdate();
   await expect(service.call('state.get',{})).resolves.toBeDefined();
+});
+
+function timedBody() {
+  const cancel=vi.fn();
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const response=new Response(new ReadableStream<Uint8Array>({start(controller){body=controller;},cancel}));
+  let signal!: AbortSignal;
+  return {
+    body, cancel,
+    request:async (_url:string,init:RequestInit)=>{signal=init.signal!;return response;},
+    aborted:()=>signal.aborted,
+  };
+}
+
+describe('release transfer deadlines',()=>{
+  let dir:string;
+  beforeEach(async()=>{
+    dir=await mkdtemp(path.join(tmpdir(),'workday-timed-update-'));
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    // Include native AbortSignal.timeout in the same virtual clock.
+    vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{
+      const controller=new AbortController();
+      setTimeout(()=>controller.abort(),ms);
+      return controller.signal;
+    });
+  });
+  afterEach(async()=>{
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    await rm(dir,{recursive:true,force:true});
+  });
+
+  it('keeps downloading for over an hour while bytes arrive between percentage changes',async()=>{
+    const file=path.join(dir,'archive.zip');
+    const data=Buffer.alloc(240,97);
+    const asset={...release,size:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+    const slow=timedBody();
+    const pending=download(asset,file,slow.request,vi.fn()).catch(error=>error);
+    for(const byte of data){
+      await vi.advanceTimersByTimeAsync(20_000);
+      if(slow.aborted())break;
+      slow.body.enqueue(Uint8Array.of(byte));
+    }
+    if(!slow.cancel.mock.calls.length)slow.body.close();
+    const result=await pending;
+    expect(slow.aborted()).toBe(false);
+    expect(result).toBeUndefined();
+    expect(await readFile(file)).toEqual(data);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts and cancels a ZIP only after 90 seconds without any new bytes',async()=>{
+    const stalled=timedBody();
+    const result=download(release,path.join(dir,'archive.zip'),stalled.request,vi.fn()).catch(error=>error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    stalled.body.enqueue(Buffer.from('a'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    stalled.body.enqueue(new Uint8Array());
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(stalled.aborted()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    if(!stalled.cancel.mock.calls.length)stalled.body.close();
+    expect(await result).toMatchObject({message:expect.stringMatching(/下载.*超时|下载.*无进展/)});
+    expect(stalled.aborted()).toBe(true);
+    expect(stalled.cancel).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a 20 second overall deadline for manifests, even if bytes keep arriving',async()=>{
+    const slow=timedBody();
+    const result=readRelease('arm64',slow.request).catch(error=>error);
+    await vi.advanceTimersByTimeAsync(15_000);
+    slow.body.enqueue(Buffer.from('{'));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(slow.aborted()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    if(!slow.cancel.mock.calls.length)slow.body.close();
+    expect(await result).toBeInstanceOf(Error);
+    expect(slow.aborted()).toBe(true);
+    expect(slow.cancel).toHaveBeenCalledOnce();
+  });
 });

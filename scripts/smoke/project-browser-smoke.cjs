@@ -191,6 +191,17 @@ async function main(){
     const address=page.getByRole('textbox',{name:'网址',exact:true});
     await address.fill(origin+'/demo');await address.press('Enter');
     const live=await capture('website',v=>v.title==='Browser fixture');
+    await app.evaluate(({BrowserWindow},id)=>BrowserWindow.fromId(id).webContents.send('workday:update-state',
+      {status:'available',currentVersion:'0.2.0',version:'0.2.1'}),windowId);
+    const card=page.getByRole('region',{name:'WorkDay 更新'});
+    await card.waitFor();
+    await card.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+    const top=(await card.boundingBox()).y;
+    console.log(JSON.stringify({updateTop:top,browserBefore:live.bounds,browserWithCard:(await inspect())?.bounds}));
+    await until(async()=>{const v=await inspect();return v?.id===live.id && v.bounds.y+v.bounds.height<=top;},'browser makes space above update card');
+    await card.getByRole('button',{name:'稍后'}).click();
+    await until(async()=>{const v=await inspect();return v?.id===live.id && v.bounds.height===live.bounds.height;},'browser restored after update card');
+    checks.push('update card stays clickable above the native browser without losing the page');
     const separator=page.getByRole('separator',{name:'调整浏览器宽度'});
     await separator.press('ArrowLeft');
     await until(async()=>{const v=await inspect();return v?.id===live.id&&v.bounds.width!==live.bounds.width;},'split resize updates native guest');
