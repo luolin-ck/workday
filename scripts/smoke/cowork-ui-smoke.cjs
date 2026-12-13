@@ -115,12 +115,12 @@ async function main() {
     page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
-    assert.equal(await nav('ComfyUI').count(), 1);
+    assert.equal(await nav('工作流').count(), 1);
     assert.equal(await nav('Harness').count(), 0);
-    record('ComfyUI replaces Harness in the main navigation');
+    record('工作流 groups conversation and image workflows in the main navigation');
     if (process.env.WORKDAY_COWORK_UI_RED) { result = { passed: true, mode: 'navigation', checks, errors }; return; }
     const names = await page.getByRole('navigation', { name: '全局导航' }).getByRole('button').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
-    assert.equal(names.indexOf('ComfyUI'), names.indexOf('插件') + 1);
+    assert.equal(names.indexOf('工作流'), names.indexOf('插件') + 1);
     await installControlledIPC(app);
     await page.route(/^https?:/, route => { browserRequests.push(route.request().url()); return route.abort(); });
     const source = await call('sources.save', { name: 'Cowork UI 模型源', baseUrl: 'https://cowork-ui.invalid/v1', protocol: 'responses', models: [{ id: 'ui-model', name: 'UI 模型', supportsTools: true }] });

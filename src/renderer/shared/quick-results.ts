@@ -56,7 +56,7 @@ export function quickResults(source:AppState|Indexed[],query:string):QuickResult
   // The index is already in recency order. Group by rank in a single pass.
   const exact:QuickResult[]=[],prefix:QuickResult[]=[],titles:QuickResult[]=[],details:QuickResult[]=[];
   for(const {item,title,metadata} of index){
-    if(title===text||(item.kind==='页面'&&pageLinks[item.id].aliases?.includes(text)))exact.push(item);
+    if(title===text||(item.kind==='页面'&&pageLinks[item.id].aliases?.some(alias=>normalize(alias)===text)))exact.push(item);
     else if(title.startsWith(text))prefix.push(item);
     else if(terms.every(term=>title.includes(term)))titles.push(item);
     else if(terms.every(term=>title.includes(term)||metadata.includes(term)))details.push(item);

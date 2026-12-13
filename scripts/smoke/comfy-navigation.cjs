@@ -12,7 +12,7 @@ function offlineCanvas(beforeEntry = '') {
 
 async function openConversationFlows(page) {
   const navigation = page.getByRole('navigation', {name:'全局导航'});
-  await navigation.getByRole('button', {name:'ComfyUI', exact:true}).click();
+  await navigation.getByRole('button', {name:'工作流', exact:true}).click();
   await page.getByRole('button', {name:'对话流程', exact:true}).click();
   await page.getByRole('complementary', {name:'对话流程目录', exact:true}).waitFor();
 }

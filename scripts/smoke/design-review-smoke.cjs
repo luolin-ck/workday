@@ -114,10 +114,10 @@ async function main() {
       await win.evaluate((w, size) => w.setContentSize(...size), [width, height]);
       await page.waitForFunction(width => innerWidth === width, width);
     };
-    const pages = { Home:'home', 项目:'projects', 定时任务:'schedules', 知识库:'knowledge', 插件:'plugins', ComfyUI:'comfy', 设置:'settings' };
+    const pages = { Home:'home', 项目:'projects', 定时任务:'schedules', 知识库:'knowledge', 插件:'plugins', 工作流:'comfy', 设置:'settings' };
     const action = {
       Home: '今天', 项目: '创建项目', 定时任务: '创建计划', 知识库: '新建资料',
-      插件: '新增 Skill', ComfyUI: '导入 API', 设置: '添加模型源'
+      插件: '新增 Skill', 工作流: '导入 API', 设置: '添加模型源'
     };
     async function capture(file) {
       await page.mouse.move(1,1);
@@ -144,7 +144,7 @@ async function main() {
         if (name === 'Home') await page.locator('.meeting-title').filter({hasText:'产品设计周会'}).waitFor();
         if (name === '项目') await page.locator('.project-sidebar').waitFor();
         if (name === '设置') await page.locator('.model-card').first().waitFor();
-        if (name === 'ComfyUI') await button(page, '工作流').click();
+        if (name === '工作流') await button(page, '生图工作流').click();
         if (!['Home','项目'].includes(name)) await page.getByRole('heading',{name,level:1,exact:true}).waitFor();
         await capture(prefix + '-' + pages[name] + '.png');
         if (name === 'Home') {
@@ -224,7 +224,7 @@ async function main() {
         }
       }
     }
-    const namesOfNav = ['首页','项目','定时任务','知识库','插件','ComfyUI','设置'];
+    const namesOfNav = ['首页','项目','定时任务','知识库','插件','工作流','设置'];
     await nav.waitFor();
     await seed(page, data);
     await resize(1320, 780);

@@ -27,7 +27,7 @@ These features are still evolving. Their presence in the source does not imply t
 
 ## Local ComfyUI workflows
 
-**ComfyUI** replaces Harness in the sidebar. Open **对话流程** to inspect existing conversation workflows. The default **画布** tab connects to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **工作流**.
+Open **工作流** in the sidebar to access the local ComfyUI canvas, saved image workflows and **对话流程**. The default **画布** tab connects to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**.
 
 ComfyUI starts in local-only mode. The editor, chats and schedules work without a Comfy account. To use Comfy Cloud separately, open the globe menu, choose the system network or a local HTTP proxy, save and click **打开云端**. These [network settings](docs/comfyui.md#本机和云端) apply only to the isolated cloud window. WorkDay does not automatically upload local workflows.
 

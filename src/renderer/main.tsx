@@ -234,7 +234,7 @@ function App() {
   function navButton(item: Page) {
     const { title = item, icon } = pageLinks[item];
     return <Hint key={item} label={title} position="right">
-      <UnstyledButton type="button" aria-label={item} aria-current={page === item ? 'page' : undefined}
+      <UnstyledButton type="button" aria-label={item === 'Home' ? item : title} aria-current={page === item ? 'page' : undefined}
         data-section-start={item === '知识库' || undefined}
         className={item === '设置' ? 'settings-nav' : undefined} onClick={() => go(item)}>
         <Icon name={icon} size="nav" /><span>{title}</span>

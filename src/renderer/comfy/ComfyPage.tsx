@@ -60,11 +60,11 @@ function NetworkActions(){
  </>;
 }
 
-type Tab='画布'|'工作流'|'对话流程';
+type Tab='画布'|'生图工作流'|'对话流程';
 type SaveDialog={name:string;file?:File};
 export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
  const {state,call}=useApp();
- const [tab,setTab]=useState<Tab>(initialFlowHash?'工作流':'画布');
+ const [tab,setTab]=useState<Tab>(initialFlowHash?'生图工作流':'画布');
  const [retry,setRetry]=useState(0);
  const [ready,setReady]=useState(false);
  const [error,setError]=useState('');
@@ -95,7 +95,7 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
   if(save.file&&save.file.size>2*1024*1024)throw new InputError('工作流文件不能超过 2 MB');
   await call('comfy.save',{name:save.name.trim(),json:await save.file?.text()});
   if(!save.file)setCanvasName(save.name.trim());
-  setTab('工作流');
+  setTab('生图工作流');
  }
  async function openFlow(){
   if(!detail)return;
@@ -112,9 +112,9 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
  }
  return <section className="comfy-page">
   <header className="comfy-toolbar">
-   <h1>ComfyUI</h1>
-   <div className="comfy-switch" role="group" aria-label="ComfyUI 视图">
-    {(['画布','工作流','对话流程'] as const).map(name=>
+   <h1>工作流</h1>
+   <div className="comfy-switch" role="group" aria-label="工作流视图">
+    {(['画布','生图工作流','对话流程'] as const).map(name=>
      <Button key={name} aria-pressed={tab===name} variant={tab===name?'light':'subtle'} onClick={()=>setTab(name)}>{name}</Button>)}
    </div>
    {tab!=='对话流程'&&<div className="comfy-actions">
@@ -132,9 +132,9 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
    {error?<div className="comfy-loading"><p role="alert">{error}</p><Button onClick={()=>setRetry(v=>v+1)}>重试</Button></div>:
     !ready&&<div className="comfy-loading" role="status"><Loader size="sm"/><p>正在连接本机 ComfyUI…</p></div>}
   </div>}
-  {tab==='工作流'&&<div className="comfy-list">
+  {tab==='生图工作流'&&<div className="comfy-list">
    <p className="muted">在聊天或定时任务中选择以下工作流即可运行。将 <code>{'{{prompt}}'}</code> 填入节点的文本框，运行时会替换为本次提示词。</p>
-   <div className="plugin-list" role="list" aria-label="ComfyUI 工作流">
+   <div className="plugin-list" role="list" aria-label="生图工作流">
     {flows.map(flow=><CatalogListItem key={flow.ref.hash} name={flow.name} icon={<Icon name="image"/>}
      description={flow.builtin?'内置示例 · 用文字生成色卡，无需模型':(flow.usesPrompt?'使用提示词':'使用固定输入')+' · '+flow.ref.hash.slice(0,8)}
      meta="ComfyUI" inlineActions onOpen={()=>setDetail(flow)}>

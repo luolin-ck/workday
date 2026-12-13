@@ -85,7 +85,7 @@ async function main(){
    await page.getByRole('tab',{name:'系统',exact:true}).click();
    await button(page,density).click();
    await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button',{name:density,exact:true,pressed:true}).waitFor();
-   await button(nav,'ComfyUI').click();
+   await button(nav,'工作流').click();
    await page.locator('.comfy-actions button:enabled').filter({hasText:'保存工作流'}).waitFor();
   }
   await enter('紧凑');
@@ -132,7 +132,7 @@ async function main(){
   await choose('仅本机');await save();
   await expectMode('仅本机',{mode:'local'});
   await capture('standard-local');
-  await button(page,'工作流').click();
+  await button(page,'生图工作流').click();
   await page.locator('.comfy-list').waitFor();
   await expectMode('仅本机',{mode:'local'});
   const final=await events();

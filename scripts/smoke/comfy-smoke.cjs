@@ -45,7 +45,8 @@ function isolate(data,root){
   const button=name=>page.getByRole('button',{name,exact:true}),nav=name=>page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name,exact:true});
   const pick=ref=>selectDropdown(page.getByRole('combobox',{name:'选择工作流',exact:true}),JSON.stringify([ref.id,ref.version,ref.hash]));
   const shot=name=>page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
-  await nav('ComfyUI').click();assert.equal(await nav('Harness').count(),0);
+  await nav('工作流').click();assert.equal(await nav('Harness').count(),0);
+  await page.getByRole('heading',{name:'工作流',level:1,exact:true}).waitFor();
   console.log('Opening isolated canvas');
   await until(async()=>{
    const error=await page.locator('.comfy-loading [role=alert]').textContent({timeout:100}).catch(()=>null);

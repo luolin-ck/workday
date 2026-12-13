@@ -75,7 +75,7 @@ npm run smoke
 - `src/main/chat/model-*.ts`：直接 Responses / Chat Completions 适配、完整流与工具批次验证。
 - `src/main/cowork/`：业务无关 AgentLoop / GraphRunner、宿主工作协调、图版本管理、工具声明与受管产物服务。
 - `src/main/skill/skill-registry.ts` 与 `skill-session.ts`：分层包发现、精确身份、任务内授权、首轮加载门禁和角色历史；复用既有受限资源读取。
-- [`src/renderer/harness/`](../src/renderer/harness/) 在「ComfyUI → 对话流程」中提供只读目录、版本与节点详情。聊天和定时任务通过同一选择器绑定对话流程或 ComfyUI 工作流。`src/renderer/chat/useSkillCatalog.ts` 为输入区提供当前项目的 Skill 目录。
+- [`src/renderer/harness/`](../src/renderer/harness/) 在「工作流 → 对话流程」中提供只读目录、版本与节点详情。聊天和定时任务通过同一选择器绑定对话流程或 ComfyUI 工作流。`src/renderer/chat/useSkillCatalog.ts` 为输入区提供当前项目的 Skill 目录。
 - `src/main/service.ts`：业务范围、权限、IPC、模型源、定时执行和备份接线；执行模型不依赖 Codex。
 
 详见 [Cowork 与 Harness](cowork.md)。

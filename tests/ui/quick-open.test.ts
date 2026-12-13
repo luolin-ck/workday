@@ -1,6 +1,7 @@
 import {expect,it} from 'vitest';
 import type {AppState} from '../../src/shared/types';
 import {quickResults} from '../../src/renderer/shared/quick-results';
+import {pageLinks} from '../../src/renderer/shared/navigation';
 
 const state = {
   projects:[{id:'p',name:'上海研发'}, {id:'closed',name:'归档项目',archived:true}],
@@ -43,8 +44,13 @@ it('offers built-in destinations even with an empty account and supports common 
   expect(quickResults(empty,'').map(item=>item.id)).toEqual(expect.arrayContaining(['Home','项目','定时任务','ComfyUI','插件','知识库','设置']));
   expect(ids('日历')[0]).toBe('Home');
   expect(ids('计划')[0]).toBe('定时任务');
-  expect(ids('ｃｏｍｆｙｕｉ')[0]).toBe('ComfyUI');
   expect(ids('缺失关键词')).toEqual([]);
+});
+it('keeps the workflow destination ahead of image flows for its title and aliases',()=>{
+  expect.soft(pageLinks.ComfyUI.icon).toBe('workflow');
+  for(const query of ['工作流','ｃｏｍｆｙｕｉ','画布','对话流程']){
+    expect.soft(quickResults(state,query)[0],query).toMatchObject({kind:'页面',id:'ComfyUI',title:'工作流'});
+  }
 });
 it('keeps matches beyond the first 60 available and prioritizes exact titles before recency',()=>{
   const conversations=Array.from({length:124},(_,i)=>({id:'item-'+i,projectId:null,title:i===0?'报告':'报告 '+i,updatedAt:String(i).padStart(4,'0')}));
