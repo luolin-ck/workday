@@ -1,13 +1,64 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ActionIcon,Button,Loader,TextInput} from '@mantine/core';
+import {ActionIcon,Button,Loader,SegmentedControl,TextInput} from '@mantine/core';
 import type {BrowserCommand} from '../../shared/browser';
-import type {ComfyFlow} from '../../shared/comfy';
+import type {ComfyFlow,ComfyNetwork} from '../../shared/comfy';
 import {HarnessPage} from '../harness/HarnessPage';
 import {CatalogListItem} from '../shared/CatalogListItem';
-import {Field,Hint,InputError,Modal,useApp} from '../shared/ui';
+import {Field,Hint,InputError,Modal,useAction,useApp} from '../shared/ui';
 import {Icon} from '../shared/icons';
 import {useViewport} from '../shared/useViewport';
 import './comfy.css';
+
+function NetworkSettings({current,error,onClose}:{current:ComfyNetwork;error?:string;onClose:()=>void}){
+ const {call}=useApp();
+ const [mode,setMode]=useState(current.mode);
+ const [port,setPort]=useState(current.mode==='proxy'?String(current.port):'');
+ async function save(){
+  const number=Number(port);
+  if(mode==='proxy'){
+   if(!/^[0-9]{1,5}$/.test(port)||number<1||number>65535)throw new InputError('请输入 1 到 65535 之间的代理端口。');
+   if(number===8188)throw new InputError('8188 是本机 ComfyUI 的服务端口，请填写代理程序的 HTTP 端口。');
+  }
+  const network:ComfyNetwork=mode==='proxy'?{mode,port:number}:{mode};
+  try{await call('comfy.setNetwork',{network});}
+  catch(reason){throw new InputError(reason instanceof Error?reason.message:'网络设置保存失败，请重试。');}
+ }
+ return <Modal title="ComfyUI 网络设置" onClose={onClose} onSubmit={save}>
+  {error&&<p role="alert" className="error">{error}</p>}
+  <div className="field">
+   <SegmentedControl<ComfyNetwork['mode']> fullWidth aria-label="联网方式" value={mode} onChange={setMode}
+    data={[{value:'local',label:'仅本机'},{value:'system',label:'跟随系统'},{value:'proxy',label:'本机 HTTP 代理'}]}/>
+  </div>
+  {mode==='proxy'&&<Field label="代理端口" hint="地址固定为 127.0.0.1，请填写本机代理程序的 HTTP 端口。">
+   <TextInput inputMode="numeric" autoComplete="off" value={port} onChange={e=>setPort(e.currentTarget.value)}/>
+  </Field>}
+  <p>{mode==='local'?'本机画布无需登录。聊天和定时任务都在本机运行 ComfyUI 工作流。':
+   '保存后，点击「打开云端」在独立窗口访问 Comfy Cloud。本机画布、聊天和定时任务仍使用本机服务。'}</p>
+  {mode!=='local'&&<p className="muted">云端可能需要登录或付费，可用性取决于所在地区。本机工作流不会自动上传。</p>}
+  {current.mode!=='local'&&<p className="muted">切换网络前，请先关闭云端窗口。</p>}
+ </Modal>;
+}
+
+function NetworkActions(){
+ const {state,call}=useApp();
+ const network:ComfyNetwork=state.comfyNetwork??{mode:'local'};
+ const [settings,setSettings]=useState<{error?:string}>();
+ const {busy,run}=useAction(message=>{if(message)setSettings({error:message});});
+ const label={local:'仅本机',system:'系统网络',proxy:'本机代理'}[network.mode];
+ async function openCloud(){
+  try{await call('comfy.openCloud',{});}
+  catch(reason){throw new InputError(reason instanceof Error?reason.message:'无法打开云端，请检查网络设置。');}
+ }
+ return <>
+  <Hint label="ComfyUI 网络设置">
+   <Button aria-label="ComfyUI 网络设置" aria-description={label} aria-haspopup="dialog" variant="subtle" onClick={()=>setSettings({})}>
+    <Icon name="globe" size="sm"/>{label}
+   </Button>
+  </Hint>
+  {network.mode!=='local'&&<Button loading={busy} onClick={()=>void run(openCloud)}>打开云端<Icon name="arrow-up-right" size="sm"/></Button>}
+  {settings&&<NetworkSettings current={network} error={settings.error} onClose={()=>setSettings(undefined)}/>}
+ </>;
+}
 
 type Tab='画布'|'工作流'|'对话流程';
 type SaveDialog={name:string;file?:File};
@@ -72,6 +123,7 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
      if(file)setSave({file,name:file.name.replace(/\.json$/i,'').slice(0,100)});
      e.currentTarget.value='';
     }}/>
+    <NetworkActions/>
     <Button onClick={()=>input.current?.click()}>导入 API</Button>
     {tab==='画布'&&<Button className="primary" disabled={!ready} onClick={()=>setSave({name:canvasName})}>保存工作流</Button>}
    </div>}

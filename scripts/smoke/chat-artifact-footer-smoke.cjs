@@ -12,6 +12,9 @@ const {sheet,readPreview,readInlineImage} = require('../fixtures/chat-artifact-p
 const root = path.resolve(__dirname,'../..');
 const reportName = '会话报告.html';
 const reportHeading = '合成产物预览';
+const previewPrompt = '请展开当前预览中的报告详情，核对结论。';
+const report = '<!doctype html><html lang="zh"><head><title>会话报告</title></head><body><h1>'+reportHeading+
+  '</h1><details><summary>报告详情</summary><p>核对结果为 42</p></details></body></html>';
 
 async function main() {
   const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
@@ -20,6 +23,7 @@ async function main() {
   await fs.mkdir(output,{recursive:true});
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'workday-artifact-footer-')));
   const errors = [];
+  const previewActions = [];
   let imageRequests = 0, app, page;
   const server = http.createServer(async (req,res) => {
     try {
@@ -35,10 +39,29 @@ async function main() {
       assert.equal(req.url,'/v1/responses');
       assert.equal(body.model,'text-fixture');
       await respondBody(body,res,[],{respond:({user}) => {
+        if (user.includes(previewPrompt)) {
+          assert.ok(body.tools?.some(t=>t.name==='workday_browser'),'可见的内部产物应直接提供浏览器工具');
+          const act=args=>{previewActions.push(args.action);return {tool:{name:'workday_browser',args}};};
+          if (!previewActions.length) return act({action:'observe'});
+          const result=JSON.parse(body.input.findLast(i=>i.type==='function_call_output').output);
+          if (previewActions.length===1) {
+            assert.ok(result.text.includes(reportHeading));
+            assert.doesNotMatch(result.text,/核对结果为 42/);
+            const summary=result.controls.find(c=>c.name==='报告详情');
+            assert.ok(summary,JSON.stringify(result));
+            return act({action:'click',ref:summary.ref});
+          }
+          if (previewActions.length===2) {
+            assert.equal(result.dispatched,true,JSON.stringify(result));
+            return act({action:'observe'});
+          }
+          assert.match(result.text,/核对结果为 42/);
+          return {text:'已展开详情，核对结果为 42。'};
+        }
         if (!user.includes(reportName)) return {text:'这是一条纯文本回复。'};
         const written = body.input.some(item => item.type==='function_call' && item.name==='workday_artifact_write');
         if (written) return {text:'会话报告已保存。'};
-        return {tool:{name:'workday_artifact_write',args:{name:reportName,content:'<!doctype html><html lang="zh"><head><title>会话报告</title></head><body><h1>'+reportHeading+'</h1></body></html>'}}};
+        return {tool:{name:'workday_artifact_write',args:{name:reportName,content:report}}};
       }});
     } catch (error) { errors.push(String(error)); res.end(); }
   });
@@ -51,6 +74,20 @@ async function main() {
     page.setDefaultTimeout(12000);
     page.on('pageerror',error=>errors.push(String(error)));
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
+    await app.evaluate(({app,dialog})=>{
+      globalThis.__previewDialogs=[];
+      dialog.showMessageBox=async(...args)=>{
+        globalThis.__previewDialogs.push(args.at(-1).message);
+        return {response:0,checkboxChecked:false};
+      };
+      const load=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');
+      const {AppService}=load('./dist/main/service.js'),original=AppService.prototype.call;
+      AppService.prototype.call=function(...args){
+        globalThis.__previewHost=this.browserHost;
+        AppService.prototype.call=original;
+        return original.apply(this,args);
+      };
+    });
     const win=await app.browserWindow(page);
     await win.evaluate(w=>w.setSize(1370,850));
     const button=(container,name)=>container.getByRole('button',{name,exact:true});
@@ -78,6 +115,7 @@ async function main() {
       await page.getByRole('textbox',{name:'消息输入'}).fill(prompt);
       await button(page,'发送消息').click();
       for(let i=0;i<250;i++){
+        assert.deepEqual(errors,[]);
         const history=await call('conversations.history',{id:chat.id});
         const user=history.find(m=>m.role==='user' && m.content===prompt);
         const message=user && history.find(m=>m.role==='assistant' && m.requestId===user.requestId);
@@ -105,7 +143,54 @@ async function main() {
       });
       assert.ok(beforeActions,'Artifacts must sit above this message’s actions');
     }
-    async function openArtifact(message,label,file,expected,{keyboard=false,screenshot}={}){
+    async function verifyPreview(pane,guest) {
+      const answer=await send(previewPrompt);
+      assert.match(answer.content,/核对结果为 42/);
+      assert.deepEqual(previewActions,['observe','click','observe']);
+      assert.equal((await readPreview(app,page,reportName,html)).id,guest.id);
+      // BrowserWindow.capturePage on macOS excludes the native preview child.
+      const expanded = await app.evaluate(async ({webContents},id)=>{
+        const contents=webContents.fromId(id);
+        const open=await contents.executeJavaScript("document.querySelector('details')?.open");
+        const image=await contents.capturePage();
+        return {open,png:image.toPNG().toString('base64')};
+      },guest.id);
+      assert.equal(expanded.open,true);
+      await fs.writeFile(path.join(output,'expanded-report.png'),Buffer.from(expanded.png,'base64'));
+      // Retain a real turn binding across UI transitions. A new turn can use the
+      // reopened view, but pending calls from the old turn must never follow it.
+      const bind=()=>app.evaluate(({app},scope)=>{
+        const load=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');
+        const {bindBrowser}=load('./dist/main/cowork/browser-tool.js');
+        const turn=bindBrowser(globalThis.__previewHost,{...scope,requestId:load('node:crypto').randomUUID()});
+        if (!turn) throw Error('可见的产物未自动绑定');
+        globalThis.__previewTurn=turn;
+        turn.check();
+      },{conversationId:chat.id,projectId:chat.projectId});
+      const revoked=async()=>assert.equal(await app.evaluate(async()=>{
+        try { await globalThis.__previewTurn.execute('stale',{action:'observe'},new AbortController().signal); }
+        catch (error) { return error.code; }
+        return 'allowed';
+      }),'PERMISSION','收起或离开产物后，旧操作必须失效');
+      for(const hide of [true,false]){
+        await bind();
+        if(hide){
+          await button(pane,'收起浏览器').click();
+          await pane.waitFor({state:'hidden'});
+        }else{
+          await button(pane,'新建标签页').click();
+          await pane.getByRole('tab',{name:'新标签页',selected:true}).waitFor();
+        }
+        await revoked();
+        if(hide) await button(page,'打开浏览器').click();
+        else await pane.getByRole('tab',{name:/会话报告/}).click();
+        assert.equal((await readPreview(app,page,reportName,html)).id,guest.id);
+        await revoked();
+        await app.evaluate(()=>globalThis.__previewTurn.release());
+      }
+      assert.deepEqual(await app.evaluate(()=>globalThis.__previewDialogs),[]);
+    }
+    async function openArtifact(message,label,file,expected,{keyboard=false,screenshot,verify=false}={}){
       const control=card(message,label);
       if(keyboard){
         await control.focus();
@@ -120,6 +205,9 @@ async function main() {
       const guest=await readPreview(app,page,file,expected);
       await button(pane,'打开文件').waitFor();
       await button(pane,'打开所在目录').waitFor();
+      assert.equal(await button(pane,'允许 AI 操作此页').count(),0,'WorkDay 产物预览不应显示星光授权按钮');
+      assert.equal(await button(pane,'接管浏览器').count(),0,'未操作预览时应保持工具栏简洁');
+      if(verify) await verifyPreview(pane,guest);
       if(screenshot){
         const bytes=await win.evaluate(async w=>(await w.capturePage()).toPNG().toString('base64'));
         await fs.writeFile(path.join(output,screenshot+'.png'),Buffer.from(bytes,'base64'));
@@ -175,7 +263,7 @@ async function main() {
     await assertOutputLayout(file,1);
     await card(file,reportName).getByText(reportName,{exact:true}).waitFor({state:'visible'});
     await reply(file).screenshot({path:path.join(output,'visible-work-file.png'),animations:'disabled'});
-    await openArtifact(file,reportName,reportName,html,{screenshot:'work-file-preview'});
+    await openArtifact(file,reportName,reportName,html,{screenshot:'work-file-preview',verify:true});
     await page.reload();
     await openHistory();
     await win.evaluate(w=>w.setSize(660,620));
@@ -192,6 +280,7 @@ async function main() {
     assert.equal(imageRequests,2);
     const receipt={executable:executable||require('electron'),isolated:true,externalModelRequests:0,imageFixtureRequests:imageRequests,
       inlinePng:true,inlineSheet:true,inlineGif:true,gifAnimating:true,gifFrames:animation.media[1].frameCount,
+      previewActions,previewDialogs:0,hideAndSwitchRevoke:true,
       fileNameVisible:true,aboveActions:true,directClick:true,keyboardOpen:true,noDuplicateActions:true,plainReply:true,
       historyReopen:true,narrowWindow:true,previewFileActions:true,sizes:{single:singleSize,sheet:sheetSize,gif:gifSize},output};
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify(receipt,null,2)+'\n');

@@ -30,6 +30,14 @@ function syntheticServer(){
   if(method==='thread/inject_items'){injected=params.items;return send({id,result:{}});}
   if(method!=='turn/start')throw Error('Unexpected fixture method '+method);
   send({id,result:{turn:{id:'turn'}}});
+  if(params.input.some(p=>p.text==='请继续核对结果')){
+   if(params.outputSchema?.properties?.name){
+    return answer(JSON.stringify({kind:'answer',name:'',argumentsJson:'',reply:'已核对已有结果。'}));
+   }
+   event('item/agentMessage/delta',{itemId:'partial',delta:'DISCARDED_ATTEMPT'});
+   event('rawResponseItem/completed',{item:{type:'custom_tool_call',call_id:'unavailable',name:'exec',input:'unused'}});
+   return;
+  }
   const parts=[...params.input,...injected.flatMap(i=>Array.isArray(i.content)?i.content:[])];
   const images=parts.filter(p=>p.type==='image'||p.type==='input_image').map(p=>
    crypto.createHash('sha256').update(p.url??p.image_url).digest('hex'));
@@ -120,6 +128,14 @@ async function main(){
    return (await guest.capturePage()).toPNG().toString('base64');
   },preview.id);
   await fs.writeFile(path.join(output,'image-retry-html-preview.png'),Buffer.from(bytes,'base64'));
+  await submit('请继续核对结果');
+  const corrected=await settled('请继续核对结果','complete');
+  assert.equal(corrected.content,'已核对已有结果。');
+  const correctedRow=page.locator('article.assistant[data-message-id="'+corrected.id+'"]');
+  await correctedRow.getByText('已核对已有结果。',{exact:true}).waitFor();
+  assert.doesNotMatch(await correctedRow.innerText(),/DISCARDED_ATTEMPT|argumentsJson|重试此轮/);
+  assert.doesNotMatch(JSON.stringify(corrected.parts??[]),/DISCARDED_ATTEMPT|argumentsJson/);
+  console.log('PASS automatic correction replaces rejected draft text in the same chat');
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({passed:true,isolatedAppServer:true,originalImage:true,correctionKeptImage:true,verifiedFollowupWithoutImage:true,
    historicalRetry:true,sameImageAfterRetry:true,laterReplyPreserved:true,htmlRequired:true,htmlValidated:true,openedHtmlPreview:true,originalRounds:original.length,retryRounds:retries.length,output}));

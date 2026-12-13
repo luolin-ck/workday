@@ -30,6 +30,7 @@ type Tab = {
   openedUrl?:string;
   error?: string;
   access: PageAccess;
+  previewInUse?: boolean;
   busy: boolean;
   revision: number;
   shot?: Shot;
@@ -65,6 +66,7 @@ export class ProjectBrowser implements BrowserHost {
           kind: t.file ? 'file' : 'web',
           url: t.file?.label ?? t.url,
           output: t.file?.output,
+          internal: t.file?.internal,
           title: (live && wc.getTitle() && !wc.getTitle().startsWith(scheme + ':')
             ? wc.getTitle()
             : t.file?.title || t.url || '新标签页'
@@ -72,7 +74,7 @@ export class ProjectBrowser implements BrowserHost {
           loading: live && wc.isLoadingMainFrame(),
           back: history?.canGoBack() ?? false,
           forward: history?.canGoForward() ?? false,
-          granted: !!t.access.current(),
+          granted: t.file?.internal ? !!t.previewInUse : !!t.access.current(),
           busy: t.busy,
           error: t.error,
         };
@@ -85,6 +87,7 @@ export class ProjectBrowser implements BrowserHost {
   }
   private revoke(t: Tab) {
     t.access.revoke();
+    t.previewInUse = false;
     t.shot = undefined;
     t.origin = undefined;
   }
@@ -206,7 +209,8 @@ export class ProjectBrowser implements BrowserHost {
     this.select(g, t);
     const valid = (dest: string) => (file ? dest.split('#')[0] === file.url.split('#')[0] : webURL(dest));
     const newWindow = (dest: string) => {
-      if (!webURL(dest) || this.visible !== t || g.active !== t || t.access.current()) return;
+      if (!webURL(dest) || this.visible !== t || g.active !== t) return;
+      if (file?.internal ? t.previewInUse : t.access.current()) return;
       try {
         this.create(g, dest);
         update();
@@ -387,6 +391,7 @@ export class ProjectBrowser implements BrowserHost {
           };
         }
         if (cmd.type === 'grant') {
+          if (t.file?.internal) return this.state(g);
           const revision = t.revision;
           requireThat(
             this.visible === t &&
@@ -544,15 +549,33 @@ export class ProjectBrowser implements BrowserHost {
     await checkDocument(approved,at);
     return {text,...(approved.url!==requested?{redirected:true}:{})};
   }
-  grant(conversationId: string, projectId: string | null) {
-    const g = this.groups.get(JSON.stringify([projectId, conversationId]));
-    if (!g?.active || this.disposed) return null;
+  private activeTab(conversationId: string, projectId: string | null) {
+    const id = JSON.stringify([projectId, conversationId]);
+    const g = this.groups.get(id), t = g?.active;
+    if (!g || !t || this.disposed) return null;
+    if (t.file?.internal && (this.chatScope !== id || g.scope.conversationId !== conversationId ||
+        this.visible !== t || t.error || this.window.isDestroyed() || !this.window.isVisible() ||
+        this.window.isMinimized() || t.view.webContents.isDestroyed() || !t.view.getVisible())) return null;
     try {
       checkScope(this.service, g.scope);
     } catch {
       return null;
     }
-    return g.active.access.current();
+    return t;
+  }
+  // Pin the visible preview at send time. Looking up a token later must never mint a new one.
+  bindPreview(conversationId: string, projectId: string | null) {
+    const t = this.activeTab(conversationId, projectId);
+    if (!t?.file?.internal || t.busy || t.access.current()) return null;
+    const wc = t.view.webContents;
+    if (wc.isLoadingMainFrame() || wc.getURL().split('#')[0] !== t.file.url.split('#')[0]) return null;
+    t.origin = origin(wc.getURL());
+    return t.access.allow();
+  }
+  grant(conversationId: string, projectId: string | null, previewToken?: string) {
+    const t = this.activeTab(conversationId, projectId);
+    if (!t || (t.file?.internal && (!previewToken || !t.access.valid(previewToken)))) return null;
+    return t.access.current();
   }
   release(conversationId: string, grant: string) {
     for (const g of this.groups.values())
@@ -573,6 +596,7 @@ export class ProjectBrowser implements BrowserHost {
         !this.disposed &&
           this.visible === t &&
           g.active === t &&
+          (!t.file?.internal || this.chatScope === key(g.scope)) &&
           t.access.valid(ctx.grant) &&
           !wc.isDestroyed() &&
           this.window.isVisible() &&
@@ -599,6 +623,7 @@ export class ProjectBrowser implements BrowserHost {
       requireThat(action.action === 'navigate', '新标签页尚未打开网址，请先导航');
     }
     t.busy = true;
+    if (t.file?.internal) t.previewInUse = true;
     this.publish(g);
     try {
       const result = await perform(wc, action, {
@@ -613,6 +638,7 @@ export class ProjectBrowser implements BrowserHost {
         },
         confirm: async (detail) => {
           check();
+          if (t.file?.internal) return;
           const allowed = await this.confirm(
             '确认 AI 在此页的操作',
             (t.file?.label ?? wc.getURL()) + '\n\n' + detail,

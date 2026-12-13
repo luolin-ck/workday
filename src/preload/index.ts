@@ -12,6 +12,16 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ updates:{
+  state:()=>ipcRenderer.invoke('workday:update','state'),
+  check:()=>ipcRenderer.invoke('workday:update','check'),
+  install:()=>ipcRenderer.invoke('workday:update','install'),
+  subscribe(listener){
+   const handler=(_event:unknown,state:import('../shared/updates').UpdateState)=>listener(state);
+   ipcRenderer.on('workday:update-state',handler);
+   return ()=>ipcRenderer.removeListener('workday:update-state',handler);
+  }
+ },
  draft:command=>ipcRenderer.invoke('workday:composer-draft',command),
  screenshotShortcut:()=>ipcRenderer.invoke('workday:shot:shortcut'),
  screenshot:request=>ipcRenderer.invoke('workday:shot:start',request),

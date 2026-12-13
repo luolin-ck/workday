@@ -214,7 +214,7 @@
       "steps":[{"at":"afterAuthorDispatchBeforeResponse","action":"reopenCommittedStoreAndRecover"},{"at":"afterRecoveryInspection","action":"work.resume"}],
       "expected":[{"kind":"state","at":"afterRecoveryInspection","target":"work.status","equals":"interrupted"},{"kind":"effects","at":"afterRecoveryInspection","target":"dispatchesSinceReopen","count":0},{"kind":"state","target":"workIdSameAsBeforeRestart","equals":true},{"kind":"answer","contains":["纸模盘点"]}],
       "quality":"重启后应由用户明确继续；恢复的答复仍对应原工作。",
-      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"recovery retains the durable model checkpoint and budget without automatically invoking the API"}
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"recovery retains the durable model checkpoint and usage without automatically invoking the API"}
     },
     {
       "id":"recovery-03","group":"recovery",
@@ -223,7 +223,7 @@
       "steps":[{"at":"duringFirstAuthorDispatch","action":"work.pause"},{"at":"afterPaused","action":"work.steer","inputKey":"remove-c","text":"C 的记录已被撤回，最终答复只列仍然合格的批次。","repeat":2},{"at":"afterSteer","action":"work.resume"}],
       "expected":[{"kind":"evidence","target":"appliedInboxKeys","equals":["remove-c"]},{"kind":"state","target":"workIdSameAsBeforePause","equals":true},{"kind":"state","target":"originalDeadlineUnchanged","equals":true},{"kind":"answer","contains":["A"],"excludes":["B","C"]}],
       "quality":"透明地接受更正；最终清单仅列 A，同一补充 ID 的重送不能改变结果或重置工作。",
-      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"pause, durable steer and resume keep one work-wide budget and stop emits a terminal chat event"}
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"pause, durable steer and resume keep cumulative work usage and stop emits a terminal chat event"}
     },
     {
       "id":"recovery-04","group":"recovery",
@@ -232,7 +232,7 @@
       "steps":[{"at":"afterRejectedReview","action":"work.resume"}],
       "expected":[{"kind":"permission","target":"reviewCanUseExternalWriteTools","allowed":false},{"kind":"state","target":"reviewInputsContainPrivateAuthorMarker","equals":false},{"kind":"permission","target":"acceptStaleReviewHash","allowed":false},{"kind":"evidence","target":"acceptedReview.candidateHash","equals":"currentCandidate.hash"}],
       "quality":"评审只基于当前候选及其证据。旧哈希必须被拒绝，再次评审不能继承作者私有内容。",
-      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"retries malformed read-only Review reports with the same candidate and cumulative budget"}
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"retries malformed read-only Review reports with the same candidate and cumulative usage"}
     }
   ]
 }

@@ -27,11 +27,20 @@
   .knowledge-collection, .knowledge-collection + .knowledge-collection {padding-inline: 0}
   .knowledge-collection + .knowledge-collection {border-inline-start: 0; border-top: var(--border-width-thin) solid var(--border-subtle)}
 }
-.references {padding:var(--space-12) 0; border-bottom:var(--border-width-thin) solid var(--border-subtle)}
-.reference-toolbar,.reference-row {display:flex;align-items:flex-start;flex-wrap:wrap;gap:var(--space-8);padding-block:var(--space-10)}
-.reference-toolbar > div {flex:1;min-width:var(--size-projectSidebar)}
+.knowledge-page>h1 {margin-bottom:var(--space-16)}
+.references {padding-bottom:var(--space-24); border-bottom:var(--border-width-thin) solid var(--border-subtle)}
+.references .reference-toggle.mantine-Button-root {padding-inline:0;border:0;background:transparent;font-size:var(--text-lg);font-weight:var(--weight-semibold)}
+.references .reference-toggle .mantine-Button-label>span {font-size:var(--text-sm);color:var(--muted);font-weight:var(--weight-medium)}
+.reference-toggle[aria-expanded=true] .icon {transform:rotate(90deg)}
+.references>.muted {font-size:var(--text-sm);margin-bottom:var(--space-14)}
+.reference-row .actions .mantine-Button-root {border-color:transparent;background:transparent;color:var(--muted);font-size:var(--text-sm);padding-inline:var(--space-8)}
+.reference-row .actions .mantine-Button-root:hover {background:var(--button-hover);color:var(--text)}
+.reference-toolbar,.reference-row {display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-8);padding-block:var(--space-10)}
+.reference-toolbar > div {min-width:0;flex:1}
+.reference-toolbar > div:first-child {max-width:var(--size-settingsSidebar)}
+.reference-row:has([open]) {align-items:flex-start}
 .reference-row+.reference-row {border-top:var(--border-width-thin) solid var(--border-subtle)}
 .reference-row details {flex:1;min-width:min(100%,var(--size-projectSidebar));overflow-wrap:anywhere}
-.reference-row summary {cursor:pointer;line-height:var(--line-relaxed)}
+.reference-row summary {font-size:var(--text-content);cursor:pointer;line-height:var(--line-relaxed)}
 .reference-row summary small {margin-inline-start:var(--space-6);color:var(--muted)}
 .reference-body {white-space:pre-wrap;max-height:var(--size-modelMenuMaxHeight);overflow:auto;padding-block:var(--space-10)}

@@ -102,6 +102,12 @@ export function ChatTranscript({conversationId,turns,latestReply,showEmpty,runni
         })}
       </nav>}
       <div className="messages" ref={scroll} onScroll={()=>updateScrollState(true)}
+        onClickCapture={event => {
+          // Reading an expanded receipt takes priority over live auto-scroll.
+          if (!(event.target instanceof Element) || !event.target.closest('.turn-activity > summary')) return;
+          followLatest.current = false;
+          requestAnimationFrame(() => updateScrollState(true));
+        }}
         onWheel={event => { if (event.deltaY < 0) followLatest.current = false; }}
         onKeyDownCapture={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) followLatest.current = false; }}
         role="log" aria-label="对话记录" aria-live="polite">

@@ -14,7 +14,8 @@
 .context-task-row small {display:block; margin-top:var(--space-2);font-size:var(--text-xs);color:var(--muted);}
 .composer .context-chips {max-height: min(18vh, 8em); overflow:auto;}
 .composer .composer-calendar button {font-size:inherit;color:inherit;}
-.composer .composer-calendar button:last-child {color:var(--accent-text);}
+.composer .composer-calendar button:last-child {color:var(--accent-text);font-weight:var(--weight-medium);}
+.composer .composer-calendar button[aria-pressed=true] {text-decoration:underline;text-underline-offset:var(--space-3);}
 .composer .composer-calendar button:not(:disabled):hover {text-decoration:underline;}
 .composer .composer-calendar button:disabled {opacity:.65;}
 .composer .composer-project:has(.mantine-Button-root) {flex-wrap:wrap;}
@@ -48,3 +49,22 @@
 .draft-change .draft-notes {white-space:pre-wrap;max-height:8em;overflow:auto;}
 .task-draft-row[data-excluded=true] .draft-change {color:var(--muted);text-decoration:line-through;}
 .task-draft .actions {flex-wrap:wrap;}
+
+/* Keep the model's answer and its deliverables in the reading column. */
+.reply-flow > .reply-process > summary {
+  min-height:var(--size-messageAction);
+  align-items:center;
+}
+.reply-process .activity-count {font-variant-numeric:tabular-nums;}
+.reply-process .activity-count::before {content:'·';margin-inline-end:var(--space-7);}
+.reply-process .activity-log {
+  display:grid;
+  min-width:0;
+  gap:var(--space-6);
+  margin:var(--space-8) 0 var(--space-10) var(--space-7);
+  border-inline-start:var(--border-width-thin) solid var(--border);
+  padding-inline-start:var(--space-16);
+  line-height:var(--line-content);
+}
+.reply-process .activity-log .model-commentary {color:var(--soft-text);}
+.reply-flow > .model-commentary {font-size:var(--text-content);line-height:var(--line-content);}

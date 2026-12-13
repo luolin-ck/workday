@@ -9,7 +9,7 @@ const protocols=['responses','chat-completions'] as const;
 type Protocol=typeof protocols[number];
 function options(protocol:Protocol,extra:Partial<AgentLoopOptions>):AgentLoopOptions {
  return {route:{sourceId:'source',sourceVersion:1,modelId:'model',protocol},baseUrl:'https://fixture.invalid',secret:'',instructions:'fixture',messages:[{role:'user',content:[{type:'text',text:'original user requirement'}]}],
-  tools:[read],workingMemory:true,signal:new AbortController().signal,budget:{maxModelCalls:15,maxToolCalls:15,maxAgentRounds:15,maxDurationMs:60000},usage:{modelCalls:0,toolCalls:0},operationScope:'work:author',deadline:Date.now()+60000,
+  tools:[read],workingMemory:true,signal:new AbortController().signal,usage:{modelCalls:0,toolCalls:0},operationScope:'work:author',
   persist:async()=>{},authorize:()=>{},executeTool:vi.fn(async()=>'sensitive specific source text'),...extra};
 }
 const call=(name:string,id:string,args:Record<string,unknown>={}):RuntimeToolCall=>({id,name,arguments:JSON.stringify(args)});

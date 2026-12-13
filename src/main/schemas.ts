@@ -9,7 +9,14 @@ const executionPolicy=object({version:z.literal(2),compactCatalog:z.boolean(),di
 const modelEntry=object({id:text(200).min(1),name:text(200).min(1),resources:modelResourcesSchema.optional(),supportsTools:z.boolean(),supportsChat:z.boolean().optional(),toolPolicy:z.enum(['auto','disabled']).optional(),toolObservation:z.object({status:z.enum(['supported','unsupported']),sourceVersion:z.number().int().positive(),checkedAt:z.string().datetime({offset:true})}).strict().optional()});
 const weatherText=z.string().max(120).refine(v=>v.trim().length>0&&!/[\u0000-\u001f\u007f]/.test(v)).transform(v=>v.trim());
 export const weatherLocation=z.object({name:weatherText,country:weatherText,region:weatherText.optional(),latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),timezone:z.string().max(100).refine(v=>{if(!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(v))return false;try{new Intl.DateTimeFormat('en',{timeZone:v});return true;}catch{return false;}})}).strict();
+export const comfyNetworkSchema=z.discriminatedUnion('mode',[
+ z.object({mode:z.literal('local')}).strict(),
+ z.object({mode:z.literal('system')}).strict(),
+ z.object({mode:z.literal('proxy'),port:z.number().int().min(1).max(65535).refine(port=>port!==8188)}).strict()
+]);
 export const schemas:Record<string,z.ZodTypeAny>={
+ 'comfy.setNetwork':object({network:comfyNetworkSchema}),
+ 'comfy.openCloud':object({}),
  'comfy.open':object({}),
  'comfy.load':object({ref:harnessRefSchema}),
  'comfy.viewport':object({bounds:object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive()}).nullable()}),
@@ -63,6 +70,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
   .refine(p=>p.text.trim().length>0||!!p.context.attachmentRefs?.length,'请输入消息或添加附件'),
  'chat.retry':object({conversationId:id,userMessageId:id}),'chat.continue':object({conversationId:id,requestId:id}),'chat.cancel':object({requestId:id}),
  'drafts.save':expected.extend({actions:z.array(action).min(1).max(50),confirmProject:z.boolean().optional()}),'drafts.undo':expected,'drafts.apply':expected,'drafts.discard':expected,
+ 'sources.openApiKeys':object({}),
  'sources.save':object({...edit,name:text(100).min(1),baseUrl:text(1000),protocol:modelProtocolSchema.optional(),models:z.array(modelEntry).max(100),secret:text(4096).optional()}),
  'sources.delete':expected,
  'sources.usage':object({}),

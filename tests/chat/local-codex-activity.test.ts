@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {runLocalCodexTurn} from '../../src/main/chat/local-codex';
 
-it('separates public CLI activity from the reply and ignores private or unrelated events',async()=>{
+it.each(['complete','partial','none'])('separates public CLI activity and reconciles %s deltas with the completed answer',async mode=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'workday-public-events-'));
  const cli=path.join(dir,'codex'), events:unknown[]=[], deltas:string[]=[];
  try{
@@ -23,13 +23,15 @@ it('separates public CLI activity from the reply and ignores private or unrelate
    "event('item/reasoning/summaryTextDelta',{itemId:'r',delta:'PUBLIC',summaryIndex:0});",
    "lifecycle('completed','reasoning','r',{summary:['PUBLIC','SECOND'],content:['PRIVATE']});",
    "lifecycle('started','contextCompaction','compact',{});lifecycle('completed','contextCompaction','compact',{});event('thread/compacted',{});",
-   "lifecycle('started','agentMessage','final',{phase:'final_answer',text:''});event('item/agentMessage/delta',{itemId:'final',delta:'DONE'});",
-   "lifecycle('completed','agentMessage','final',{phase:'final_answer',text:'DONE'});event('turn/completed',{turn:{id:'turn',status:'completed'}});});",
+   "lifecycle('started','agentMessage','final',{phase:'final_answer',text:''});",
+   mode==='none'?'':"event('item/agentMessage/delta',{itemId:'final',delta:'"+(mode==='partial'?'DO':'DONE')+"'});",
+   "lifecycle('completed','agentMessage','final',{phase:'final_answer',text:'DONE'});",
+   "lifecycle('completed','agentMessage','tail',{text:'!'});event('turn/completed',{turn:{id:'turn',status:'completed'}});});",
   ].join('\n'),{mode:0o700});
   vi.stubEnv('WORKDAY_CODEX_CLI',cli);
   const result=await runLocalCodexTurn({route:{protocol:'codex-cli',sourceId:'local',sourceVersion:1,modelId:'codex-default'},baseUrl:'',secret:'',instructions:'Fixture',messages:[{role:'user',content:[{type:'text',text:'test'}]}],nativeHistory:[],tools:[],signal:AbortSignal.timeout(5000),onDelta:t=>{deltas.push(t);},onActivity:a=>{events.push(a);}});
-  expect(deltas.join('')).toBe('DONE');
-  expect(result.text).toBe('DONE');expect(JSON.stringify(result.nativeOutput)).not.toMatch(/Checking|PRIVATE|PUBLIC/);
+  expect(deltas.join('')).toBe('DONE!');
+  expect(result.text).toBe('DONE!');expect(JSON.stringify(result.nativeOutput)).not.toMatch(/Checking|PRIVATE|PUBLIC/);
   expect(events).toEqual(expect.arrayContaining([
    expect.objectContaining({kind:'commentary',status:'complete',text:'Checking the file'}),
    expect.objectContaining({kind:'summary',status:'complete',text:'PUBLIC\n\nSECOND'}),

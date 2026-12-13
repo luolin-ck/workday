@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import type {ModelResources,ResourceRound,TokenUsage} from '../../shared/types';
-import type {WorkBudget,WorkUsage} from '../../shared/cowork';
+import type {WorkUsage} from '../../shared/cowork';
 import type {ModelTurnInput} from './runtime-contracts';
 const price=z.number().finite().nonnegative().max(1e7);
 export const modelResourcesSchema=z.object({
@@ -46,16 +46,16 @@ function estimateInput(input:ModelTurnInput) {
  return opaque?undefined:Math.ceil(Buffer.byteLength(normalized)/4);
 }
 
-export function prepareResourceRound(input:ModelTurnInput,resources:ModelResources|undefined,prior:readonly ResourceRound[],budget:WorkBudget,usage:WorkUsage,deadline:number,discoveryCalls:number) {
+export function prepareResourceRound(input:ModelTurnInput,resources:ModelResources|undefined,prior:readonly ResourceRound[],usage:WorkUsage,discoveryCalls:number) {
  const last=[...prior].reverse().find(r=>r.sourceId===input.route.sourceId&&r.sourceVersion===input.route.sourceVersion&&r.modelId===input.route.modelId);
  const rough=estimateInput(input);
  const round:ResourceRound={sourceId:input.route.sourceId,sourceVersion:input.route.sourceVersion,modelId:input.route.modelId,
-  modelCalls:usage.modelCalls,toolCalls:usage.toolCalls,remainingMs:Math.max(0,deadline-Date.now()),discoveryCalls,schemaCount:input.tools.length,costCoverage:'unknown',
+  modelCalls:usage.modelCalls,toolCalls:usage.toolCalls,discoveryCalls,schemaCount:input.tools.length,costCoverage:'unknown',
   ...(rough!==undefined?{estimatedInputTokens:rough}:{}),...(resources?.contextWindow?{contextWindow:resources.contextWindow}:{}),
   ...(last?.reportedUsage?.inputTokens!==undefined?{previousInputTokens:last.reportedUsage.inputTokens}:{}),...(resources?.rates?{priceDate:resources.rates.asOf}:{})};
  const known=prior.filter(r=>r.estimatedUSD!==undefined);
  const estimated=known.reduce((total,r)=>total+r.estimatedUSD!,0);
  const cost=known.length?'USD '+estimated.toFixed(6)+' ('+(known.length===prior.length&&known.every(r=>r.costCoverage==='reported')?'reported-usage estimate':'partial estimate')+')':'unknown';
- const line='WorkDay resources: previous input='+String(round.previousInputTokens??'unknown')+' reported tokens; current input≈'+String(rough??'unknown')+' tokens (UTF-8 bytes/4 estimate); window='+String(round.contextWindow??'unknown')+' tokens; model calls='+usage.modelCalls+'/'+budget.maxModelCalls+'; tool calls='+usage.toolCalls+'/'+budget.maxToolCalls+'; remaining='+Math.ceil(round.remainingMs/1000)+'s; cumulative cost='+cost+'.';
+ const line='WorkDay resources: previous input='+String(round.previousInputTokens??'unknown')+' reported tokens; current input≈'+String(rough??'unknown')+' tokens (UTF-8 bytes/4 estimate); window='+String(round.contextWindow??'unknown')+' tokens; model calls='+usage.modelCalls+'; tool calls='+usage.toolCalls+'; cumulative cost='+cost+'.';
  return {round,line};
 }

@@ -22,7 +22,8 @@ for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary ch
   const list=await call('workday_harness_read',{operation:'list',limit:1});expect(list.items).toHaveLength(1);expect(list.nextCursor).toBe(1);expect(list.items[0]).not.toHaveProperty('graph');
   const source=await call('workday_harness_read',{operation:'get',id:list.items[0].id});expect(source.harness.readOnly).toBe(true);
   created=await call('workday_harness_write',{...save,graph:source.graph});expect(created.applied).toBe(true);expect(created.ref.version).toBe(1);
-  const update=await call('workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,name:'Updated flow',graph:{...source.graph,budget:{...source.graph.budget,maxToolCalls:16}}});expect(update.ref.version).toBe(2);
+  const edited=structuredClone(source.graph);edited.nodes[0].label='Updated author';
+  const update=await call('workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,name:'Updated flow',graph:edited});expect(update.ref.version).toBe(2);
   expect((await call('workday_harness_write',{operation:'set_default',ref:update.ref})).applied).toBe(true);
   const archived=await call('workday_harness_write',{operation:'archive',id:update.harness.id,expectedVersion:update.harness.version,archived:true});expect(archived.harness.archived).toBe(true);expect(archived.recoverable).toBe(true);
   const restored=await call('workday_harness_write',{operation:'archive',id:archived.harness.id,expectedVersion:archived.harness.version,archived:false});expect(restored.harness.archived).toBe(false);
@@ -68,7 +69,7 @@ it('keeps project file reads scoped and rejects forged scope, schedule and compo
 it('keeps the running graph fixed and rejects a mutation whose work epoch changed during refresh',async()=>{
  const f=await idle(),created=await tool(f,'workday_harness_write',{...save,graph:baseGraph()}),registry=(f.service as any).harnesses,bound=registry.bind(created.ref);
  await f.store.transaction(()=>f.store.put('workSessions',{...f.store.get<any>('workSessions',f.request.workId),harness:bound}));
- const graph=baseGraph();graph.budget.maxModelCalls=10;const updated=await tool(f,'workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,graph});
+ const graph=baseGraph();graph.nodes[0].label='Updated author';const updated=await tool(f,'workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,graph});
  await tool(f,'workday_harness_write',{operation:'archive',id:created.harness.id,expectedVersion:updated.harness.version,archived:true});
  expect(f.store.get<any>('workSessions',f.request.workId).harness).toEqual(bound);expect(()=>registry.bind(created.ref)).toThrow(/归档/);
  const refresh=registry.refresh.bind(registry),before=f.store.list('harnesses');vi.spyOn(registry,'refresh').mockImplementationOnce(async(scope:any)=>{const result=await refresh(scope);await f.store.transaction(()=>{const w=f.store.get<any>('workSessions',f.request.workId);f.store.put('workSessions',{...w,epoch:w.epoch+1});});return result;});

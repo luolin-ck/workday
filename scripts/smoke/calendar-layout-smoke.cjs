@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source';
@@ -26,9 +26,10 @@ async function main() {
     await settle();
   }
   async function resize(width, height) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
+    const mainWindow = await app.browserWindow(page);
+    await mainWindow.evaluate((w, size) => w.setSize(...size), [width, height]);
     await page.waitForFunction(width => innerWidth === width, width); await settle();
-    const actualSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+    const actualSize = await mainWindow.evaluate(w => w.getContentSize());
     await page.waitForFunction(size => innerWidth === size[0] && innerHeight === size[1], actualSize);
   }
   async function inspect(label) {
@@ -76,7 +77,7 @@ async function main() {
   }
   try {
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'stage' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true });
-    page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
+    page = await getMainFixturePage(app); page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     await resize(1500, 980);
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
@@ -162,7 +163,7 @@ async function main() {
       await deadline.hover(); await page.getByRole('tooltip').filter({ hasText: deadlines[0] }).waitFor();
       const noDeadline = page.locator(`.day-panel .task-row[data-task-id="${fixtureTasks[3].id}"]`);
       assert.equal(await noDeadline.locator('.task-deadline').count(), 0, 'tasks without a deadline have no time icon');
-      assert.equal(await noDeadline.locator('.task-project-picker').textContent(), '空', 'unassigned tasks keep an empty project picker');
+      assert.ok(await noDeadline.locator('.task-project-picker .lucide-folder').isVisible(), 'unassigned tasks show the project picker');
       await noDeadline.locator('.task-project-picker').hover(); await page.getByRole('tooltip', { name: '未关联项目', exact: true }).waitFor();
       const layout = await row.evaluate(row => {
         const bounds = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, centerY: r.top + r.height / 2, width: r.width, height: r.height }; };
@@ -218,7 +219,7 @@ async function main() {
     assert.equal(cleared.version, reassigned.version + 1, 'clearing project saves once');
     await page.reload(); await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     await month(2027, 5); await page.locator('.day[aria-label^="2027-05-15"]').click();
-    assert.equal(await row.locator('.task-project-picker').textContent(), '空');
+    assert.ok(await row.locator('.task-project-picker .lucide-folder').isVisible());
     assert.deepEqual(fields((await call('state.get', {})).tasks.find(item => item.id === task.id)), fields(task));
     const completedTask = (await call('state.get', {})).tasks.find(item => item.title === '同日完成记录 1');
     const completedReassigned = await chooseProject(completedTask, projectName, project.id);

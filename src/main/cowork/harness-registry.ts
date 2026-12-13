@@ -8,7 +8,7 @@ import {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
 import {skillContent} from '../plugin/components';
 import {harnessGraphSchema} from './cowork-schemas';
-import {BUILTIN_HARNESS_IDS,builtinHarnesses,harnessHash,validateHarness} from './harness-validator';
+import {BUILTIN_HARNESS_IDS,builtinHarnesses,currentBuiltinRef,harnessHash,validateHarness} from './harness-validator';
 
 type Diagnostic={source:string;message:string};
 type FileSnapshot={definitions:HarnessDefinition[];diagnostics:Diagnostic[]};
@@ -83,13 +83,49 @@ export class HarnessRegistry {
  list(projectRoot?:string|null){return structuredClone(this.combined(projectRoot).definitions);}
  diagnostics(projectRoot?:string|null){return structuredClone(this.combined(projectRoot).diagnostics);}
  get(id:string,projectRoot?:string|null){const d=this.list(projectRoot).find(d=>d.id===id);requireThat(d,'Harness 不存在','NOT_FOUND');return d;}
- defaultRef(projectRoot?:string|null){const configured=this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref;if(configured&&configured.id!==BUILTIN_HARNESS_IDS.knowledge)try{this.bind(configured,projectRoot);return {...configured};}catch{}const standard=builtinHarnesses()[0];return {id:standard.id,version:1,hash:standard.versions[0].hash};}
- bind(ref?:HarnessRef,projectRoot?:string|null):HarnessBinding{const selected=ref??this.defaultRef(projectRoot),d=this.get(selected.id,projectRoot),v=d.versions.find(v=>v.version===selected.version&&v.hash===selected.hash);requireThat(!d.archived&&v,'Harness 版本不存在或已归档','CONFLICT');requireThat(validateHarness(v.graph).valid&&harnessHash(v.graph)===selected.hash,'Harness 配置损坏','INVALID');return {ref:{...selected},name:d.name,graph:structuredClone(v.graph)};}
+ defaultRef(projectRoot?:string|null){
+  const configured=this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref;
+  if(configured&&configured.id!==BUILTIN_HARNESS_IDS.knowledge)try{return this.bind(configured,projectRoot).ref;}catch{}
+  const standard=builtinHarnesses()[0];return {id:standard.id,version:1,hash:standard.versions[0].hash};
+ }
+ bind(ref?:HarnessRef,projectRoot?:string|null):HarnessBinding{
+  const selected=currentBuiltinRef(ref)??this.defaultRef(projectRoot),d=this.get(selected.id,projectRoot);
+  const version=d.versions.find(v=>v.version===selected.version&&v.hash===selected.hash);
+  requireThat(!d.archived&&version,'Harness 版本不存在或已归档','CONFLICT');
+  const validation=validateHarness(version.graph);
+  requireThat(validation.valid&&validation.hash===selected.hash,'Harness 配置损坏','INVALID');
+  return {ref:{...selected},name:d.name,graph:structuredClone(version.graph)};
+ }
  private editable(id:string,projectRoot?:string|null){const d=this.get(id,projectRoot);requireThat(!d.builtin&&!d.readOnly,'只读 Harness 请复制后编辑');return d;}
- save(p:{id?:string;expectedVersion?:number;name:string;description:string;graph:HarnessGraph},projectRoot?:string|null){const old=p.id?this.editable(p.id,projectRoot):null;requireThat(!old||old.version===p.expectedVersion,'Harness 已变化','CONFLICT');const at=new Date().toISOString(),d:HarnessDefinition={id:old?.id??randomUUID(),version:(old?.version??0)+1,createdAt:old?.createdAt??at,updatedAt:at,name:p.name,description:p.description,builtin:false,source:'user',readOnly:false,archived:old?.archived??false,versions:old?.versions??[],draft:structuredClone(p.graph)};this.store.put('harnesses',d);return d;}
+ save(p:{id?:string;expectedVersion?:number;name:string;description:string;graph:HarnessGraph},projectRoot?:string|null){
+  const old=p.id?this.editable(p.id,projectRoot):null;
+  requireThat(!old||old.version===p.expectedVersion,'Harness 已变化','CONFLICT');
+  const at=new Date().toISOString(),d:HarnessDefinition={
+   id:old?.id??randomUUID(),version:(old?.version??0)+1,createdAt:old?.createdAt??at,updatedAt:at,
+   name:p.name,description:p.description,builtin:false,source:'user',readOnly:false,archived:old?.archived??false,
+   versions:old?.versions??[],draft:{nodes:structuredClone(p.graph.nodes)}
+  };
+  this.store.put('harnesses',d);return d;
+ }
  validate(id:string,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可校验的草稿');const v=validateHarness(d.draft);this.store.put('harnesses',{...d,validatedHash:v.valid?v.hash:undefined});return v;}
  trial(id:string,projectRoot?:string|null):HarnessTrial{const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可试运行的草稿');const v=validateHarness(d.draft),trace:HarnessTrial['trace']=[];if(v.valid)for(const n of d.draft.nodes){if(n.type==='loop'){for(let i=1;i<=n.iterations;i++)for(const b of n.body)trace.push({nodeId:b.id,iteration:i,role:b.type});}else trace.push({nodeId:n.id,iteration:1,role:n.type});}this.store.put('harnesses',{...d,trialHash:v.valid?v.hash:undefined});return {...v,trace};}
- publish(id:string,expectedVersion:number,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.version===expectedVersion&&d.draft,'Harness 已变化','CONFLICT');requireThat(d.versions.length<100,'Harness 版本数量已达上限','LIMIT');const v=validateHarness(d.draft);requireThat(v.valid&&d.validatedHash===v.hash&&d.trialHash===v.hash,'请先校验并试运行当前草稿');const next={...d,version:d.version+1,updatedAt:new Date().toISOString(),draft:null,versions:[...d.versions,{version:(d.versions.at(-1)?.version??0)+1,hash:v.hash,graph:structuredClone(d.draft),publishedAt:new Date().toISOString()}]};this.store.put('harnesses',next);return next;}
+ publish(id:string,expectedVersion:number,projectRoot?:string|null){
+  const d=this.editable(id,projectRoot);
+  requireThat(d.version===expectedVersion&&d.draft,'Harness 已变化','CONFLICT');
+  requireThat(d.versions.length<100,'Harness 版本数量已达上限','LIMIT');
+  const v=validateHarness(d.draft);
+  requireThat(v.valid&&d.validatedHash===v.hash&&d.trialHash===v.hash,'请先校验并试运行当前草稿');
+  // A restored draft may have been checked before budgets were retired. Check the
+  // original hash first, then publish only the executable nodes under their own hash.
+  const graph={nodes:structuredClone(d.draft.nodes)},at=new Date().toISOString();
+  const version={version:(d.versions.at(-1)?.version??0)+1,hash:harnessHash(graph),graph,publishedAt:at};
+  const next={...d,version:d.version+1,updatedAt:at,draft:null,versions:[...d.versions,version]};
+  this.store.put('harnesses',next);return next;
+ }
  archive(id:string,expectedVersion:number,archived:boolean,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.version===expectedVersion,'Harness 已变化','CONFLICT');const next={...d,version:d.version+1,updatedAt:new Date().toISOString(),archived};this.store.put('harnesses',next);if(archived&&this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref.id===id){const standard=builtinHarnesses()[0];this.store.put('settings',{id:'default-harness',ref:{id:standard.id,version:1,hash:standard.versions[0].hash}});}return next;}
- setDefault(ref:HarnessRef,projectRoot?:string|null){requireThat(ref.id!==BUILTIN_HARNESS_IDS.knowledge,'请在聊天或定时任务中单独选择“读知识库”','PERMISSION');this.bind(ref,projectRoot);this.store.put('settings',{id:'default-harness',ref});return ref;}
+ setDefault(ref:HarnessRef,projectRoot?:string|null){
+  requireThat(ref.id!==BUILTIN_HARNESS_IDS.knowledge,'请在聊天或定时任务中单独选择“读知识库”','PERMISSION');
+  const bound=this.bind(ref,projectRoot);
+  this.store.put('settings',{id:'default-harness',ref:bound.ref});return bound.ref;
+ }
 }

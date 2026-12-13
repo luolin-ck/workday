@@ -1,5 +1,48 @@
 import {contextBridge,ipcRenderer} from 'electron';
 
+// ComfyUI 1.61 still renders sign-in controls with --offline. Target its
+// locale-independent UI identifiers, never workflow text or local profiles.
+if(window.location.origin==='http://127.0.0.1:8188'){
+ document.addEventListener('DOMContentLoaded',()=>{
+  const style=document.createElement('style');
+  style.textContent=`
+   [data-testid="login-button"],
+   [data-testid="login-button-popover"],
+   [data-testid="current-user-button"],
+   [data-testid="cloud-button"],
+   [data-testid="cloud-upload-recovery-button"],
+   [data-testid="topbar-subscribe-button"],
+   [data-testid="subscribe-to-run-button"],
+   [data-testid="partner-sign-in-to-run-button"],
+   [data-testid="partner-run-gate-caption"],
+   [data-testid="partner-nodes-education-card"],
+   [data-testid="template-workflow-detail"] section[aria-labelledby$="-cloud-title"],
+   [data-testid="help-menu-item-ask-agent"],
+   [data-testid="agent-entry-separator"],
+   [data-testid="agent-entry-separator"] + button,
+   [data-testid="settings-dialog"] :is([data-nav-id="user"],[data-nav-id="credits"],[data-nav-id="workspace"],[data-nav-id^="workspace-"]),
+   [data-testid="settings-dialog"] :is(.user-settings-container,.credits-container,[data-testid="billing-tab"]),
+   [data-testid="settings-dialog"] [id="keybinding-row-Comfy.User.OpenSignInDialog"],
+   [data-testid="settings-dialog"] [id="keybinding-row-Comfy.User.SignOut"],
+   [data-testid="settings-dialog"] .setting-group:has(> [data-setting-id="Comfy.Cloud.AskBeforeCompatibilityCheck"]),
+   [data-testid="settings-dialog"] .setting-group:has(> [data-setting-id="Comfy.NodeBadge.ShowApiPricing"])
+   {display:none!important}
+  `;
+  document.head.append(style);
+ },{once:true});
+
+ // A pre-existing shortcut can still invoke the sign-in command. Reka focuses
+ // each modal on mount. Use its close action so the overlay and focus trap are
+ // released, without scanning every mutation in the editor.
+ const cloudDialogs=new Set(['global-signin','api-nodes-signin','global-run-on-comfy-cloud']);
+ document.addEventListener('focusin',event=>{
+  if(!(event.target instanceof Element))return;
+  const dialog=event.target.closest<HTMLElement>('[data-reka-dialog-content][data-dialog-key]');
+  if(!dialog?.dataset.dialogKey||!cloudDialogs.has(dialog.dataset.dialogKey))return;
+  dialog.querySelector<HTMLButtonElement>('button:has(i[class~="icon-[lucide--x]"])')?.click();
+ },true);
+}
+
 // A one-way, sandboxed import. No WorkDay APIs, IPC objects or filesystem
 // capabilities are made available to the ComfyUI page.
 ipcRenderer.on('workday:comfy-load',async(event,json:string)=>{

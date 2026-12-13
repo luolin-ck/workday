@@ -116,6 +116,10 @@ it('shares one launch, tolerates a transient warm-up timeout and stops the owned
   await Promise.all([runtime.connect(),runtime.connect()]);
   expect(fetch).toHaveBeenCalledTimes(3);
   expect(spawn).toHaveBeenCalledTimes(1);
+  const [,args,options]=vi.mocked(spawn).mock.calls[0] as unknown as [string,string[],{env:NodeJS.ProcessEnv}];
+  expect(args).toEqual(expect.arrayContaining(['--offline','--disable-all-custom-nodes']));
+  expect(options.env).toMatchObject({HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1'});
+  expect(options.env.HTTP_PROXY).toBeUndefined();
   runtime.dispose();
   runtime.dispose();
   expect(child.kill).toHaveBeenCalledTimes(1);

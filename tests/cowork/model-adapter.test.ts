@@ -49,6 +49,28 @@ function sse(events:(Record<string,unknown>|string)[],ending='\r\n',sizes=[1,2,7
 }
 function streamedCalls(){const items=[functionItem('call_1','中文'),functionItem('call_2','second')],events:Record<string,unknown>[]=[];
  items.forEach((item,index)=>{events.push({type:'response.output_item.added',output_index:index,item:{...item,arguments:''}});for(const delta of [item.arguments.slice(0,7),item.arguments.slice(7)])events.push({type:'response.function_call_arguments.delta',output_index:index,item_id:item.id,delta});events.push({type:'response.function_call_arguments.done',output_index:index,item_id:item.id,arguments:item.arguments},{type:'response.output_item.done',output_index:index,item});});return {items,events};}
+it.each(['json','stream','terminal','indexed'] as const)('separates Responses commentary from the accepted answer over %s',async mode=>{
+ const note={id:'note',type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text',text:'正在检查'}]};
+ const answer={id:'answer',type:'message',role:'assistant',phase:'final_answer',content:[{type:'output_text',text:'**结果**'}]};
+ const output=[note,{type:'reasoning',id:'secure',summary:[],encrypted_content:'NEVER_PUBLIC'},answer];
+ const events:Record<string,unknown>[]=[];
+ if(mode==='stream'||mode==='indexed')for(const [index,item] of [[0,note],[2,answer]] as const){
+  if(mode==='stream')events.push({type:'response.output_item.added',output_index:index,item:{...item,content:[]}});
+  events.push({type:'response.output_text.delta',output_index:index,item_id:item.id,delta:item.content[0].text});
+  if(mode==='stream')events.push({type:'response.output_item.done',output_index:index,item});
+ }
+ events.push({type:'response.completed',response:response(output)});
+ vi.stubGlobal('fetch',async()=>mode==='json'?Response.json(response(output)):sse(events));
+ const onActivity=vi.fn(),onDelta=vi.fn(),result=await runModelTurn(input({onActivity,onDelta}));
+ expect(result.nativeOutput).toEqual(output);
+ expect(result.text).toBe('**结果**');
+ expect(onDelta.mock.calls.flat().join('')).toBe('**结果**');
+ expect(onActivity.mock.invocationCallOrder[0]).toBeLessThan(onDelta.mock.invocationCallOrder[0]);
+ expect(onActivity.mock.calls.flat().filter(a=>a.status==='complete')).toEqual([
+  expect.objectContaining({kind:'commentary',text:'正在检查'})
+ ]);
+ expect(JSON.stringify(onActivity.mock.calls)).not.toContain('NEVER_PUBLIC');
+});
 it('preserves assistant phase and disables Chat storage while omitting empty tools',async()=>{
  const native={type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text',text:'checking'}]};const responseFetch=vi.fn(async(_url:unknown,_init?:RequestInit)=>new Response(JSON.stringify(response([native]))));vi.stubGlobal('fetch',responseFetch);const first=await runModelTurn(input());expect(first.nativeOutput).toEqual([native]);const user=toNativeMessages('responses',input().messages);await runModelTurn(input({nativeHistory:[...user,...first.nativeOutput]}));expect(JSON.parse(String(responseFetch.mock.calls[1][1]?.body)).input.at(-1).phase).toBe('commentary');expect(user[0]).not.toHaveProperty('phase');
  const fetch=vi.fn(async(_url:unknown,_init?:RequestInit)=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:'ok'}}]})));vi.stubGlobal('fetch',fetch);

@@ -139,8 +139,9 @@ export function ProjectPicker({ value, onChange, includeArchived = false, disabl
 export function Hint({ label, children, position, className, interactive }: { label: string; children: ReactElement; position?: TooltipProps['position']; className?: string; interactive?: boolean }) {
   return <Tooltip label={label} position={position} className={className} interactive={interactive} withArrow multiline maw="var(--size-tooltip)" openDelay={300} events={{ hover: true, focus: true, touch: false }}>{children}</Tooltip>;
 }
-export function Field({ label, children, hint, htmlFor }: {
+export function Field({ label, labelAction, children, hint, htmlFor }: {
   label: string;
+  labelAction?: ReactNode;
   children: ReactNode;
   hint?: string;
   htmlFor?: string;
@@ -149,8 +150,9 @@ export function Field({ label, children, hint, htmlFor }: {
   const id = htmlFor ?? generatedId;
   const control = !htmlFor && isValidElement<{ id?: string; 'aria-describedby'?: string }>(children)
     ? cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined }) : children;
+  const caption = <label htmlFor={id}>{label}</label>;
   return <div className="field">
-    <label htmlFor={id}>{label}</label>
+    {labelAction ? <div className="field-heading">{caption}{labelAction}</div> : caption}
     {control}
     {hint && <small id={`${id}-hint`}>{hint}</small>}
   </div>;

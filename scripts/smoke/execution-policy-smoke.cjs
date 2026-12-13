@@ -53,13 +53,15 @@ async function main(){
     const state=await call('state.get');assert.equal(await fs.realpath(state.dataDirectory),data);
     const openSettings=()=>page.getByRole('button',{name:'设置',exact:true}).click();
     const defaults=page.getByRole('group',{name:'默认执行策略',exact:true});
-    const labels=['精简工具说明','按需发现 MCP 工具','反馈每轮用量与预算','折叠工作记忆与分页读取'];
+    const labels=['精简工具说明','按需发现 MCP 工具','向模型反馈每轮用量','折叠工作记忆与分页读取'];
     await openSettings();await page.getByText('还没有模型源',{exact:true}).waitFor();
     const systemTab=page.getByRole('tab',{name:'系统',exact:true});
     assert.equal(await systemTab.count(),1,'Settings should expose a single System tab');
     assert.equal(await defaults.count(),0,'Execution policy belongs only on the System tab');
     for(const name of ['主题','天气'])assert.equal(await page.getByRole('tab',{name,exact:true}).count(),0);
     await systemTab.click();
+    await defaults.waitFor();
+    assert.doesNotMatch(await defaults.textContent(), /预算|调用上限|总时限/);
     const system=page.getByRole('tabpanel',{name:'系统',exact:true});
     const theme=system.getByRole('combobox',{name:'主题',exact:true});
     await theme.selectOption('blue');
@@ -134,6 +136,7 @@ async function main(){
       await scoped.getByLabel('工作范围').waitFor();
     };
     await openPolicy();
+    assert.doesNotMatch(await scoped.textContent(), /预算|调用上限|总时限/);
     await expectStates(defaults,allOn,'saved global switches');
     await scoped.getByText('继承全局默认',{exact:true}).waitFor();
     await expectStates(scoped,allOn,'new model inherits all global switches');

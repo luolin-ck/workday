@@ -1,6 +1,6 @@
 {
   "name": "workday",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -17,6 +17,7 @@
     "dev": "npm run build && electron .",
     "presmoke": "npm run smoke:menubar",
     "smoke": "node scripts/smoke/electron-smoke.cjs",
+    "smoke:design": "node scripts/smoke/design-review-smoke.cjs",
     "smoke:menubar": "node scripts/smoke/menubar-smoke.cjs",
     "mock": "node scripts/fixtures/mock-model.cjs",
     "package:mac": "node scripts/release/package-mac.cjs",

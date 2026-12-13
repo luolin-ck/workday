@@ -364,6 +364,13 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         void history(conversationId).catch(e => report(e.message));
         return;
       }
+      if (event.type === 'chatReplan') {
+        revision.current++;
+        if (catchup.current.running) catchup.current.dirty=true;
+        setMessages(previous => previous.map(m => m.role==='assistant' && m.requestId===event.requestId && m.status==='running'
+          ? {...m, ...resumeReply(m,event.continuationPrefix)} : m));
+        return;
+      }
       if (event.type === 'chatDelta') {
         revision.current++;
         deltas.append(event.requestId,event.text??'',event.textOffset);
@@ -605,15 +612,15 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     {!onProjectChange && <ChatTranscript conversationId={conversationId} turns={turns} latestReply={latestReply} showEmpty={showEmpty}
       running={!!running} followLatest={followLatest} sourceMessageId={sourceMessageId} onSourceReached={onSourceReached}
       focusComposer={()=>inputRef.current?.focus({preventScroll:true})}>
-      {showEmpty&&<Empty art="chat" title="开始新的对话" />}
+      {showEmpty&&<Empty art="chat" title="想先处理什么？" />}
       {visibleMessages.map(m => {
         const original=userForMessage(m);
         return <MessageRow key={m.role === 'assistant' && owners.get(m.requestId) ? 'reply-' + m.requestId : m.id} m={m} work={workForReply.get(m.id)} model={messageModel(m.snapshot ?? original?.snapshot,state.sources)}
           waitingApproval={state.pendingSkillRuns?.some(p=>p.conversationId===conversationId&&p.requestId===m.requestId)}
           artifacts={artifactsForReply.get(m.id)} archived={conversation?.archived}
-          showRetry={workForReply.get(m.id)?.status!=='budget_exhausted'&&m.role==='assistant'&&(m.status==='complete'||(!conversation?.archived&&['failed','cancelled'].includes(m.status)))&&canRetryMessage(m)}
+          showRetry={!workForReply.get(m.id)?.canResumeTimeLimit&&m.role==='assistant'&&(m.status==='complete'||(!conversation?.archived&&['failed','cancelled'].includes(m.status)))&&canRetryMessage(m)}
           retryReason={m.role==='assistant'?retryDisabledReason(m):undefined}
-          showContinue={!!(!conversation?.archived&&m.status==='cancelled'&&m.continuable&&original?.id===latestUser?.id&&historyModel(m)?.sourceId!==COMFY_MODEL.sourceId)}
+          showContinue={!!(!workForReply.get(m.id)?.canResumeTimeLimit&&!conversation?.archived&&m.status==='cancelled'&&m.continuable&&original?.id===latestUser?.id&&historyModel(m)?.sourceId!==COMFY_MODEL.sourceId)}
           continueDisabled={!!(busy||running||workForReply.get(m.id)?.canResumeTimeLimit&&activeWork)} retryMessage={onRowRetry}
           resumeTimeLimit={workForReply.get(m.id)?.canResumeTimeLimit?id=>void run(()=>call('work.resume',{id})):undefined}>{extras.get(m.id)}</MessageRow>;
       })}
@@ -686,7 +693,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         {shareKey&&destinationName&&!managerChat&&!imageRequest&&!activeWork&&!running&&<Checkbox size="xs" m="xs" checked={shareChoice===shareKey} disabled={busy||!!conversation?.archived} onChange={e=>setShareChoice(e.currentTarget.checked?shareKey:null)}
           label={`本次向「${destinationName}」带入「${previousName}」的聊天文字`} description="仅含本聊天最近的提问和完整回复，最多 20 条。"/>}
         {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} error={attachments.error} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
-        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':workRunning?'输入后续消息，或立即引导当前工作…':activeWork ? '补充要求，继续同一项工作…' : onProjectChange ? '随心输入，@ 添加上下文，/ 快捷命令' : '和 AI 一起安排工作… @ 上下文 / 命令'} value={input}
+        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':workRunning?'输入后续消息，或立即引导当前工作…':activeWork ? '补充要求，继续同一项工作…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
           onPaste={e=>{attachments.paste(e,(text,start,end)=>{const field=e.currentTarget,next=field.value.slice(0,start)+text+field.value.slice(end);changeInput(next);requestAnimationFrame(()=>{if(inputRef.current===field&&field.value===next)field.setSelectionRange(start+text.length,start+text.length);});});}}
           onChange={e=>{changeInput(e.currentTarget.value);suggestions.detect(e.currentTarget);}}
           onClick={e=>suggestions.detect(e.currentTarget)}

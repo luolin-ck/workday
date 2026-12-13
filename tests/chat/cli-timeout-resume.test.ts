@@ -4,7 +4,7 @@ import {AppError} from '../../src/main/validation';
 import {done,fixture} from '../fixtures/chat-service';
 
 it.each([false,true])('retries a timed-out HTML draft from saved evidence after a long wait (later message=%s)',async laterMessage=>{
- let attempt=0,retrying=false,followup=false,retryRemainingMs=0;
+ let attempt=0,retrying=false,followup=false;
  const html='<!doctype html><html><head><title>Fixture</title></head><body>Verified preview</body></html>';
  const f=await fixture(async turn=>{
   if(followup)return {text:'later reply',nativeOutput:[{role:'assistant',content:'later reply'}],calls:[]};
@@ -18,7 +18,7 @@ it.each([false,true])('retries a timed-out HTML draft from saved evidence after 
   expect(turn.tools).toEqual([]);
   expect(turn.nativeHistory.filter(item=>item.tool_call_id==='read-once')).toHaveLength(1);
   if(!retrying)throw new AppError('TIMEOUT','本地 Codex CLI 响应超时，请检查 CLI 登录和网络连接');
-  retryRemainingMs=f.store.list<any>('workSessions').find(w=>w.status==='running').runtime.deadline-Date.now();
+  expect(f.store.list<any>('workSessions').find(w=>w.status==='running').runtime).not.toHaveProperty('deadline');
   return {text:'preview ready',htmlDraft:{name:'preview.html',content:html},nativeOutput:[],calls:[]};
  });
  const source=await f.service.call('sources.save',{protocol:'codex-cli',name:'Local fixture',baseUrl:'',models:[]});
@@ -27,7 +27,7 @@ it.each([false,true])('retries a timed-out HTML draft from saved evidence after 
  const work=f.store.list<any>('workSessions').find(w=>w.requestId===original.requestId);
  expect(work.runtime.failureCode).toBe('TIMEOUT');
  expect(work.usage).toMatchObject({modelCalls:4,toolCalls:1});
- // The app was closed after the failure. Only the time left at failure belongs to this retry.
+ // The app was closed after the failure. The obsolete deadline in the checkpoint must not expire this retry.
  const stopped=new Date(Date.now()-24*3600000).toISOString();
  work.updatedAt=stopped;work.events.at(-1).at=stopped;work.runtime.deadline=Date.parse(stopped)+80000;
  await f.store.transaction(()=>{f.store.put('workSessions',work);});
@@ -41,7 +41,6 @@ it.each([false,true])('retries a timed-out HTML draft from saved evidence after 
  const finished=f.store.get<any>('workSessions',work.id);
  expect(finished.artifacts).toMatchObject([{name:'preview.html',validation:{status:'valid'}}]);
  expect(finished.usage).toMatchObject({modelCalls:5,toolCalls:2});
- expect(retryRemainingMs).toBeGreaterThan(0);
- expect(retryRemainingMs).toBeLessThanOrEqual(80000);
+ expect(finished.runtime).not.toHaveProperty('deadline');
  if(later)expect(f.store.list<any>('messages').find(m=>m.requestId===later.requestId&&m.role==='assistant').content).toBe('later reply');
 });

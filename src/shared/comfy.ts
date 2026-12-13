@@ -9,4 +9,6 @@ export function isComfy(ref?:HarnessRef|null):ref is HarnessRef & {id:typeof COM
 }
 export type ComfyFlow={ref:HarnessRef;name:string;builtin:boolean;usesPrompt:boolean};
 export type ComfyImage={filename:string;subfolder:string;type:'output'|'temp'};
+// Cloud is an explicit, separate destination. Workflows always use the local server.
+export type ComfyNetwork={mode:'local'}|{mode:'system'}|{mode:'proxy';port:number};
 export type ComfyViewport={x:number;y:number;width:number;height:number};

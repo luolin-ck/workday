@@ -49,7 +49,7 @@ it('shows public notes, summarizes genuine compaction, and closes unconfirmed ac
   {type:'activity',activity:{kind:'summary',id:'b',text:'Public summary',status:'complete'}},{type:'text',text:'B'},
   {type:'activity',activity:{kind:'compaction',id:'c',status:'running'}}]} as Message;
  const render=(message:Message)=>renderToStaticMarkup(createElement(ReplyFlow,{message}));
- expect(render(base)).toMatch(/Public progress[\s\S]*模型公开摘要[\s\S]*正在压缩上下文/);
+ expect(render(base)).toMatch(/Public progress[\s\S]*Public summary[\s\S]*正在压缩上下文/);
  expect(render({...base,status:'failed'})).not.toContain('正在压缩上下文');
  expect(render({...base,...resumeReply(base)})).not.toContain('正在压缩上下文');
  expect(finishReply(base,'AB').parts?.filter(p=>p.type==='text')).toHaveLength(2);

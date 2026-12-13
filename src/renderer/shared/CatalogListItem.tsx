@@ -17,7 +17,7 @@ export function CatalogListItem({ buttonId, name, description, meta, icon, statu
   const summary = inlineActions && status ? `${description} · ${status.label}` : description;
   const descriptionText = <span className="plugin-item-description">{description}</span>;
   const statusIcon = status && <span className={inlineActions ? 'plugin-item-summary-status' : 'plugin-item-status'}
-    role="img" aria-label={status.label}><Icon name={status.icon} size="sm" /></span>;
+    role="img" aria-label={status.label}><Icon name={status.icon} size="sm" />{inlineActions && status.label}</span>;
   return <article className="plugin-list-item" role="listitem">
     <Hint label={[name, summary, meta].filter(Boolean).join('\n')} className="plugin-item-tooltip" interactive>
       <UnstyledButton id={buttonId} type="button" className="plugin-item-main" aria-label={`查看 ${name}`}

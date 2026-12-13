@@ -21,16 +21,27 @@ export function toolRegistry(tools:RuntimeTool[]){
  for(const tool of tools){requireThat(/^[A-Za-z0-9_-]{1,64}$/.test(tool.name)&&!registry.has(tool.name),'工具名称无效或重复','INVALID');requireThat(['read','draft','artifact','external'].includes(tool.effect),'工具作用类型无效','INVALID');checkJsonDepth(tool.parameters);checkSchema(tool.parameters);registry.set(tool.name,tool);}
  return registry;
 }
+/** A proposal can be corrected before dispatch. Host authorization failures must not be retried. */
+export class ToolInputMismatch extends AppError {
+ constructor(){super('MODEL_PROTOCOL','工具参数与本轮声明不符，本批未执行。');}
+}
 /** Validate the complete batch before returning any executable argument object. */
 export function validateToolBatch(calls:RuntimeToolCall[],tools:RuntimeTool[]):Record<string,unknown>[] {
  requireThat(Array.isArray(calls)&&calls.length<=MODEL_LIMITS.calls,'模型工具批次超过上限','LIMIT');const registry=toolRegistry(tools),ids=new Set<string>();
  return calls.map(call=>{
   requireThat(isRecord(call)&&typeof call.id==='string'&&/^[\w.:-]{1,200}$/.test(call.id)&&!ids.has(call.id),'工具调用 ID 无效或重复','MODEL_PROTOCOL');ids.add(call.id);
-  const tool=registry.get(call.name);requireThat(tool,'模型请求了未注册工具','MODEL_PROTOCOL');
+  requireThat(typeof call.name==='string'&&call.name.length>0&&call.name.length<=200,'模型工具名称无效','MODEL_PROTOCOL');
+  const tool=registry.get(call.name);requireThat(tool,'模型请求了未注册工具，本批未执行','TOOL_NOT_OFFERED');
   requireThat(!(tool.interactiveGeneration||tool.requiresUserInput)||calls.length===1,'交互操作需要逐步核对结果，每次只能调用一个工具','MODEL_PROTOCOL');
   boundedString(call.arguments,MODEL_LIMITS.argumentBytes,'工具参数超过上限');
   let args:unknown;try{args=JSON.parse(call.arguments);}catch{throw new AppError('MODEL_PROTOCOL','模型工具参数不是完整 JSON');}
-  requireThat(isRecord(args),'模型工具参数必须为对象','MODEL_PROTOCOL');checkJsonDepth(args);matchesSchema(tool.parameters,args);return args;
+  requireThat(isRecord(args),'模型工具参数必须为对象','MODEL_PROTOCOL');checkJsonDepth(args);
+  try{matchesSchema(tool.parameters,args);}
+  catch(error){
+   if(error instanceof AppError&&error.code==='SCOPE')throw new ToolInputMismatch();
+   throw error;
+  }
+  return args;
  });
 }
 export function ensureFreshCallIds(calls:RuntimeToolCall[],history:NativeItem[]){

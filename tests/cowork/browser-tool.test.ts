@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import {emptyContext} from '../../src/shared/types';
 import {fixture,done} from '../fixtures/chat-service';
+import {settledRequest} from '../fixtures/request-completion';
 import {validateToolBatch} from '../../src/main/chat/model-validation';
 import {bindBrowser} from '../../src/main/cowork/browser-tool';
 import type {ModelTurnInput} from '../../src/main/cowork/runtime-contracts';
@@ -106,4 +107,77 @@ it('validates each action before dispatch and never accepts a script or an ambig
   await expect(grant.execute('bad',action,signal)).rejects.toThrow();
  }
  expect(host.execute).not.toHaveBeenCalled();
+});
+
+it('prefers a link in the message and drops stale preview images without interrupting ordinary chat', async () => {
+  const scope = { conversationId:randomUUID(), projectId:null, requestId:randomUUID() };
+  let current: string | null = null;
+  const host = {
+    readLink:vi.fn(), grant:() => current, bindPreview:vi.fn(() => current = randomUUID()),
+    execute:vi.fn(async () => ({result:{},image})), release:vi.fn(),
+  };
+  expect(bindBrowser(host,scope,'读 https://example.org/')?.tool.name).toBe('workday_read_link');
+  expect(host.bindPreview).not.toHaveBeenCalled();
+  const turn = bindBrowser(host,scope)!;
+  expect(turn?.tool.name).toBe(name);
+  expect(turn.tool.parameters).toMatchObject({properties:{action:{enum:expect.not.arrayContaining(['navigate'])}}});
+  const input:ModelTurnInput = {
+    route:{protocol:'responses',sourceId:'fixture',sourceVersion:1,modelId:'test'},baseUrl:'',secret:'',instructions:'',messages:[],
+    nativeHistory:[{type:'function_call_output',call_id:'shot',output:'{}'}],tools:[turn.tool],signal:new AbortController().signal
+  };
+  await turn.execute('shot',{action:'screenshot'},input.signal);
+  current = null;
+  expect(turn.modelInput(input)).toBe(input);
+  await expect(turn.execute('later',{action:'observe'},input.signal)).rejects.toMatchObject({code:'PERMISSION'});
+  expect(host.bindPreview).toHaveBeenCalledTimes(1);
+  expect(host.execute).toHaveBeenCalledTimes(1);
+});
+
+it('continues the reply after a preview disappears before a pending tool call',async()=>{
+  const {f,host,send}=await setup();
+  let current:string|null=null;
+  f.service.browserHost={...host,grant:()=>current,bindPreview:()=>current=randomUUID()};
+  f.response(async turn=>{
+    current=null;
+    await turn.onTool(randomUUID(),name,{action:'observe'});
+    await turn.onDelta('继续使用已有信息');
+  });
+  const request=await settledRequest(f.service,(await send()).requestId);
+  expect(request.status,request.error).toBe('complete');
+  expect(f.host.nativeTurns.some(turn=>turn.tools.some(t=>t.name===name))).toBe(true);
+  expect(f.host.nativeTurns.at(-1)!.tools.some(t=>t.name===name)).toBe(false);
+  expect(host.execute).not.toHaveBeenCalled();
+});
+
+it('treats an interrupted read as a closed preview without retrying an uncertain click', async () => {
+  const scope={conversationId:randomUUID(),projectId:null,requestId:randomUUID()};
+  for (const action of [{action:'observe'},{action:'screenshot'},{action:'click',ref:'button'}]) {
+    let current:string|null=null;
+    const host={
+      grant:()=>current,bindPreview:()=>current=randomUUID(),release:vi.fn(),
+      execute:async()=>{ current=null; throw Error('view has been destroyed'); }
+    };
+    const turn=bindBrowser(host,scope)!;
+    const operation=turn.execute('closing',action,new AbortController().signal);
+    if(action.action==='click') await expect(operation).rejects.toThrow('view has been destroyed');
+    else await expect(operation).rejects.toMatchObject({code:'PERMISSION'});
+  }
+});
+
+it('does not automatically attach a new preview to a resumed request',async()=>{
+  const {f,host,send,chat}=await setup();
+  let current:string|null=null;
+  const bindPreview=vi.fn(()=>current=randomUUID());
+  f.service.browserHost={...host,grant:()=>current,bindPreview,release:()=>{current=null;}};
+  f.response(turn=>new Promise<void>((_,reject)=>turn.signal.addEventListener('abort',()=>reject(turn.signal.reason),{once:true})));
+  const sent=await send();
+  await vi.waitFor(()=>expect(f.host.turns.length).toBe(1),{timeout:10000});
+  const work=(await f.service.call('work.list',{conversationId:chat.id}))[0];
+  await f.service.call('work.pause',{id:work.id});
+  expect(current).toBeNull();
+  f.response(turn=>turn.onDelta('RESUMED'));
+  await f.service.call('work.resume',{id:work.id});
+  await done(f,sent);
+  expect(bindPreview).toHaveBeenCalledTimes(1);
+  expect(f.host.nativeTurns.at(-1)!.tools.some(t=>t.name===name)).toBe(false);
 });

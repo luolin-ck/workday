@@ -294,7 +294,7 @@ export function Schedules({initialScheduleId}:{initialScheduleId?:string}={}) {
         <Icon name="plus" className="icon-inline" />创建计划
       </Button>
     </div>
-    {!!state.schedules.length && <div className="plugin-list" role="list" aria-label="定时任务列表">
+    {!!state.schedules.length && <div className="plugin-list schedule-list" role="list" aria-label="定时任务列表">
       {state.schedules.map(item => {
         const running = runningIds.has(item.id);
         return <CatalogListItem key={item.id} buttonId={`schedule-item-${item.id}`} name={item.name}

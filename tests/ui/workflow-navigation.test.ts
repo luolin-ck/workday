@@ -22,10 +22,11 @@ it('merges concurrent task updates without overwriting or duplicating the newer 
  expect(mergeTasks([t],[{...t,version:1,title:'旧值'}])).toEqual([t]);
  expect(mergeTasks([t],[t])).toEqual([t]);
 });
-it('does not refresh state for pure reference reads',async()=>{
+it('does not refresh state for reference reads or opening the API keys page',async()=>{
  const refresh=vi.fn().mockResolvedValue(null);
  const call=createRuntimeCall({call:async()=>({ok:true,value:[]})} as any,refresh,vi.fn());
  await call('context.conversations',{owner:{projectId:null,conversationId:null,draftKey:'fixture'},query:'a'});
  await call('skills.catalog',{projectId:null});
+ await call('sources.openApiKeys',{});
  expect(refresh).not.toHaveBeenCalled();
 });

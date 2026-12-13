@@ -1,0 +1,95 @@
+name: WorkDay macOS release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x64
+            runner: macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          architecture: ${{ matrix.arch }}
+      - name: Verify version and runner
+        run: |
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          node -e 'require("./scripts/release/package-update.cjs").assetName(process.env.GITHUB_REF_NAME, require("./package.json").version, process.arch)'
+      - name: Install dependencies and Electron
+        run: |
+          npm ci --legacy-peer-deps --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: Check and build
+        env:
+          WORKDAY_DATA_DIR: ${{ runner.temp }}/workday-tests
+        run: |
+          npm run typecheck
+          npm test -- tests/tooling/package-mac.test.ts tests/tooling/package-update.test.ts tests/updates tests/ui/update-card.test.ts
+          npm run build
+      - name: Package and verify extracted application
+        run: |
+          export stage="$PWD/release/WorkDay-update-stage.app"
+          npm exec --offline -c 'node scripts/release/package-mac.cjs "$stage"'
+          node scripts/release/package-update.cjs "$GITHUB_REF_NAME" "$stage"
+          node scripts/smoke/update-package-smoke.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: workday-mac-${{ matrix.arch }}
+          path: |
+            release/WorkDay-*-mac-${{ matrix.arch }}.zip
+            release/WorkDay-mac-${{ matrix.arch }}.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: release
+          pattern: workday-mac-*
+          merge-multiple: true
+      - name: Publish checked packages to the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          assets=(
+            "release/WorkDay-$version-mac-arm64.zip" "release/WorkDay-$version-mac-x64.zip"
+            release/WorkDay-mac-arm64.json release/WorkDay-mac-x64.json
+          )
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          notes=(--generate-notes --title "WorkDay $GITHUB_REF_NAME")
+          file="docs/releases/$version.md"
+          if [[ -s "$file" ]]; then notes+=(--notes "$(cat "$file")"); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${notes[@]}" "${assets[@]}"

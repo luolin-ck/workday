@@ -1,7 +1,9 @@
 .source-activity {
   container-type: inline-size;
   max-width: var(--size-activityWidth);
-  margin-bottom: var(--space-20);
+  margin-top: var(--space-24);
+  padding-top: var(--space-16);
+  border-top: var(--border-width-thin) solid var(--border-subtle);
   color: var(--text);
 }
 .source-activity .activity-heading {

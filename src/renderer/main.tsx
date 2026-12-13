@@ -1,4 +1,4 @@
-import { ActionIcon, Button } from '@mantine/core';
+import { Button, UnstyledButton } from '@mantine/core';
 import '@mantine/core/styles.css';
 import { WorkDayProvider } from './shared/component-theme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -30,8 +30,21 @@ import { DailyBanner } from './calendar/daily-banner';
 import { useMeetings } from './calendar/use-meetings';
 import { MenubarApp } from './calendar/menubar';
 import { WorkDayMark } from './shared/workday-mark';
+import { AppUpdates } from './shared/UpdateMenu';
 import './style.css';
 const navigation = pages.filter(item => item !== '设置');
+function HomeJump({ to }: { to: 'agenda' | 'month' }) {
+  const agenda = to === 'agenda';
+  const target = agenda ? 'month' : 'agenda';
+  return <Button type="button" id={`show-${to}`} className="home-jump" onClick={() => {
+    const destination = document.getElementById(`show-${target}`);
+    destination?.focus({ preventScroll: true });
+    destination?.closest('section')?.scrollIntoView({ block: 'start' });
+  }}>
+    {agenda ? '查看日程' : '返回月历'}<Icon name={agenda ? 'arrow-down' : 'arrow-up'} size="sm" className="icon-suffix" />
+  </Button>;
+}
+
 function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [{page, jump, initialId}, navigate] = useState<{page: Page; jump: number; initialId?: string}>({page:'Home', jump:0});
@@ -218,33 +231,34 @@ function App() {
     requestCompose({home:false,projectId:knowledge.projectId,conversationId:target?.id??null},{kind:'knowledge',knowledge});
   }
   const currentProjectId = activeConversation ? activeConversation.projectId : projectId;
+  function navButton(item: Page) {
+    const { title = item, icon } = pageLinks[item];
+    return <Hint key={item} label={title} position="right">
+      <UnstyledButton type="button" aria-label={item} aria-current={page === item ? 'page' : undefined}
+        data-section-start={item === '知识库' || undefined}
+        className={item === '设置' ? 'settings-nav' : undefined} onClick={() => go(item)}>
+        <Icon name={icon} size="nav" /><span>{title}</span>
+      </UnstyledButton>
+    </Hint>;
+  }
   return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <div className="app-shell">
       <header className="titlebar">
-        <span className="wordmark">
-          <WorkDayMark className="wordmark-logo" />
-          WorkDay
-        </span>
+        <AppUpdates currentVersion={state.appVersion} />
         <DailyBanner preference={weatherPreference} />
         <QuickOpen onOpen={quickOpen} />
         <ShotMenu />
       </header>
       <nav className="navigation" aria-label="全局导航">
-        <div className="nav-items">
-          {navigation.map(item => <Hint label={item} position="right" key={item}><ActionIcon type="button" aria-label={item} aria-current={page === item ? 'page' : undefined} className={page === item ? 'active' : ''} key={item} onClick={() => go(item)}>
-            <Icon name={pageLinks[item].icon} size="nav" />
-          </ActionIcon></Hint>)}
-        </div>
-        <Hint label="设置" position="right"><ActionIcon type="button" aria-label="设置" aria-current={page === '设置' ? 'page' : undefined} className={`settings-nav ${page === '设置' ? 'active' : ''}`} onClick={() => go('设置')}>
-          <Icon name="settings" size="nav" />
-        </ActionIcon></Hint>
+        <div className="nav-items">{navigation.map(navButton)}</div>
+        {navButton('设置')}
       </nav>
       <main className={`workspace ${page === 'Home' ? 'home' : page === '项目' ? 'projects' : 'full'}`}>
         <div className="workspace-surface panel">
           <div className="workspace-content">
             {page === '项目' && <ProjectSidebar><Projects selected={currentProjectId} onSelect={browseProject} activeChat={chatId} /></ProjectSidebar>}
             <div className="primary-area" key={page} hidden={page === '项目'}>
-              {page === 'Home' && <Calendar date={selectedDate} onDate={setSelectedDate} month={calendarMonth} onMonth={setCalendarMonth} meetings={meetings.result} meetingsLoading={meetings.loading} onMeetingsRefresh={meetings.refresh} />}
+              {page === 'Home' && <Calendar jump={<HomeJump to="agenda" />} date={selectedDate} onDate={setSelectedDate} month={calendarMonth} onMonth={setCalendarMonth} meetings={meetings.result} meetingsLoading={meetings.loading} onMeetingsRefresh={meetings.refresh} />}
 
               {page === '知识库' && <KnowledgePage currentChat={chatForReference} onInsert={insertReference} />}
 
@@ -257,7 +271,7 @@ function App() {
             </div>
             <aside className="conversation-column" hidden={!conversationPage}>
               <div className="daily-wrapper" hidden={page !== 'Home'}>
-                <DayTasks date={selectedDate} weatherPreference={weatherPreference} meetings={meetings.result} meetingsLoading={meetings.loading} />
+                <DayTasks jump={<HomeJump to="month" />} date={selectedDate} weatherPreference={weatherPreference} meetings={meetings.result} meetingsLoading={meetings.loading} />
               </div>
               <Chat key={page === 'Home' ? 'home' : 'conversation'} conversationId={page === 'Home' ? null : chatId} projectVisible={page === '项目'}
                 sourceMessageId={page === '项目' && sourceMessage?.chatId === chatId ? sourceMessage?.id : undefined}

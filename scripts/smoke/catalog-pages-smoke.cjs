@@ -64,12 +64,12 @@ async function verify() {
           rowHeight: item.getBoundingClientRect().height,
           fits: document.documentElement.scrollWidth === innerWidth && item.scrollWidth <= item.clientWidth + 1,
         }));
-        assert.equal(layout.columns, width > 900 ? 2 : 1);
+        assert.equal(layout.columns, 1, 'Schedules share one aligned list');
         assert.ok(layout.fits);
         const labels = ['编辑绑定', '立即运行', '启用', '运行记录'];
         for (const item of await rows.all()) {
           const summary = item.getByRole('button', { name: /^查看 / });
-          assert.doesNotMatch(await summary.innerText(), /已暂停/, 'The schedule summary shows its state as an icon');
+          assert.match(await summary.innerText(), /已暂停/, 'Schedules show a state label beside the icon');
           const status = summary.getByRole('img', { name: '已暂停', exact: true });
           assert.ok(await status.isVisible(), 'The paused icon has an accessible name');
           for (const label of labels) {

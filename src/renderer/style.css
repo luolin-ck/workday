@@ -120,11 +120,11 @@ svg {
   position:relative;
   isolation:isolate;
   display:grid;
-  grid-template-columns:var(--size-navigationWidth) minmax(0,1fr);
+  grid-template-columns:var(--size-navigationExpanded) minmax(0,1fr);
   grid-template-rows:49px minmax(0,1fr);
   height:100dvh;
   min-height:550px;
-  background:radial-gradient(ellipse at 15% 0,var(--app-glow),transparent 60%),radial-gradient(ellipse at 90% 85%,color-mix(in srgb,var(--border-strong) 32%,transparent),transparent 65%),var(--app-surface)
+  background:var(--app-surface)
 }
 html[data-background=true] .app-shell {
   background:var(--app-surface) var(--background-image) center/cover no-repeat
@@ -213,8 +213,7 @@ html[data-background=true] .app-shell {
   grid-row:2;
   display:flex;
   flex-direction:column;
-  align-items:center;
-  padding:var(--space-10) var(--space-7);
+  padding:var(--space-14) var(--space-12) var(--space-20) var(--space-18);
   gap:var(--space-18)
 }
 .brand-mark {
@@ -226,37 +225,42 @@ html[data-background=true] .app-shell {
 .nav-items {
   display:flex;
   flex-direction:column;
-  gap:var(--space-8)
+  gap:var(--space-6)
 }
 .navigation button {
   display:flex;
   align-items:center;
-  justify-content:center;
-  width:var(--size-navButton);
-  height:var(--size-navButton);
-  border:var(--border-width-thin) solid transparent;
+  gap:var(--space-14);
+  width:100%;
+  min-height:var(--size-navButton);
+  border:0;
   background:transparent;
-  padding:0;
-  border-radius:var(--radius-md);
-  font-size:var(--text-xs);
-  color:var(--muted)
+  padding:var(--space-10) var(--space-14);
+  border-radius:var(--radius-control);
+  font-size:var(--text-content);
+  color:var(--soft-text);
+  font-weight:var(--weight-medium)
 }
-.navigation button.active {
-  background:var(--mint);
-  color:var(--accent-ink);
-  border-color:var(--mint);
-  box-shadow:var(--shadow-navigation)
+.navigation .icon {flex:none;color:var(--muted);stroke-width:1.75}
+.navigation button[aria-current=page] {
+  color:var(--accent-text);
+  background:var(--surface);
+  font-weight:var(--weight-semibold);
+  box-shadow:var(--shadow-panel)
 }
+.navigation [aria-current=page] .icon {color:currentColor;stroke-width:2}
 .navigation button:hover:not(:disabled) {
   background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent);
   color:var(--text)
 }
-.navigation button.active:hover {
-  background:var(--accent-hover);
-  color:var(--accent-ink)
-}
-.settings-nav {
-  margin-top:auto
+.navigation button[aria-current=page]:hover {background:var(--surface);color:var(--accent-text)}
+.navigation .settings-nav {margin-top:auto}
+.nav-items button[data-section-start] {margin-top:var(--space-20)}
+@media(max-width:1160px) {
+  .app-shell {grid-template-columns:var(--size-navigationWidth) minmax(0,1fr)}
+  .navigation {align-items:center;padding-inline:0}
+  .navigation button {width:var(--size-navButton);padding:0;justify-content:center}
+  .navigation button span {display:none}
 }
 .workspace {
   grid-column:2;
@@ -348,18 +352,22 @@ html[data-background=true] .app-shell {
   background:var(--mint-dark)
 }
 .calendar {
-  padding:var(--space-27) var(--space-21) var(--space-18);
+  padding:var(--space-24) var(--space-30) var(--space-20);
   display:flex;
   flex-direction:column;
   min-height:100%
 }
 .calendar .section-heading {
+  min-height:var(--size-navButton);
   margin-bottom:var(--space-24)
 }
-.calendar-title {
-  display:flex;
-  align-items:center;
-  gap:var(--space-10)
+.calendar-title {display:flex;align-items:center;gap:var(--space-2)}
+.calendar-title h1 {display:flex;align-items:baseline;gap:var(--space-9);margin-right:var(--space-10)}
+.calendar-title h1 span {margin:0}
+.home-jump.mantine-Button-root {display:none}
+@media(max-width:970px) {
+  .home-jump.mantine-Button-root {display:inline-flex}
+  .day-panel .home-jump {margin-right:auto}
 }
 .calendar-refresh {
   display:grid;
@@ -372,7 +380,7 @@ html[data-background=true] .app-shell {
   background:transparent;
   color:var(--muted)
 }
-.calendar .actions button {
+.calendar .actions .mantine-Button-root {
   padding:var(--space-8) var(--space-11)
 }
 .calendar-meetings-control[data-state=ready] {
@@ -385,18 +393,18 @@ html[data-background=true] .app-shell {
   display:grid;
   grid-template-columns:repeat(7,minmax(0,1fr));
   margin:0 0 var(--space-13);
-  color:var(--soft-text);
-  text-align:center;
-  font-size:var(--text-md)
+  color:var(--muted);
+  font-size:var(--text-sm);
+  font-weight:var(--weight-medium)
 }
+.weekdays span {padding-inline-start:calc(var(--space-8) + var(--size-calendarDay) / 2 - .5em)}
 .month-grid {
   display:grid;
   grid-template-columns:repeat(7,minmax(0,1fr));
   grid-template-rows:repeat(6,minmax(0,1fr));
-  min-height:554px;
+  min-height:420px;
   flex:1 0 0px;
-  border:var(--border-width-thin) solid var(--border);
-  border-radius:var(--radius-card);
+  border-block:var(--border-width-thin) solid var(--border-subtle);
   overflow:hidden
 }
 .day {
@@ -408,14 +416,14 @@ html[data-background=true] .app-shell {
   gap:var(--space-3);
   border:0;
   border-radius:0;
-  border-right:var(--border-width-thin) solid var(--border-subtle);
+  border-right:var(--border-width-thin) solid color-mix(in srgb,var(--border-subtle) 50%,transparent);
   border-bottom:var(--border-width-thin) solid var(--border-subtle);
   background-color:color-mix(in srgb,var(--day-background) var(--material-card),transparent);
   min-width:0;
   min-height:0;
   overflow:hidden
 }
-.month-grid:has(.day-events) {
+.month-grid:has(.day-events):has(.overdue-count) {
   min-height:var(--size-calendarScheduledGrid)
 }
 .day:nth-child(7n) {
@@ -431,7 +439,10 @@ html[data-background=true] .app-shell {
   background-color:color-mix(in srgb,var(--day-hover) var(--material-hover),transparent);
   border-color:var(--border-subtle)
 }
+.day.outside .calendar-date {opacity:var(--opacity-secondary)}
 .day.selected .day-number:not(.today) {
+  border-radius:var(--radius-round);
+  outline:var(--border-width-thin) solid currentColor;
   font-weight:var(--weight-semibold)
 }
 .day:focus-visible {
@@ -464,7 +475,9 @@ html[data-background=true] .app-shell {
   width:var(--size-calendarDay);
   display:grid;
   place-items:center;
-  font-size:var(--text-content)
+  font-size:var(--text-lg);
+  font-weight:var(--weight-medium);
+  font-variant-numeric:tabular-nums
 }
 .day-heading {
   display:flex;
@@ -506,10 +519,16 @@ html[data-background=true] .app-shell {
   text-overflow:ellipsis;
   white-space:nowrap
 }
-.day.outside .lunar-date {
-  color:var(--faint-text)
+.month-grid .lunar-date {color:var(--muted);font-size:var(--text-tiny)}
+.day:not([data-holiday]) .calendar-date {
+  width:100%;
+  flex-direction:row;
+  align-items:center;
+  gap:var(--space-8)
 }
-.lunar-date.solar-term,.lunar-date.festival {
+.day:not([data-holiday]) .lunar-date {padding:0;min-width:0}
+.day:not([data-holiday]) .calendar-day-number {flex:none}
+.month-grid .lunar-date:is(.solar-term,.festival) {
   color:var(--accent-text);
   font-weight:var(--weight-semibold)
 }
@@ -612,57 +631,73 @@ html[data-background=true] .app-shell {
   overflow:hidden
 }
 .day-panel {
+  /* Keep the drag handle in the gutter, outside the shared leading column. */
+  --agenda-gutter:max(var(--space-24),calc(var(--size-taskCornerAction) + var(--space-3)));
+  --agenda-inset:var(--space-8);
+  --agenda-gap:var(--space-10);
   display:flex;
   flex-direction:column;
   flex:1;
   min-width:0;
   min-height:0;
-  padding:var(--space-20);
+  padding:var(--space-24) var(--agenda-gutter) var(--space-16);
   container-type:inline-size
 }
-.day-panel .section-heading {
+.day-panel .day-heading {
   flex:none;
-  margin-bottom:var(--space-12)
+  align-items:flex-start;
+  gap:var(--space-12);
+  margin-bottom:var(--space-24)
 }
 .day-panel .task-list {
   flex:1;
   min-height:0;
-  /* Let the grip use the panel gutter without clipping it at the scrollport. */
-  margin-inline-start:calc(-1 * var(--space-16));
-  padding-inline-start:var(--space-16);
+  margin-inline:calc(-1 * var(--agenda-gutter));
+  padding-inline:calc(var(--agenda-gutter) - var(--agenda-inset));
   overflow-y:auto;
+  scrollbar-width:thin;
   scrollbar-gutter:stable;
   overscroll-behavior-y:contain
 }
 /* The edge scroller owns drag scrolling, including cancellation. */
 .day-panel .task-list[data-task-sorting] {overflow-y:hidden}
 .day-group + .day-group {
-  margin-top:var(--space-16)
+  margin-top:var(--space-22)
 }
 .day-group-heading {
-  display:flex;
+  display:grid;
+  grid-template-columns:var(--size-taskInlineBadge) minmax(0,1fr) max(var(--size-taskActionSlot),var(--size-taskAction));
   align-items:center;
-  gap:var(--space-6);
+  gap:var(--agenda-gap);
   margin:0;
-  padding:var(--space-8) 0;
-  font-size:var(--text-xs);
+  padding:var(--space-8) var(--agenda-inset);
+  margin-bottom:var(--space-5);
+  border-bottom:var(--border-width-thin) solid var(--border-subtle);
+  font-size:var(--text-md);
   font-weight:var(--weight-semibold);
-  color:var(--soft-text)
+  color:var(--text)
 }
+.day-group-heading>.icon {justify-self:center;color:var(--muted)}
 .day-group-count {
+  justify-self:center;
   color:var(--muted);
+  font-size:var(--text-sm);
   font-weight:var(--weight-medium);
   font-variant-numeric:tabular-nums
 }
 .day-group .task-row,.day-group .meeting-row {
-  min-height:max(var(--size-dayListRow),calc(var(--size-inlineInput) + 2 * var(--space-8)));
-  padding:var(--space-8) var(--space-10);
+  /* Half of the hover toolbar sits inside the row, clear of the centered controls. */
+  min-height:max(var(--size-dayListRow),var(--size-inlineInput) + 2 * var(--space-8),var(--size-taskAction) + var(--size-taskCornerAction));
+  padding:var(--space-8) var(--agenda-inset);
   border:0;
   border-radius:var(--radius-md);
+  background:color-mix(in srgb,var(--surface) var(--material-card),transparent)
+}
+html[data-theme=custom] .day-group :is(.task-row,.meeting-row) {
   background:color-mix(in srgb,var(--day-card) var(--material-card),transparent)
 }
 .day-group :is(.task-row,.meeting-row)+:is(.task-row,.meeting-row) {
-  margin-top:var(--space-6)
+  margin-top:var(--space-3)
 }
 .day-group :is(.task-row,.meeting-row):is(:hover,:focus-within) {
   background:color-mix(in srgb,var(--day-card-hover) var(--material-hover),transparent)
@@ -671,7 +706,7 @@ html[data-background=true] .app-shell {
   display:flex;
   align-items:center;
   min-width:0;
-  gap:var(--space-8);
+  gap:var(--agenda-gap);
   font-size:var(--text-md)
 }
 .meeting-time {
@@ -679,11 +714,11 @@ html[data-background=true] .app-shell {
   max-width:var(--size-meetingTime);
   padding:var(--space-3) var(--space-6);
   border-radius:var(--radius-small);
-  background:color-mix(in srgb,var(--surface) var(--material-surface),transparent);
+  background:var(--surface-subtle);
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
-  font-size:var(--text-tiny);
+  font-size:var(--text-sm);
   font-weight:var(--weight-medium);
   line-height:var(--line-tight);
   font-variant-numeric:tabular-nums;
@@ -695,16 +730,21 @@ html[data-background=true] .app-shell {
   overflow:hidden;
   text-overflow:ellipsis
 }
-.day-panel .section-heading h2 {
-  font-size:var(--text-title)
-}
-.day-panel .day-heading {
-  align-items:flex-start;
-  flex-wrap:nowrap;
-  gap:var(--space-12)
-}
 .day-date {
-  flex:none
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:0 var(--space-12);
+  white-space:nowrap
+}
+.day-date h2 {
+  font-size:var(--text-display);
+  line-height:max(var(--size-navButton),1.25em);
+  letter-spacing:var(--tracking-heading)
+}
+.day-heading .day-date p {
+  margin:0;
+  font-size:var(--text-sm)
 }
 .day-empty {
   display:flex;
@@ -713,7 +753,7 @@ html[data-background=true] .app-shell {
 }
 .day-empty img {
   display:block;
-  width:var(--size-emptyTasksArt);
+  width:min(var(--size-emptyTasksArt),var(--size-emptyArt));
   max-width:100%;
   height:auto;
   object-fit:contain;
@@ -722,24 +762,28 @@ html[data-background=true] .app-shell {
 .weather-block {
   position:relative;
   isolation:isolate;
-  flex:0 1 auto;
+  flex:none;
   margin-left:auto;
-  min-width:0
+  max-width:50%;
+  min-height:var(--size-navButton);
+  display:flex;
+  align-items:center;
+  justify-content:flex-end
 }
 .weather-with-art {
-  flex-basis:128px;
-  min-height:56px
+  --weather-edge:calc(var(--space-6) - var(--agenda-gutter));
+  padding-inline-end:calc(var(--size-weatherArt) + var(--weather-edge) + var(--space-2))
 }
 .weather-art {
   position:absolute;
-  inset:50% -14px auto auto;
+  inset:50% var(--weather-edge) auto auto;
   z-index:0;
   width:var(--size-weatherArt);
   height:var(--size-weatherArt);
+  padding:var(--space-12);
   transform:translateY(-50%);
   object-fit:contain;
   opacity:var(--opacity-weather);
-  mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%);
   pointer-events:none;
   user-select:none
 }
@@ -750,7 +794,12 @@ html[data-background=true] .app-shell {
   text-align:right;
   color:var(--muted);
   font-size:var(--text-xs);
-  line-height:var(--line-weather)
+  line-height:var(--line-tight)
+}
+.weather-copy:has(.weather-city) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  column-gap:var(--space-6)
 }
 .weather-copy>strong,.weather-copy>span {
   display:block;
@@ -763,6 +812,7 @@ html[data-background=true] .app-shell {
   font-weight:var(--weight-medium)
 }
 .weather-temperature {
+  grid-column:1/-1;
   color:var(--accent-text);
   font-variant-numeric:tabular-nums
 }
@@ -773,22 +823,21 @@ html[data-background=true] .app-shell {
   .day-panel .day-heading {
     gap:var(--space-8)
   }
-  .weather-with-art {
-    flex-basis:112px
-  }
 }
 .task-row {
   position:relative;
   display:flex;
   align-items:center;
-  gap:var(--space-9);
+  /* Account for the editable title's border and inset when aligning text. */
+  gap:calc(var(--agenda-gap) - var(--space-2) - var(--border-width-thin));
   min-width:0;
   scroll-margin-top:calc(var(--size-taskCornerAction) / 2 + var(--space-2))
 }
+.task-row>.mantine-Checkbox-root {display:grid;place-items:center;width:var(--size-taskInlineBadge)}
 .task-row:is(:hover,:focus-within) {z-index:1}
 .task-drag-handle {
   position:absolute;
-  inset-inline-start:calc(var(--space-10) - var(--space-2) - var(--size-taskCornerAction));
+  inset-inline-start:calc(var(--agenda-inset) - var(--space-2) - var(--size-taskCornerAction));
   display:inline-flex;
   align-items:center;
   justify-content:center;
@@ -838,7 +887,29 @@ html[data-background=true] .app-shell {
   background:color-mix(in srgb,var(--input) var(--material-input),transparent);
   border-color:var(--border-strong)
 }
-.task-add {display:flex;justify-content:center;flex:none;padding-top:var(--space-6)}
+.task-add {
+  display:flex;
+  flex:none;
+  margin-inline:calc(-1 * var(--agenda-inset));
+  padding-top:var(--space-6)
+}
+.task-add button {
+  display:grid;
+  grid-template-columns:var(--size-taskInlineBadge) auto;
+  align-items:center;
+  gap:var(--agenda-gap);
+  text-align:left;
+  width:100%;
+  min-height:var(--size-navButton);
+  padding:var(--space-6) var(--agenda-inset);
+  border:0;
+  background:var(--surface-subtle);
+  color:var(--soft-text);
+  font-size:var(--text-md);
+  font-weight:var(--weight-medium)
+}
+.task-add .icon {justify-self:center}
+.task-add button:hover:not(:disabled) {color:var(--text);background:var(--button-hover)}
 .task-actions {
   display:grid;
   grid-auto-flow:column;
@@ -860,6 +931,8 @@ html[data-background=true] .app-shell {
   line-height:var(--line-single);
   white-space:nowrap
 }
+.task-actions .task-project-picker.tag:has(.icon) {background:transparent;border-color:transparent;color:var(--muted)}
+.task-actions .task-project-picker.tag:has(.icon):hover {background:var(--surface-selected);color:var(--text)}
 .task-project-control,.task-priority-control {display:inline-flex;flex:none}
 .task-actions .task-project-picker.tag,.task-actions .task-priority-picker {
   width:var(--size-taskInlineBadge);
@@ -889,11 +962,17 @@ html[data-background=true] .app-shell {
 .task-corner-actions {
   position:absolute;
   top:calc(var(--size-taskCornerAction) / -2);
-  right:var(--space-6);
+  right:var(--agenda-inset);
   display:flex;
   align-items:center;
   gap:var(--space-2);
+  border-radius:var(--radius-small);
   pointer-events:none
+}
+.task-row:is(:hover,:focus-within) .task-corner-actions {
+  background:var(--surface);
+  outline:var(--border-width-thin) solid var(--border-subtle);
+  box-shadow:var(--shadow-navigation)
 }
 .task-corner-actions>.hint-target {
   display:inline-flex;
@@ -904,7 +983,6 @@ html[data-background=true] .app-shell {
   border:0;
   border-radius:var(--radius-small);
   background:color-mix(in srgb,var(--surface) var(--material-surface),transparent);
-  box-shadow:var(--shadow-navigation);
   color:var(--muted);
   padding:0
 }
@@ -953,7 +1031,7 @@ html[data-background=true] .app-shell {
   flex:1;
   min-width:0;
   min-height:0;
-  padding-left:var(--space-24)
+  padding-inline:var(--space-24)
 }
 .chat-jump {position:absolute;left:-4px;top:50%;transform:translateY(-50%);width:24px;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .chat-jump-mark {display:flex;align-items:center;width:24px;height:12px;padding:0 var(--space-3);border:0;border-radius:var(--radius-rail);background:transparent}
@@ -977,7 +1055,7 @@ html[data-background=true] .app-shell {
 .messages::-webkit-scrollbar {display:none}
 .messages-content {display:flow-root;min-width:0}
 .messages-content.messages-empty {display:grid;min-height:100%;place-items:center}
-.chat-scroll-bottom {position:absolute;left:calc(50% + var(--space-24) / 2);bottom:var(--space-8);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:var(--size-chatScrollButton);height:var(--size-chatScrollButton);padding:0;border:var(--border-width-thin) solid var(--border-subtle);border-radius:50%;background:var(--surface);color:var(--muted);box-shadow:var(--shadow-button)}
+.chat-scroll-bottom {position:absolute;left:50%;bottom:var(--space-8);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:var(--size-chatScrollButton);height:var(--size-chatScrollButton);padding:0;border:var(--border-width-thin) solid var(--border-subtle);border-radius:50%;background:var(--surface);color:var(--muted);box-shadow:var(--shadow-button)}
 .chat-scroll-bottom:hover {background:var(--button-hover);color:var(--text)}
 .chat-bottom-dots {display:flex;align-items:center;gap:var(--space-3)}
 .chat-bottom-dots>span {width:var(--size-chatScrollDot);height:var(--size-chatScrollDot);border-radius:50%;background:currentColor;animation:chat-bottom-bounce var(--motion-chatDots) ease-in-out infinite}
@@ -1023,17 +1101,17 @@ html[data-background=true] .app-shell {
   line-height:var(--line-content)
 }
 .message.user .message-content {
-  background:color-mix(in srgb,var(--surface-strong) var(--material-card),transparent);
+  background:var(--message-background);
   border:0;
-  border-radius:var(--radius-lg);
-  padding:var(--space-10) var(--space-15);
+  border-radius:var(--radius-card);
+  padding:var(--space-12) var(--space-16);
   width:fit-content;
   max-width:100%;
   margin-left:auto
 }
 .message-actions {display:flex;align-items:center;gap:var(--space-3);min-height:var(--size-messageAction);margin-top:var(--space-4);color:var(--muted)}
 .message.user .message-actions {justify-content:flex-end}
-.message-action {color:var(--muted);opacity:.65;flex:none}
+.message-action {color:var(--muted);flex:none}
 .message-artifacts {display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-12);margin-block:var(--space-8);min-width:0}
 .message-artifact {max-width:100%;min-width:0;color:var(--text);text-align:start;border-radius:var(--radius-md)}
 .message-artifact:focus-visible {outline:var(--border-width-focus) solid var(--accent-text);outline-offset:var(--border-width-focusOffset)}
@@ -1046,7 +1124,7 @@ html[data-background=true] .app-shell {
 .message-artifact-file:hover {background:var(--button-hover)}
 .message-artifact-file .icon {flex:none;color:var(--muted)}
 .message-artifact-file>span {min-width:0;overflow-wrap:anywhere}
-.message:hover .message-action,.message:focus-within .message-action,.message-action:focus-visible {opacity:1}
+.message-action:is(:hover,:focus-visible) {color:var(--text)}
 .message-copy-feedback {font-size:var(--text-xs);line-height:var(--line-tight);overflow-wrap:anywhere}
 .mantine-Tooltip-tooltip.message-info-popover {width:var(--size-messageInfo);padding:var(--space-12);background:color-mix(in srgb,var(--message-info-background) var(--material-popup),transparent);color:var(--message-info-text);border-radius:var(--radius-md);box-shadow:var(--shadow-messageInfo)}
 .message-metrics {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--space-16);row-gap:var(--space-4);margin:0;font-size:var(--text-sm);line-height:var(--line-tight)}
@@ -1075,6 +1153,8 @@ html[data-background=true] .app-shell {
 .message-markdown p,.message-markdown ul,.message-markdown ol,.message-markdown blockquote,.message-markdown pre,.message-table-scroll {margin:0 0 var(--space-14)}
 .message-markdown ul,.message-markdown ol {padding-left:var(--space-24)}
 .message-markdown li {padding-left:var(--space-3)}
+.message-markdown li+li {margin-block-start:var(--space-4)}
+.message-markdown li::marker {color:var(--muted)}
 .message-markdown li>p {margin-bottom:var(--space-6)}
 .message-markdown h1,.message-markdown h2,.message-markdown h3,.message-markdown h4 {font-size:var(--text-lg);line-height:var(--line-heading);margin:var(--space-24) 0 var(--space-10);font-weight:var(--weight-semibold)}
 .message-markdown h1 {font-size:var(--text-heading)}
@@ -1087,7 +1167,8 @@ html[data-background=true] .app-shell {
 .message-image-reference {color:var(--muted);font-size:var(--text-sm)}
 .message-table-scroll {max-width:100%;overflow-x:auto}
 .message-table-scroll table {border-collapse:collapse;min-width:100%;font-size:var(--text-sm)}
-.message-table-scroll th,.message-table-scroll td {border-bottom:var(--border-width-thin) solid var(--border);padding:var(--space-8) var(--space-12);text-align:left}
+.message-table-scroll th,.message-table-scroll td {border-bottom:var(--border-width-thin) solid var(--border-subtle);padding:var(--space-10) var(--space-12);text-align:left;vertical-align:top}
+.message-table-scroll th {color:var(--soft-text);font-weight:var(--weight-semibold);background:var(--surface-subtle)}
 .message-markdown hr {border:0;border-top:var(--border-width-thin) solid var(--border-subtle);margin:var(--space-20) 0}
 .message.tool .message-content {
   background:color-mix(in srgb,var(--surface) var(--material-surface),transparent);
@@ -1103,7 +1184,7 @@ html[data-background=true] .app-shell {
   align-items:center;
   flex-wrap:wrap
 }
-.message-status.failed,.message-status.interrupted,.message-status.budget_exhausted {
+.message-status.failed,.message-status.interrupted {
   color:var(--danger)
 }
 .message-status>span {min-width:0;overflow-wrap:anywhere}
@@ -1120,7 +1201,7 @@ html[data-background=true] .app-shell {
 .chat.new-chat {
   flex:0 0 auto;
   min-height:0;
-  padding:var(--space-12) var(--space-16);
+  padding:var(--space-12) var(--space-18) var(--space-18);
   border-top:var(--border-width-thin) solid var(--border-subtle);
   overflow:visible
 }
@@ -1132,9 +1213,8 @@ html[data-background=true] .app-shell {
   align-items:center;
   gap:var(--space-12);
   min-width:0;
-  margin:0 var(--space-4) var(--space-6);
-  padding:0 var(--space-6);
-  color:var(--soft-text);
+  margin:0 var(--space-4) var(--space-8);
+  color:var(--muted)
 }
 .composer-picker {display:flex;align-items:center;gap:var(--space-6);min-width:0;flex:0 1 auto}
 .composer-picker>.icon {flex:none}
@@ -1169,10 +1249,13 @@ html[data-background=true] .app-shell {
 }
 .composer-context {
   min-width:var(--size-compactInput);
-  justify-content:center
+  justify-content:center;
+  background:var(--surface-subtle);
+  border-radius:var(--radius-round);
+  color:var(--soft-text)
 }
 .configure-model {
-  flex:1;
+  color:var(--accent-text);
   font-size:var(--text-sm)
 }
 .composer-model-hint {
@@ -1219,20 +1302,25 @@ html[data-background=true] .app-shell {
 .composer-error>button {flex:none;border:0;background:transparent;box-shadow:none;color:var(--muted)}
 .composer-input {
   background:var(--composer-background);
-  border:var(--border-width-thin) solid var(--border-strong);
+  border:var(--border-width-thin) solid var(--border);
   border-radius:var(--radius-lg);
-  padding:var(--space-8)
+  padding:var(--space-8);
+  box-shadow:var(--shadow-button);
+  transition:border-color var(--motion-fast)
 }
+.composer-input:hover {border-color:var(--border-hover)}
 .composer-input:focus-within {
-  border-color:var(--mint)
+  border-color:var(--mint);
+  box-shadow:0 0 0 var(--border-width-focus) color-mix(in srgb,var(--mint) 10%,transparent)
 }
 .composer-input .mantine-Textarea-input {
   background:transparent;
   border:0;
   border-radius:var(--radius-md);
   resize:none;
-  padding:var(--space-6) var(--space-8);
-  font-size:var(--text-md)
+  padding:var(--space-8);
+  font-size:var(--text-content);
+  line-height:var(--line-normal)
 }
 .composer-input .mantine-Textarea-input:focus-visible {
   outline:none
@@ -1261,6 +1349,12 @@ html[data-background=true] .app-shell {
   border-radius:var(--radius-round);
   padding:0;
   box-shadow:none
+}
+.composer-footer .send:disabled {
+  opacity:1;
+  background:var(--surface-soft);
+  border-color:transparent;
+  color:var(--muted)
 }
 .composer-footer .stop {color:var(--accent-ink)}
 .stop-square {width:var(--space-10);height:var(--space-10);border-radius:var(--radius-xs);background:var(--accent-ink)}
@@ -1299,11 +1393,18 @@ html[data-background=true] .app-shell {
 }
 .workspace.projects .messages,.workspace.projects .composer,.workspace.projects .archived-chat-notice {width:100%;max-width:var(--size-messageReadingWidth);margin-left:auto;margin-right:auto}
 .workspace.projects .messages {padding:var(--space-12) var(--space-8) var(--space-24)}
-.workspace.projects .message {margin-bottom:var(--space-25)}
+.workspace.projects .message {margin-bottom:var(--space-28)}
 .workspace.projects .message.assistant .message-content {border:0;background:transparent;padding:var(--space-4) 0}
 .workspace.projects .message-content {font-size:var(--text-content);line-height:var(--line-content)}
+/* Give the empty prompt and the editor a shared centre. The transcript takes
+   the available space again as soon as the first turn is visible. */
+.workspace.projects .chat:has(.messages-empty) {justify-content:safe center}
+.workspace.projects .chat-transcript:has(.messages-empty) {flex:0 1 auto;padding-inline:0}
+.workspace.projects .messages:has(.messages-empty) {min-height:0;padding-block:0}
+.messages-empty .empty {padding-block:var(--space-20) var(--space-24)}
+.messages-empty .empty h3 {margin:0;font-size:var(--text-display);color:var(--text);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-heading)}
 .page {
-  padding:var(--space-29);
+  padding:var(--space-24) var(--space-30);
   min-height:100%;
   min-width:0
 }
@@ -1313,38 +1414,32 @@ html[data-background=true] .app-shell {
 .tabs {
   display:flex;
   flex-wrap:nowrap;
-  align-self:flex-start;
-  width:fit-content;
   max-width:100%;
+  gap:var(--space-26);
   overflow-x:auto;
-  border:0;
-  border-radius:var(--radius-control);
-  background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);
-  gap:var(--space-4);
-  padding:var(--space-4);
-  margin-bottom:var(--space-16)
+  border-bottom:var(--border-width-thin) solid var(--border-subtle)
 }
-.tabs::before {display:none;border:0}
-.tabs [role=tab] {
+.tabs::before {display:none}
+.tabs [role=tab],.comfy-switch .mantine-Button-root {
   flex:none;
   border:0;
-  border-radius:var(--radius-md);
+  border-radius:0;
   background:transparent;
-  min-height:var(--size-tab);
-  padding:var(--space-6) var(--space-12);
+  min-height:var(--size-navButton);
+  padding:var(--space-9) 0 var(--space-12);
   color:var(--muted);
-  font-size:var(--text-md);
+  font-size:var(--text-content);
   font-weight:var(--weight-medium);
   line-height:var(--line-tight);
   white-space:nowrap
 }
-.tabs [role=tab]:hover:not(:disabled):not([data-active]) {background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent);color:var(--text)}
-.tabs [role=tab][data-active] {
+.tabs [role=tab]:hover:not(:disabled),.comfy-switch .mantine-Button-root:hover:not(:disabled) {background:transparent;color:var(--text)}
+.tabs [role=tab][data-active],.comfy-switch .mantine-Button-root[aria-pressed=true] {
   color:var(--accent-text);
-  background:color-mix(in srgb,var(--surface) var(--material-surface),transparent);
-  box-shadow:var(--shadow-navigation)
+  font-weight:var(--weight-semibold);
+  box-shadow:inset 0 calc(-1 * var(--border-width-focus)) var(--mint)
 }
-.tabs [role=tab]:focus-visible {outline-offset:calc(-1 * var(--border-width-focus))}
+.tabs [role=tab]:focus-visible,.comfy-switch .mantine-Button-root:focus-visible {outline-offset:calc(-1 * var(--border-width-focus))}
 .toolbar {
   display:flex;
   gap:var(--space-12);
@@ -1364,9 +1459,12 @@ html[data-background=true] .app-shell {
   border-bottom:var(--border-width-thin) solid var(--border-subtle);
   margin-bottom:0
 }
-.page .mantine-Tabs-panel {
-  border-top:var(--border-width-thin) solid var(--border-subtle);
-  padding-top:var(--space-16)
+.page .mantine-Tabs-panel {padding-top:var(--space-20)}
+.page>.section-heading:has(+.mantine-Tabs-root) {margin-bottom:var(--space-12)}
+.page>.section-heading:has(+.plugin-list) {
+  border-bottom:var(--border-width-thin) solid var(--border-subtle);
+  padding-bottom:var(--space-20);
+  margin-bottom:var(--space-12)
 }
 .entry-card {
   min-width:0;
@@ -1429,10 +1527,21 @@ html[data-background=true] .app-shell {
 .component-detail-summary>p {min-width:0}
 .plugin-item-copy {display:grid;gap:var(--space-3);min-width:0}
 .plugin-item-title,.plugin-item-description {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.plugin-item-title {font-size:var(--text-md);font-weight:var(--weight-medium);color:var(--text)}
+.plugin-item-title {font-size:var(--text-content);font-weight:var(--weight-medium);color:var(--text)}
 .plugin-item-description {font-size:var(--text-sm);color:var(--muted)}
 .plugin-item-summary {display:flex;align-items:center;gap:var(--space-6);min-width:0}
 .plugin-item-summary-status {display:inline-flex;flex:none;color:var(--muted)}
+.plugin-list.schedule-list {grid-template-columns:minmax(0,1fr);row-gap:0}
+.schedule-list .plugin-list-item {border-radius:0;min-height:var(--size-pluginListRow);height:auto;padding-block:var(--space-10)}
+.schedule-list .plugin-list-item+.plugin-list-item {border-top:var(--border-width-thin) solid var(--border-subtle)}
+.schedule-list .plugin-item-main {height:auto;padding-block:var(--space-4)}
+.schedule-list .plugin-item-copy {flex:1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:var(--space-16)}
+.schedule-list .plugin-item-description {flex:1;font-variant-numeric:tabular-nums}
+.schedule-list .plugin-item-summary-status {align-items:center;gap:var(--space-6);font-size:var(--text-sm);min-width:7em}
+@media(max-width:880px) {
+  .schedule-list .plugin-item-copy {grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
+  .schedule-list .plugin-item-summary-status {min-width:5em}
+}
 .plugin-item-end {position:relative;flex:none;width:var(--size-pluginListAction);height:var(--size-pluginListAction)}
 .plugin-item-status {position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);pointer-events:none}
 .plugin-item-more {opacity:0}
@@ -1515,6 +1624,7 @@ html[data-background=true] .app-shell {
 .empty-art {
   display:block;
   width:var(--size-emptyArt);
+  filter:saturate(.55);
   max-width:100%;
   height:auto;
   aspect-ratio:1;
@@ -1530,7 +1640,7 @@ html[data-background=true] .app-shell {
   margin-bottom:var(--space-9)
 }
 .empty p {
-  font-size:var(--text-xs);
+  font-size:var(--text-sm);
   line-height:var(--line-empty);
   max-width:360px;
   margin:auto
@@ -1808,33 +1918,38 @@ th {
   height:100%;
   min-height:0;
   overflow:auto;
-  padding:var(--space-12) var(--space-8);
+  padding:0 var(--space-12) var(--space-16);
   scrollbar-width:thin
 }
-.project-new-chat {display:flex;align-items:center;gap:var(--space-9);width:100%;height:var(--size-newChatRow);padding:0 var(--space-8);border-radius:var(--radius-md);font-size:var(--text-md)}
+.project-new-chat {display:flex;align-items:center;gap:var(--space-9);width:100%;height:var(--size-newChatRow);padding:0 var(--space-8);border-radius:var(--radius-md);font-size:var(--text-content);font-weight:var(--weight-medium)}
 .project-new-chat,.project-select,.conversation-open {border:0;background:transparent}
 .project-new-chat:hover {background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent)}
-.project-sidebar-heading {display:flex;align-items:center;justify-content:space-between;min-height:calc(var(--size-actionSmall) + var(--space-18) + var(--space-6));padding:var(--space-18) var(--space-4) var(--space-6) var(--space-8);color:var(--muted)}
+.project-sidebar-heading {display:flex;align-items:center;justify-content:space-between;min-height:calc(var(--size-actionSmall) + var(--space-16) + var(--space-6));padding:var(--space-16) var(--space-4) var(--space-6) var(--space-8);color:var(--muted)}
 .project-sidebar-heading h2 {font-size:var(--text-xs);font-weight:var(--weight-medium);margin:0}
-.projectless-section .conversation-list {margin-left:0}
-.project-categories {display:flex;flex-direction:column;gap:var(--space-12)}
-.project-group {min-width:0}
+.project-categories {display:flex;flex-direction:column;gap:var(--space-10)}
+.project-group {
+  min-width:0;
+  /* A child title starts under the folder name, past both leading icons. */
+  --project-indent:calc(var(--size-actionToggle) + var(--icon-sidebar) + 2 * var(--space-6))
+}
 .project-group-heading {display:flex;align-items:center;gap:var(--space-2);min-height:var(--size-compactInput);padding-right:var(--space-4);border-radius:var(--radius-compact)}
 .project-toggle {display:flex;align-items:center;justify-content:center;width:var(--size-actionToggle);flex:none;color:var(--muted)}
 .project-toggle .icon {transition:transform var(--motion-fast)}
 .project-toggle .is-open {transform:rotate(90deg)}
-.project-select {display:flex;align-items:center;gap:var(--space-7);min-width:0;flex:1;height:var(--size-projectRow);padding:0 var(--space-3);font-size:var(--text-sm);text-align:left;color:var(--soft-text)}
-.project-select>.icon {flex:none}
+.project-select {display:flex;align-items:center;gap:var(--space-6);min-width:0;flex:1;height:var(--size-projectRow);padding:0 var(--space-3) 0 var(--space-8);font-size:var(--text-md);font-weight:var(--weight-medium);text-align:left;color:var(--text)}
+.project-select>.icon {flex:none;color:var(--soft-text)}
+.project-select:hover .project-label {color:var(--accent-text)}
 .project-select>.project-label {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .project-page .project-select:not(:focus-visible) {background:transparent}
 .project-more {flex:none;opacity:0}
 .project-page .project-more {color:var(--faint-text)}
 .project-group-heading:hover>.project-more,.conversation-row:hover>.project-more,.project-group-heading:focus-within>.project-more,.conversation-row:focus-within>.project-more,.project-more[data-expanded] {opacity:1}
-.conversation-list {display:flex;flex-direction:column;gap:var(--space-4);margin:var(--space-2) 0 0 var(--space-20)}
+.conversation-list {display:flex;flex-direction:column;gap:var(--space-4);margin:var(--space-2) 0 0 var(--project-indent,0px)}
 .conversation-row {display:flex;align-items:center;min-width:0;gap:var(--space-2);padding:0 var(--space-4) 0 var(--space-8);min-height:var(--size-conversationRow);border-radius:var(--radius-compact)}
 .conversation-row:hover {background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent)}
 .conversation-row.selected {background:color-mix(in srgb,var(--surface-selected) var(--material-selected),transparent)}
-.conversation-open {display:flex;align-items:center;gap:var(--space-5);flex:1;min-width:0;height:var(--size-conversationRow);padding:0;text-align:left;font-size:var(--text-sm);color:var(--soft-text)}
+.conversation-open {display:flex;align-items:center;gap:var(--space-5);flex:1;min-width:0;height:var(--size-conversationRow);padding:0;text-align:left;font-size:var(--text-md);color:var(--soft-text)}
+.conversation-open[aria-current=page] {font-weight:var(--weight-medium);color:var(--accent-text)}
 .project-page .conversation-open:hover {background:transparent}
 .conversation-open>span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-running {display:flex;flex:none;margin-left:auto;color:var(--muted)}
@@ -2008,7 +2123,7 @@ th {
   border-top:var(--border-width-thin) solid var(--border)
 }
 .modal .field {gap:var(--space-5);margin-bottom:var(--space-14)}
-.modal .field>label {font-size:var(--text-xs);line-height:var(--line-compact)}
+.modal .field>label,.modal .field-heading {font-size:var(--text-xs);line-height:var(--line-compact)}
 .modal-body>.field:last-child,.modal-body>.check:last-child {margin-bottom:0}
 .modal .form-row {gap:var(--space-12)}
 .modal .mantine-Input-wrapper {--input-height-sm:var(--size-compactInput)}
@@ -2043,10 +2158,25 @@ th {
   margin-bottom:var(--space-19);
   min-width:0
 }
-.field>label {
+.field>label,.field-heading {
   font-size:var(--text-sm);
   color:var(--muted)
 }
+.field-heading {
+  display:flex;
+  align-items:center;
+  gap:var(--space-10)
+}
+.field-heading>a {
+  display:inline-flex;
+  align-items:center;
+  gap:var(--space-2);
+  color:var(--accent-text);
+  text-decoration:none;
+  text-underline-offset:var(--space-3)
+}
+.field-heading>a:is(:hover,:focus-visible) {text-decoration:underline}
+.field-heading>a:focus-visible {outline:var(--border-width-focus) solid var(--accent-text);outline-offset:var(--border-width-focusOffset)}
 .field small {
   font-size:var(--text-tiny);
   line-height:var(--line-normal)
@@ -2279,12 +2409,10 @@ legend {
   .workspace.home .workspace-content {
     grid-template-columns:minmax(640px,1fr) 430px
   }
-  .calendar {
-    padding:var(--space-30)
-  }
   .day-summary {
     font-size:var(--text-sm)
   }
+  .month-grid .lunar-date {font-size:var(--text-xs)}
   .calendar-legend {
     font-size:var(--text-sm)
   }
@@ -2296,9 +2424,7 @@ legend {
   .workspace.home .workspace-content {
     grid-template-columns:minmax(400px,1fr) 330px
   }
-  .calendar {
-    padding:var(--space-20) var(--space-13)
-  }
+  .calendar {padding-inline:var(--space-18)}
   .calendar h1 {
     font-size:var(--text-heading)
   }
@@ -2325,9 +2451,6 @@ legend {
   }
   .chat {
     padding:var(--space-16) var(--space-12)
-  }
-  .day-panel {
-    padding:var(--space-16)
   }
   .page {
     padding:var(--space-24)
@@ -2373,14 +2496,12 @@ legend {
   }
   .workspace.home .primary-area {
     flex:none;
+    min-height:100%;
     overflow:visible
-  }
-  .calendar {
-    min-height:calc(100vh - 90px)
   }
   .workspace.home .conversation-column {
     flex:none;
-    height:calc(100dvh - 90px);
+    height:100%;
     border-left:0;
     border-top:var(--border-width-thin) solid var(--border-subtle)
   }
@@ -2421,13 +2542,11 @@ legend {
     height:30px
   }
   .calendar {
-    min-height:530px;
     padding:var(--space-18) var(--space-10)
   }
-  .month-grid {
-    min-height:452px
-  }
-  .month-grid:has(.day-events) {
+  .month-grid {min-height:386px}
+  .weekdays span {padding-inline-start:calc(var(--space-6) + var(--size-calendarDayNarrow) / 2 - .5em)}
+  .month-grid:has(.day-events):has(.overdue-count) {
     min-height:var(--size-calendarScheduledGridNarrow)
   }
   .day {
@@ -2452,7 +2571,7 @@ legend {
   .calendar .actions {
     gap:var(--space-5)
   }
-  .calendar .actions button {
+  .calendar .actions .mantine-Button-root {
     padding:var(--space-6) var(--space-9);
     font-size:var(--text-xs)
   }
@@ -2468,7 +2587,7 @@ legend {
   .workspace.projects {--project-sidebar-default:var(--size-projectSidebarCompact)}
   .workspace.projects .chat {padding:var(--space-12) var(--space-10)}
   .workspace.projects .messages {padding-left:var(--space-2);padding-right:var(--space-2)}
-  .project-page {padding:var(--space-10) var(--space-5)}
+  .project-page {padding-inline:var(--space-5)}
   .project-more {opacity:1}
   .page h1 {
     font-size:var(--text-heading)
@@ -2639,6 +2758,9 @@ html[data-theme=blue]:not([data-background=true]) .app-shell {background:var(--a
 .settings-page .source-select,.settings-page .source-select:hover {background:transparent;border-color:transparent;box-shadow:none}
 .settings-page .source-select:focus-visible {outline:var(--border-width-focus) solid var(--mint);outline-offset:var(--border-width-focusOffset)}
 .settings-page .source-delete {flex:none;border:0;box-shadow:none;color:var(--muted);background:transparent}
+@media (hover:hover) {
+  .settings-page .source-card:not(:hover,:focus-within) .source-delete {opacity:0}
+}
 .settings-page .source-delete:hover {background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent);color:var(--text)}
 .settings-page .source-card.selected {background:color-mix(in srgb,var(--surface-selected) var(--material-selected),transparent)}
 .settings-page .source-card .status-dot {flex:none}
@@ -2664,7 +2786,10 @@ html[data-theme=blue]:not([data-background=true]) .app-shell {background:var(--a
 .settings-page .model-name,.settings-page .model-id {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .settings-page .model-id {font-size:var(--text-xs);color:var(--muted)}
 .settings-page .model-empty {font-size:var(--text-sm);margin-top:var(--space-12)}
-.settings-page .source-selected-models {margin-top:var(--space-16)}
+.settings-page .source-selected-models {margin-top:var(--space-12)}
+.settings-page .source-selected-models .model-heading:has(+ul:empty) {margin-bottom:0}
+.settings-page .source-selected-models + .source-selected-models {border-top:var(--border-width-thin) solid var(--border-subtle);padding-top:var(--space-12)}
+.settings-page .source-preferences+.source-activity {margin-top:var(--space-20)}
 .settings-page .image-model-add {min-width:0;max-width:100%}
 .settings-page .image-model-add .mantine-Input-input {height:var(--size-settingsControl);min-height:var(--size-settingsControl);font-size:var(--text-sm)}
 .settings-page .image-model-card {flex-direction:row;justify-content:space-between;align-items:center;gap:var(--space-8)}
@@ -2910,12 +3035,10 @@ html[data-theme=blue]:not([data-background=true]) .app-shell {background:var(--a
 .harness-node small {font-size:var(--text-xs);color:var(--muted)}
 .harness-node.current {border-color:var(--mint);box-shadow:var(--shadow-selected)}
 .harness-loop-body {padding:0 var(--space-12) var(--space-12);border-inline:var(--border-width-thin) dashed var(--border-strong);border-bottom:var(--border-width-thin) dashed var(--border-strong);border-radius:0 0 var(--radius-md) var(--radius-md)}
-.harness-budget {padding-block:var(--space-16)}
-.harness-budget-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-12);padding-top:var(--space-14)}
 .artifact-preview iframe {display:block;width:100%;height:var(--size-artifactPreviewHeight);border:var(--border-width-thin) solid var(--border-subtle);background:var(--surface)}
 .artifact-preview pre {max-height:var(--size-artifactPreviewHeight);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:1100px){.harness-editor {grid-template-columns:1fr}.harness-properties {border-left:0;border-top:var(--border-width-thin) solid var(--border-subtle);padding-left:0}.harness-canvas {padding-right:0}}
-@media(max-width:760px){.harness-layout {grid-template-columns:1fr;margin-inline:0}.harness-catalog {border-right:0;border-bottom:var(--border-width-thin) solid var(--border-subtle);padding:0 0 var(--space-12);margin-bottom:var(--space-20)}.harness-catalog-items {display:flex;overflow-x:auto;margin-top:var(--space-8)}.harness-catalog-item {width:var(--size-harnessCatalog);flex:none}.harness-detail {padding-left:0}.harness-page>.section-heading {flex-wrap:wrap;gap:var(--space-10)}.harness-budget-fields {grid-template-columns:1fr}}
+@media(max-width:760px){.harness-layout {grid-template-columns:1fr;margin-inline:0}.harness-catalog {border-right:0;border-bottom:var(--border-width-thin) solid var(--border-subtle);padding:0 0 var(--space-12);margin-bottom:var(--space-20)}.harness-catalog-items {display:flex;overflow-x:auto;margin-top:var(--space-8)}.harness-catalog-item {width:var(--size-harnessCatalog);flex:none}.harness-detail {padding-left:0}.harness-page>.section-heading {flex-wrap:wrap;gap:var(--space-10)}}
 
 .credential-import {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-12);padding:var(--space-12) 0;border-bottom:1px solid var(--border)}
 

@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {Icon} from '../shared/icons';
 import {Button,NativeSelect,TextInput,Textarea} from '@mantine/core';
 import {Confirm,Field,Modal,ProjectPicker,useApp} from '../shared/ui';
 import type {Conversation,Knowledge} from '../../shared/types';
@@ -37,7 +38,7 @@ function ReferenceEditor({doc,projectId,onClose,onSaved}:{
 
 export function References(props:ReferenceProps){
   const {state,call}=useApp();
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(true);
   const [filter,setFilter]=useState('*');
   const [search,setSearch]=useState('');
   const [editing,setEditing]=useState<Knowledge|true|null>(null);
@@ -59,7 +60,9 @@ export function References(props:ReferenceProps){
     finally{setBusy(false);}
   }
   return <section className="references">
-    <Button size="compact-sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)}>我的资料 · {docs.length} {open?'收起':'展开'}</Button>
+    <Button className="reference-toggle" size="compact-sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      我的资料 <span>{docs.length}</span><Icon name="chevron-right" size="sm" />
+    </Button>
     {open&&<>
       <div className="reference-toolbar">
         <NativeSelect aria-label="按项目筛选资料" value={filter} onChange={e=>setFilter(e.currentTarget.value)}>
@@ -67,10 +70,10 @@ export function References(props:ReferenceProps){
           {state.projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
         </NativeSelect>
         <TextInput aria-label="搜索资料" placeholder="搜索名称或正文" value={search} onChange={e=>setSearch(e.currentTarget.value)}/>
-        <Button onClick={()=>setEditing(true)}>新建资料</Button>
+        <Button className="primary" onClick={()=>setEditing(true)}><Icon name="plus" size="sm" />新建资料</Button>
         <Button loading={busy} onClick={()=>void importDoc()}>导入文件</Button>
       </div>
-      <p className="muted">可导入 Markdown 或 TXT 文件，最大 1 MB。导入位置为「{label}」。</p>
+      <p className="muted">导入至「{label}」 · Markdown 或 TXT，最大 1 MB</p>
       {error&&<p className="error" role="alert">{error}</p>}
       {list.map(doc=>{
         const project=state.projects.find(p=>p.id===doc.projectId);
@@ -85,7 +88,7 @@ export function References(props:ReferenceProps){
           </div>}
         </div>;
       })}
-      {!list.length&&<p className="muted">当前范围没有匹配的资料。</p>}
+      {!list.length&&<p className="muted">{docs.length ? '没有匹配的资料。' : '新建或导入资料后，可以在对话中直接引用。'}</p>}
       {editing&&<ReferenceEditor doc={editing===true?undefined:editing} projectId={editing===true?current:editing.projectId} onClose={()=>setEditing(null)} onSaved={showProject}/>}
       {removing&&<Confirm title="移除资料" submit="移除" onClose={()=>setRemoving(null)} onConfirm={async()=>{
         await call('knowledge.remove',{id:removing.id,expectedVersion:removing.version});

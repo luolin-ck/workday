@@ -36,8 +36,12 @@ describe('theme configuration consumers', () => {
 
   it('provides every application CSS variable without invalid variable media queries', () => {
     const variables = themeVariables(getTheme(themeConfig.defaultTheme));
-    // The sidebar and each generated image set their own measured layout variables.
+    // Keep local measurements scoped to their owning component.
     const local = new Set(['--reply-caret-animation', '--media-width', '--media-ratio', '--background-image', '--icon-size', '--preview-canvas', '--preview-panel', '--preview-border', '--preview-accent', '--project-sidebar-width', '--project-sidebar-default']);
+    for (const key of ['--agenda-gutter','--agenda-inset','--agenda-gap','--weather-edge','--project-indent']) {
+      expect(css).toContain(key + ':');
+      local.add(key);
+    }
     for (const name of css.matchAll(/var\((--[\w-]+)/g)) expect(name[1] in variables || local.has(name[1]), name[1]).toBe(true);
     expect(css).not.toMatch(/@(?:media|container)[^{]*var\(/);
     expect(css).not.toMatch(/--(?:text|canvas|surface|preview-canvas):#[\da-f]/i);

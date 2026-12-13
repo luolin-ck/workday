@@ -5,6 +5,8 @@ import path from 'node:path';
 import type {HarnessDefinition,HarnessGraph,HarnessRef} from '../../src/shared/cowork';
 import {HarnessRegistry} from '../../src/main/cowork/harness-registry';
 import {builtinHarnesses,harnessHash} from '../../src/main/cowork/harness-validator';
+import {harnessTools,readHarness,writeHarness} from '../../src/main/cowork/harness-tools';
+import {harnessBackupSchema} from '../../src/main/cowork/backup-schemas';
 import {Store} from '../../src/main/storage/store';
 
 const fixtures:{root:string;store:Store}[]=[];
@@ -23,6 +25,64 @@ async function fixture(){
  const registry=new HarnessRegistry(store,{globalRoot:global});return {root,global,first,second,store,registry};
 }
 const projectPackages=(root:string)=>path.join(root,'.agents','harnesses');
+const oldLimits={maxModelCalls:32,maxToolCalls:64,maxDurationMs:600000,maxAgentRounds:12};
+
+it('accepts only exact former built-in v1 bindings and uses the current graph for new work',async()=>{
+ const {registry,store}=await fixture();
+ const definitions=builtinHarnesses();
+ for(const d of definitions){
+  const current=reference(d),legacy={...current,hash:harnessHash({nodes:d.versions[0].graph.nodes,budget:oldLimits})};
+  expect(d.versions[0].graph).not.toHaveProperty('budget');
+  expect(registry.bind(legacy)).toEqual(registry.bind(current));
+  expect(()=>registry.bind({...legacy,version:2})).toThrow(/版本/);
+  expect(()=>registry.bind({...legacy,hash:'0'.repeat(64)})).toThrow(/版本/);
+  expect(()=>registry.bind({...legacy,id:definitions.find(other=>other.id!==d.id)!.id})).toThrow(/版本/);
+  if(d.name==='读知识库')continue;
+  await store.transaction(()=>store.put('settings',{id:'default-harness',ref:legacy}));
+  expect(registry.defaultRef()).toEqual(current);
+  expect(await store.transaction(()=>registry.setDefault(legacy))).toEqual(current);
+ }
+});
+
+it('preserves old file and backup hashes but drops retired limits from model tools, drafts and copies',async()=>{
+ const f=await fixture(),old={...graph(),budget:oldLimits};
+ await pack(f.global,'legacy','Legacy file',old);
+ const file=(await f.registry.refresh()).find(d=>d.name==='Legacy file')!;
+ const original=reference(file);
+ expect(original.hash).toBe(harnessHash(old));
+ expect(f.registry.bind(original).graph).toEqual(old);
+ expect(harnessBackupSchema.parse(file).versions[0].graph).toEqual(old);
+ const read=readHarness(f.registry,{operation:'get',id:file.id},null);
+ expect(read).toMatchObject({ref:original});
+ expect(read).toHaveProperty('graph',{nodes:old.nodes});
+ const write=harnessTools.find(tool=>tool.name==='workday_harness_write')!;
+ expect(JSON.stringify(write.parameters)).not.toMatch(/budget|maxModelCalls|maxToolCalls|maxAgentRounds|maxDurationMs/);
+ const copy=await f.store.transaction(()=>f.registry.save({name:'Legacy draft',description:'',graph:old}));
+ expect(copy.draft).toEqual({nodes:old.nodes});
+ const saved=await f.store.transaction(()=>writeHarness(f.registry,{operation:'save',name:'Copy',description:'',graph:{nodes:old.nodes}},null));
+ if(!('ref' in saved)||!saved.ref)throw Error('Missing published reference');
+ expect(f.registry.bind(saved.ref).graph).toEqual({nodes:old.nodes});
+ expect(f.registry.bind(original).graph).toEqual(old);
+});
+
+it('publishes a restored legacy draft without rewriting the earlier version or accepting a forged hash',async()=>{
+ const {registry,store}=await fixture();
+ const legacy={nodes:graph().nodes,budget:oldLimits};
+ const before=harnessHash(legacy);
+ const draft=await store.transaction(()=>registry.save({name:'Restored',description:'',graph:legacy}));
+ const old={version:1,hash:before,graph:legacy,publishedAt:draft.createdAt};
+ const ref={id:draft.id,version:1,hash:before};
+ await store.transaction(()=>store.put('harnesses',{...draft,draft:legacy,versions:[old],validatedHash:before,trialHash:before}));
+ const updated=await store.transaction(()=>registry.publish(draft.id,draft.version));
+ expect(updated.versions[0]).toEqual(old);
+ expect(registry.bind(ref).graph).toEqual(legacy);
+ const current=updated.versions[1];
+ expect(current.graph).toEqual({nodes:legacy.nodes});
+ expect(current.hash).toBe(harnessHash(current.graph));
+ expect(()=>registry.bind({...ref,hash:current.hash})).toThrow(/版本/);
+ expect(()=>registry.bind({...ref,version:2})).toThrow(/版本/);
+ expect(harnessBackupSchema.parse(updated).versions).toEqual(updated.versions);
+});
 
 it('binds the knowledge reader only by explicit selection, including after settings restoration',async()=>{
  const {registry,store}=await fixture();
@@ -68,7 +128,7 @@ it('refreshes changed graphs, rejects stale explicit refs and leaves existing bi
  await f.store.transaction(()=>f.registry.setDefault(ref,f.first));
  expect(f.registry.bind(undefined,f.first).ref).toEqual(ref);
  expect(f.registry.bind(undefined,f.second).ref.id).toBe(builtinHarnesses()[0].id);
- const changed=graph();changed.budget.maxModelCalls=19;await fs.writeFile(path.join(directory,'harness.json'),JSON.stringify(changed));await f.registry.refresh(f.first);
+ const changed=graph();changed.nodes[0].label='Updated author';await fs.writeFile(path.join(directory,'harness.json'),JSON.stringify(changed));await f.registry.refresh(f.first);
  const next=f.registry.get(old.id,f.first);expect(next.id).toBe(old.id);expect(next.version).not.toBe(old.version);expect(reference(next).hash).not.toBe(ref.hash);
  expect(()=>f.registry.bind(ref,f.first)).toThrow(/版本|变化/);expect(bound.graph).toEqual(graph());
  expect(f.registry.bind(undefined,f.first).ref.id).toBe(builtinHarnesses()[0].id);

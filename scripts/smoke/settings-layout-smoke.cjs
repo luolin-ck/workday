@@ -171,7 +171,6 @@ async function main() {
           const rect = element.getBoundingClientRect(), listRect = list.getBoundingClientRect(), detailRect = detail.getBoundingClientRect();
           const catalogRect = catalog.getBoundingClientRect(), cardRects = [...catalog.querySelectorAll('.model-card')].map(card => card.getBoundingClientRect());
           const activity = detail.querySelector('.source-activity').getBoundingClientRect();
-          const sourceHeading = detail.querySelector('.source-heading').getBoundingClientRect();
           const input = element.querySelector('.test-connection select').getBoundingClientRect();
           const button = element.querySelector('.test-connection button').getBoundingClientRect();
           const headingElement = element.querySelector('h1'), heading = headingElement.getBoundingClientRect(), tabs = element.querySelector('.tabs').getBoundingClientRect();
@@ -185,7 +184,7 @@ async function main() {
             pagePaddingLeft: style.paddingLeft, pagePaddingRight: style.paddingRight,
             workspaceWidth: workspaceRect.width, pageToWorkspaceRatio: rect.width / workspaceRect.width,
             sidebarWidth: listRect.width, catalogTop: catalogRect.top,
-            activityHeight: activity.height, activityAboveSource: activity.bottom <= sourceHeading.top && activity.top >= detailRect.top,
+            activityHeight: activity.height, activityAfterSettings: activity.top >= detail.querySelector('.source-preferences').getBoundingClientRect().bottom && activity.bottom <= detailRect.bottom + 1,
             catalogColumns: cardRects.filter(card => Math.abs(card.top - cardRects[0].top) <= 1).length,
             catalogRowGap: catalogStyle.rowGap, catalogColumnGap: catalogStyle.columnGap,
             documentOverflow: document.documentElement.scrollWidth > innerWidth + 1,
@@ -198,7 +197,7 @@ async function main() {
           };
         });
         assert.ok(!bounds.documentOverflow && !bounds.workspaceOverflow && !bounds.pageOverflow && !bounds.catalogOverflowX && bounds.childrenContained && bounds.cardsContained, JSON.stringify(bounds));
-        assert.ok(bounds.activityAboveSource && bounds.activityHeight > 0 && bounds.activityHeight < 260, 'Token activity should fit above the source heading');
+        assert.ok(bounds.activityAfterSettings && bounds.activityHeight > 0 && bounds.activityHeight < 260, 'Token activity should follow the model controls');
         assert.ok(bounds.controlHeightDelta <= 1 && bounds.controlTopDelta <= 1, 'Test input and button should align: ' + JSON.stringify(bounds));
         assert.ok(bounds.headingGap >= 8 && bounds.headingLeftDelta <= 1, 'Settings title should occupy its own row above the category tabs: ' + JSON.stringify(bounds));
         for (const reference of references) {
@@ -212,7 +211,7 @@ async function main() {
         if (width >= 1000) {
           assert.ok(bounds.catalogColumns >= 2, 'Wide windows should lay models out in at least two card columns: ' + JSON.stringify(bounds));
           assert.ok(bounds.sidebarWidth <= 220, 'The model-source rail should not consume a third of the page: ' + JSON.stringify(bounds));
-          assert.ok(bounds.catalogTop - bounds.activityHeight < 400, 'Source metadata below Token activity should stay compact: ' + JSON.stringify(bounds));
+          assert.ok(bounds.catalogTop < 400, 'Source metadata should stay compact: ' + JSON.stringify(bounds));
         }
         for (let index = 0; index < models.length; index++) {
           const card = cards.nth(index);

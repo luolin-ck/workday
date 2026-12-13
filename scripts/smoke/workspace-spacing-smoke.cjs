@@ -5,7 +5,7 @@ const { fileURLToPath } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
@@ -55,7 +55,7 @@ function measure() {
 async function main() {
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-surface-')));
   const checks = [], layouts = {}, frames = [], errors = [];
-  let app, page;
+  let app, page, mainWindow;
   const check = message => { checks.push(message); console.log(message); };
   const nav = name => page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
   const button = name => page.getByRole('button', { name, exact: true });
@@ -65,8 +65,15 @@ async function main() {
     assert.equal(r.ok, true, JSON.stringify(r)); return r.value;
   };
   const size = async (w, h) => {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [w, h]);
-    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [w, h]);
+    // macOS may constrain tall windows to the available display height.
+    const viewport = await mainWindow.evaluate((win, size) => {
+      win.setContentSize(...size);
+      return win.getContentSize();
+    }, [w, h]);
+    console.log('Window requested', [w, h], 'content', viewport);
+    assert.equal(viewport[0], w);
+    assert.ok(viewport[1] >= 620 && viewport[1] <= h);
+    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, viewport);
   };
   const frame = async name => {
     await page.mouse.move(1, 1);
@@ -149,13 +156,14 @@ async function main() {
     await fs.mkdir(output, { recursive: true });
     const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
     app = await launchWithWeatherFixture(_electron, { executablePath: executable || require('electron'), args: executable ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
-    page = await app.firstWindow();
+    page = await getMainFixturePage(app);
+    mainWindow = await app.browserWindow(page);
+    await mainWindow.evaluate(win => { win.webContents.setBackgroundThrottling(false); win.showInactive(); });
     page.setDefaultTimeout(7500);
     page.on('pageerror', error => errors.push(error.message));
     await page.route(/^https?:\/\//, route => { errors.push('unexpected renderer network'); return route.abort(); });
-    const runtime = await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
+    const runtime = await app.evaluate(({ app, ipcMain }, expected) => {
       if (app.getPath('userData') !== expected) throw Error('Data isolation mismatch');
-      const window = BrowserWindow.getAllWindows()[0]; window.webContents.setBackgroundThrottling(false); window.showInactive();
       const original = ipcMain._invokeHandlers.get('workday:call');
       globalThis.__surfaceFixture = { blocked: [], histories: {} };
       ipcMain.removeHandler('workday:call');
@@ -183,6 +191,7 @@ async function main() {
     assert.equal(await page.locator('.workspace-surface').count(), 1, 'Home should contain one shared main surface for calendar and schedule');
     const surface = await page.locator('.workspace-surface').elementHandle();
     const source = await call('sources.save', { name:'工作区示例', baseUrl:'http://127.0.0.1:1/v1', models:[{id:'offline',name:'离线模型',supportsTools:false}] });
+    await call('sources.chatModels',{id:source.id, expectedVersion:source.version, chatModelIds:['offline']});
     const model = {sourceId:source.id, modelId:'offline'};
     const directory=path.join(data,'release-notes'); await fs.mkdir(directory);
     const projectFixture=await call('projects.save',{name:'版本验收',description:'用于隔离界面验证',directory});
@@ -220,8 +229,8 @@ async function main() {
         assert.equal(await rows.count(),2,label + ' shows both fixture entries');
         assert.ok(await rows.evaluateAll(items=>items.every(el=>{
           const style=getComputedStyle(el);
-          return style.boxShadow==='none'&&el.querySelector('.plugin-item-main')&&el.querySelector('.plugin-item-more');
-        })),label + ' uses the compact plugin list within the workspace');
+          return style.boxShadow==='none'&&el.querySelector('.plugin-item-main')&&el.querySelectorAll('.plugin-item-actions button').length===4;
+        })),label + ' keeps all four schedule actions inline');
       }
     }
     check('Six real navigation entries retain the same main card, gutters, material, chrome and clipping.');

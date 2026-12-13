@@ -6,6 +6,7 @@ import {AppError,modelUrl,requireThat} from '../validation';
 import {boundedString,byteLength,canonical,ensureFreshCallIds,isRecord,MODEL_LIMITS,toolRegistry,validateToolBatch} from './model-validation';
 import {consumeModelBody} from './model-stream';
 import {runLocalCodexTurn} from './local-codex';
+import {maxActivityText} from '../../shared/chat-stream';
 
 // Only an explicit input/history validation failure can invalidate a proposed
 // work view. A timeout, quota error or unsupported tool declaration is ambiguous.
@@ -44,11 +45,11 @@ function usage(value:unknown,protocol:ModelProtocol):TokenUsage|undefined{
 function comparableResponseItem(value:Record<string,unknown>){
  const result=structuredClone(value);if(result.status==='completed')delete result.status;return result;
 }
-function finalResponses(value:Record<string,unknown>,input:ModelTurnInput):ModelTurnResult{
+function finalResponses(value:Record<string,unknown>,input:ModelTurnInput,commentary:Map<number,string>):ModelTurnResult{
  if(value.error)throw rejectedResponse('模型响应失败',value,input);
  requireThat(value.status==='completed'&&Array.isArray(value.output),'模型响应未完整结束','MODEL_PROTOCOL');const output=value.output;
  requireThat(output.length<=MODEL_LIMITS.historyItems,'模型输出项超过上限','LIMIT');let text='';const calls:RuntimeToolCall[]=[];const itemIds=new Set<string>();
- const nativeOutput=output.map((raw):NativeItem=>{
+ const nativeOutput=output.map((raw,index):NativeItem=>{
   requireThat(isRecord(raw),'模型输出项无效','MODEL_PROTOCOL');const id=optionalId(raw.id);if(raw.id!==undefined){requireThat(id&&!itemIds.has(id),'模型输出项 ID 无效或重复','MODEL_PROTOCOL');itemIds.add(id);}
   requireThat(raw.role===undefined||raw.role==='assistant','模型输出角色无效','MODEL_PROTOCOL');requireThat(raw.status===undefined||raw.status==='completed','模型输出项未完成','MODEL_PROTOCOL');
   const identity=id?{id}:{};
@@ -57,17 +58,24 @@ function finalResponses(value:Record<string,unknown>,input:ModelTurnInput):Model
    return {type:'function_call',...identity,call_id:call.id,name:call.name,arguments:call.arguments,...(raw.status?{status:raw.status}:{})};
   }
   if(raw.type==='message'){
+   let message='';
    requireThat(raw.role==='assistant'&&Array.isArray(raw.content),'模型消息结构无效','MODEL_PROTOCOL');const content=raw.content.map(part=>{
     requireThat(isRecord(part),'模型内容项无效','MODEL_PROTOCOL');
-    if(part.type==='output_text'){const value=boundedString(part.text,MODEL_LIMITS.textBytes,'模型文字超过上限');text+=value;if(part.annotations!==undefined)requireThat(Array.isArray(part.annotations)&&part.annotations.every(isRecord),'模型引用标注结构无效','MODEL_PROTOCOL');return {type:'output_text',text:value,...(part.annotations!==undefined?{annotations:part.annotations}:{})};}
-    requireThat(part.type==='refusal','模型输出内容类型不受支持','MODEL_PROTOCOL');const refusal=boundedString(part.refusal,MODEL_LIMITS.textBytes,'模型拒绝文字超过上限');text+=refusal;return {type:'refusal',refusal};
-   });requireThat(raw.phase===undefined||raw.phase==='commentary'||raw.phase==='final_answer','模型消息 phase 无效','MODEL_PROTOCOL');return {type:'message',...identity,role:'assistant',content,...(raw.status?{status:raw.status}:{}),...(raw.phase?{phase:raw.phase}:{})};
+    if(part.type==='output_text'){const value=boundedString(part.text,MODEL_LIMITS.textBytes,'模型文字超过上限');message+=value;if(part.annotations!==undefined)requireThat(Array.isArray(part.annotations)&&part.annotations.every(isRecord),'模型引用标注结构无效','MODEL_PROTOCOL');return {type:'output_text',text:value,...(part.annotations!==undefined?{annotations:part.annotations}:{})};}
+    requireThat(part.type==='refusal','模型输出内容类型不受支持','MODEL_PROTOCOL');const refusal=boundedString(part.refusal,MODEL_LIMITS.textBytes,'模型拒绝文字超过上限');message+=refusal;return {type:'refusal',refusal};
+   });
+   requireThat(raw.phase===undefined||raw.phase==='commentary'||raw.phase==='final_answer','模型消息 phase 无效','MODEL_PROTOCOL');
+   // Replay the complete native item on subsequent turns. Only its public
+   // progress belongs in the activity feed, separate from the final Markdown.
+   if(raw.phase==='commentary')commentary.set(index,message);
+   else text+=message;
+   return {type:'message',...identity,role:'assistant',content,...(raw.status?{status:raw.status}:{}),...(raw.phase?{phase:raw.phase}:{})};
   }
   requireThat(raw.type==='reasoning','模型返回了未注册的输出类型','MODEL_PROTOCOL');
   const summary=raw.summary===undefined?[]:raw.summary;requireThat(Array.isArray(summary),'模型续接项无效','MODEL_PROTOCOL');const safeSummary=summary.map(part=>{requireThat(isRecord(part)&&part.type==='summary_text','模型推理摘要类型无效','MODEL_PROTOCOL');return {type:'summary_text',text:boundedString(part.text,MODEL_LIMITS.textBytes,'模型续接项超过上限')};});
   const continuation:NativeItem={type:'reasoning',...identity,summary:safeSummary};if(raw.encrypted_content!==undefined&&raw.encrypted_content!==null)continuation.encrypted_content=boundedString(raw.encrypted_content,MODEL_LIMITS.responseBytes,'模型续接项超过上限');return continuation;
  });
- boundedString(text,MODEL_LIMITS.textBytes,'模型文字超过上限');validateToolBatch(calls,input.tools);return {text,calls,nativeOutput,usage:usage(value.usage,'responses'),providerRequestId:optionalId(value.id)};
+ boundedString(text+[...commentary.values()].join(''),MODEL_LIMITS.textBytes,'模型文字超过上限');validateToolBatch(calls,input.tools);return {text,calls,nativeOutput,usage:usage(value.usage,'responses'),providerRequestId:optionalId(value.id)};
 }
 function finalChat(value:Record<string,unknown>,input:ModelTurnInput):ModelTurnResult{
  if(value.error)throw rejectedResponse('模型响应失败',value,input);
@@ -82,13 +90,35 @@ function finalChat(value:Record<string,unknown>,input:ModelTurnInput):ModelTurnR
  if(typeof raw.refusal==='string')message.refusal=boundedString(raw.refusal,MODEL_LIMITS.textBytes,'模型拒绝文字超过上限');
  return {text:text||(typeof message.refusal==='string'?message.refusal:''),calls,nativeOutput:[message],usage:usage(value.usage,'chat-completions'),providerRequestId:optionalId(value.id)};
 }
-async function streamResponses(response:Response,input:ModelTurnInput,signal:AbortSignal){
+async function streamResponses(response:Response,input:ModelTurnInput,signal:AbortSignal,commentary:Map<number,string>){
  let final:Record<string,unknown>|undefined,visible='',responseId:string|undefined;const items=new Map<number,Record<string,unknown>>(),done=new Map<number,Record<string,unknown>>();
+ // Some gateways send indexed deltas without preceding output_item.added
+ // events. Keep those fragments until the completed response tells us their
+ // phase. Ordinary declared items and legacy unindexed deltas still stream.
+ const deferred=new Map<number,{text:string;sentAt:number}>();
+ let deferAnswer=false;
  await consumeModelBody(response,signal,async(data,event)=>{
   signal.throwIfAborted();if(data==='[DONE]'){requireThat(final,'模型流结束前缺少 completed','MODEL_PROTOCOL');return;}requireThat(!final,'模型流在完成后仍返回内容','MODEL_PROTOCOL');const value=parseJson(data),type=value.type??event;
   if(type==='error'||type==='response.failed'||type==='response.incomplete')throw rejectedResponse('模型流未完成',isRecord(value.response)?value.response:value,input);
   const rid=optionalId(value.response_id);if(rid){requireThat(!responseId||rid===responseId,'模型流混入其他响应','MODEL_PROTOCOL');responseId=rid;}
-  if(type==='response.output_text.delta'){const delta=boundedString(value.delta,MODEL_LIMITS.textBytes,'模型文字分片无效');visible+=delta;boundedString(visible,MODEL_LIMITS.textBytes,'模型文字超过上限');await input.onDelta?.(delta);return;}
+  if(type==='response.output_text.delta'){
+   const delta=boundedString(value.delta,MODEL_LIMITS.textBytes,'模型文字分片无效');
+   const index=Number(value.output_index),item=items.get(index);
+   if(value.output_index!==undefined&&!item)deferAnswer=true;
+   const isProgress=item?.type==='message'&&item.phase==='commentary';
+   if(isProgress||deferAnswer){
+    requireThat(Number.isSafeInteger(index)&&index>=0&&index<MODEL_LIMITS.historyItems,'模型输出索引无效','MODEL_PROTOCOL');
+    const fragment=deferred.get(index)??{text:'',sentAt:0};
+    fragment.text=boundedString(fragment.text+delta,MODEL_LIMITS.textBytes,'模型文字超过上限');
+    deferred.set(index,fragment);
+    if(isProgress&&fragment.text.length<=maxActivityText&&Date.now()-fragment.sentAt>=100){
+     fragment.sentAt=Date.now();
+     await input.onActivity?.({kind:'commentary',id:'message-'+index,text:fragment.text,status:'running'});
+    }
+    return;
+   }
+   visible+=delta;boundedString(visible,MODEL_LIMITS.textBytes,'模型文字超过上限');await input.onDelta?.(delta);return;
+  }
   if(type==='response.output_item.added'||type==='response.output_item.done'){
    requireThat(Number.isSafeInteger(value.output_index)&&Number(value.output_index)>=0&&Number(value.output_index)<MODEL_LIMITS.historyItems&&isRecord(value.item),'模型输出索引无效','MODEL_PROTOCOL');const index=Number(value.output_index),item=value.item;
    requireThat(item.role===undefined||item.role==='assistant','模型输出角色无效','MODEL_PROTOCOL');
@@ -101,10 +131,19 @@ async function streamResponses(response:Response,input:ModelTurnInput,signal:Abo
   }
   if(type==='response.completed'){requireThat(isRecord(value.response),'模型完成响应无效','MODEL_PROTOCOL');final=value.response;if(responseId)requireThat(final.id===responseId,'模型完成响应身份不一致','MODEL_PROTOCOL');}
  });
- requireThat(final,'模型流缺少完整 completed 事件','MODEL_PROTOCOL');const result=finalResponses(final,input);
+ requireThat(final,'模型流缺少完整 completed 事件','MODEL_PROTOCOL');const result=finalResponses(final,input,commentary);
+ let delayed='';
+ for(const [index,{text}] of deferred){
+  if(commentary.has(index))requireThat(commentary.get(index)===text,'进度分片与最终输出不一致','MODEL_PROTOCOL');
+  else{
+   requireThat(result.nativeOutput[index]?.type==='message','模型流丢失输出项','MODEL_PROTOCOL');
+   delayed+=text;
+  }
+ }
  for(const [index,item] of items){const actual=result.nativeOutput[index];requireThat(actual&&actual.type===item.type,'模型流丢失输出项','MODEL_PROTOCOL');if(item.type==='function_call')requireThat(actual.call_id===item.call_id&&actual.name===item.name&&actual.arguments===item.arguments,'模型工具分片与最终输出不一致','MODEL_PROTOCOL');}
  for(const [index,item] of done){requireThat(canonical(comparableResponseItem(item))===canonical(comparableResponseItem((final.output as unknown[])[index] as Record<string,unknown>)),'模型完成项与最终输出不一致','MODEL_PROTOCOL');}
- requireThat(!visible||result.text===visible,'模型文字分片与最终输出不一致','MODEL_PROTOCOL');if(!visible&&result.text)await input.onDelta?.(result.text);return result;
+ requireThat(!visible&&!delayed||result.text===visible+delayed,'模型文字分片与最终输出不一致','MODEL_PROTOCOL');
+ return {result,streamed:visible.length};
 }
 async function streamChat(response:Response,input:ModelTurnInput,signal:AbortSignal){
  let ended=false,finish:unknown=null,text='',id:unknown,tokenUsage:unknown;const calls=new Map<number,{id:string;type:string;function:{name:string;arguments:string}}>();const privateContent:Record<string,string>={};
@@ -138,7 +177,25 @@ export async function runModelTurn(input:ModelTurnInput):Promise<ModelTurnResult
  try{
   const response=await fetchResponses(input.baseUrl.replace(/\/+$/,'')+(protocol==='responses'?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Accept:stream?'text/event-stream':'application/json',...(input.secret?{Authorization:'Bearer '+input.secret}:{})},body:serialized,signal},modelUrl,input.workingMemoryCandidate?rejectsModelHistory:undefined);signal.throwIfAborted();
   const isStream=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='text/event-stream';
-  const result=isStream?await(protocol==='responses'?streamResponses(response,input,signal):streamChat(response,input,signal)):(protocol==='responses'?finalResponses:finalChat)(parseJson(await consumeModelBody(response,signal)),input);
-  signal.throwIfAborted();ensureFreshCallIds(result.calls,native);if(!isStream&&result.text)await input.onDelta?.(result.text);result.providerRequestId=optionalId(response.headers.get('x-request-id'))??result.providerRequestId;return result;
+  const commentary=new Map<number,string>();
+  let result:ModelTurnResult,streamed=0;
+  if(isStream&&protocol==='responses'){
+   ({result,streamed}=await streamResponses(response,input,signal,commentary));
+  }else if(isStream){
+   result=await streamChat(response,input,signal);
+   streamed=result.text.length;
+  }else{
+   const value=parseJson(await consumeModelBody(response,signal));
+   result=protocol==='responses'?finalResponses(value,input,commentary):finalChat(value,input);
+  }
+  signal.throwIfAborted();ensureFreshCallIds(result.calls,native);
+  for(const [index,text] of commentary){
+   signal.throwIfAborted();
+   if(text.trim())await input.onActivity?.({kind:'commentary',id:'message-'+index,text:text.slice(0,maxActivityText),status:'complete'});
+  }
+  signal.throwIfAborted();
+  if(result.text.length>streamed)await input.onDelta?.(result.text.slice(streamed));
+  result.providerRequestId=optionalId(response.headers.get('x-request-id'))??result.providerRequestId;
+  return result;
  }catch(error){input.signal.throwIfAborted();if(signal.aborted)throw new AppError('REMOTE','模型请求超时');if(error instanceof AppError)throw error;throw new AppError('REMOTE','模型连接失败，请检查所选模型源');}
 }

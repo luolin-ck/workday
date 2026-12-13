@@ -19,8 +19,34 @@ async function longEntry(){
  const route:ModelRoute={sourceId:'fixture',modelId:'codex-default',sourceVersion:1,protocol:'codex-cli'};
  const messages:VisibleMessage[]=[{role:'user',content:[{type:'text',text:'continue'}]}];
  const input={requestId:'old-request',previousHistoryRequest:null,roleIdentity:'author',nodeId:'node',route,instructions:'Host',tools:[skillReadTool()],messages,append:messages,scan:()=>registry.scan(),signal:new AbortController().signal,observed:vi.fn(async()=>{})};
- return {sessions,binding,registry,input,entry,file,text};
+ return {sessions,binding,registry,input,entry,file,text,root,store:f.store};
 }
+
+it.each(['cliToolCorrectionRound','toolRecoveryRound'] as const)('preserves an explicit L1 selection on %s before the first tool receipt',async marker=>{
+ const f=await longEntry(),dir=path.join(f.root,'hidden-guide');
+ await fs.mkdir(dir);
+ await fs.writeFile(path.join(dir,'SKILL.md'),'---\nname: hidden-guide\ndescription: Private guide\ndisable-model-invocation: true\n---\nPRIVATE_BODY');
+ const snapshot=await f.registry.scan(),guide=snapshot.skills.find(s=>s.name==='hidden-guide')!;
+ expect(guide.tier).toBe('L1');
+ const binding=await f.store.transaction(()=>f.sessions.begin('fixture-chat','personal',snapshot,{
+  text:'continue',interactive:true,invoked:{id:guide.id,version:guide.version},
+ }));
+ const hooks=await f.sessions.role(binding,f.input);
+ const first:AgentCheckpoint={route:f.input.route,rounds:1,text:'',completed:false,receipts:[],acceptedInputIds:[],nativeHistory:[{role:'user',content:'continue'}]};
+ expect(binding.invoked).toMatchObject([{id:guide.id,hash:guide.hash}]);
+ const invocation='Explicit invocation from this user message: '+JSON.stringify(binding.invoked);
+ expect((await hooks.prepare(first)).instructions).toContain(invocation);
+ const correction={...first,rounds:2,[marker]:2};
+ await hooks.persist(correction);
+ const resumed=await f.sessions.role(binding,f.input);
+ for(const role of [hooks,resumed]){
+  const {instructions}=await role.prepare(correction);
+  expect(instructions).toContain(invocation);
+  expect(instructions).not.toMatch(/Private guide|PRIVATE_BODY/);
+ }
+ expect((await resumed.prepare({...correction,rounds:3})).instructions).not.toContain(invocation);
+ expect((await resumed.prepare({...correction,receipts:[{key:'a'.repeat(64),callId:'read',name:'workday_time',arguments:'{}',effect:'read',status:'complete',result:'{}'}]})).instructions).not.toContain(invocation);
+});
 
 it('settles a pre-upgrade partial entry call then supplies the complete host read on resume',async()=>{
  const f=await longEntry(),hooks=await f.sessions.role(f.binding,f.input);
@@ -33,7 +59,7 @@ it('settles a pre-upgrade partial entry call then supplies the complete host rea
   return {text:'done',calls:[],nativeOutput:[{role:'assistant',content:'done'}]};
  });
  const result=await runAgentLoop({...f.input,...hooks,baseUrl:'',secret:'',operationScope:'old',checkpoint,
-  budget:{maxModelCalls:4,maxToolCalls:4,maxDurationMs:60000,maxAgentRounds:4},usage:{modelCalls:1,toolCalls:0},deadline:Date.now()+60000,
+  usage:{modelCalls:1,toolCalls:0},
   authorize:async()=>{},executeTool:(_call,args)=>hooks.read(args),runModel,persist:hooks.persist});
  expect(runModel).toHaveBeenCalledTimes(1);
  expect(result.state.hostSystemEntry).toMatchObject({id:f.entry.id,hash:f.entry.hash,total:f.text.length,pages:[[0,6000],[6000,f.text.length]]});

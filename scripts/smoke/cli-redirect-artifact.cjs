@@ -90,8 +90,11 @@ async function run(){
   do{
    assert.deepEqual(errors,[],JSON.stringify(providerRounds));work=(await call('work.list',{conversationId:chat.id}))[0];
    if(slowRead&&draftStarted&&!readVisible){
+    const trace=page.locator('.reply-process>summary');
+    await trace.click();
     await page.getByText('已读取网页文字',{exact:true}).waitFor();
     await page.screenshot({path:path.join(output,'web-read.png')});readVisible=true;
+    await trace.click();
    }
    if(work&&work.status!=='running')break;
    await new Promise(resolve=>setTimeout(resolve,120));

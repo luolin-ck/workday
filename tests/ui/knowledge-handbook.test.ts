@@ -21,8 +21,8 @@ function render(entries: unknown[]) {
 }
 it('opens one knowledge page with both collections and without document or judgment tabs', () => {
   const html = render([]);
-  for (const label of ['知识库', '项目经验', '我的工作链路']) expect(html).toContain(label);
-  for (const label of ['role="tab"', '项目资料', '影子验证', '旧资料文件', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
+  for (const label of ['知识库', '项目经验', '我的工作链路', '旧资料文件', '新建资料', 'aria-expanded="true"']) expect(html).toContain(label);
+  for (const label of ['role="tab"', '项目资料', '影子验证', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
 });
 it('shows one synthesized item with its ordered steps and checkable quotes in the correct collection', () => {
   const html = render([example, workflow]);

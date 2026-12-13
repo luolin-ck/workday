@@ -67,6 +67,16 @@ function isolate(data,root){
   assert.ok(snap.visible&&snap.bounds.width>480&&snap.bounds.height>240);
   await fs.writeFile(path.join(output,'canvas.png'),Buffer.from(snap.png,'base64'));
   console.log('Isolated local canvas loaded',snap.bounds,snap.count,'nodes');
+  const assertLocalCanvas=async()=>{
+   const visible=await app.evaluate(async({webContents})=>{
+    const wc=webContents.getAllWebContents().find(w=>w.getURL().startsWith('http://127.0.0.1:8188/'));
+    return wc.executeJavaScript(`Array.from(document.querySelectorAll(
+     '[data-testid="login-button"], [data-testid="current-user-button"], [data-testid="cloud-button"], [data-testid="cloud-upload-recovery-button"], [data-testid="partner-sign-in-to-run-button"]'
+    )).filter(el=>el.checkVisibility({visibilityProperty:true})).map(el=>el.dataset.testid)`);
+   });
+   assert.deepEqual(visible,[],'Local ComfyUI must not offer cloud or account actions');
+  };
+  await assertLocalCanvas();
   {
    // The isolated session has no personal graph. Add known, model-free nodes.
    await app.evaluate(async({webContents})=>{
@@ -109,6 +119,36 @@ function isolate(data,root){
     graph:await wc.executeJavaScript("window.comfyAPI.app.app.graphToPrompt().then(p=>p.output)")};
   });
   await fs.writeFile(path.join(output,'reopened.png'),Buffer.from(reopened.image,'base64'));
+  await assertLocalCanvas();
+  // The first-run template gallery has been closed by the workflow import.
+  // Exercise the editor's own settings and a previously assigned sign-in shortcut.
+  const localActions=await app.evaluate(async({webContents})=>{
+   const wc=webContents.getAllWebContents().find(w=>w.getURL().startsWith('http://127.0.0.1:8188/'));
+   wc.focus();
+   return wc.executeJavaScript(`(async()=>{
+    const {command}=window.app.extensionManager;
+    const settings='[data-testid="settings-dialog"]';
+    const visible=selector=>Array.from(document.querySelectorAll(selector)).some(el=>el.checkVisibility({visibilityProperty:true}));
+    const until=async predicate=>{
+     const deadline=Date.now()+3000;
+     while(!predicate()){
+      if(Date.now()>deadline)throw Error('Editor action timeout: '+predicate);
+      await new Promise(done=>setTimeout(done,50));
+     }
+    };
+    void command.execute('Comfy.ShowSettingsDialog');
+    await until(()=>visible(settings+' [data-nav-id="root/Comfy"]'));
+    const accountVisible=visible(settings+' [data-nav-id="user"]');
+    document.querySelector(settings+' button:has(i[class~="icon-[lucide--x]"])').click();
+    await until(()=>!document.querySelector(settings));
+    let returned=false;
+    command.execute('Comfy.User.OpenSignInDialog').then(()=>{returned=true;});
+    await until(()=>returned&&!document.querySelector('[data-dialog-key="global-signin"]'));
+    return {accountVisible,canvasVisible:visible('canvas')};
+   })()`);
+  });
+  assert.deepEqual(localActions,{accountVisible:false,canvasVisible:true});
+  console.log('Local canvas, settings and sign-in command remain free of cloud or account prompts');
   assert.equal(Object.values(reopened.graph).find(n=>n.class_type==='EmptyImage').inputs.batch_size,2);
   assert.equal(await historyCount(),before,'Editing a workflow must not run it');
   await button('保存工作流').click();

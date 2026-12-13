@@ -87,15 +87,14 @@ it('denies a tool result after the bound project changes mid-turn',async()=>{
  expect(receipts(f,sent.requestId)).toEqual([systemRead]);
  expect(JSON.stringify(f.engine.nativeTurns)).not.toContain('DEEP_SOURCE_SENTINEL');
 });
-it('counts the mandatory Skill read against a four-tool budget and never runs README commands',async()=>{
- const f=await fixture();const base=(await f.service.call('harness.list',{}))[0],graph=structuredClone(base.versions[0].graph);graph.budget.maxToolCalls=4;const draft=await f.service.call('harness.saveDraft',{name:'Four-tool budget',description:'',graph});await f.service.call('harness.validate',{id:draft.id});await f.service.call('harness.tryRun',{id:draft.id});const published=await f.service.call('harness.publish',{id:draft.id,expectedVersion:draft.version}),v=published.versions.at(-1)!;await f.service.call('harness.setDefault',{ref:{id:published.id,version:v.version,hash:v.hash}});await fs.writeFile(path.join(f.folder,'README.md'),command('read','.env'));
- f.engine.reply(async turn=>{for(let i=0;i<5;i++)await projectCall(turn,'list','');});
- const sent=await send(f);await wait(f,sent.requestId,'failed');
+it('counts Skill and project reads without stopping on old tool limits or running README commands',async()=>{
+ const f=await fixture();const base=(await f.service.call('harness.list',{}))[0],graph=structuredClone(base.versions[0].graph);graph.budget={maxModelCalls:1,maxToolCalls:4,maxDurationMs:1000,maxAgentRounds:1};const draft=await f.service.call('harness.saveDraft',{name:'Four-tool budget',description:'',graph});await f.service.call('harness.validate',{id:draft.id});await f.service.call('harness.tryRun',{id:draft.id});const published=await f.service.call('harness.publish',{id:draft.id,expectedVersion:draft.version}),v=published.versions.at(-1)!;await f.service.call('harness.setDefault',{ref:{id:published.id,version:v.version,hash:v.hash}});await fs.writeFile(path.join(f.folder,'README.md'),command('read','.env'));
+ f.engine.reply(async turn=>{for(let i=0;i<5;i++)await projectCall(turn,'list','');await turn.onDelta('Finished reads');});
+ const sent=await send(f);await wait(f,sent.requestId);
  const calls=receipts(f,sent.requestId);
- expect(calls).toEqual([systemRead,projectRead,projectRead,projectRead]);
+ expect(calls).toEqual([systemRead,...Array(5).fill(projectRead)]);
  for(const call of calls.slice(1))expect(JSON.parse(call.arguments)).toEqual({source:'local',operation:'list',path:''});
- expect(f.store.get<any>('requests',sent.requestId).error).toContain('预算');
- expect(f.store.get<any>('requests',sent.requestId).toolCount).toBe(4);
+ expect(f.store.get<any>('requests',sent.requestId).toolCount).toBe(6);
 });
 it('rejects paths outside the selected directory without returning file content to the model',async()=>{
  const f=await fixture();await fs.writeFile(path.join(f.dir,'outside.txt'),'OUTSIDE_SOURCE_SENTINEL');

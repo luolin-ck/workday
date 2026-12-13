@@ -46,13 +46,13 @@ export async function resource(service: AppService, scope: BrowserScope, target:
   requireThat(scope.conversationId, '请先打开所属对话');
   if (target.kind === 'taskDraft') {
     const diff=service.taskDraftComparison(target.draftId,target.version,scope.conversationId,scope.projectId);
-    return {name:'待办草案.html',bytes:draftComparison('待办草案',diff.before,diff.after)};
+    return {name:'待办草案.html',bytes:draftComparison('待办草案',diff.before,diff.after),draft:true};
   }
   if (target.kind === 'fileDraft') {
     const draft=service.store.get<FileDraft>('drafts',target.draftId);
     requireThat(draft?.kind==='file'&&draft.projectId===scope.projectId&&draft.conversationId===scope.conversationId,'文件草案不属于当前对话','PERMISSION');
     requireThat(draft.version===target.version,'草案已更新，请重新打开','CONFLICT');
-    return {name:path.basename(draft.file.path)+' · 修改.html',bytes:draftComparison(draft.file.path,draft.file.before,draft.file.after)};
+    return {name:path.basename(draft.file.path)+' · 修改.html',bytes:draftComparison(draft.file.path,draft.file.before,draft.file.after),draft:true};
   }
   if (target.kind === 'artifact') {
     const work = await service.call('work.get', { id: target.workId });
@@ -74,7 +74,7 @@ export async function resource(service: AppService, scope: BrowserScope, target:
   }
   return sentFile(service.directory, message, service.store.get('requests', message.requestId), target.index);
 }
-export type LocalSource = { name: string; bytes: Buffer; label?: string; root?: string; fragment?: string; output?: BrowserTab['output'] };
+export type LocalSource = { name: string; bytes: Buffer; label?: string; root?: string; fragment?: string; output?: BrowserTab['output']; draft?: boolean };
 const resources = new Map<string, { path: string; data: Preview; root?: string }>();
 const configured = new WeakSet<Electron.Session>();
 export function isolatedSession(partition: string, local = false) {
@@ -131,6 +131,7 @@ export async function registerFile(source: LocalSource) {
   return {
     url: url + (source.fragment ?? ''),
     title: source.name,
+    internal: !!source.output || !!source.draft,
     output: source.output,
     label: source.label ?? source.name,
     dispose: () => resources.delete(host),

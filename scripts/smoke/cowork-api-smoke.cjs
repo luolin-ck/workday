@@ -12,26 +12,31 @@ const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launc
 const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { toolOutput } = require('../fixtures/mock-responses.cjs');
 const { readPreview } = require('../fixtures/chat-artifact-preview.cjs');
 
 const emptyContext = () => ({ date: null, taskIds: [], knowledgeRefs: [], skillRef: null, mcpRefs: [], pluginRefs: [], attachmentRefs: [], conversationRefs: [] });
 const textOf = value => typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part.text ?? '').join('\n') : '';
 const native = body => body.input ?? body.messages ?? [];
 const toolNames = body => (body.tools ?? []).map(tool => tool.name ?? tool.function?.name);
-function outputs(body) {
-  const items = native(body), names = new Map();
+function outputs(body, currentTurn = true) {
+  // Repeated nodes and follow-up turns preserve native history. Ignore receipts
+  // from prior requests/iterations, but not supplements to the current turn.
+  const history = native(body);
+  const start = history.findLastIndex(item => item.role === 'user' && textOf(item.content).includes('[E2E_'));
+  const items = currentTurn ? history.slice(start + 1) : history, names = new Map();
   for (const item of items) {
     if (item.type === 'function_call') names.set(item.call_id, item.name);
     for (const call of item.tool_calls ?? []) names.set(call.id, call.function.name);
   }
   return items.filter(item => item.type === 'function_call_output' || item.role === 'tool').map(item => {
-    const raw = item.output ?? item.content; let value; try { value = JSON.parse(raw); } catch { value = raw; }
+    const raw = item.type === 'function_call_output' ? toolOutput(item) : textOf(item.content); let value; try { value = JSON.parse(raw); } catch { value = raw; }
     return { name: names.get(item.call_id ?? item.tool_call_id), value };
   });
 }
 function reviewContext(body) {
   if (!/你是独立只读评审/.test(body.instructions ?? textOf(body.messages?.find(item => item.role === 'system')?.content))) return null;
-  for (const item of native(body)) if (item.role === 'user') { try { const parsed = JSON.parse(textOf(item.content)); if (parsed.candidate?.hash) return parsed; } catch {} }
+  for (const item of [...native(body)].reverse()) if (item.role === 'user') { try { const parsed = JSON.parse(textOf(item.content)); if (parsed.candidate?.hash) return parsed; } catch {} }
   throw new Error('Review did not receive a candidate');
 }
 function scenario(body) {
@@ -64,13 +69,24 @@ async function createModelServer() {
       let raw = ''; for await (const chunk of request) raw += chunk;
       const body = JSON.parse(raw), protocol = request.url.endsWith('/responses') ? 'responses' : request.url.endsWith('/chat/completions') ? 'chat-completions' : null;
       assert.ok(protocol, 'Only the configured native API endpoints are used');
-      const { kind, review } = scenario(body), results = outputs(body);
+      const { kind, review } = scenario(body), results = outputs(body).filter(item => item.name !== 'workday_skill_read');
       const entry = { index: requests.length + 1, protocol, kind, review: !!review, body, at: new Date().toISOString() }; requests.push(entry);
       assert.ok(toolNames(body).every(name => name !== 'workday_tool'));
       assert.ok((body.tools ?? []).every(tool => (tool.parameters ?? tool.function?.parameters)?.type === 'object'));
       if (review) {
         assert.equal(JSON.stringify(body).includes('E2E_AUTHOR_PRIVATE'), false, 'Private author instructions/native history must not reach Review');
-        assert.ok(toolNames(body).every(name => ['workday_time', 'workday_tasks_list', 'workday_artifact_read', 'workday_artifact_validate', 'workday_project_read'].includes(name)), 'Review only receives scoped read tools');
+      }
+      const first = body.tools?.[0]?.function ?? body.tools?.[0];
+      if (body.tools?.length === 1 && first.name === 'workday_skill_read') {
+        const [skillId] = first.parameters.properties.skillId.enum;
+        assert.ok(skillId);
+        entry.systemEntry = true;
+        return reply(response, protocol, '', [call('workday_skill_read', {skillId,path:'SKILL.md'})]);
+      }
+      if (review) {
+        const allowed = ['workday_skill_read','workday_harness_read','workday_time','workday_tasks_list','workday_artifact_read','workday_artifact_validate'];
+        if (kind === 'REPORT') allowed.push('workday_project_read','workday_knowledge');
+        assert.deepEqual(toolNames(body).sort(), allowed.sort(), 'Review only receives the expected scoped read tools');
         if (review.candidate.artifacts.length && !results.length) return reply(response, protocol, '', [call('workday_artifact_read', { artifactId: review.candidate.artifacts.at(-1).id }), call('workday_artifact_validate', { artifactId: review.candidate.artifacts.at(-1).id })]);
         if (results.length) { assert.ok(results.some(item => item.name === 'workday_artifact_read' && item.value.text.includes('WorkDay API 验收报告'))); assert.ok(results.some(item => item.name === 'workday_artifact_validate' && item.value.artifact.validation.status === 'valid')); }
         return reply(response, protocol, JSON.stringify({ candidateHash: review.candidate.hash, verdict: 'pass', findings: [] }));
@@ -187,9 +203,12 @@ async function main() {
     await page.evaluate(() => { window.__coworkApiEvents = []; window.workday.subscribe(event => window.__coworkApiEvents.push(event)); });
     record('Real app started with isolated data and a pre-entry Codex process rejection probe; IPC handlers remain original');
 
+    await call('knowledge.setAutoMemory', {enabled:false});
     const responses = await call('sources.save', { name: '本地 Responses 验收源', baseUrl: mock.url, protocol: 'responses', models: [{ id: 'author-responses', name: 'Responses 作者', supportsTools: true }] });
     const chat = await call('sources.save', { name: '本地 Chat Completions 验收源', baseUrl: mock.url, protocol: 'chat-completions', models: [{ id: 'review-chat', name: 'Chat 评审', supportsTools: true }] });
     const authorModel = { sourceId: responses.id, modelId: 'author-responses' }, reviewModel = { sourceId: chat.id, modelId: 'review-chat' };
+    for (const [source, model] of [[responses, authorModel], [chat, reviewModel]])
+      await call('sources.chatModels',{id:source.id,expectedVersion:source.version,chatModelIds:[model.modelId]});
     await call('settings.defaultModel', { model: authorModel });
     const projectPath = path.join(data, 'synthetic-project'); await fs.mkdir(projectPath); await fs.writeFile(path.join(projectPath, 'brief.md'), '项目证据：计划周五交付。所有内容为本地测试合成数据。');
     const project = await call('projects.save', { name: 'API 验收项目', description: '隔离合成项目', directory: projectPath });
@@ -221,18 +240,32 @@ async function main() {
     const author = version1.graph.nodes[0].body[0], reviewer = version1.graph.nodes[0].body[1];
     const expectedNodes = [[author.id, 1], [reviewer.id, 1], [author.id, 2], [reviewer.id, 2], [version1.graph.nodes[1].id, 1]];
     assert.deepEqual(reportWork.events.filter(event => event.type === 'node_completed').map(event => [event.nodeId, event.iteration]), expectedNodes);
-    const reportCalls = mock.requests.filter(request => request.kind === 'REPORT'); assert.equal(reportCalls.filter(request => !request.review).length, 12); assert.equal(reportCalls.filter(request => request.review).length, 4);
+    const reportCalls = mock.requests.filter(request => request.kind === 'REPORT'); assert.equal(reportCalls.filter(request => !request.review && !request.systemEntry).length, 12); assert.equal(reportCalls.filter(request => request.review && !request.systemEntry).length, 4);
+    assert.deepEqual(reportCalls.filter(request=>request.systemEntry).map(request=>request.review), [false,true]);
     assert.ok(reportCalls.filter(request => !request.review).every(request => request.protocol === 'responses')); assert.ok(reportCalls.filter(request => request.review).every(request => request.protocol === 'chat-completions'));
+    for (const request of reportCalls.filter(item => !item.systemEntry)) {
+      const entries = outputs(request.body,false).filter(output => output.name === 'workday_skill_read');
+      assert.equal(entries.length,1,'Each role keeps exactly its own system entry in native history');
+      const {skill,loadReceipt} = entries[0].value;
+      assert.equal(skill.name,'workday-system');
+      assert.equal(loadReceipt.end,loadReceipt.total);
+      const [,nodeId,route] = JSON.parse(loadReceipt.role);
+      assert.equal(nodeId,request.review ? reviewer.id : author.id);
+      assert.equal(route.modelId,request.body.model);
+      assert.equal(route.protocol,request.protocol);
+    }
     assert.equal(reportWork.usage.modelCalls, reportCalls.length);
-    assert.equal(reportWork.usage.inputTokens, 16 * 13); assert.equal(reportWork.usage.outputTokens, 16 * 7);
+    assert.equal(reportWork.usage.inputTokens, 18 * 13); assert.equal(reportWork.usage.outputTokens, 18 * 7);
     assert.ok(reportWork.plan.length === 3 && reportWork.plan.every(step => step.status === 'completed'));
     const reportMessage = (await call('conversations.history', { id: reportChat.id })).find(message => message.id === reportWork.assistantMessageId);
-    assert.equal(reportMessage.metrics.rounds, 16); assert.equal(reportMessage.metrics.completedRounds, 16); assert.equal(reportMessage.metrics.usage.totalTokens, 16 * 20); assert.equal(reportMessage.metrics.reportedRounds.totalTokens, 16);
+    assert.equal(reportMessage.metrics.rounds, 18); assert.equal(reportMessage.metrics.completedRounds, 18); assert.equal(reportMessage.metrics.usage.totalTokens, 18 * 20); assert.equal(reportMessage.metrics.reportedRounds.totalTokens, 18);
     evidenceMetrics.push({ scenario: 'report', workId: reportWork.id, metrics: reportMessage.metrics });
     const toolDetails = page.locator('[data-message-id="' + reportWork.assistantMessageId + '"] details.tool-result');
     await until(async () => await toolDetails.count() === reportWork.usage.toolCalls, 'persisted tool details rendered');
     assert.equal(await page.locator('.message.tool .message-content').count(), 0); assert.equal(await page.locator('.message.tool .message-actions').count(), 0);
     assert.equal(await toolDetails.evaluateAll(elements => elements.some(element => element.open)), false);
+    assert.equal(await toolDetails.last().isVisible(), false);
+    await page.locator('[data-message-id="' + reportWork.assistantMessageId + '"] .reply-process>summary').click();
     await toolDetails.last().locator('summary').click(); await toolDetails.last().locator('pre').waitFor({ state: 'visible' });
     assert.ok((await toolDetails.last().locator('pre').innerText()).includes('validation'));
     await toolDetails.last().locator('summary').click();
@@ -263,7 +296,7 @@ async function main() {
     await until(async () => await app.evaluate(() => globalThis.__coworkApiCapture.opened.at(-1)?.directory), 'managed artifact directory open');
     await preview.getByRole('button', { name: '收起浏览器', exact: true }).click();
     await reportActions.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(output, 'real-work-light.png'), animations: 'disabled' });
-    record('Real dual-protocol model/tool loops produced two verified disk HTML versions; graph event IDs/rounds and 16 model calls match the published graph; Review reads actual files without author-private state or write tools');
+    record('Real dual-protocol model/tool loops produced two verified disk HTML versions; graph event IDs/rounds and 18 model calls match the published graph; Review reads actual files without author-private state or write tools');
 
     const pauseChat = await call('conversations.create', { title: 'API 暂停补充验收', projectId: project.id, date: null, model: authorModel });
     await sendViaUI(pauseChat, '读取待办后整理摘要 [E2E_PAUSE]', standardRef, authorModel);
@@ -278,8 +311,8 @@ async function main() {
     const resumed = await settled(pauseChat.id);
     assert.equal(resumed.id, beforePause.id); assert.equal(resumed.requestId, beforePause.requestId); assert.equal(resumed.inbox[0].applied, true); assert.equal((await call('work.list', { conversationId: pauseChat.id })).length, 1);
     assert.equal((await call('conversations.history', { id: pauseChat.id })).filter(message => message.role === 'user').length, 1);
-    assert.equal(resumed.usage.toolCalls, 1); assert.equal(resumed.usage.modelCalls, 3);
-    assert.equal(resumed.usage.inputTokens, 2 * 13); assert.equal(resumed.usage.outputTokens, 2 * 7);
+    assert.equal(resumed.usage.toolCalls, 2); assert.equal(resumed.usage.modelCalls, 4);
+    assert.equal(resumed.usage.inputTokens, 3 * 13); assert.equal(resumed.usage.outputTokens, 3 * 7);
     const resumedMessage = (await call('conversations.history', { id: pauseChat.id })).find(message => message.id === resumed.assistantMessageId);
     assert.equal(resumedMessage.metrics.rounds, 1); assert.equal(resumedMessage.metrics.completedRounds, 1); assert.equal(resumedMessage.metrics.usage.totalTokens, 20); assert.equal(resumedMessage.metrics.reportedRounds.totalTokens, 1);
     evidenceMetrics.push({ scenario: 'pause-resume', workId: resumed.id, metrics: resumedMessage.metrics, cumulativeWorkUsage: resumed.usage });
@@ -287,12 +320,13 @@ async function main() {
     await sendViaUI(stopChat, '等待停止 [E2E_STOP]', standardRef, authorModel); await until(() => mock.control.stopHeld, 'stop delayed request');
     await page.locator('.composer-footer').getByRole('button', { name: '停止', exact: true }).click(); await until(async () => (await readWork(stopChat.id)).status === 'stopped', 'work stopped');
     evidenceWorks.push(await readWork(stopChat.id)); await page.getByRole('button', { name: '发送消息', exact: true }).waitFor();
-    record('Real delayed HTTP pause -> UI steer UUID -> resume kept one work/request/user message and one tool receipt; stop terminated another in-flight request');
+    record('Real delayed HTTP pause -> UI steer UUID -> resume kept one work/request/user message and one system entry plus one task receipt; stop terminated another in-flight request');
 
     const ccChat = await call('conversations.create', { title: 'API Chat 多轮验收', projectId: null, date: null, model: reviewModel });
     await sendViaUI(ccChat, '读取时间并回答 [E2E_CHAT]', standardRef, reviewModel); await settled(ccChat.id);
     await sendViaUI(ccChat, '接着上一轮读取时间 [E2E_FOLLOWUP]', standardRef, reviewModel); await settled(ccChat.id);
     assert.ok(mock.requests.filter(request => request.kind === 'CHAT' || request.kind === 'FOLLOWUP').every(request => request.protocol === 'chat-completions'));
+    assert.deepEqual(mock.requests.filter(request=>request.kind === 'CHAT' || request.kind === 'FOLLOWUP').map(request=>request.kind), ['CHAT','CHAT','CHAT','FOLLOWUP','FOLLOWUP']);
     const followup = mock.requests.find(request => request.kind === 'FOLLOWUP'); assert.ok(JSON.stringify(followup.body).includes('直接 API 工具往返完成。'));
     record('Chat Completions completed native tool pairing and a second ordinary conversation turn from visible history');
 

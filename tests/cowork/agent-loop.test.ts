@@ -5,7 +5,7 @@ import type {AgentCheckpoint,AgentLoopOptions,ModelTurnResult,RuntimeTool} from 
 const tool:RuntimeTool={name:'write',description:'fixture',parameters:{type:'object',properties:{value:{type:'string'}},required:['value'],additionalProperties:false},effect:'artifact'};
 const call=(id='c1',value='v')=>({id,name:'write',arguments:JSON.stringify({value})});
 const turn=(calls:ReturnType<typeof call>[]=[]):ModelTurnResult=>({text:calls.length?'':'done',calls,nativeOutput:calls.length?calls.map(c=>({type:'function_call',call_id:c.id,name:c.name,arguments:c.arguments})):[{type:'message',role:'assistant',content:[{type:'output_text',text:'done'}]}]});
-it.each([true,false])('charges at most one CLI tool correction and rechecks the offered tools (recovers=%s)',async recovers=>{
+it.each([true,false])('tries a correction, restricted choice and a final answer without looping (recovers=%s)',async recovers=>{
  const prompts:string[]=[];
  const o=options({route:{sourceId:'cli',sourceVersion:1,modelId:'default',protocol:'codex-cli'},runModel:async input=>{
   prompts.push(input.instructions);
@@ -15,12 +15,18 @@ it.each([true,false])('charges at most one CLI tool correction and rechecks the 
  if(recovers){expect((await runAgentLoop(o)).text).toBe('done');expect(o.executeTool).toHaveBeenCalledTimes(1);}
  else{await expect(runAgentLoop(o)).rejects.toThrow(/工具/);expect(o.executeTool).not.toHaveBeenCalled();}
  expect(prompts[1]).toContain('previous tool selection');
- expect(o.usage).toMatchObject({modelCalls:recovers?3:2,toolCalls:recovers?1:0});
+ expect(o.usage).toMatchObject({modelCalls:recovers?3:4,toolCalls:recovers?1:0});
 });
-it('does not spend another model call on an unavailable CLI tool when there is no tool budget left',async()=>{
- const o=options({route:{sourceId:'cli',sourceVersion:1,modelId:'default',protocol:'codex-cli'},usage:{modelCalls:0,toolCalls:6},
-  runModel:vi.fn(async()=>{throw new AppError('CLI_TOOL_NOT_OFFERED','工具不可用');})});
- await expect(runAgentLoop(o)).rejects.toThrow('工具不可用');expect(o.runModel).toHaveBeenCalledTimes(1);
+it.each([true,false])('corrects unavailable tools based on the actual catalog (available=%s)',async available=>{
+ let n=0;
+ const o=options({route:cliRoute,tools:available?[tool]:[],usage:{modelCalls:0,toolCalls:6},
+  runModel:async input=>{
+   if(!n++)throw rejected();
+   expect(input.tools).toEqual(available?[tool]:[]);
+   if(!available)expect(input.toolRecovery).toBe(true);
+   return turn();
+  }});
+ expect((await runAgentLoop(o)).text).toBe('done');expect(n).toBe(2);expect(o.executeTool).not.toHaveBeenCalled();
 });
 it('shows the first progress update once on tool correction and resumes progress after real tool execution',async()=>{
  const seen:string[]=[];let round=0;
@@ -35,11 +41,88 @@ it('shows the first progress update once on tool correction and resumes progress
  await runAgentLoop(o);
  expect(seen).toEqual(['Inspecting the image','Saved the preview']);
 });
-function options(extra:Partial<AgentLoopOptions>={}):AgentLoopOptions{return {route:{sourceId:'source',sourceVersion:1,modelId:'model',protocol:'responses'},baseUrl:'https://fixture.invalid/v1',secret:'',instructions:'fixture',messages:[{role:'user',content:[{type:'text',text:'goal'}]}],tools:[tool],signal:new AbortController().signal,budget:{maxModelCalls:6,maxToolCalls:6,maxDurationMs:60000,maxAgentRounds:6},usage:{modelCalls:0,toolCalls:0},operationScope:'work:node:revision',deadline:Date.now()+60000,persist:vi.fn(async()=>{}),authorize:vi.fn(()=>{}),executeTool:vi.fn(async()=>'result'),runModel:vi.fn(async()=>turn()),...extra};}
+function options(extra:Partial<AgentLoopOptions>={}):AgentLoopOptions{return {route:{sourceId:'source',sourceVersion:1,modelId:'model',protocol:'responses'},baseUrl:'https://fixture.invalid/v1',secret:'',instructions:'fixture',messages:[{role:'user',content:[{type:'text',text:'goal'}]}],tools:[tool],signal:new AbortController().signal,usage:{modelCalls:0,toolCalls:0},operationScope:'work:node:revision',persist:vi.fn(async()=>{}),authorize:vi.fn(()=>{}),executeTool:vi.fn(async()=>'result'),runModel:vi.fn(async()=>turn()),...extra};}
 const cliRoute={sourceId:'cli',sourceVersion:1,modelId:'fixture',protocol:'codex-cli' as const};
 const read:RuntimeTool={name:'read_fixture',description:'Read fixture',effect:'read',parameters:{type:'object',properties:{}}};
 const writer:RuntimeTool={name:'workday_artifact_write',description:'Save a file',effect:'artifact',parameters:{type:'object',properties:{name:{type:'string'},content:{type:'string'}},required:['name','content']}};
 const rejected=()=>new AppError('CLI_TOOL_NOT_OFFERED','本轮工具不可用');
+it('recovers a fresh allowed action after repeated CLI mismatches, without ever replaying the rejected batch',async()=>{
+ let step=0;
+ const saved:AgentCheckpoint[]=[];
+ const o=options({route:cliRoute,tools:[tool,read],persist:async cp=>{saved.push(cp);},
+  prepare:async()=>({instructions:'task',tools:step<3?[tool]:[read]}),
+  runModel:async input=>{
+   step++;
+   if(step===1)return turn([call('original')]);
+   if(step===2)throw rejected();
+   if(step===3)return turn([call('unsafe','new'),{...call('blocked'),name:'unavailable'}]);
+   expect(JSON.stringify(input.nativeHistory)).not.toMatch(/unsafe|blocked|unavailable/);
+   if(step===4){
+    expect(input.toolRecovery).toBe(true);
+    expect(input.tools).toEqual([read]);
+    return turn([{id:'fresh',name:read.name,arguments:'{}'}]);
+   }
+   expect(input.toolRecovery).toBeUndefined();
+   return turn();
+  }});
+ const result=await runAgentLoop(o);
+ expect(result.text).toBe('done');
+ expect(vi.mocked(o.executeTool).mock.calls.map(([c])=>c.id)).toEqual(['original','fresh']);
+ expect(saved.some(cp=>cp.rounds===3&&cp.toolRecoveryRound===4)).toBe(true);
+ expect(JSON.stringify(saved)).not.toMatch(/unsafe|blocked|unavailable/);
+ expect(result.usage).toMatchObject({modelCalls:5,toolCalls:2});
+});
+it('uses a final tool-free response if a restricted proposal still calls a native tool',async()=>{
+ let n=0;
+ const o=options({route:cliRoute,runModel:async input=>{
+  if(++n<=3)throw rejected();
+  expect(input.tools).toEqual([]);expect(input.toolRecovery).toBe(true);
+  return turn();
+ }});
+ expect((await runAgentLoop(o)).text).toBe('done');
+ expect(n).toBe(4);expect(o.executeTool).not.toHaveBeenCalled();
+});
+it('keeps the selection boundary on an answer-only round, even for a previously allowed name',async()=>{
+ let n=0;
+ const o=options({route:cliRoute,runModel:async()=>{if(++n<=3)throw rejected();return turn([call()]);}});
+ await expect(runAgentLoop(o)).rejects.toThrow();
+ expect(n).toBe(4);expect(o.executeTool).not.toHaveBeenCalled();
+});
+it('rechecks cancellation before launching an automatic correction',async()=>{
+ const abort=new AbortController();
+ const o=options({route:cliRoute,signal:abort.signal,persist:async cp=>{if(cp.cliToolCorrectionRound)abort.abort();},
+  runModel:vi.fn(async()=>{throw rejected();})});
+ await expect(runAgentLoop(o)).rejects.toMatchObject({name:'AbortError'});
+ expect(o.runModel).toHaveBeenCalledOnce();expect(o.executeTool).not.toHaveBeenCalled();
+});
+it('uses the remaining allowed alternatives after a tool request fails its input schema before dispatch',async()=>{
+ let round=0;
+ const o=options({route:cliRoute,runModel:async input=>{
+  if(++round===1)return turn([{...call('invalid'),arguments:'{"value":1}'}]);
+  expect(JSON.stringify(input.nativeHistory)).not.toContain('invalid');
+  if(round===2){expect(input.instructions).toContain('schema');return turn([call('valid')]);}
+  return turn();
+ }});
+ expect((await runAgentLoop(o)).text).toBe('done');
+ expect(vi.mocked(o.executeTool).mock.calls.map(([c])=>c.id)).toEqual(['valid']);
+});
+it('rejects malformed protocol data and real permission errors without treating either as a selection error',async()=>{
+ for(const error of [new AppError('MODEL_PROTOCOL','mismatch'),new AppError('SCOPE','changed'),new AppError('PERMISSION','revoked')]){
+  const o=options({route:cliRoute,runModel:vi.fn(async()=>{throw error;})});
+  await expect(runAgentLoop(o)).rejects.toBe(error);
+  expect(o.runModel).toHaveBeenCalledOnce();expect(o.executeTool).not.toHaveBeenCalled();
+ }
+});
+it.each(['chat-completions','responses'] as const)('recovers from an unknown tool on %s before dispatching any member of the batch',async protocol=>{
+ let n=0;
+ const o=options({route:{...cliRoute,protocol},runModel:async input=>{
+  if(++n===1)return turn([call('old'),{...call('untrusted'),name:'unavailable'}]);
+  if(n===2){expect(input.instructions).toContain('previous tool selection');return turn([call('alternative')]);}
+  return turn();
+ }});
+ expect((await runAgentLoop(o)).text).toBe('done');
+ expect(vi.mocked(o.executeTool).mock.calls.map(([c])=>c.id)).toEqual(['alternative']);
+});
 it('recovers after two separate tool mismatches and saves a requested HTML draft through the authorized writer exactly once',async()=>{
  const states:AgentCheckpoint[]=[];let attempts=0;
  const o=options({route:cliRoute,tools:[read,writer],htmlRequested:()=>true,
@@ -64,7 +147,7 @@ it('recovers after two separate tool mismatches and saves a requested HTML draft
  expect((await runAgentLoop(resumed)).text).toBe('Preview saved');
  expect(resumed.runModel).not.toHaveBeenCalled();expect(resumed.executeTool).not.toHaveBeenCalled();
 });
-it('gives a later CLI step a fresh correction after an accepted tool, while consecutive failures still stop',async()=>{
+it('gives a later CLI step a fresh correction after an accepted tool',async()=>{
  let n=0;const o=options({route:cliRoute,tools:[read],runModel:async()=>{
   n++;if(n===1||n===3)throw rejected();return n===2?turn([{id:'read1',name:read.name,arguments:'{}'}]):turn();
  }});
@@ -84,8 +167,8 @@ it('persists before API and tool dispatch, pairs all calls and persists before n
  expect(snapshots.some(s=>s.receipts[0]?.status==='executing')).toBe(true);expect(result.state.nativeHistory).toContainEqual({type:'function_call_output',call_id:'c1',output:'ok'});
 });
 it('does not make any API call if initial checkpoint commit fails',async()=>{const o=options({persist:async()=>{throw Error('disk unavailable');}});await expect(runAgentLoop(o)).rejects.toThrow('disk unavailable');expect(o.runModel).not.toHaveBeenCalled();});
-it('validates the full batch and remaining budget before any effect',async()=>{
- for(const calls of [[call(),{...call('c2'),arguments:'{'}],[call(),call('c2','other')]]){const o=options({budget:{maxModelCalls:6,maxToolCalls:1,maxDurationMs:60000,maxAgentRounds:6},runModel:async()=>turn(calls)});await expect(runAgentLoop(o)).rejects.toThrow();expect(o.executeTool).not.toHaveBeenCalled();}
+it('validates the full batch before any effect',async()=>{
+ for(const calls of [[call(),{...call('c2'),arguments:'{'}],[call(),call('c1','other')]]){const o=options({runModel:async()=>turn(calls)});await expect(runAgentLoop(o)).rejects.toThrow();expect(o.executeTool).not.toHaveBeenCalled();}
 });
 it('fresh read call IDs read again while repeated write intent reuses a receipt',async()=>{
  for(const effect of ['read','artifact'] as const){let count=0;const o=options({tools:[{...tool,effect}],runModel:async()=>++count<3?turn([call('c'+count)]):turn()});await runAgentLoop(o);expect(o.executeTool).toHaveBeenCalledTimes(effect==='read'?2:1);}
@@ -110,17 +193,41 @@ it('accepts user input and its ID atomically, preserving each exactly once throu
 it('rejects route changes without mixing private native continuation between sources',async()=>{
  const first=await runAgentLoop(options());for(const change of [{sourceId:'other'},{sourceVersion:2},{modelId:'other'},{protocol:'chat-completions' as const}]){const o=options({checkpoint:first.state,route:{...first.state.route,...change}});await expect(runAgentLoop(o)).rejects.toMatchObject({code:'ROUTE_CHANGED'});expect(o.runModel).not.toHaveBeenCalled();}
 });
-it('enforces one shared budget across independent agents and preserves the absolute deadline on resume',async()=>{
- const usage={modelCalls:0,toolCalls:0},budget={maxModelCalls:1,maxToolCalls:1,maxDurationMs:60000,maxAgentRounds:6};const first=await runAgentLoop(options({usage,budget}));const other=options({usage,budget});await expect(runAgentLoop(other)).rejects.toMatchObject({code:'BUDGET_EXHAUSTED'});expect(other.runModel).not.toHaveBeenCalled();
- const resumed=options({checkpoint:first.state,deadline:Date.now()-1});await expect(runAgentLoop(resumed)).rejects.toMatchObject({code:'BUDGET_EXHAUSTED'});expect(resumed.runModel).not.toHaveBeenCalled();
- const stalled=options({deadline:Date.now()+25,runModel:()=>new Promise(()=>{})});await expect(runAgentLoop(stalled)).rejects.toMatchObject({code:'BUDGET_EXHAUSTED'});
+it('finishes an extended tool chain past the previous round, model and tool limits and keeps counting',async()=>{
+ const usage={modelCalls:0,toolCalls:0};
+ const o=options({usage,runModel:async()=>usage.modelCalls<=35?
+  turn(Array.from({length:6},(_,i)=>{const id=usage.modelCalls+'-'+i;return call(id,id);})):turn(),
+  persist:async()=>{}});
+ const reply=await runAgentLoop(o);
+ expect(reply.text).toBe('done');
+ expect(reply.state.receipts).toHaveLength(210);
+ expect(usage).toEqual({modelCalls:36,toolCalls:210});
+ expect((await runAgentLoop(options({usage}))).text).toBe('done');
+ expect(usage.modelCalls).toBe(37);
+});
+it('steers repeated completed writes toward an alternative without repeating the side effect',async()=>{
+ let round=0;
+ const o=options({runModel:async input=>{
+  if(++round<3)return turn([call('write-'+round)]);
+  expect(input.instructions).toContain('reused completed results');
+  expect(input.tools).toEqual([tool]);
+  return turn();
+ }});
+ expect((await runAgentLoop(o)).text).toBe('done');
+ expect(o.executeTool).toHaveBeenCalledOnce();
+});
+it('keeps manual cancellation responsive while a model is silent',async()=>{
+ const controller=new AbortController();
+ const o=options({signal:controller.signal,runModel:()=>new Promise(()=>{queueMicrotask(()=>controller.abort());})});
+ await expect(runAgentLoop(o)).rejects.toMatchObject({name:'AbortError'});
+ expect(o.executeTool).not.toHaveBeenCalled();
 });
 it('fails closed when intent persistence fails or authorization is revoked between tools',async()=>{
  const noCommit=options({runModel:async()=>turn([call()]),persist:async s=>{if(s.receipts.length)throw Error('intent commit failed');}});await expect(runAgentLoop(noCommit)).rejects.toThrow('intent commit failed');expect(noCommit.executeTool).not.toHaveBeenCalled();
  let revoked=false;const o=options({runModel:async()=>turn([call('c1','one'),call('c2','two')]),authorize:()=>{if(revoked)throw Error('revoked');},executeTool:vi.fn(async()=>{revoked=true;return 'written';})});await expect(runAgentLoop(o)).rejects.toThrow('revoked');expect(o.executeTool).toHaveBeenCalledOnce();
 });
 it('deduplicates identical write intent within a batch and preserves both call/result pairs',async()=>{
- let count=0;const o=options({budget:{maxModelCalls:3,maxToolCalls:1,maxDurationMs:60000,maxAgentRounds:3},runModel:async()=>++count===1?turn([call('c1'),call('c2')]):turn()});const result=await runAgentLoop(o);expect(o.executeTool).toHaveBeenCalledOnce();expect(result.state.nativeHistory.filter(i=>i.type==='function_call_output')).toHaveLength(2);expect(result.usage.toolCalls).toBe(1);
+ let count=0;const o=options({runModel:async()=>++count===1?turn([call('c1'),call('c2')]):turn()});const result=await runAgentLoop(o);expect(o.executeTool).toHaveBeenCalledOnce();expect(result.state.nativeHistory.filter(i=>i.type==='function_call_output')).toHaveLength(2);expect(result.usage.toolCalls).toBe(1);
 });
 it('treats read failures as bounded tool results and blocks any new dispatch after stop',async()=>{
  let count=0;const o=options({tools:[{...tool,effect:'read'}],runModel:async()=>++count===1?turn([call()]):turn(),executeTool:async()=>{throw Error('private failure text');}});const result=await runAgentLoop(o);expect(result.state.receipts[0].status).toBe('complete');expect(result.state.receipts[0].result).toContain('TOOL_FAILED');expect(result.state.receipts[0].result).not.toContain('private failure');

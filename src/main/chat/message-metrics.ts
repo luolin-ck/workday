@@ -7,10 +7,10 @@ export const tokenFields=['inputTokens','outputTokens','totalTokens','cachedInpu
 const counter=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const tokenShape={inputTokens:counter.optional(),outputTokens:counter.optional(),totalTokens:counter.optional(),cachedInputTokens:counter.optional(),cacheWriteTokens:counter.optional()};
 export const messageMetricsSchema=z.object({
- resourceRounds:z.array(z.object({sourceId:z.string().uuid(),sourceVersion:counter,modelId:z.string().min(1).max(200),estimatedInputTokens:counter.optional(),contextWindow:counter.optional(),previousInputTokens:counter.optional(),modelCalls:counter,toolCalls:counter,remainingMs:counter,discoveryCalls:counter,schemaCount:counter,reportedUsage:z.object(tokenShape).strict().optional(),estimatedUSD:z.number().finite().nonnegative().optional(),costCoverage:z.enum(['unknown','partial','reported']),priceDate:z.string().datetime({offset:true}).optional()}).strict()).max(200).optional(),
+ resourceRounds:z.array(z.object({sourceId:z.string().uuid(),sourceVersion:counter,modelId:z.string().min(1).max(200),estimatedInputTokens:counter.optional(),contextWindow:counter.optional(),previousInputTokens:counter.optional(),modelCalls:counter,toolCalls:counter,remainingMs:counter.optional(),discoveryCalls:counter,schemaCount:counter,reportedUsage:z.object(tokenShape).strict().optional(),estimatedUSD:z.number().finite().nonnegative().optional(),costCoverage:z.enum(['unknown','partial','reported']),priceDate:z.string().datetime({offset:true}).optional()}).strict()).optional(),
  activity:z.array(z.object({sourceId:z.string().uuid(),at:z.string().datetime({offset:true}),input:counter,output:counter,total:counter}).strict()).optional(),
  startedAt:z.string().datetime({offset:true}),completedAt:z.string().datetime({offset:true}).optional(),durationMs:counter.optional(),interrupted:z.boolean().optional(),
- rounds:counter.max(100),completedRounds:counter.max(100),usage:z.object(tokenShape).strict().optional(),reportedRounds:z.object(tokenShape).strict().optional(),
+ rounds:counter,completedRounds:counter,usage:z.object(tokenShape).strict().optional(),reportedRounds:z.object(tokenShape).strict().optional(),
 }).strict().superRefine((m,ctx)=>{
  const invalid=()=>ctx.addIssue({code:z.ZodIssueCode.custom,message:'Invalid message metric coverage'});
  if(m.completedRounds>m.rounds||m.interrupted&&(m.completedAt!==undefined||m.durationMs!==undefined)||m.durationMs!==undefined&&m.completedAt===undefined)invalid();

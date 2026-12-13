@@ -9,7 +9,7 @@ import type {AgentCheckpoint,ModelTurnInput,RuntimeTool} from '../../src/main/co
 const rates={input:8,output:40,cachedInput:0.4,currency:'USD' as const,asOf:'2026-12-01T00:00:00Z'};
 const sourceId='3f30808a-cefb-47c5-8247-8a31ef473cee';
 const input={instructions:'hello',nativeHistory:[],tools:[],route:{sourceId,sourceVersion:3,modelId:'A'}} as unknown as ModelTurnInput;
-const budget={maxModelCalls:12,maxToolCalls:18,maxDurationMs:60000,maxAgentRounds:12},usage={modelCalls:3,toolCalls:2};
+const usage={modelCalls:3,toolCalls:2};
 const read:RuntimeTool={name:'workday_skill_read',description:'load',effect:'read',parameters:{type:'object'}};
 
 it('keeps custom gateway prices unknown unless the model catalog explicitly publishes USD, units and a timestamp',async()=>{
@@ -26,17 +26,25 @@ it('compares only routes of the same version; reports unknown and partial costs 
  expect(estimateCost({inputTokens:10,cachedInputTokens:11},rates)).toEqual({costCoverage:'unknown'});
  expect(estimateCost(undefined,rates)).toEqual({costCoverage:'unknown'});
  const meter=new MessageMeter();
- const previous=prepareResourceRound(input,{rates},[],budget,usage,Date.now()+10000,0).round;
+ const previous=prepareResourceRound(input,{rates},[],usage,0).round;
  meter.trackResource(previous);meter.settleResource(previous,{inputTokens:100,outputTokens:10},rates);
- const before=prepareResourceRound(input,{contextWindow:9000,rates},meter.resourceRounds,budget,usage,Date.now()+10000,1);
+ const before=prepareResourceRound(input,{contextWindow:9000,rates},meter.resourceRounds,usage,1);
  expect(before.line).toContain('previous input=100 reported');expect(before.line).toContain('partial estimate');
+ expect(before.line).not.toMatch(/remaining=|calls=\d+\//);
+ expect(before.round).not.toHaveProperty('remainingMs');
  expect(before.line).toContain('window=9000');expect(before.round.estimatedInputTokens).toBeGreaterThan(0);
- const other=prepareResourceRound({...input,route:{...input.route,sourceVersion:4}},undefined,meter.resourceRounds,budget,usage,Date.now()+10000,0);
+ const other=prepareResourceRound({...input,route:{...input.route,sourceVersion:4}},undefined,meter.resourceRounds,usage,0);
  expect(other.round.previousInputTokens).toBeUndefined();
  const metrics=messageMetricsSchema.parse(meter.snapshot());
  expect(messageDetailRows({role:'assistant',status:'complete',metrics} as Message,'A')).toContainEqual(expect.objectContaining({label:'预估费用',note:'部分统计'}));
- const multimodal=prepareResourceRound({...input,nativeHistory:[{content:[{type:'input_image',image_url:'data:image/png;base64,fixture'}]}]},undefined,[],budget,usage,Date.now()+1000,0);
+ const multimodal=prepareResourceRound({...input,nativeHistory:[{content:[{type:'input_image',image_url:'data:image/png;base64,fixture'}]}]},undefined,[],usage,0);
  expect(multimodal.round.estimatedInputTokens).toBeUndefined();
+});
+it('can persist long conversations and historical metrics with remaining time',()=>{
+ const meter=new MessageMeter();
+ const round=prepareResourceRound(input,undefined,[],usage,0).round;
+ const resourceRounds=Array.from({length:205},(_,i)=>({...round,...(i===0?{remainingMs:50}:{})}));
+ expect(messageMetricsSchema.safeParse({...meter.snapshot(),rounds:205,completedRounds:205,resourceRounds}).success).toBe(true);
 });
 it('paginates only the role-scoped catalog and pins the offered discovery page for the full tool batch',()=>{
  const tools=Array.from({length:30},(_,i):RuntimeTool=>({name:'wd_'+i,description:'Tool',effect:'external',parameters:{type:'object'}}));

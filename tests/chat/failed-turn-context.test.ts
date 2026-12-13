@@ -24,10 +24,12 @@ async function failedImage(){
 
 it('retains the original image across in-request correction; passes verified failure facts, without prior image bytes, to two same-source follow-ups',async()=>{
  const {f,send}=await failedImage();
- expect(f.host.nativeTurns).toHaveLength(2);
+ expect(f.host.nativeTurns).toHaveLength(4);
+ expect(f.host.nativeTurns[2].toolRecovery).toBe(true);
+ expect(f.host.nativeTurns[3]).toMatchObject({toolRecovery:true,tools:[]});
  const image=f.host.nativeTurns[0].nativeHistory.flatMap(m=>Array.isArray(m.content)?m.content:[]).find(p=>p.type==='image_url')?.image_url?.url;
  expect(image).toMatch(/^data:image\//);
- expect(JSON.stringify(f.host.nativeTurns[1].nativeHistory)).toContain(image);
+ for(const turn of f.host.nativeTurns.slice(1))expect(JSON.stringify(turn.nativeHistory)).toContain(image);
  f.response(t=>t.onDelta('Synthetic follow-up'));
  for(const [n,text] of ['Why did that fail?','Were there any tool results?','Another request'].entries()){
   const start=f.host.nativeTurns.length;await done(f,await send(text));
@@ -36,7 +38,7 @@ it('retains the original image across in-request correction; passes verified fai
   if(n<2){
    expect(instructions).toContain(marker);
    expect(instructions).toContain('"failure":"CLI_TOOL_NOT_OFFERED"');
-   expect(instructions).toContain('"modelCalls":2');
+   expect(instructions).toContain('"modelCalls":4');
    expect(instructions).toContain('"userImageCount":1');
    expect(instructions).toContain('重试此轮');
    expect(instructions).toContain('"recordedToolCalls":0');

@@ -9,8 +9,7 @@ import {waitingReceipt,WorkInputRequired} from './work-question';
 import {runHarness} from './graph-runner';
 import {ArtifactService} from './artifact-service';
 import {ResultPages} from './result-pages';
-import {BASE_EXECUTION_POLICY,BUILTIN_HARNESS_IDS,DEFAULT_WORK_BUDGET,type ExecutionScope,type ExecutionPolicy} from '../../shared/cowork';
-import {checkpointProgress,savedProgress,timeLimitReached,WorkTimeLimit} from './work-duration';
+import {BASE_EXECUTION_POLICY,type ExecutionScope,type ExecutionPolicy} from '../../shared/cowork';
 import {executionDefaults,executionRules,selectExecutionPolicy} from './execution-policy';
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const now=()=>new Date().toISOString();
@@ -19,7 +18,10 @@ const inferDeliverable=(goal:string):WorkSession['deliverable']=>{
  const format=/(?:生成|创建|制作|输出|保存|导出|交付|写|create|generate|save|export|deliver|make|build).{0,40}(?:\bhtml\b|网页|页面)|(?:\bhtml\b|网页|页面).{0,30}(?:文件|方案|报告|file|report)/i.test(goal)?'html':/(?:生成|创建|保存|导出|create|generate|save|export).{0,40}(?:\bmarkdown\b|\.md\b)/i.test(goal)?'markdown':'answer';
  return {format,required:format!=='answer'};
 };
-interface PrivateRuntime {timeWindow?:{progress:number;autoExtended?:boolean};pausedRemainingMs?:number;policies?:Record<string,ExecutionPolicy>;deadline:number;graph?:HarnessCheckpoint;agents:Record<string,AgentCheckpoint>;routes:Record<string,ModelRoute>;attempt:number;candidateRevision?:number;failedNodeRunId?:string;failureCode?:string;verificationErrors?:string[];restored?:boolean;deliverableLocked?:boolean}
+interface PrivateRuntime {
+ /** Kept only to discard retired timer fields when resuming an old checkpoint. */
+ timeWindow?:unknown;pausedRemainingMs?:number;deadline?:number;
+ policies?:Record<string,ExecutionPolicy>;graph?:HarnessCheckpoint;agents:Record<string,AgentCheckpoint>;routes:Record<string,ModelRoute>;attempt:number;candidateRevision?:number;failedNodeRunId?:string;failureCode?:string;verificationErrors?:string[];restored?:boolean;deliverableLocked?:boolean}
 export interface WorkRecord extends WorkSession {runtime:PrivateRuntime}
 export interface WorkHost {
  authorize():Promise<void>;resolve(route:ModelRoute):{baseUrl:string;secret:string;supportsTools?:boolean};instructions:string;
@@ -28,6 +30,7 @@ export interface WorkHost {
  tools:RuntimeTool[];execute(call:RuntimeToolCall,args:Record<string,unknown>,key:string):Promise<string>;
  onDelta(text:string):Promise<void>;verify?():Promise<string[]>;runModel?:ModelTurnRunner;
  onActivity?:AgentLoopOptions['onActivity'];
+ onRejectedDraft?:AgentLoopOptions['onRejectedDraft'];
  // Runs inside the agent checkpoint transaction, before another tool or turn starts.
  checkpointMetrics?():void;
  role?(input:{nodeId:string;route:ModelRoute;review:boolean;instructions:string;tools:RuntimeTool[];messages:VisibleMessage[];context:VisibleMessage[]}):Promise<Pick<AgentLoopOptions,'hostSystemEntry'|'prepare'|'authorizeTool'|'validateComplete'|'initialHistory'|'initialWorkingMemory'|'pageToolResult'|'hydrateHistory'> & {persist?:(state:AgentCheckpoint)=>Promise<void>;execute?:AgentLoopOptions['executeTool']}>;
@@ -52,17 +55,13 @@ export class WorkCoordinator {
  public(w:WorkRecord,includeActions=true):WorkSession{const {runtime,...visible}=w;const waiting=this.waiting(w);return structuredClone({...visible,...(includeActions&&w.status==='waiting_user'&&waiting?{question:waiting.question}:{}),...(includeActions&&this.canResumeTimeLimit(w)?{canResumeTimeLimit:true}:{})});}
  list(conversationId?:string){return this.store.list<WorkRecord>('workSessions').filter(w=>!conversationId||w.conversationId===conversationId).map(w=>this.public(w));}
  uncertain(w:WorkRecord){return w.runtime.failureCode==='TOOL_OUTCOME_UNKNOWN'||Object.values(w.runtime.agents).some(cp=>cp.receipts.some(r=>r.effect!=='read'&&r.status!=='complete'&&!waitingReceipt(cp,r)));}
- private interactiveTime(w:WorkRecord){
-  if(w.harness.ref.id!==BUILTIN_HARNESS_IDS.standard||w.harness.ref.version!==1||w.harness.graph.budget.maxDurationMs!==DEFAULT_WORK_BUDGET.maxDurationMs)return false;
-  const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string}>('requests',w.requestId);
-  return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId;
+ // Older builds used this UI flag only for timeouts. All legacy work-limit stops
+ // now share the explicit resume action, after the same authorization checks.
+ canResumeTimeLimit(w:WorkRecord){
+  if(w.status!=='budget_exhausted'||this.uncertain(w)||w.runtime.restored&&!Object.values(w.runtime.policies??{}).some(p=>p.version===2))return false;
+  const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string;workId?:string}>('requests',w.requestId);
+  return request?.scopeType==='conversation'&&request.workId===w.id&&!request.component&&!request.imageJobId;
  }
- private canRenewTime(w:WorkRecord){
-  const budget=w.harness.graph.budget,node=w.runtime.failedNodeRunId&&w.runtime.agents[w.runtime.failedNodeRunId];
-  return this.interactiveTime(w)&&!this.uncertain(w)&&w.usage.modelCalls<budget.maxModelCalls&&w.usage.toolCalls<budget.maxToolCalls&&
-   (!node||node.completed||node.rounds<budget.maxAgentRounds)&&savedProgress(w)>(w.runtime.timeWindow?.progress??0);
- }
- canResumeTimeLimit(w:WorkRecord){return timeLimitReached(w)&&this.canRenewTime(w);}
  canRetryCliTurn(w:WorkRecord){
   if(w.status!=='failed')return false;
   const checkpoint=w.runtime.failedNodeRunId?w.runtime.agents[w.runtime.failedNodeRunId]:undefined;
@@ -71,18 +70,13 @@ export class WorkCoordinator {
   const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string}>('requests',w.requestId);
   return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId&&!this.uncertain(w);
  }
- private renewTime(w:WorkRecord,automatic:boolean){
-  w.runtime.timeWindow={progress:savedProgress(w),autoExtended:automatic||w.runtime.timeWindow?.autoExtended};
-  w.runtime.deadline=Date.now()+w.harness.graph.budget.maxDurationMs;
-  this.event(w,'time_extended',automatic?'工作已有新进展，已延长执行时间':'已从检查点继续，保留此前用量');
- }
  create(input:{conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;goal:string;harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;deliverable?:WorkSession['deliverable']},resolve:(model:ModelRef)=>{configVersion:number;protocol?:ModelProtocol},scope:ExecutionScope=input.projectId?'project':'personal',prior?:WorkRecord){
   const routes:Record<string,ModelRoute>={};for(const n of input.harness.graph.nodes){for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){const model=node.model??input.model,source=resolve(model);routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};}}
   const rules=executionRules(this.store),defaults=this.defaultPolicy();
   const policies=Object.fromEntries(Object.entries(routes).map(([node,route])=>[node,
    prior?(prior.runtime.policies?.[node]??BASE_EXECUTION_POLICY):selectExecutionPolicy(rules,route,scope,defaults)]));
   const at=now();
-  const w:WorkRecord={...input,id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),deadline:Date.parse(at)+input.harness.graph.budget.maxDurationMs,agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
+  const w:WorkRecord={...input,id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
   this.store.put('workSessions',w);return w;
  }
  async update(id:string,fn:(w:WorkRecord)=>void){const result=await this.store.transaction(()=>{const w=this.get(id);fn(w);w.updatedAt=now();this.store.put('workSessions',w);return w;});this.changed();return result;}
@@ -92,7 +86,7 @@ export class WorkCoordinator {
   if(interrupt&&turn&&!turn.accepted.includes(inputId))turn.controller.abort();
   return updated;
  }
- async prepareResume(id:string,commit?:()=>void,response?:{questionId:string;answer:string}){return this.update(id,w=>{const renew=this.canResumeTimeLimit(w);requireThat(renew||['paused','interrupted','failed','waiting_user'].includes(w.status),'此状态不能继续');// A previous binary recognizes only the read-only marker. It must not replay v2 checkpoints.
+ async prepareResume(id:string,commit?:()=>void,response?:{questionId:string;answer:string}){return this.update(id,w=>{const legacyStop=this.canResumeTimeLimit(w);requireThat(legacyStop||['paused','interrupted','failed','waiting_user'].includes(w.status),'此状态不能继续');// A previous binary recognizes only the read-only marker. It must not replay v2 checkpoints.
    requireThat(!w.runtime.restored||Object.values(w.runtime.policies??{}).some(p=>p.version===2),'备份中的工作仅供查看，请发送新消息');requireThat(!this.uncertain(w),'工具结果不确定，不能自动重放，请核对产物后发送新请求','TOOL_OUTCOME_UNKNOWN');
    const waiting=this.waiting(w);
    if(response||waiting&&!waiting.answer){
@@ -106,36 +100,31 @@ export class WorkCoordinator {
    const cp=w.runtime.failedNodeRunId?w.runtime.agents[w.runtime.failedNodeRunId]:undefined;
    if(cp&&!cp.completed&&!cp.pendingCalls?.length){
     if(retryTool)cp.cliToolCorrectionRound=cp.rounds+1;
-    else if(retryCli||renew||w.status==='paused'||w.status==='interrupted'){
+    else if(retryCli||legacyStop||w.status==='paused'||w.status==='interrupted'){
      // The failed model attempt was charged. Retry its unfinished stage in the next paid round.
      if(cp.cliHtmlRecoveryRound===cp.rounds)cp.cliHtmlRecoveryRound=cp.rounds+1;
-     else if(retryCli&&cp.cliToolCorrectionRound===cp.rounds)cp.cliToolCorrectionRound=cp.rounds+1;
+     else if(cp.answerRecoveryRound===cp.rounds)cp.answerRecoveryRound=cp.rounds+1;
+     else if(cp.toolRecoveryRound===cp.rounds)cp.toolRecoveryRound=cp.rounds+1;
+     else if(cp.cliToolCorrectionRound===cp.rounds)cp.cliToolCorrectionRound=cp.rounds+1;
     }
    }
-   if(waiting&&w.runtime.pausedRemainingMs!==undefined)w.runtime.deadline=Date.now()+w.runtime.pausedRemainingMs;
-   else if(renew)this.renewTime(w,false);
-   else if((['paused','waiting_user','interrupted'].includes(w.status)||retryCli)&&this.interactiveTime(w)){
-    const stopped=w.events.slice().reverse().find(event=>event.type===w.status)?.at??w.updatedAt;
-    const remaining=w.runtime.pausedRemainingMs??Math.min(w.harness.graph.budget.maxDurationMs,w.runtime.deadline-Date.parse(stopped));
-    if(remaining<=0&&this.canRenewTime(w))this.renewTime(w,false);
-    else w.runtime.deadline=Date.now()+Math.max(0,remaining);
-   }
+   delete w.runtime.deadline;
    delete w.runtime.pausedRemainingMs;
-   requireThat(Date.now()<w.runtime.deadline,'工作时长预算已用完','BUDGET_EXHAUSTED');
+   delete w.runtime.timeWindow;
    if(w.status==='waiting_user'&&!waiting||w.runtime.failureCode==='HARNESS_REVIEW'||w.runtime.failureCode==='HARNESS_CANDIDATE'){
-    // A new read/model attempt retains the same receipts, history and work-wide budget.
+    // A new read/model attempt retains the same receipts, history and usage counters.
     if(w.runtime.failureCode==='HARNESS_REVIEW'&&w.runtime.failedNodeRunId){const cp=w.runtime.agents[w.runtime.failedNodeRunId];if(cp)cp.completed=false;}
     else {w.runtime.graph=undefined;for(const cp of Object.values(w.runtime.agents))cp.completed=false;}
     w.runtime.attempt++;if(w.stopReason)w.runtime.verificationErrors=[w.stopReason];
    }
    w.status='running';w.epoch++;delete w.stopReason;delete w.runtime.failureCode;this.event(w,'resumed','继续执行',{attempt:w.runtime.attempt});commit?.();});}
- async state(id:string,status:WorkStatus,reason?:string){return this.update(id,w=>{if(status==='paused'&&w.status==='running')w.runtime.pausedRemainingMs=Math.max(0,w.runtime.deadline-Date.now());w.status=status;if(reason)w.stopReason=reason;this.event(w,status,reason??status);});}
+ async state(id:string,status:WorkStatus,reason?:string){return this.update(id,w=>{w.status=status;if(reason)w.stopReason=reason;this.event(w,status,reason??status);});}
  artifact(id:string,artifactId:string){const w=this.get(id),a=w.artifacts.find(a=>a.id===artifactId);requireThat(a,'产物不属于此工作','PERMISSION');return a;}
  async write(id:string,input:{name:string;content:string}){const artifact=await this.artifacts.write(id,input);await this.update(id,w=>{requireThat(w.artifacts.length<100,'产物数量超过上限','LIMIT');w.artifacts.push(artifact);this.event(w,'artifact','已保存 '+artifact.name);});return artifact;}
  async validate(id:string,artifactId:string){const artifact=await this.artifacts.validate(id,this.artifact(id,artifactId));await this.update(id,w=>{w.artifacts=w.artifacts.map(a=>a.id===artifactId?artifact:a);});return artifact;}
  async run(id:string,signal:AbortSignal,host:WorkHost){
   const initial=this.get(id),epoch=initial.epoch;
-  const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');if(Date.now()>=w.runtime.deadline)throw new WorkTimeLimit();await host.authorize();};
+  const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');await host.authorize();};
   try{
    const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,authorize,
     persist:async(state,event)=>{await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');w.runtime.graph=state;if(event){w.currentNodeId=event.nodeId;w.iteration=event.iteration;this.event(w,event.type,event.message,{nodeId:event.nodeId,iteration:event.iteration,attempt:w.runtime.attempt});}});},
@@ -148,11 +137,11 @@ export class WorkCoordinator {
      const messages=review?context:[...authorInput,...(input.candidate?context:[])];
      const instructions=host.instructions+'\n\n'+input.node.instructions+(w.runtime.verificationErrors?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(w.runtime.verificationErrors):''),tools=access.supportsTools===false?[]:host.tools.filter(t=>!review||t.effect==='read');
      const role=await host.role?.({nodeId:input.node.id,route,review,instructions,tools,messages,context:review||input.candidate?context:[]});
-     let deadline=w.runtime.deadline;
-     const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,workingMemory:this.policy(id,input.node.id).memory,signal,budget:w.harness.graph.budget,usage:w.usage,operationScope:w.id+':'+input.nodeRunId,checkpoint:w.runtime.agents[input.nodeRunId],deadline,currentDeadline:()=>deadline,runModel:host.runModel,
+     const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,workingMemory:this.policy(id,input.node.id).memory,signal,usage:w.usage,operationScope:w.id+':'+input.nodeRunId,checkpoint:w.runtime.agents[input.nodeRunId],runModel:host.runModel,
       htmlRequested:()=>{const current=this.get(id);return !review&&current.deliverable.required&&current.deliverable.format==='html'&&!current.artifacts.some(a=>a.mime==='text/html'&&a.validation.status==='valid');},
       authorize:async()=>{await authorize();host.resolve(route);},
       executeTool:role?.execute??host.execute,onDelta:review?undefined:host.onDelta,onActivity:review?undefined:host.onActivity,
+      onRejectedDraft:review?undefined:host.onRejectedDraft,
       watchModel:(controller,accepted)=>{
        const turn={controller,accepted};this.modelTurns.set(id,turn);
        if(this.get(id).inbox.some(i=>!i.applied&&!accepted.includes(i.id)))controller.abort();
@@ -161,11 +150,7 @@ export class WorkCoordinator {
       takeInput:async()=>this.get(id).inbox.map(i=>({id:i.id,message:{role:'user' as const,content:[{type:'text' as const,text:i.text}]}})),
       persist:async(state,usage)=>{await this.update(id,v=>{
        requireThat(v.epoch===epoch&&v.status==='running','工作状态已变化','CANCELLED');
-       const previous=v.runtime.agents[input.nodeRunId],remaining=v.runtime.deadline-Date.now();
        v.runtime.agents[input.nodeRunId]=state;v.usage=usage;
-       if(!v.runtime.timeWindow?.autoExtended&&remaining>0&&remaining<=v.harness.graph.budget.maxDurationMs/2&&checkpointProgress(state)>checkpointProgress(previous)&&this.canRenewTime(v)){
-        this.renewTime(v,true);deadline=v.runtime.deadline;
-       }
        host.checkpointMetrics?.();const accepted=new Set(state.acceptedInputIds);for(const i of v.inbox)if(accepted.has(i.id))i.applied=true;
       });await role?.persist?.(state);}
      });
@@ -180,7 +165,7 @@ export class WorkCoordinator {
     }});
    await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','旧执行已失效','CANCELLED');w.status=result.status;if(result.reason)w.stopReason=result.reason;this.event(w,result.status,result.reason??'工作完成');});return {work:this.get(id),text:result.checkpoint.candidate?.text??''};
   }catch(error){
-   const code=error instanceof AppError?error.code:signal.aborted?'CANCELLED':'REMOTE';await this.update(id,w=>{if(w.epoch!==epoch||w.status!=='running')return;if(error instanceof WorkInputRequired&&this.waiting(w)){w.status='waiting_user';w.stopReason=error.question.prompt;w.runtime.pausedRemainingMs=Math.max(0,w.runtime.deadline-Date.now());this.event(w,w.status,w.stopReason);return;}w.runtime.failureCode=error instanceof WorkTimeLimit?'WORK_TIME_LIMIT':code;if(w.status==='running'){w.status=code==='BUDGET_EXHAUSTED'?'budget_exhausted':code==='TOOL_OUTCOME_UNKNOWN'?'waiting_user':signal.aborted?'stopped':'failed';w.stopReason=error instanceof AppError?error.message:signal.aborted?'已停止':'模型请求失败';this.event(w,w.status,w.stopReason);}});throw error;
+   const code=error instanceof AppError?error.code:signal.aborted?'CANCELLED':'REMOTE';await this.update(id,w=>{if(w.epoch!==epoch||w.status!=='running')return;if(error instanceof WorkInputRequired&&this.waiting(w)){w.status='waiting_user';w.stopReason=error.question.prompt;this.event(w,w.status,w.stopReason);return;}w.runtime.failureCode=code;w.status=code==='TOOL_OUTCOME_UNKNOWN'?'waiting_user':signal.aborted?'stopped':'failed';w.stopReason=error instanceof AppError?error.message:signal.aborted?'已停止':'模型请求失败';this.event(w,w.status,w.stopReason);});throw error;
   }
  }
 }

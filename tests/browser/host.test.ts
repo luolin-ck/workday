@@ -11,17 +11,22 @@ vi.mock('electron', () => ({
       setPermissionRequestHandler() {},
       setPermissionCheckHandler() {},
       setDevicePermissionHandler() {},
+      webRequest: {onBeforeRequest() {}}, protocol: {handle() {}},
       on() {},
     }),
   },
   WebContentsView: class {
     setBounds() {}
-    setVisible() {}
+    visible = false;
+    url = '';
+    setVisible(value:boolean) { this.visible = value; }
+    getVisible() { return this.visible; }
     webContents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
       isLoadingMainFrame: () => false,
       getTitle: () => '',
-      getURL: () => '',
+      getURL: () => this.url,
+      loadURL: async (url:string) => { this.url = url; },
       setWindowOpenHandler() {},
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },
       close() {},
@@ -29,7 +34,7 @@ vi.mock('electron', () => ({
     });
   },
 }));
-function setup() {
+function setup(service = { store: { get: () => undefined } } as unknown as AppService) {
   const win = {
     webContents: { send() {}, getZoomFactor: () => 1 },
     contentView: { addChildView() {}, removeChildView() {} },
@@ -38,7 +43,7 @@ function setup() {
     isVisible: () => true,
     isMinimized: () => false,
   };
-  const host = new ProjectBrowser(win as never, { store: { get: () => undefined } } as unknown as AppService);
+  const host = new ProjectBrowser(win as never, service);
   const scope = { projectId: null, conversationId: null, draftKey: randomUUID() };
   return { host, scope };
 }
@@ -132,4 +137,40 @@ it('锁屏或停止后到达的网页许可不能再打开链接',async()=>{
   await expect(pending).rejects.toThrow();
   expect((await host.command(scope,{type:'state'})).tabs).toEqual([]);
  }
+});
+
+it('binds only a visible conversation preview for one turn, with no implicit access to an external page',async()=>{
+  const conversationId=randomUUID(), projectId=null, draftId=randomUUID();
+  const scope={projectId,conversationId,draftKey:conversationId};
+  const draft={id:draftId,version:1,kind:'file',projectId,conversationId,file:{path:'report.html',before:'old',after:'new'}};
+  const {host}=setup({store:{get:(table:string)=>table==='drafts'?draft:{id:conversationId,projectId}}} as unknown as AppService);
+  const begin=()=>host.bindPreview(conversationId,projectId);
+  const show=(id:string)=>host.command(scope,{type:'bounds',id,x:0,y:0,width:400,height:400});
+  await host.command(scope,{type:'state'});
+  const preview=await host.command(scope,{type:'open',target:{kind:'fileDraft',draftId,version:1}});
+  expect(preview.tabs[0].internal).toBe(true);
+  expect(begin()).toBeNull();
+  const id=preview.activeId!;
+  await show(id);
+  expect(host.bindPreview(randomUUID(),projectId)).toBeNull();
+  const first=begin();
+  expect(first).toBeTruthy();
+  // An automatic binding is private to its turn, never a manual grant for another request.
+  expect(host.grant(conversationId,projectId)).toBeNull();
+  expect(host.grant(conversationId,projectId,first!)).toBe(first);
+  expect((await host.command(scope,{type:'state'})).tabs[0].granted).toBe(false);
+  await host.command(scope,{type:'release',id});
+  expect(host.grant(conversationId,projectId)).toBeNull();
+  const next=begin();
+  expect(next).toBeTruthy();
+  expect(next).not.toBe(first);
+  host.release(conversationId,first!);
+  expect(host.grant(conversationId,projectId,next!)).toBe(next);
+  await host.command(scope,{type:'leave'});
+  expect(begin()).toBeNull();
+  await host.command(scope,{type:'state'});
+  const page=await host.command(scope,{type:'open',target:{kind:'link',url:'https://example.org/report.html'}});
+  await show(page.activeId!);
+  expect(begin()).toBeNull();
+  host.dispose();
 });

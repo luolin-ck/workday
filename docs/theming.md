@@ -14,22 +14,22 @@
 
 ## 窗口与页面规范
 
-WorkDay 每个主窗口只有一张内容卡。首页、项目对话、定时任务、知识库、插件、设置以及卡内打开的详情，都复用 [`main.tsx`](../src/renderer/main.tsx) 中常驻的 `.workspace-surface`。各层的职责如下。
+WorkDay 每个主窗口只有一张内容卡。首页、项目对话、定时任务、知识库、插件、ComfyUI、设置以及卡内打开的详情，都复用 [`main.tsx`](../src/renderer/main.tsx) 中常驻的 `.workspace-surface`。各层的职责如下。
 
 | 层级 | 绘制与交互 |
 | --- | --- |
-| 窗口框架 | `.app-shell` 绘制底色或用户背景图，铺满窗口的 `::before` 统一着色、模糊和调整饱和度。卡外的标题栏和全局图标导航保持透明，共用同一层毛玻璃。 |
+| 窗口框架 | `.app-shell` 绘制底色或用户背景图，铺满窗口的 `::before` 统一着色、模糊和调整饱和度。卡外的标题栏和全局导航保持透明，共用同一层毛玻璃。 |
 | 共享主卡 | 以 `palette.surface` 绘制不透明面板色，用 `radius.panel` 裁切四角。卡片填满剩余空间，四边由 `space.workspaceGutter`（默认 5px）统一留白。项目页在卡内分两列，左列包含新建聊天、项目树和未归属对话，右列展示对话。抓手在两列接缝绘制一条常显的主题细线，悬停、键盘聚焦或拖动时加深线色。 |
 | 卡内模块 | 日历、日程、输入区以及成组的设置、内容列表均在主卡内排布。相邻大模块只由一侧绘制 `border.thin` 与 `palette.border-subtle` 的细线。并排时分左右，堆叠时分上下。正文区、空状态和详情沿用主卡底色。 |
 | 操作控件与浮层 | 日历网格、输入框、选中行、按钮和焦点环可保留识别操作所需的边界或底色。内部控件保持平面。菜单、对话框、下拉框在自己的浮层上绘制边界和材质，仍继承全局主题。 |
 
 **接入新页面。** 在 `.primary-area` 内挂载页面的 `section.page`，详情与页签在原页面位置切换。页内各组使用标题、留白和相邻模块之间的一条线组织。项目目录与对话在 `.workspace-content` 中并排。为新路由复用现有导航和对话挂载位置，保留编辑草稿、键盘焦点和浮层的既有行为。
 
-**滚动与小窗口。** 主卡四边固定。单栏长页在 `.primary-area` 滚动。首页宽窗左右并排，月历和日程分别滚动，日程下方保留编辑区。窗口宽度降至 970px 及以下时，首页两栏上下排列并可滚动到编辑区。项目页目录与聊天记录各自滚动，编辑区留在视窗内。目录按主卡内容区的实际内宽调节，右列至少保留 `size.projectChatMin`（默认 320px）。
+**滚动与小窗口。** 主卡四边固定。导航默认使用 `size.navigationExpanded`，宽度不足时切换为 `size.navigationWidth`。断点和各页降级顺序统一见[窗口变窄时](design/interface-style.md#窗口变窄时)。单栏长页在 `.primary-area` 滚动。首页宽窗左右并排，月历和日程分别滚动，日程下方保留编辑区。首页堆叠后由 `.workspace-content` 滚动，切换按钮滚动到目标分区并转移焦点。项目页目录与聊天记录各自滚动，编辑区留在视窗内。目录按主卡内容区的实际内宽调节，右列至少保留 `size.projectChatMin`（默认 320px）。
 
-**验收。** 在隔离的 Electron 数据目录运行 `scripts/smoke/workspace-spacing-smoke.cjs`，点过六个入口、插件详情与设置内页，查看齐边、圆角和单条分隔线。检查 1500px、1100px 以及最小 660×620 窗口，滚动至最后一个操作并调整项目树。验证黑白、蓝白和带背景图片的深色自定义配色。背景图应在主卡外连续可见，主卡内文字保持清晰。
+**验收。** 在隔离的 Electron 数据目录运行 `scripts/smoke/workspace-spacing-smoke.cjs`，检查分栏、插件详情与设置内页，查看齐边、圆角和单条分隔线。检查 1500px、1100px 以及最小 660×620 窗口，滚动至最后一个操作并调整项目树。验证黑白、蓝白和带背景图片的深色自定义配色。背景图应在主卡外连续可见，主卡内文字保持清晰。
 
-插件和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。条目在图标右侧显示标题和一行摘要。插件操作收在条目末尾的菜单里。定时任务在执行时间旁用图标表示当前状态，悬停或聚焦摘要可查看状态名称。条目右侧常显编辑绑定、立即运行、启用或暂停、运行记录四个图标按钮，悬停或键盘聚焦时显示操作名称。列表宽窗为两列，窗口宽度到 900px 时切换为单列。定时任务的详情在当前主卡内打开。知识库在同一主卡内直接展示项目经验和我的工作链路，两类正文均可就地展开来源。
+插件和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。通用插件列表按窗口宽度排一列或两列，操作收在行尾菜单里。定时任务使用单列 `.schedule-list`，名称、执行时间、状态和操作各自对齐。状态同时显示图标和文字。行尾常显编辑绑定、立即运行、启用或暂停、运行记录，悬停或键盘聚焦时显示操作名称。知识库默认展开可折叠的「我的资料」，下方保留项目经验和我的工作链路。
 
 ## 配色与材质
 
@@ -75,19 +75,19 @@ mono: {
 
 长度使用带单位的 CSS 字符串（常用 px/rem），字体用 CSS font-family 字符串；行高、字重和透明度可用无单位字符串。`mantineRadius` / `mantineSpace` 保留组件库原先的 rem 尺度，普通页面的 `radius` / `space` 保留原先的 px 尺度；二者独立命名是为了保持现有默认外观，定制时可一起调整。原 Mantine 数字尺寸（例如 Modal 的 460）实际会转成 rem，本配置保留其等效值 `28.75rem`，避免重构时改变现有大小；需要固定像素时可明确改成 px。不要把颜色或尺寸写回 TSX。
 
-月历日期的选中态与悬停共用 `palette.day-hover` 底色，不画选中框。选中日期的数字略加粗；今天保留圆形标记，键盘焦点用数字下划线提示。节假日、调休日保留各自的底色。
+月历选中与悬停共用 `palette.day-hover` 底色。选中其他日期时，数字加粗并用 `border.thin` 描边。今天用实心圆，键盘焦点用数字下划线提示。节假日、调休日保留各自的底色。
 
 截止日期格的斜纹由 `palette.deadline-stripe`（半透明白色）和 `palette.deadline-underlay`（浅衬色）控制；`size.deadlineStripeWidth`、`size.deadlineStripePeriod` 分别控制线宽和重复间距。斜纹叠加在日期底色上，不遮挡数字和标记。
 
 月历待办圆圈与数量按当天未完成、未删除事项的最高优先级着色，复用 `palette.priority-p0-text`、`palette.priority-p1-text`、`palette.priority-p2-text`，与列表中的 P0/P1/P2 标签颜色一致。
 
-日列表的会议和事项共用 `palette.day-card`、`palette.day-card-hover` 卡片底色，以及 `size.dayListRow` 最小高度、`radius.md` 圆角和 `space[8]` / `space[10]` 内距。编辑与删除在悬停或键盘聚焦时显示于卡片右上角，不占正文宽度；不支持悬停的设备始终显示操作。角标的点击尺寸、图标分别由 `size.taskCornerAction` / `iconSize.taskCornerAction` 控制，沿卡片上沿居中，右侧缩进 `space[6]`、按钮间距 `space[2]`；底色、圆角与阴影复用 `palette.surface` / `radius.small` / `shadow.navigation`。
+日列表的会议和事项使用 `palette.surface`，自定义主题保留 `palette.day-card`，悬停和焦点使用 `palette.day-card-hover`。标题、条目和新增按钮共用 `--agenda-inset`、`--agenda-gap`。最小行高取 `size.dayListRow`、输入框含上下内距的高度、`size.taskAction + size.taskCornerAction` 三者的最大值。编辑与删除的点击范围沿右上边缘居中，右侧与末列对齐。支持悬停的设备在悬停或键盘聚焦时显示操作，触摸设备常显。
 
-会议时间独立显示为小标签，使用 `fontSize.tiny`、`fontWeight.medium`、`palette.surface`、`radius.small` 和 `space[3]` / `space[6]` 内距；完整时间与标题仍通过原提示显示，全天及跨天时间格式保持一致。
+会议时间使用等宽数字、`fontSize.sm`、`fontWeight.medium`、`palette.surface-subtle`、`radius.small` 和 `space[3]` / `space[6]` 内距。完整时间与标题通过提示显示，全天及跨天时间格式保持一致。
 
 设置页复用公共页面宽度、内距和标题字号。模型目录使用自适应卡片网格，`size.settingsModelCardMin` 控制每列最小宽度、`size.settingsModelCardHeight` 控制卡片最小高度、`size.settingsModelList` 控制目录滚动区最大高度；卡片间隔为 `space[8]`，底色与圆角复用 `palette.surface-subtle` 和 `radius.md`。
 
-设置与插件页共用 `.tabs` 圆角分段页签：`size.tab` 控制最小高度，`space[4]` 控制条内距与间隔，按钮内距为 `space[6]` / `space[12]`，圆角复用 `radius.control` / `radius.md`。条底色使用 `palette.surface-subtle`，选中项为 `palette.surface` 和 `palette.mint`，悬停使用 `palette.button-hover`；键盘焦点环绘于按钮内部，避免滚动容器裁切。不要再添加页面专属页签外观或独立 active 状态，保持 Mantine `data-active` 为唯一选中样式来源。
+设置与插件页共用 `.tabs`，ComfyUI 的 `.comfy-switch` 使用同一套文字和下划线。最小高度用 `size.navButton`，文字用 `fontSize.content`。选中时提高字重并显示 `palette.mint` 下划线。选中态分别读取 Mantine `data-active` 和切换按钮的 `aria-pressed`。横向滚动时焦点环绘于按钮内侧。模型配置、测试和默认模型放在活动图之前。
 
 ## 增加主题
 

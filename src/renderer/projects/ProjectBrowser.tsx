@@ -171,11 +171,12 @@ export function BrowserToolbar({ tabs, tab, full, narrow, canGrant, toggleFull, 
         disabled={!tab.url || !!tab.error} onMouseDown={event => event.preventDefault()} onClick={() => send({ type: 'quote', id })}>
         <Icon name="quote" size="md" />
       </button>
-      <Control icon={tab.granted ? 'hand' : 'sparkles'} label={tab.granted ? '接管浏览器' : '允许 AI 操作此页'}
-        active={tab.granted} disabled={!tab.granted && (!canGrant || !!tab.error)}
-        onClick={() => send({ type: tab.granted ? 'release' : 'grant', id })} />
+      {tab.granted
+        ? <Control icon="hand" label="接管浏览器" active onClick={() => send({ type: 'release', id })} />
+        : !tab.internal && <Control icon="sparkles" label="允许 AI 操作此页" disabled={!canGrant || !!tab.error}
+            onClick={() => send({ type: 'grant', id })} />}
     </div>
-    {tab.granted && <div className="browser-control-status" role="status">
+    {tab.granted && !tab.internal && <div className="browser-control-status" role="status">
       <Icon name="sparkles" size="sm" />{tab.busy ? 'AI 正在操作此页' : '已允许 AI 在本轮查看和操作此页'}
       <button type="button" onClick={() => send({ type: 'release', id })}>接管</button>
     </div>}

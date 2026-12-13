@@ -7,7 +7,7 @@ import { useAction, useApp } from '../shared/ui';
 const features = [
   ['compactCatalog', '精简工具说明'],
   ['discovery', '按需发现 MCP 工具'],
-  ['feedback', '反馈每轮用量与预算'],
+  ['feedback', '向模型反馈每轮用量'],
   ['memory', '折叠工作记忆与分页读取'],
 ] as const;
 

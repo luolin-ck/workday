@@ -1,5 +1,5 @@
 import type {ModelActivity,ModelRef,TokenUsage} from '../../shared/types';
-import type {HarnessAgentNode,HarnessBinding,ModelProtocol,ReviewReport,WorkBudget,WorkCandidate,WorkUsage} from '../../shared/cowork';
+import type {HarnessAgentNode,HarnessBinding,ModelProtocol,ReviewReport,WorkCandidate,WorkUsage} from '../../shared/cowork';
 
 export type ModelInputPart = {type:'text';text:string}|{type:'image';url:string};
 export interface VisibleMessage {role:'user'|'assistant';content:ModelInputPart[]}
@@ -27,6 +27,8 @@ export interface ModelTurnInput {
  signal:AbortSignal;onDelta?:(text:string)=>void|Promise<void>;workingMemoryCandidate?:boolean;
  /** An explicitly requested HTML deliverable can use structured output after repeated CLI tool mismatches. */
  htmlRecovery?:true;
+ /** Choose one allowed intent or a final answer via structured output, without live CLI tools. */
+ toolRecovery?:true;
  onActivity?:(activity:ModelActivity)=>void|Promise<void>;
 }
 export interface ModelTurnResult {text:string;calls:RuntimeToolCall[];nativeOutput:NativeItem[];usage?:TokenUsage;providerRequestId?:string;htmlDraft?:{name:string;content:string}}
@@ -45,21 +47,20 @@ export interface AgentCheckpoint {
  hostSystemEntry?:HostSystemEntryReceipt;
  cliToolCorrectionRound?:number;
  cliHtmlRecoveryRound?:number;
+ toolRecoveryRound?:number;
+ answerRecoveryRound?:number;
  pendingHtmlDraft?:boolean;
  workingMemory?:WorkingMemoryState;
 }
 export interface AgentLoopOptions {
  watchModel?(controller:AbortController,accepted:readonly string[]):()=>void;
  route:ModelRoute;baseUrl:string;secret:string;instructions:string;messages:VisibleMessage[];
- tools:RuntimeTool[];signal:AbortSignal;budget:WorkBudget;usage:WorkUsage;
+ tools:RuntimeTool[];signal:AbortSignal;usage:WorkUsage;
  operationScope:string;checkpoint?:AgentCheckpoint;runModel?:ModelTurnRunner;
  workingMemory?:boolean;initialWorkingMemory?:WorkingMemoryState;
  htmlRequested?:()=>boolean;
  pageToolResult?:(result:string,call:RuntimeToolCall,tool:RuntimeTool,signal:AbortSignal)=>Promise<string>;
  hydrateHistory?:(history:NativeItem[],signal:AbortSignal)=>Promise<NativeItem[]>;
- /** Absolute deadline shared by all nodes; only a committed host renewal may extend it. */
- deadline:number;
- currentDeadline?:()=>number;
  /** Must commit before each API request/tool dispatch and each settled result. */
  persist:(state:AgentCheckpoint,usage:WorkUsage)=>Promise<void>;
  authorize:()=>void|Promise<void>;
@@ -71,6 +72,7 @@ export interface AgentLoopOptions {
  validateComplete?:(state:AgentCheckpoint)=>Promise<void>;
  initialHistory?:NativeItem[];
  onDelta?:(text:string)=>void|Promise<void>;
+ onRejectedDraft?:()=>Promise<void>;
  onActivity?:ModelTurnInput['onActivity'];
  /** Peek unaccepted inputs. Append native messages AND IDs, then persist atomically.
   * Host marks inbox entries applied in that same persist transaction, never in takeInput. */

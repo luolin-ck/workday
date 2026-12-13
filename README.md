@@ -1,6 +1,6 @@
 # WorkDay
 
-**In development: the first version is not complete.** This repository shares the source code for ongoing development. There is no official release or installer, and interfaces, data formats, and behavior may change.
+[Latest macOS release](https://github.com/luolin-ck/workday/releases/latest) · [Release workflow](.github/workflows/release.yml)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -20,7 +20,7 @@ These features are still evolving. Their presence in the source does not imply t
 ## Everyday shortcuts
 
 - Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
-- On Home, click **+** once to add tasks. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
+- On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
 - Import Markdown or TXT files in **知识库 → 我的资料**. Add a reference to the current chat in the same project or open a new chat in the corresponding project. You can review the message before sending it.
@@ -28,6 +28,8 @@ These features are still evolving. Their presence in the source does not imply t
 ## Local ComfyUI workflows
 
 **ComfyUI** replaces Harness in the sidebar. Open **对话流程** to inspect existing conversation workflows. The default **画布** tab connects to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **工作流**.
+
+ComfyUI starts in local-only mode. The editor, chats and schedules work without a Comfy account. To use Comfy Cloud separately, open the globe menu, choose the system network or a local HTTP proxy, save and click **打开云端**. These [network settings](docs/comfyui.md#本机和云端) apply only to the isolated cloud window. WorkDay does not automatically upload local workflows.
 
 In chat or a scheduled task, open **选择工作流** and choose **ComfyUI → 文字色卡**. Enter any text to generate a matching color swatch without a model. Custom workflows can use `{{prompt}}` and `{{seed}}`. WorkDay saves text and up to six PNGs per run. Backups include saved results. Keep workflow files, models and the runtime separately. See the [setup and usage guide (Chinese)](docs/comfyui.md) and [ComfyUI’s own license](https://github.com/Comfy-Org/ComfyUI/blob/v0.48.0/LICENSE).
 
@@ -44,7 +46,9 @@ Open a chat under **项目** (Projects) and click the globe in the upper right. 
 - **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of newly sent PDFs are excluded from business backups.
 - **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Previews have size limits and local HTML has restricted network access. Chat attachments have separate format and size limits.
 - **Quote a passage.** Select text on the page and click the quotation marks. The title, source, and passage are appended to your draft for review before sending. This works without granting AI control. Some built-in viewers require manual copying.
-- **Let AI use the current tab.** Select a tool-capable model, click the sparkles button **允许 AI 操作此页**, confirm, and send your request. You can start from a blank tab and ask the model to open a URL. The model can inspect, click, type, and scroll. Screenshots require image support. Page text and screenshots may reach your selected model provider. Review the page first and handle sign-in and sensitive input yourself. Click **接管** to withdraw access. This does not undo completed actions. Access expires after the turn, when switching tabs or chats, or when collapsing the pane.
+- **Ask AI to inspect a generated preview.** Open a file, image, or draft generated in this chat and send a request with a tool-capable model. For example, ask it to expand the report details and check the conclusion. The model can interact with that visible preview for this turn without a separate approval. If you include a URL in the message, the link-reading flow takes priority.
+- **Share other tabs.** For websites, blank tabs, attachments, project files, and files opened with the picker, click the sparkles button **允许 AI 操作此页** and confirm. Handle sign-in and sensitive input yourself.
+- **Control access.** Page text and screenshots may reach your selected model provider. Screenshots require image support. Once AI starts using a page, click the hand icon **接管浏览器** to take over. Access expires at the end of the turn, when switching tabs or chats, or when collapsing the pane. Completed actions remain in effect.
 
 Pages run locally in WorkDay. A grant covers the selected browser tab and excludes other desktop applications.
 
@@ -128,6 +132,8 @@ The optional desktop smoke check uses Playwright's Electron API:
 npm run smoke
 ```
 
+For UI changes, follow the [interface design guide (Chinese)](docs/design/interface-style.md). After building, run `npm run smoke:design` to check navigation, layout and keyboard focus in isolated Electron windows. Screenshots go to `output/playwright/design-review/`.
+
 On macOS, `npm run smoke` starts with the menu bar window checks in compact and standard density. Run `npm run smoke:menubar` to check the menu bar on its own.
 
 It requires an already available Playwright module; alternatively, set `WORKDAY_PLAYWRIGHT_MODULE` to its module path. It uses isolated data under `test-data/` and writes results under `output/playwright/`. It also checks the public government holiday service, so it needs network access. Running this command is a development check, not a complete product acceptance test.
@@ -135,7 +141,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 ## Data and service boundaries
 
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
-- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Existing Keychain-encrypted records are retained and imported only through Settings → Model Sources → Import existing keys; cancellation or failure never automatically retries. Credentials, encryption keys, and authorizations are excluded from business backups.
+- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Re-entering a credential stores it locally. Existing Keychain-encrypted records are retained. Only an explicit import through Settings → Model Sources → Import existing keys requests Keychain access. WorkDay does not retry on cancellation or failure. Credentials, encryption keys, and authorizations are excluded from business backups.
 - Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
 - Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. File selection filters and size limits reduce exposure but are not a complete secret detector.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
@@ -143,7 +149,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 - Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
 - A recurring schedule keeps its next time slot when the previous run is still active. One-time schedules pause after a failed start or an interruption. Run history updates live, with the newest entries first and timestamps in the schedule’s time zone.
 - Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
-- **Unsent chat text.** WorkDay uses Electron's asynchronous system encryption for the private `composer-private/drafts.bin` cache. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each and is excluded from business backups. If the app warns that secure saving is unavailable, copy the draft before quitting.
+- **Unsent chat text.** WorkDay encrypts `composer-private/drafts-v2.bin` with AES-256-GCM using a separate, locally generated `drafts-v2.key`. The current OS account can read both files. Saving and restoring drafts never requests Keychain access. The former system-encrypted `drafts.bin` is preserved and left unread. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each. Business backups exclude both drafts and their key. If the app warns that secure saving is unavailable, copy the draft before quitting.
 - Restored queued messages appear as editable drafts in their original conversation. Select a model and send each draft when ready.
 - Before upgrading a v1 database, WorkDay saves a verified SQLite copy under `migration-backups/` in the data directory. Open its `knowledge` table to read old handwritten or imported notes. When restoring an older JSON backup, the restore result gives the path to the archived notes.
 - After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Model Sources for recovery instructions.
@@ -154,7 +160,7 @@ The first version is unfinished. Compatibility with arbitrary model endpoints an
 
 There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits. The desktop app commits SQLite changes directly to disk.
 
-The package's `0.1.0` value is development metadata, not an announced release. This repository does not provide signed/notarized installation packages or a production-readiness promise.
+Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Click the WorkDay title to check manually. Choose **立即更新** to download, verify, and restart. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
 
 ## Source guide and contributing
 

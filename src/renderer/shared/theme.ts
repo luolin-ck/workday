@@ -1,11 +1,11 @@
 // Theme customization entry point. Sizes are CSS lengths; ratios and weights are unitless strings.
 const monoPalette = {
-  "text": "#202226",
+  "text": "#222321",
   "canvas": "#f4f5f7",
   "surface": "#fff",
-  "border": "#d4d8de",
-  "muted": "#616975",
-  "soft-text": "#424b57",
+  "border": "#dbddd9",
+  "muted": "#646762",
+  "soft-text": "#454843",
   "faint-text": "#6b7280",
   "mint": "#25272c",
   "mint-dark": "#eceef1",
@@ -21,22 +21,22 @@ const monoPalette = {
   "accent-hover": "#41444c",
   "accent-shadow": "#20222612",
   "accent-divider": "#ffffff40",
-  "button": "#f5f6f8",
-  "button-hover": "#e9ecf0",
+  "button": "#ffffff",
+  "button-hover": "#eaece8",
   "border-hover": "#a1a8b2",
-  "border-subtle": "#dce0e6",
-  "border-strong": "#b5bdc8",
+  "border-subtle": "#e7e8e5",
+  "border-strong": "#c8cbc5",
   "input": "#fff",
-  "app-surface": "#f3f4f6",
+  "app-surface": "#f5f5f3",
   "app-glow": "#ffffff80",
   "navigation-top": "#ffffffd9",
   "navigation-bottom": "#edf0f5d9",
   "panel-top": "#ffffffeb",
   "panel-bottom": "#fbfcfde0",
   "panel-shadow": "#20222608",
-  "surface-subtle": "#f5f6f8",
-  "surface-soft": "#eceff3",
-  "surface-selected": "#e7eaf0",
+  "surface-subtle": "#f7f7f5",
+  "surface-soft": "#efefed",
+  "surface-selected": "#e9eae6",
   "surface-strong": "#e6eaf0",
   "activity-1": "#cce6ff",
   "activity-2": "#69b4ff",
@@ -46,17 +46,17 @@ const monoPalette = {
   "plugin-hero-end": "#ded5f4",
   "plugin-hero-glow": "#f5f1fd",
   "day-background": "#ffffff66",
-  "weekend-background": "#f0f2f6aa",
-  "day-hover": "#e9edf2",
+  "weekend-background": "#f7f7f599",
+  "day-hover": "#efefec",
   "day-card": "#f4f5f7",
-  "day-card-hover": "#ebeef2",
+  "day-card-hover": "#f2f3f0",
   "deadline-stripe": "#ffffff99",
   "deadline-underlay": "#64748b1c",
   "rest-text": "#25643b",
   "rest-background": "#e6f3e9",
   "work-text": "#854512",
   "work-background": "#fff0dc",
-  "message-background": "#f3f5f8",
+  "message-background": "#f3f4f1",
   "message-info-background": "#202226",
   "message-info-text": "#f6f7f9",
   "message-info-muted": "#aab1bb",
@@ -250,7 +250,7 @@ export const themeDefaults = {
     "inset": "inset 0 1px 0 color-mix(in srgb,var(--surface) 80%,transparent),inset 0 0 0 1px color-mix(in srgb,var(--surface) 24%,transparent)"
   },
   "shadow": {
-    "button": "0 2px 10px var(--accent-shadow)",
+    "button": "0 1px 2px var(--accent-shadow)",
     "navigation": "0 1px 9px var(--accent-shadow)",
     "panel": "0 1px 3px color-mix(in srgb,var(--text) 5%,transparent)",
     "tooltip": "0 4px 16px var(--panel-shadow)",
@@ -265,7 +265,7 @@ export const themeDefaults = {
     "disabled": ".45",
     "secondary": ".6",
     "completed": ".7",
-    "weather": ".4"
+    "weather": ".85"
   },
   "motion": {
     "chatDots": ".9s",
@@ -290,6 +290,7 @@ export const themeDefaults = {
   // Mantine numeric props originally became rem; keep that scale separate from CSS px geometry.
   "size": {
     "navigationWidth": "52px",
+    "navigationExpanded": "184px",
     "newChatRow": "36px",
     "projectRow": "30px",
     "conversationRow": "31px",
@@ -382,7 +383,7 @@ export const themeDefaults = {
     "meetingTime": "132px",
     "dayListRow": "44px",
     "emptyTasksArt": "160px",
-    "emptyArt": "128px",
+    "emptyArt": "88px",
     "emptyArtCompact": "64px",
     "weatherArt": "64px",
     "logo": "28px",
@@ -504,7 +505,7 @@ function compactLayout(tokens: ThemeTokens) {
   Object.assign(tokens.iconSize, {sm:'13px', folder:'14px', md:'15px', default:'16px', nav:'18px', empty:'26px'});
   Object.assign(tokens.radius, {md:'6px', control:'7px', card:'10px', panel:'12px', lg:'14px'});
   const sizes: Partial<ThemeTokens['size']> = {
-    navigationWidth:'44px', navButton:'32px', newChatRow:'30px', projectRow:'26px', conversationRow:'26px',
+    navigationWidth:'44px', navigationExpanded:'164px', navButton:'32px', newChatRow:'30px', projectRow:'26px', conversationRow:'26px',
     projectSidebar:'212px', projectSidebarNarrow:'188px', browserHeader:'36px', browserTab:'174px',
     action:'28px', actionSmall:'22px', actionAdd:'24px', button:'29px', input:'32px', compactInput:'27px',
     inlineInput:'25px', tab:'28px', messageAction:'24px', chatScrollButton:'28px',
@@ -512,7 +513,7 @@ function compactLayout(tokens: ThemeTokens) {
     settingsModelList:'200px', activityWidth:'635px', activityHeight:'82px', activityTip:'190px',
     pluginListRow:'52px', pluginListIcon:'34px', componentIcon:'28px', pluginListAction:'28px',
     pluginDetailIcon:'50px', pluginDetailHero:'182px', calendarRefresh:'26px', calendarDay:'24px',
-    dayListRow:'36px', emptyTasksArt:'128px', emptyArt:'104px', emptyArtCompact:'52px'
+    dayListRow:'36px', emptyTasksArt:'128px', emptyArt:'72px', emptyArtCompact:'52px'
   };
   Object.assign(tokens.size, sizes);
 }

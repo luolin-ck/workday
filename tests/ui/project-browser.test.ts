@@ -97,3 +97,16 @@ it('can share a blank tab and offers a separate quote button on a loaded page wi
   expect(button(toolbar(''), '引用选中文本')).toContain('disabled');
   expect(button(toolbar('https://example.com/'), '引用选中文本')).not.toContain('disabled');
 });
+
+it('omits approval for an internal preview and only offers takeover while the agent uses it',async()=>{
+  const {BrowserToolbar}=await import('../../src/renderer/projects/ProjectBrowser');
+  const toolbar=(internal:boolean,granted=false)=>{
+    const tab={id:'f',kind:'file' as const,title:'report.html',url:'report.html',loading:false,back:false,forward:false,busy:false,internal,granted};
+    return render(createElement(BrowserToolbar,{tabs:[tab],tab,full:false,narrow:false,canGrant:true,
+      toggleFull:()=>{},collapse:()=>{},send:()=>{}}));
+  };
+  expect(toolbar(true)).not.toMatch(/允许 AI 操作此页|接管浏览器|browser-control-status/);
+  expect(toolbar(true,true)).toContain('接管浏览器');
+  expect(toolbar(true,true)).not.toContain('browser-control-status');
+  expect(toolbar(false)).toContain('允许 AI 操作此页');
+});

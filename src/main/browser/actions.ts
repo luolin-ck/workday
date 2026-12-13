@@ -18,6 +18,13 @@ function inspectPage(input: {
   delta?: number;
 }) {
   const world = globalThis as typeof globalThis & { workdayRefs?: Map<string, Element> };
+  // Chromium can lay out ranges inside closed details. Only the first summary is disclosed.
+  const disclosed = (element: Element) => {
+    for (let closed = element.closest('details:not([open])'); closed; closed = closed.parentElement?.closest('details:not([open])') ?? null) {
+      if (!closed.querySelector(':scope > summary')?.contains(element)) return false;
+    }
+    return true;
+  };
   const describe = (e: Element) => {
     const role = e.getAttribute('role') || e.tagName.toLowerCase();
     const label =
@@ -68,7 +75,7 @@ function inspectPage(input: {
         r.right <= 0 ||
         r.top >= innerHeight ||
         r.left >= innerWidth ||
-        getComputedStyle(e).visibility !== 'visible'
+        getComputedStyle(e).visibility !== 'visible' || !disclosed(e)
       )
         continue;
       const d = describe(e);
@@ -93,6 +100,7 @@ function inspectPage(input: {
         !s ||
         !node.parentElement ||
         node.parentElement.closest('script,style,noscript,textarea') ||
+        !disclosed(node.parentElement) ||
         getComputedStyle(node.parentElement).visibility !== 'visible'
       )
         continue;
@@ -111,7 +119,7 @@ function inspectPage(input: {
     : input.point
       ? document.elementFromPoint(input.point.x, input.point.y)
       : document.activeElement;
-  if (!e?.isConnected) return null;
+  if (!e?.isConnected || !disclosed(e)) return null;
   const r = e.getBoundingClientRect(),
     x = input.point?.x ?? Math.floor((Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2),
     y = input.point?.y ?? Math.floor((Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2);

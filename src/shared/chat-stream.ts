@@ -66,10 +66,11 @@ export function resumeReply(reply: ReplyStream, prefix = ''): ReplyStream {
 export function finishReply(reply: ReplyStream, answer: string): ReplyStream {
   const settled = endReplyActivities(reply);
   const parts = settled.parts;
-  if (!parts || !answer) return { ...settled, content: answer };
+  if (!parts) return { ...settled, content: answer };
   const tail = parts.slice(parts.map(p => p.type).lastIndexOf('tool') + 1);
   const lastText = tail.map(p => p.type === 'text' ? p.text : '').join('');
-  // A resumed checkpoint can return its accepted answer without streaming it.
-  if (lastText.endsWith(answer)) return { ...settled, content: answer };
-  return { content: answer, parts: [...parts, { type: 'text', text: answer }] };
+  // A resumed or corrected turn may replace a draft without streaming the new
+  // answer. Keep the earlier tool history and activities, not a second draft.
+  if (lastText === answer) return { ...settled, content: answer };
+  return resumeReply(settled, answer);
 }

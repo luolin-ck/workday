@@ -20,12 +20,18 @@ describe('month heading calendar connection control', () => {
     ['error', '重试同步钉钉日历'],
   ] as const)('keeps %s control after refresh in the month heading', (status, label) => {
     const html = render(status);
-    const title = html.slice(html.indexOf('class="calendar-title"'), html.indexOf('class="actions"'));
-    const refresh = title.indexOf('aria-label="刷新日历"');
+    const heading = html.slice(html.indexOf('class="calendar-title"'), html.indexOf('class="weekdays"'));
+    const split = heading.indexOf('class="actions"');
+    expect(split).toBeGreaterThan(0);
+    const month = heading.slice(0, split);
+    expect(month).toContain('aria-label="上个月"');
+    expect(month).toContain('aria-label="下个月"');
+    const actions = heading.slice(split);
+    const refresh = actions.indexOf('aria-label="刷新日历"');
     expect(refresh).toBeGreaterThan(0);
-    expect(title.indexOf(`aria-label="${label}"`)).toBeGreaterThan(refresh);
-    expect(title).toContain(`data-state="${status}"`);
-    if (status !== 'ready') expect(title).toContain('合成连接状态');
+    expect(actions.indexOf(`aria-label="${label}"`)).toBeGreaterThan(refresh);
+    expect(actions).toContain(`data-state="${status}"`);
+    if (status !== 'ready') expect(actions).toContain('合成连接状态');
   });
   it('disables the control during synchronization', () => {
     const html = render('ready', true);

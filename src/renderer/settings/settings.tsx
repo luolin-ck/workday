@@ -4,7 +4,7 @@ import { Icon } from '../shared/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { Model, ModelRef, Source, WeatherPreference } from '../../shared/types';
 import type { ModelProtocol } from '../../shared/cowork';
-import { isOfficialOpenAI, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL_ID } from '../../shared/openai-source';
+import { isOfficialOpenAI, OPENAI_API_KEYS_URL, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL_ID } from '../../shared/openai-source';
 import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValue, parseModel, stamp, useAction, useApp } from '../shared/ui';
 import { readBackground, themes, type Appearance, type AppearancePatch } from '../shared/appearance';
 import { WeatherSettings } from '../weather/weather';
@@ -27,6 +27,7 @@ function SourceEditor({ source, onSaved, onClose }: {
   onClose: () => void;
 }) {
   const { state, call } = useApp();
+  const { run } = useAction();
   const [type, setType] = useState(() => source?.protocol === 'codex-cli' ? 'codex-cli' :
     !source || isOfficialOpenAI(source.baseUrl) ? 'official' : 'custom');
   const official = type === 'official';
@@ -68,7 +69,12 @@ function SourceEditor({ source, onSaved, onClose }: {
     {!local && <><Field label="Base URL" hint={official ? '官方请求仅发送到此地址。' : '支持 HTTP / HTTPS。HTTP 会明文传输 API Key 和对话，请使用可信网络或 HTTPS。'}>
       <TextInput required readOnly={official} type="url" value={official ? OPENAI_BASE_URL : baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://gateway.example.com/v1" autoComplete="off" />
     </Field>
-    <Field label="API Key" hint={[official && '测试和聊天按此 Key 所属 OpenAI API 项目的用量计费。', source?.credentialConfigured ? '留空保留已配置的密钥。' : !official && '不需要鉴权的模型源可以留空。'].filter(Boolean).join('')}>
+    <Field label="API Key" labelAction={official &&
+      <a href={OPENAI_API_KEYS_URL} onClick={event => {
+        event.preventDefault();
+        void run(() => call('sources.openApiKeys', {}));
+      }}>创建 API Key<Icon name="arrow-up-right" size="sm" /></a>}
+      hint={[official && '测试和聊天按此 Key 所属 OpenAI API 项目的用量计费。', source?.credentialConfigured ? '留空保留已配置的密钥。' : !official && '不需要鉴权的模型源可以留空。'].filter(Boolean).join('')}>
       <TextInput type="password" required={official && !source?.credentialConfigured} pattern={official ? '.*\\S.*' : undefined} data-autofocus={!source && official || undefined} value={secret} onChange={e => setSecret(e.target.value)} autoComplete="new-password" placeholder={source?.credentialConfigured ? '已配置 · 输入新密钥更新' : '输入 API Key'} />
     </Field>
     <div className="section-heading">
@@ -331,7 +337,7 @@ function CredentialImport() {
  </section>;
  if(!pending)return null;
  return <section className="credential-import" aria-label="导入已有密钥" aria-busy={busy}>
-  <div><strong>{pending} 项已有凭证待导入</strong><p className="muted">导入后保存在此 Mac，当前 macOS 账号可访问，不随业务备份导出。</p></div>
+  <div><strong>{pending} 项已有凭证待导入</strong><p className="muted">重新填写凭证即可在本机保存。仅导入旧密钥时会请求钥匙串授权。</p></div>
   <Button disabled={busy||!pending} onClick={()=>void run(async()=>{const result=await call('credentials.importLegacy',{});setPending(result.pending);report('密钥已导入。');})}>{busy?'等待系统授权…':'导入已有密钥'}</Button>
  </section>;
 }
@@ -391,7 +397,6 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
         </aside>
         <div className="source-detail">
           {source ? <>
-            <SourceActivity sourceId={source.id} />
             <div className="section-heading source-heading">
               <div className="source-heading-name"><h2 title={source.name}>{source.name}</h2><span>{local ? '本地 Codex CLI' : isOfficialOpenAI(source.baseUrl) ? 'OpenAI 官方 API' : 'OpenAI 兼容'}</span></div>
               <div className="actions">
@@ -427,7 +432,7 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
             </ul>
             {!source.models.length && <p className="muted model-empty">{local ? '暂无模型，请获取模型。' : '暂无模型，获取模型或在编辑配置中添加。'}</p>}
             {modelKinds.filter(kind => !local || kind === 'chat').map(kind => <SourceSelectedModels key={source.id + ':' + kind} source={source} busy={busy} run={run} kind={kind} />)}
-          </> : <Empty art="models" title="还没有模型源">点击左侧加号添加。</Empty>}
+          </> : <Empty art="models" title="还没有模型源">点击「模型源」旁的加号添加。</Empty>}
           <div className="source-preferences">
             {source && <div className="source-test"><SourceConnectionTest key={`${source.id}:${source.configVersion}`} source={source} disabled={busy} /></div>}
             <div className="default-model">
@@ -439,6 +444,7 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
               <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
             </div>
           </div>
+          {source && <SourceActivity sourceId={source.id} />}
         </div>
       </div></Tabs.Panel>
       <Tabs.Panel value="images"><ImageGenerationSettings /></Tabs.Panel>

@@ -25,7 +25,7 @@ async function main(){
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:kind==='source'?[root]:[],env},{mockHolidays:true});
   page=await getMainFixturePage(app);const mainWindow=await app.browserWindow(page);page.on('pageerror',error=>errors.push(error.message));await nav('Home').waitFor();
   await page.getByRole('button',{name:'连接钉钉日历',exact:true}).waitFor();
-  assert.equal(await page.locator('.calendar-title').getByRole('button',{name:'连接钉钉日历',exact:true}).count(),1);
+  assert.equal(await page.locator('.calendar .section-heading .actions').getByRole('button',{name:'连接钉钉日历',exact:true}).count(),1);
   assert.equal(await page.locator('.day-meetings').count(),0,'unconnected calendar must not show a meeting category');
   assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.installedBeforeEntry),true);
   assert.ok((await app.evaluate(()=>globalThis.__meetingsFixture.calls)).every(call=>!call.requestAccess));
@@ -42,7 +42,7 @@ async function main(){
   await page.locator('.meeting-title').filter({hasText:title}).hover();await page.getByRole('tooltip').filter({hasText:title}).waitFor();await page.mouse.move(0,0);
   checks.push('only explicit connect requests access; focus during grant preserves its result; 42-day range, independent meeting counts, all-day end exclusion, read-only single-line details and full tooltip');
   const priorSync=await app.evaluate(()=>globalThis.__meetingsFixture.calls.length);
-  await page.locator('.calendar-title').getByRole('button',{name:'同步钉钉日历',exact:true}).click();await idle();
+  await page.locator('.calendar .section-heading .actions').getByRole('button',{name:'同步钉钉日历',exact:true}).click();await idle();
   assert.ok((await app.evaluate(()=>globalThis.__meetingsFixture.calls.length))>priorSync);
   assert.ok(!(await app.evaluate(()=>globalThis.__meetingsFixture.calls.at(-1))).requestAccess);
   checks.push('calendar connection and sync live in the month heading; loading disables the entry; ordinary sync never requests permission');
@@ -63,7 +63,7 @@ async function main(){
   assert.equal(await page.locator('.day-items .day-group-heading').textContent(),'事项0');
   await control({meetings:fixtures});await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await cell('2026-10-15').locator('.meeting-count').waitFor();
   await control({status:'error'});await sync();assert.equal(await page.locator('.meeting-count,.meeting-row,.day-meetings').count(),0);
-  const retry=page.locator('.calendar-title').getByRole('button',{name:'重试同步钉钉日历',exact:true});
+  const retry=page.locator('.calendar .section-heading .actions').getByRole('button',{name:'重试同步钉钉日历',exact:true});
   await retry.hover();await page.getByRole('tooltip').filter({hasText:'合成日历状态：error'}).waitFor();await page.mouse.move(0,0);
   await control({status:'denied'});await retry.click();await idle();assert.equal(await retry.getAttribute('data-state'),'denied');assert.equal(await page.locator('.day-meetings').count(),0);assert.ok(!(await app.evaluate(()=>globalThis.__meetingsFixture.calls.at(-1))).requestAccess);
   await control({status:'ready',meetings:fixtures});await nav('项目').click();await nav('Home').click();await cell('2026-10-15').locator('.meeting-count').waitFor();

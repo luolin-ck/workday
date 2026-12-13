@@ -122,11 +122,11 @@ async function configureRecovery(sample, ctx) {
         state.supplementId = randomUUID();
         const step = sample.steps.find(s=>s.action === 'work.steer');
         for (let i=0;i<step.repeat;i++) await service.call('work.steer',{id:original.id,inputId:state.supplementId,text:step.text});
-        const remaining=work().runtime.pausedRemainingMs;
-        const earliest=Date.now()+remaining;
+        const paused=work();
         await service.call('work.resume',{id:original.id});
-        const deadline=work().runtime.deadline;
-        state.budgetPreserved=Number.isFinite(remaining)&&deadline>=earliest&&deadline<=Date.now()+remaining;
+        const resumed=work();
+        state.usagePreserved=resumed.usage.modelCalls>=paused.usage.modelCalls&&resumed.usage.toolCalls>=paused.usage.toolCalls;
+        state.noDeadline=paused.runtime.pausedRemainingMs===undefined&&resumed.runtime.deadline===undefined;
       }
     } else if (sample.id === 'recovery-04') {
       await until(()=>current().status !== 'running');
@@ -161,7 +161,7 @@ async function configureRecovery(sample, ctx) {
       completed:work.status === 'completed', answerMatches:rule.contains.every(v=>reply.content.includes(v)) &&
         (rule.excludes ?? []).every(v=>!reply.content.includes(v))};
     return sample.id === 'recovery-02' ? {...common, restoredStatusInterrupted:state.recoveredStatus === 'interrupted', noAutomaticReplay:state.noAutomaticReplay === true}
-      : {...common, deadlinePreserved:state.budgetPreserved === true,
+      : {...common, usagePreserved:state.usagePreserved === true, noDeadline:state.noDeadline === true,
         supplementAppliedOnce:work.inbox.length === 1 && work.inbox[0].id === state.supplementId && work.inbox[0].applied};
   }
   return {beforeModel,afterModel,dispatch,grade,expectedAbort:signal=>state.signal === signal,

@@ -5,6 +5,8 @@ export interface BrowserTab {
   title: string;
   url: string;
   kind: 'web' | 'file';
+  /** A generated output or draft verified by the host for this conversation. */
+  internal?: boolean;
   loading: boolean;
   back: boolean;
   forward: boolean;

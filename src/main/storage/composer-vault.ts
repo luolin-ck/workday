@@ -1,3 +1,4 @@
+import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -5,8 +6,6 @@ import {z} from 'zod';
 import type {ComposerText,DraftResult} from '../../shared/composer-drafts';
 import {atomicWrite} from './store';
 
-type Cipher=Pick<Electron.SafeStorage,'isAsyncEncryptionAvailable'|'encryptStringAsync'|'decryptStringAsync'>&
- Partial<Pick<Electron.SafeStorage,'getSelectedStorageBackend'>>;
 const id=z.string().uuid();
 const scope=z.string().max(50).refine(key=>id.safeParse(key).success||
  /^(?:home|new):(?:none|[\da-f-]{36})$/i.test(key)&&(key.endsWith(':none')||id.safeParse(key.split(':')[1]).success));
@@ -15,53 +14,77 @@ const command=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('list')}).strict(),entry.extend({kind:z.literal('write')})
 ]);
 const limit=100;
-const snapshot=z.object({version:z.literal(1),entries:z.array(entry).max(limit)}).strict();
+const snapshot=z.object({version:z.literal(2),entries:z.array(entry).max(limit)}).strict();
 const hidden=()=>({ok:false});
 const owned=(stat:{uid:number;mode:number},mode:number)=>
  (process.getuid===undefined||stat.uid===process.getuid())&&(stat.mode&0o777)===mode;
 const absent=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
+
+const context=Buffer.from('WorkDay:composer-drafts:v2');
+const maxFileSize=20*1024*1024;
+// Binary layout: random nonce, GCM authentication tag, then ciphertext.
+const nonceSize=12,tagSize=16,headerSize=nonceSize+tagSize;
+
+async function readPrivate(file:string,maxSize:number){
+ let handle:fs.FileHandle;
+ try{handle=await fs.open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);}
+ catch(error){if(absent(error))return;throw error;}
+ try{
+  const stat=await handle.stat();
+  if(!stat.isFile()||stat.nlink!==1||!owned(stat,0o600)||stat.size>maxSize)throw Error('Invalid private draft file');
+  return await handle.readFile();
+ }finally{await handle.close();}
+}
 
 // Kept outside database, backup and credential files. The main process receives
 // edits immediately so a renderer disappearing cannot strand a debounce timer.
 export class ComposerVault {
  private readonly directory:string;
  private readonly file:string;
+ private readonly keyFile:string;
+ private key?:Buffer;
  private readonly entries=new Map<string,ComposerText>();
  private readonly ready:Promise<boolean>;
  private batch?:{timer:NodeJS.Timeout;done:Promise<boolean>;complete:(value:Promise<boolean>)=>void};
  private writing=Promise.resolve(true);
- constructor(directory:string,private cipher:Cipher){
+ constructor(directory:string){
   this.directory=path.join(directory,'composer-private');
-  this.file=path.join(this.directory,'drafts.bin');
+  // Leave the old system-encrypted drafts.bin untouched, even on first launch.
+  this.file=path.join(this.directory,'drafts-v2.bin');
+  this.keyFile=path.join(this.directory,'drafts-v2.key');
   this.ready=this.load().catch(()=>false);
  }
- private encryption?:Promise<boolean>;
- private available(){
-  // No system prompt on an empty launch or repeated attempts after denial.
-  return this.encryption??=this.cipher.isAsyncEncryptionAvailable().then(available=>
-   available&&(process.platform!=='linux'||this.cipher.getSelectedStorageBackend?.()!=='basic_text')
-  ).catch(()=>false);
+ private async draftKey(allowCreate:boolean){
+  let key=await readPrivate(this.keyFile,32);
+  if(!key&&allowCreate&&!this.key){
+   // Exclusive creation prevents silently replacing a key after an I/O failure.
+   const handle=await fs.open(this.keyFile,'wx',0o600);
+   try{key=randomBytes(32);await handle.writeFile(key);await handle.sync();}
+   finally{await handle.close();}
+  }
+  if(key?.length!==32||(this.key&&!this.key.equals(key)))throw Error('Unavailable local draft key');
+  this.key=key;
+  return key;
  }
  private async checkDirectory(){
   const stat=await fs.lstat(this.directory);
   return stat.isDirectory()&&!stat.isSymbolicLink()&&owned(stat,0o700);
  }
  private async load(){
-  let handle:fs.FileHandle;
-  try{
-   if(!await this.checkDirectory())return false;
-   handle=await fs.open(this.file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-  }catch(error){return absent(error);}
-  try{
-   const stat=await handle.stat();
-   if(!stat.isFile()||stat.nlink!==1||!owned(stat,0o600)||stat.size>20*1024*1024||!await this.available())return false;
-   const {result}=await this.cipher.decryptStringAsync(await handle.readFile());
-   const saved=snapshot.parse(JSON.parse(result));
-   for(const draft of saved.entries){
-    if(this.entries.has(draft.owner))return false;
-    this.entries.set(draft.owner,draft);
-   }
-  }finally{await handle.close();}
+  try{if(!await this.checkDirectory())return false;}
+  catch(error){return absent(error);}
+  const bytes=await readPrivate(this.file,maxFileSize);
+  if(!bytes)return true;
+  if(bytes.length<=headerSize)return false;
+  const cipher=createDecipheriv('aes-256-gcm',await this.draftKey(false),bytes.subarray(0,nonceSize));
+  cipher.setAAD(context);
+  cipher.setAuthTag(bytes.subarray(nonceSize,headerSize));
+  const result=Buffer.concat([cipher.update(bytes.subarray(headerSize)),cipher.final()]);
+  const saved=snapshot.parse(JSON.parse(result.toString('utf8')));
+  for(const draft of saved.entries){
+   if(this.entries.has(draft.owner))return false;
+   this.entries.set(draft.owner,draft);
+  }
   return true;
  }
  private async save(entries:ComposerText[]){
@@ -70,16 +93,16 @@ export class ComposerVault {
    catch(error){return absent(error);}
    return true;
   }
-  if(!await this.available())return false;
-  const encrypted=await this.cipher.encryptStringAsync(JSON.stringify({version:1,entries})).catch(()=>{
-   this.encryption=Promise.resolve(false);
-  });
-  if(!encrypted?.length)return false;
   await fs.mkdir(this.directory,{recursive:true,mode:0o700});
   if(!await this.checkDirectory())return false;
   const temporary=await fs.lstat(this.file+'.tmp').catch(error=>{if(!absent(error))throw error;});
   if(temporary&&(!temporary.isFile()||temporary.nlink!==1||!owned(temporary,0o600)))return false;
-  await atomicWrite(this.file,encrypted);
+  const nonce=randomBytes(nonceSize);
+  const cipher=createCipheriv('aes-256-gcm',await this.draftKey(true),nonce);
+  cipher.setAAD(context);
+  const bytes=cipher.update(JSON.stringify({version:2,entries}),'utf8');
+  const final=cipher.final();
+  await atomicWrite(this.file,Buffer.concat([nonce,cipher.getAuthTag(),bytes,final]));
   return true;
  }
  async invoke(input:unknown):Promise<DraftResult>{
@@ -102,7 +125,7 @@ export class ComposerVault {
   return {ok:await done};
  }
  async shutdown(){
-  // A locked keychain may leave an OS request pending. Never block quit indefinitely.
+  // Bound shutdown even when the filesystem stops responding.
   let timeout:NodeJS.Timeout|undefined;
   try{
    return await Promise.race([this.flush(),new Promise<boolean>(resolve=>{timeout=setTimeout(()=>resolve(false),3000);})]);

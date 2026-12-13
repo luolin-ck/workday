@@ -1,6 +1,9 @@
+import {registerUpdates} from './updates/desktop';
+import {confirmUpdateReady} from './updates/swap';
 import {registerRegionShortcut} from './screenshots/global-shortcut';
 import {trustedCapture} from './screenshots/geometry';
 import {createScreenshots} from './screenshots/controller';
+import {ComfyCloudWindow} from './comfy/cloud-window';
 import {WorkflowCanvas} from './comfy/canvas';
 import {ProjectBrowser} from './browser/project-browser';
 import {scheme} from './browser/resources';
@@ -65,7 +68,9 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   };
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
-  composer=new ComposerVault(directory,safeStorage);
+  service.comfy.cloud=new ComfyCloudWindow();
+  composer=new ComposerVault(directory);
+  registerUpdates(()=>window,allowedUrl,service);
   ipcMain.handle('workday:composer-draft',async(event,command)=>{
    if(!composer||!window||window.isDestroyed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return {ok:false};
    return composer.invoke(command);
@@ -81,7 +86,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   powerMonitor.on('lock-screen',()=>browser?.suspend());
   ipcMain.handle('workday:call',async(event,operation,payload)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');requireThat(typeof operation==='string'&&OPERATIONS.includes(operation as any),'操作不在白名单');const value=await service!.call(operation as keyof Operations,payload);return {ok:true,value};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'操作失败，请检查输入、连接或磁盘空间'}};}});
   ipcMain.handle('workday:paste',async(event,owner,files)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');return {ok:true,value:await service!.pasteAttachments(owner,files)};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'无法准备附件，请重新粘贴'}};}});
-  ipcMain.on('workday:navigation-ready',event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;navigationReady=true;if(pendingToday){pendingToday=false;window.webContents.send('workday:navigate-today');}});
+  ipcMain.on('workday:navigation-ready',event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;navigationReady=true;void confirmUpdateReady().catch(()=>console.warn('无法确认更新就绪'));if(pendingToday){pendingToday=false;window.webContents.send('workday:navigate-today');}});
   ipcMain.handle('workday:feedback',(event,input)=>deliverFeedback(window?.webContents,event,allowedUrl,input,notifications));
   let tasksRevision=store.revision('tasks');
   service.subscribe(event=>{

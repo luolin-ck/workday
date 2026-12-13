@@ -1,3 +1,4 @@
+import {appVersion} from '../version';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -18,7 +19,7 @@ export class McpManager {
   const existing=this.connecting.get(server.id);if(existing?.version===server.configVersion)return existing.promise;
   if(old||existing)await this.close(server.id);
   const concurrent=this.connecting.get(server.id);if(concurrent?.version===server.configVersion)return concurrent.promise;
-  const client=new Client({name:'WorkDay',version:'0.1.0'});const pending={version:server.configVersion,client,promise:null as unknown as Promise<Client>};
+  const client=new Client({name:'WorkDay',version:appVersion});const pending={version:server.configVersion,client,promise:null as unknown as Promise<Client>};
   pending.promise=(async()=>{
    try{
     if(server.transport==='stdio'){

@@ -66,9 +66,6 @@ export function HarnessPage() {
             </dl></>}
           </aside>
         </div>
-        <details className="harness-budget"><summary>工作预算</summary><dl className="harness-facts harness-budget-fields">
-          <div><dt>模型调用上限</dt><dd>{graph.budget.maxModelCalls} 次</dd></div><div><dt>工具调用上限</dt><dd>{graph.budget.maxToolCalls} 次</dd></div><div><dt>单节点往返上限</dt><dd>{graph.budget.maxAgentRounds} 轮</dd></div><div><dt>总时限</dt><dd>{graph.budget.maxDurationMs / 60000} 分钟</dd></div>
-        </dl></details>
       </div>}
     </div>
   </section>;

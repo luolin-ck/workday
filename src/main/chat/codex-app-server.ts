@@ -1,3 +1,4 @@
+import {appVersion} from '../version';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -82,7 +83,7 @@ export async function runCodexTurn(turn:CodexTurn):Promise<void> {
     }});
     peer=new CodexProcess(child);
     turn.signal.addEventListener('abort',abort,{once:true});
-    await peer.request('initialize',{clientInfo:{name:'workday',version:'0.1.0'},capabilities:{experimentalApi:true}});
+    await peer.request('initialize',{clientInfo:{name:'workday',version:appVersion},capabilities:{experimentalApi:true}});
     peer.send({method:'initialized',params:{}});
     if(turn.signal.aborted)throw cancelled();
     const settings={cwd:workspace,model:turn.model,modelProvider:'workday',approvalPolicy:'never',sandbox:'read-only',

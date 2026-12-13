@@ -1,3 +1,4 @@
+import {appVersion} from '../version';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -8,6 +9,7 @@ import {AppError,requireThat} from '../validation';
 import type {ModelTurnInput,ModelTurnResult,NativeItem,RuntimeToolCall} from '../cowork/runtime-contracts';
 import {codexPublicActivity} from './codex-public-activity';
 import {htmlOutput,htmlOutputInstructions,htmlOutputSchema} from './local-codex-html';
+import {parseToolRecovery,toolRecoveryFormat} from './local-codex-recovery';
 import {CodexProcess,localCodexExecutablePath,type Frame} from './codex-process';
 import {boundedString,canonical,checkJsonDepth,ensureFreshCallIds,isRecord,MODEL_LIMITS,toolRegistry,validateToolBatch} from './model-validation';
 
@@ -36,7 +38,7 @@ async function withCli<T>(signal:AbortSignal,work:(peer:CodexProcess,cwd:string)
   const cliPath=[path.dirname(executable),process.env.PATH,'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].filter(Boolean).join(path.delimiter);
   peer=new CodexProcess(spawn(executable,['app-server','--listen','stdio://',...settings.flatMap(s=>['-c',s])],{cwd,stdio:'pipe',env:{...process.env,PATH:cliPath}}));
   signal.addEventListener('abort',abort,{once:true});
-  await peer.request('initialize',{clientInfo:{name:'workday',version:'0.1.0'},capabilities:{experimentalApi:true}});
+  await peer.request('initialize',{clientInfo:{name:'workday',version:appVersion},capabilities:{experimentalApi:true}});
   peer.send({method:'initialized',params:{}});
   return await work(peer,cwd);
  }catch(error){
@@ -111,9 +113,11 @@ function failedTurn(error:unknown,model:unknown):AppError{
 }
 
 export async function runLocalCodexTurn(input:ModelTurnInput):Promise<ModelTurnResult>{
- const recovery=input.htmlRecovery===true;
- const tools=recovery?[]:input.tools;
+ requireThat(!(input.htmlRecovery&&input.toolRecovery),'Codex CLI 恢复模式冲突','MODEL_PROTOCOL');
+ const tools=input.htmlRecovery?[]:input.tools;
  const offered=toolRegistry(tools);
+ const recovery=input.htmlRecovery?{schema:htmlOutputSchema,instructions:htmlOutputInstructions}
+  :input.toolRecovery?toolRecoveryFormat(tools):undefined;
  const native=input.nativeHistory.length?[...input.nativeHistory]:input.messages.map(m=>({role:m.role,content:m.content.map(p=>p.type==='text'?p:{type:'image_url',image_url:{url:p.url}})}));
  requireThat(native.length<=MODEL_LIMITS.historyItems&&Buffer.byteLength(JSON.stringify([native,input.instructions,input.tools]))<=MODEL_LIMITS.contextBytes,'Codex CLI 上下文超过上限','CONTEXT_LIMIT');
  const last=native.at(-1);
@@ -121,7 +125,7 @@ export async function runLocalCodexTurn(input:ModelTurnInput):Promise<ModelTurnR
  const progress=input.onActivity?(native.some(item=>item.role==='tool')
   ?' The user already saw earlier steps. Publish a progress update only for a new verified fact; continue without repeating a plan or preamble.'
   :' A brief update is useful for multi-step work. On a tool correction, continue silently without repeating a plan.'):'';
- // The caller owns the work or connection-test deadline. A structured draft can be silent until its first byte.
+ // The caller can cancel a turn or time out a connection test. A structured draft can be silent until its first byte.
  return withCli(input.signal,async(peer,cwd)=>{
   const config=await peer.request('config/read',{includeLayers:false,cwd});
   requireThat(isRecord(config?.config),'无法读取 Codex CLI 配置','MODEL_PROTOCOL');
@@ -132,25 +136,36 @@ export async function runLocalCodexTurn(input:ModelTurnInput):Promise<ModelTurnR
    cwd,ephemeral:true,experimentalRawEvents:true,approvalPolicy:'never',sandbox:'read-only',selectedCapabilityRoots:[],environments:[],
    ...(input.route.modelId!==LOCAL_CODEX_DEFAULT_MODEL.id?{model:input.route.modelId}:{}),
    allowProviderModelFallback:false,baseInstructions:input.instructions||'You are the WorkDay assistant.',
-   developerInstructions:recovery?htmlOutputInstructions:'Call the functions in the workday namespace directly with their JSON arguments. WorkDay only supports these registered functions. The Codex code execution host and its native tools are unavailable. Shell commands and tool names in skill documents are examples; use only the declared WorkDay functions. If no function fits, explain what information is needed.'+(offered.has('workday_ask_user')?' When a decision or clarification is required, call workday.workday_ask_user and wait for its answer.':'')+progress,
-   config:{mcp_servers:mcpServers},dynamicTools:tools.length?[{type:'namespace',name:toolNamespace,description:'WorkDay tools for this request. Call these named functions directly.',tools:tools.map(t=>({type:'function',name:t.name,description:t.description,inputSchema:t.parameters,deferLoading:false}))}]:[],
+   developerInstructions:recovery?.instructions??('Call only the declared functions in the workday namespace directly with their JSON arguments. The Codex code execution host and its native tools are unavailable. Shell commands and tool names in skill documents are examples. If a tool is unavailable, choose an authorized alternative or continue with verified evidence. Do not ask the user to retry a tool selection.'+
+    (offered.has('workday_mcp_discover')?' Use workday.workday_mcp_discover to find authorized MCP tools before requesting them.':'')+
+    (offered.has('workday_ask_user')?' Only when essential input or a decision is missing, call workday.workday_ask_user and wait for its answer.':'')+progress),
+   config:{mcp_servers:mcpServers},dynamicTools:!recovery&&tools.length?[{type:'namespace',name:toolNamespace,description:'WorkDay tools for this request. Call these named functions directly.',tools:tools.map(t=>({type:'function',name:t.name,description:t.description,inputSchema:t.parameters,deferLoading:false}))}]:[],
   });
   const threadId=thread?.thread?.id;requireThat(typeof threadId==='string'&&threadId,'Codex CLI 会话启动失败','REMOTE');
   if(native.length)await peer.request('thread/inject_items',{threadId,items:native.flatMap(replayItem)});
   const early:Frame[]=[];
   const activity=recovery?undefined:input.onActivity;
   const publicEvent=codexPublicActivity(activity);
-  const start=await peer.request('turn/start',{threadId,input:current,...(recovery?{outputSchema:htmlOutputSchema}:{}),...(activity&&config.config.model_reasoning_summary==null?{summary:'auto'}:{}),...(input.reasoningEffort?{effort:input.reasoningEffort}:{})},early);
+  const start=await peer.request('turn/start',{threadId,input:current,...(recovery?{outputSchema:recovery.schema}:{}),...(activity&&config.config.model_reasoning_summary==null?{summary:'auto'}:{}),...(input.reasoningEffort?{effort:input.reasoningEffort}:{})},early);
   const turnId=start?.turn?.id;requireThat(typeof turnId==='string'&&turnId,'Codex CLI 轮次启动失败','REMOTE');
   let text='',usage:TokenUsage|undefined;
+  // Some CLI versions emit a whole message at completion, or stream only a
+  // prefix. Reconcile each item independently so repeated prose is preserved.
+  const messageText=new Map<string,string>();
+  const appendMessage=async(id:string,delta:string)=>{
+   if(!delta)return;
+   text=boundedString(text+delta,MODEL_LIMITS.textBytes,'Codex CLI 回复超过上限');
+   messageText.set(id,(messageText.get(id)??'')+delta);
+   if(!recovery)await input.onDelta?.(delta);
+  };
   let terminalError:unknown;
   const calls:RuntimeToolCall[]=[];
   const dispatches=new Map<string,{name:string;args:unknown}>();
   let validatedArgs:Record<string,unknown>[]|undefined;
-  const result=(calls:RuntimeToolCall[]):ModelTurnResult=>({text,calls,usage,nativeOutput:[{role:'assistant',content:text||null,...(calls.length?{tool_calls:calls.map(c=>({type:'function',namespace:toolNamespace,id:c.id,function:{name:c.name,arguments:c.arguments}}))}:{})}]});
+  const result=(calls:RuntimeToolCall[],reply=text):ModelTurnResult=>({text:reply,calls,usage,nativeOutput:[{role:'assistant',content:reply||null,...(calls.length?{tool_calls:calls.map(c=>({type:'function',namespace:toolNamespace,id:c.id,function:{name:c.name,arguments:c.arguments}}))}:{})}]});
   const unavailable=(nativeExec=false)=>new AppError('CLI_TOOL_NOT_OFFERED',
    (nativeExec?'Codex 选用了本轮未开放的内置代码工具 exec。':'Codex 选用了本轮未开放的工具。')+
-   '这批调用没有执行。'+(offered.size?'可点「重试此轮」沿用原消息和附件。':''));
+   '这批调用没有执行。');
   for(;;){
    input.signal.throwIfAborted();
    if(validatedArgs&&dispatches.size){
@@ -177,17 +192,22 @@ export async function runLocalCodexTurn(input:ModelTurnInput):Promise<ModelTurnR
     if(p.turn.status!=='completed')throw failedTurn(p.turn.error??terminalError,thread.model??(input.route.modelId===LOCAL_CODEX_DEFAULT_MODEL.id?config.config.model:input.route.modelId));
     requireThat(!calls.length&&!dispatches.size,'Codex CLI 未确认本轮工具分发，本批未执行','MODEL_PROTOCOL');
     requireThat(text.trim(),'Codex CLI 未返回回复','MODEL_PROTOCOL');
-    return recovery?htmlOutput(text,usage):result([]);
+    if(input.htmlRecovery)return htmlOutput(text,usage);
+    if(input.toolRecovery){
+     const selection=parseToolRecovery(text,tools);
+     ensureFreshCallIds(selection.calls,native);
+     return result(selection.calls,selection.text);
+    }
+    return result([]);
    }
    if(p.turnId!==turnId)continue;
    if(await publicEvent(frame))continue;
    if(frame.method==='error'&&p.willRetry===false)terminalError=p.error;
    if(frame.method==='thread/tokenUsage/updated')usage=tokenUsage(p.tokenUsage?.total);
-   if(recovery&&frame.method==='rawResponseItem/completed'&&typeof p.item?.type==='string'&&p.item.type.endsWith('_call'))
-    throw new AppError('CLI_TOOL_NOT_OFFERED','Codex 在生成 HTML 草稿时又选择了未开放的工具。文件尚未保存，可点「重试此轮」沿用原消息和附件。');
-   if(frame.method==='rawResponseItem/completed'&&p.item?.type==='custom_tool_call')throw unavailable(p.item.name==='exec'&&(p.item.namespace==null||p.item.namespace==='functions'));
-   if(frame.method==='rawResponseItem/completed'&&p.item?.type==='function_call'){
-    if(p.item.namespace!==toolNamespace||!offered.has(p.item.name))throw unavailable();
+   if(frame.method==='rawResponseItem/completed'&&typeof p.item?.type==='string'&&p.item.type.endsWith('_call')){
+    if(input.htmlRecovery)throw unavailable();
+    if(input.toolRecovery||p.item.type!=='function_call'||p.item.namespace!==toolNamespace||!offered.has(p.item.name))
+     throw unavailable(p.item.type==='custom_tool_call'&&p.item.name==='exec'&&(p.item.namespace==null||p.item.namespace==='functions'));
     requireThat(!validatedArgs,'Codex CLI 在批次结束后追加了工具，本批未执行','MODEL_PROTOCOL');
     calls.push({id:p.item.call_id,name:p.item.name,arguments:p.item.arguments});
     requireThat(calls.length<=MODEL_LIMITS.calls,'Codex CLI 工具批次过大','LIMIT');
@@ -197,9 +217,14 @@ export async function runLocalCodexTurn(input:ModelTurnInput):Promise<ModelTurnR
     usage=tokenUsage(p.usage)??usage;
    }
    if(frame.method==='item/agentMessage/delta'){
-    const delta=boundedString(p.delta,MODEL_LIMITS.textBytes,'Codex CLI 回复分片无效');
-    text=boundedString(text+delta,MODEL_LIMITS.textBytes,'Codex CLI 回复超过上限');
-    if(!recovery)await input.onDelta?.(delta);
+    await appendMessage(p.itemId??'',boundedString(p.delta,MODEL_LIMITS.textBytes,'Codex CLI 回复分片无效'));
+   }
+   if(frame.method==='item/completed'&&p.item?.type==='agentMessage'&&(p.item.phase==null||p.item.phase==='final_answer')){
+    const id=p.item.id??'';
+    const final=boundedString(p.item.text,MODEL_LIMITS.textBytes,'Codex CLI 回复无效');
+    const prior=messageText.get(id)??'';
+    requireThat(final.startsWith(prior),'Codex CLI 回复分片与完成项不一致','MODEL_PROTOCOL');
+    await appendMessage(id,final.slice(prior.length));
    }
   }
  });

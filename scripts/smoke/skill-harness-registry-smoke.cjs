@@ -33,7 +33,12 @@ function prepare(root){
   const catalog=page.getByRole('complementary',{name:'对话流程目录'});await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),project.id);await catalog.getByRole('button',{name:/项目评审流程/}).click();
   await page.getByRole('heading',{name:'项目评审流程',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'编辑为草稿',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'停用',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'保存草稿',exact:true}).count(),0);assert.ok(await catalog.getByText(/项目文件/).count());assert.equal(await page.getByText(/v\d{10,}/).count(),0);
   for(const name of ['新建 Harness','复制新建','设为默认','发布版本','校验结构','结构试运行'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),0,'Viewer must not offer '+name);
-  assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-properties select,.harness-budget input').count(),0,'Properties and budget must be static text');
+  const checkInspector=async()=>{
+   const details=page.locator('.harness-detail');
+   assert.doesNotMatch(await details.textContent(),/工作预算|模型调用上限|工具调用上限|单节点往返上限|总时限/);
+   assert.equal(await details.locator('.harness-properties :is(input,textarea,select)').count(),0,'Node properties must be static text');
+  };
+  await checkInspector();
   await page.screenshot({path:path.join(output,'project-harness.png')});result.checks.push('Project Harness auto discovery, source and static read-only viewer');
   await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),'');await page.getByRole('heading',{name:'标准执行',exact:true}).waitFor();assert.equal(await catalog.getByRole('button',{name:/项目评审流程/}).count(),0);
   await app.evaluate((_,scope)=>{globalThis.__registrySmoke.slowScope=scope;},project.id);
@@ -73,8 +78,8 @@ function prepare(root){
     await page.reload();await page.getByRole('navigation',{name:'全局导航'}).waitFor();await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--color-scheme').trim()==='dark');
    }
    await openConversationFlows(page);await page.getByRole('button',{name:/对抗评审 内置模板/}).click();
-   await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 3 轮',{exact:true}).waitFor();await page.getByText('工作预算',{exact:true}).click();
-   assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-properties select,.harness-budget input').count(),0);
+   await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 3 轮',{exact:true}).waitFor();
+   await checkInspector();
    await page.screenshot({path:path.join(output,'viewer-'+theme+'.png')});
   }
   result.narrowViewport=await resize(720,780);
@@ -83,7 +88,7 @@ function prepare(root){
   assert.ok(scopeBox.width>100&&scopeBox.y+scopeBox.height<=firstBox.y,'Project picker must occupy its own row above narrow catalog items');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Narrow view must not overflow the window');
   await page.screenshot({path:path.join(output,'viewer-narrow.png')});
-  await page.locator('.harness-properties').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(output,'viewer-narrow-details.png')});result.checks.push('Blue and dark themes plus 720px window show a static node inspector and budget');
+  await page.locator('.harness-properties').scrollIntoViewIfNeeded();await checkInspector();await page.screenshot({path:path.join(output,'viewer-narrow-details.png')});result.checks.push('Blue and dark themes plus 720px window show only the static node inspector, with no execution limits');
   assert.deepEqual(errors,[]);result.guard=await app.evaluate(()=>({child:globalThis.__registrySmoke.child,network:globalThis.__registrySmoke.network,model:globalThis.__registrySmoke.model,credential:globalThis.__credentialFixture.credentialCalls,isolated:globalThis.__registryFixture.globalRootsDisabled}));assert.deepEqual(result.guard,{child:0,network:0,model:0,credential:0,isolated:true});result.passed=true;
  }catch(error){result.error=error.stack;if(page){result.snapshot=await page.locator('body').ariaSnapshot().catch(()=>null);await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});}throw error;}
  finally{if(app)await app.close();await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2)+'\n');await fs.rm(data,{recursive:true,force:true});}

@@ -1,3 +1,4 @@
+import {appVersion} from './version';
 import {COMFY_MODEL,isComfy} from '../shared/comfy';
 import {ComfyRuntime,checkComfyContext} from './comfy/runtime';
 import type {HarnessRef} from '../shared/cowork';
@@ -18,7 +19,7 @@ import type {ImageGenerationPolicy,AppState,GitAccount,RepositoryRef,GitPreview,
 import {HarnessRegistry} from './cowork/harness-registry';
 import type {HarnessBinding} from '../shared/cowork';
 import {emptyContext} from '../shared/types';
-import {isOfficialOpenAI,OPENAI_BASE_URL} from '../shared/openai-source';
+import {isOfficialOpenAI,OPENAI_API_KEYS_URL,OPENAI_BASE_URL} from '../shared/openai-source';
 import {LOCAL_CODEX_DEFAULT_MODEL} from '../shared/local-codex-source';
 import {listLocalCodexModels} from './chat/local-codex';
 import {readModelCatalog} from './model-catalog';
@@ -30,7 +31,7 @@ import type {ModelInputPart,ModelRoute,ModelTurnRunner,RuntimeTool,VisibleMessag
 import {WorkCoordinator,type WorkRecord} from './cowork/work-coordinator';
 import {ArtifactService,validateArtifactBackup} from './cowork/artifact-service';
 import {canonical,MODEL_LIMITS} from './chat/model-validation';
-import {harnessHash,validateHarness} from './cowork/harness-validator';
+import {currentBuiltinRef,harnessHash,validateHarness} from './cowork/harness-validator';
 import {businessTools} from './cowork/business-tools';
 import {bindBrowser,type BrowserHost,type BrowserTurn} from './cowork/browser-tool';
 import {BUILTIN_HARNESS_IDS} from '../shared/cowork';
@@ -53,7 +54,7 @@ import {normalizeSnapshot,protocolFailure,imageDataUrl,BACKUP_BYTES} from './cha
 import type {Operations} from '../shared/api';
 import {Store,atomicWrite,type Table,TABLES} from './storage/store';
 import {Credentials} from './storage/credentials';
-import {schemas} from './schemas';
+import {comfyNetworkSchema,schemas} from './schemas';
 import {parse,requireThat,AppError,remoteUrl,modelUrl,strictUtf8,action,projectId as projectIdSchema,context as contextSchema,scheduleContext,spec as scheduleSpec,projectDirectory} from './validation';
 import {safeFetch} from './network';
 import {MessageMeter,interruptedMetrics,messageActivity,summarizeUsage} from './chat/message-metrics';
@@ -125,7 +126,7 @@ export class AppService {
  private platformRef(context:ContextSelection){return !!(context.skillRef&&(legacyComponentKind(context.skillRef.id)||this.platformCopies.skills.has(context.skillRef.id))||context.pluginRefs?.some(p=>this.platformCopies.plugins.has(p.id)));}
  private publicContext(context:ContextSelection){return {...context,...(context.skillRef&&(legacyComponentKind(context.skillRef.id)||this.platformCopies.skills.has(context.skillRef.id))?{skillRef:null}:{}),...(context.pluginRefs?{pluginRefs:context.pluginRefs.filter(p=>!this.platformCopies.plugins.has(p.id))}:{})};}
  private publicSnapshot(value:unknown){const snapshot=normalizeSnapshot(value);if(snapshot?.context){const legacy=legacyComponentKind(snapshot.context.skillRef?.id);snapshot.context=this.publicContext(snapshot.context);if(legacy)snapshot.componentMode=true;}return snapshot;}
- private publicConversation(c:Conversation){const mode=componentMode(c);const {codexThread:_localThread,...visible}=c;return {...visible,...(mode?{componentMode:mode}:{}),context:this.publicContext(c.context),...(this.platformRef(c.context)?{platformContextNotice:PLATFORM_COPY_NOTICE}:{})};}
+ private publicConversation(c:Conversation){const mode=componentMode(c);const {codexThread:_localThread,...visible}=c;return {...visible,...(c.harness?{harness:currentBuiltinRef(c.harness)}:{}),...(mode?{componentMode:mode}:{}),context:this.publicContext(c.context),...(this.platformRef(c.context)?{platformContextNotice:PLATFORM_COPY_NOTICE}:{})};}
  public descriptionMaintenance={skills:0,plugins:0,unmatched:[] as string[],creator:'not-installed'};
  readonly comfy:ComfyRuntime;
  public images:ImageJobs;
@@ -157,6 +158,17 @@ export class AppService {
  private gitChanging=false;
  private gitPreviews=new Map<string,{expires:number;projectId:string;projectVersion:number;repository:RepositoryRef;preview:Omit<GitPreview,'token'>}>();
  private ticking=false;
+ private updating=false;
+ reserveUpdate(){
+  if(this.updating||this.disposed||this.componentMigrationBusy||this.ticking||this.callsInFlight||
+     this.active.size||this.pending.size||this.gitChanging||this.cloning.size||
+     this.store.list<Conversation>('conversations').some(c=>c.activeRequestId)||
+     this.store.list<WorkRecord>('workSessions').some(w=>w.status==='running')||
+     this.store.list<{status:string}>('runs').some(run=>run.status==='running'))return false;
+  this.updating=true;
+  return true;
+ }
+ cancelUpdate(){this.updating=false;}
  private rolloverChecked?:{day:string;revision:number};
  private scheduleCheck?:{next:string|null;revision:number};
  private pending=new Set<Promise<void>>();
@@ -267,10 +279,15 @@ export class AppService {
  private pluginSelection(selection:ContextSelection){for(const ref of selection.pluginRefs??[]){const plugin=this.get<Plugin>('plugins',ref.id);requireThat(plugin.enabled&&plugin.version===ref.version,'插件版本或启用状态已变化，请重新选择','CONFLICT');requireThat(ref.skillId||ref.mcpRefs.some(m=>m.capabilityNames.length),'请选择插件的具体组件');if(ref.skillId){const skill=this.get<Skill>('skills',ref.skillId);requireThat(plugin.skillIds.includes(skill.id)&&skill.ownerPluginId===plugin.id&&selection.skillRef?.id===skill.id,'插件 Skill 组件已变化');}for(const m of ref.mcpRefs){const server=this.get<McpServer>('mcpServers',m.id),selected=selection.mcpRefs.find(v=>v.id===m.id);requireThat(plugin.mcpIds.includes(server.id)&&server.ownerPluginId===plugin.id&&selected?.configVersion===m.configVersion&&m.capabilityNames.every(name=>selected.capabilityNames.includes(name)),'插件 MCP 组件已变化');}}}
  private persistentContext(selection:ContextSelection){return selection.attachmentRefs===undefined?{...selection}:{...selection,attachmentRefs:[]};}
  private pauseWhere(predicate:(s:Schedule)=>boolean,reason:string){for(const s of this.store.list<Schedule>('schedules'))if(predicate(s)&&s.enabled)this.store.put('schedules',bump(s,{enabled:false,status:'paused',pauseReason:reason}));}
+ private changingComfyNetwork=false;
+ private comfyNetwork(){
+  const saved=this.store.get<{network:unknown}>('settings','comfy-network');
+  return comfyNetworkSchema.safeParse(saved?.network).data??{mode:'local' as const};
+ }
  private autoMemoryEnabled(){return this.store.get<{enabled:boolean}>('settings','knowledge-memory')?.enabled!==false;}
- private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),distillations=visibleDistillations(this.store,works);return {comfyWorkflows:this.comfy.flows.list(),distillations,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>this.works.public(work)),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>({...m,credentialConfigured:this.credentials.configured('mcp:'+m.id)})),grants:read('grants'),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)),drafts:read<Draft>('drafts').map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read('schedules'),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion:'0.1.0',componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
+ private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),distillations=visibleDistillations(this.store,works);return {comfyNetwork:this.comfyNetwork(),comfyWorkflows:this.comfy.flows.list(),distillations,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>this.works.public(work)),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>({...m,credentialConfigured:this.credentials.configured('mcp:'+m.id)})),grants:read('grants'),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)),drafts:read<Draft>('drafts').map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read<Schedule>('schedules').map(s=>s.harness?{...s,harness:currentBuiltinRef(s.harness)}:s),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion,componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
  async call<K extends keyof Operations>(operation:K,payload:unknown):Promise<Operations[K]['output']> {
-  if(operation==='state.get'||/^(?:skills|plugins|components|schedules|conversations|chat|context)\./.test(operation)&&operation!=='chat.cancel')await this.refreshPlatformCopies();requireThat(schemas[operation],'操作不在白名单');requireThat(!this.componentMigrationBusy||operation==='state.get'||operation==='components.confirm'&&this.authoring.confirming.has((payload as any)?.draftId),'组件迁移正在进行，请稍候','CONFLICT');const p:any=parse(schemas[operation],payload);if(operation.startsWith('harness.')){this.project(p.projectId??null);await this.harnesses.refresh(this.skillScope(p.projectId??null));}if(operation==='components.confirm'&&this.authoring.confirming.has(p.draftId))return this.authoring.confirming.get(p.draftId)! as any;let result:any;this.callsInFlight++;try{
+  if(operation==='state.get'||/^(?:skills|plugins|components|schedules|conversations|chat|context)\./.test(operation)&&operation!=='chat.cancel')await this.refreshPlatformCopies();requireThat(schemas[operation],'操作不在白名单');requireThat(!this.componentMigrationBusy||operation==='state.get'||operation==='components.confirm'&&this.authoring.confirming.has((payload as any)?.draftId),'组件迁移正在进行，请稍候','CONFLICT');const p:any=parse(schemas[operation],payload);if(operation.startsWith('harness.')){this.project(p.projectId??null);await this.harnesses.refresh(this.skillScope(p.projectId??null));}if(operation==='components.confirm'&&this.authoring.confirming.has(p.draftId))return this.authoring.confirming.get(p.draftId)! as any;requireThat(!this.updating,'正在安装更新，请稍候','CONFLICT');let result:any;this.callsInFlight++;try{
   switch(operation){
    case 'settings.executionPolicies':result=executionRules(this.store);break;
    case 'settings.executionDefaults':result=this.works.defaultPolicy();break;
@@ -285,6 +302,27 @@ export class AppService {
    case 'work.stop':result=await this.stopWork(p.id);break;
    case 'work.artifact.read':result=await this.works.artifacts.read(p.workId,this.works.artifact(p.workId,p.artifactId));break;
    case 'work.artifact.open':{const file=await this.works.artifacts.path(p.workId,this.works.artifact(p.workId,p.artifactId));if(p.directory)await this.dialogs.openDirectory(path.dirname(file));else {requireThat(this.dialogs.openFile,'当前版本不支持打开产物');await this.dialogs.openFile(file);}result=true;break;}
+   case 'comfy.setNetwork':{
+    requireThat(!this.changingComfyNetwork,'正在保存网络设置，请稍后重试','CONFLICT');
+    requireThat(!this.comfy.cloud?.active,'请先关闭 Comfy Cloud 窗口，再切换网络','CONFLICT');
+    this.changingComfyNetwork=true;
+    try{
+     result=await this.change(()=>{
+      this.store.put('settings',{id:'comfy-network',network:p.network});
+      return p.network;
+     });
+    }finally{this.changingComfyNetwork=false;}
+    break;
+   }
+   case 'comfy.openCloud':{
+    requireThat(!this.changingComfyNetwork,'正在保存网络设置，请稍后重试','CONFLICT');
+    const network=this.comfyNetwork();
+    requireThat(network.mode!=='local','当前仅本机运行，请先在 ComfyUI 网络设置中启用联网','PERMISSION');
+    requireThat(this.comfy.cloud,'请在 WorkDay 桌面版中打开 Comfy Cloud','COMFY');
+    await this.comfy.cloud.open(network);
+    result=true;
+    break;
+   }
    case 'comfy.load':await this.comfy.load(p.ref);result=true;break;
    case 'comfy.open':{
     const canvas=this.comfy.canvas;requireThat(canvas,'请在 WorkDay 桌面版中打开画布');
@@ -400,6 +438,7 @@ export class AppService {
    case 'drafts.undo':result=await this.undoTaskDraft(p);break;
    case 'drafts.discard':requireThat(this.get<Draft>('drafts',p.id).kind!=='component','请使用组件提案放弃入口');result=await this.change(()=>{const d=this.edited<Draft>('drafts',p)!;requireThat(!this.get<Conversation>('conversations',d.conversationId).archived,'聊天已归档，请先恢复');requireThat(d.status==='pending'||d.status==='needsConfirmation'||d.status==='applying','草案已关闭');const update=bump(d,{status:'discarded'} as any);this.store.put('drafts',update);return update;});break;
    case 'sources.usage':result=summarizeUsage(this.store.list<Source>('sources').map(s=>s.id),this.store.assistantMetrics());break;
+   case 'sources.openApiKeys':await this.dialogs.openExternal(OPENAI_API_KEYS_URL);result=true;break;
    case 'sources.save':result=await this.secretChange(()=>this.saveSource(p));break;
    case 'sources.delete':result=await this.secretChange(()=>this.deleteSource(p));break;
    case 'sources.toggle':result=await this.change(()=>{const s=this.edited<Source>('sources',p)!;const update=bump(s,{enabled:p.enabled});this.store.put('sources',update);if(!p.enabled)this.pauseWhere(x=>x.model.sourceId===s.id,'模型源已停用');return publicSource(update);});break;
@@ -1263,7 +1302,8 @@ export class AppService {
    const label=`- ${tool.name} [${tool.effect}]`;
    return compact?label:`${label}: ${tool.description}`;
   });
-  return [heading,...entries,'Use only the tools included in this request; this catalog is informational and does not add authorization.'].join('\n');
+  return [heading,...entries,'Use only the tools included in this request; this catalog is informational and does not add authorization.',
+   'If a tool is missing or fails, continue with an authorized alternative or verified evidence. Finish all feasible steps. Ask only for essential missing information. Never repeat a write with an uncertain outcome or claim unverified success.'].join('\n');
  }
  private async businessTool(request:Request,name:string,args:Record<string,unknown>,signal:AbortSignal,documentUrls:readonly string[]=[]){
   requireThat(request.workId,'工作尚未创建');const w=this.works.get(request.workId),scope=w.projectId;
@@ -1385,7 +1425,10 @@ export class AppService {
    {callId:linkCall.id,url:JSON.parse(linkCall.arguments).url,tabId:pending.tabId,generation,skip:pending.answer!==retryLink}:undefined;
   const settledLinks=Object.values(resumed?.runtime.agents??{}).flatMap(agent=>agent.receipts.filter(r=>r.name==='workday_read_link'&&r.status==='complete').map(r=>JSON.parse(r.arguments).url as string));
   const browser=request.scopeType==='conversation'&&!request.component&&this.browserHost
-   ?bindBrowser(this.browserHost,{conversationId:request.conversationId,projectId:this.get<Conversation>('conversations',request.conversationId).projectId,requestId:request.id},this.get<Message>('messages',request.userMessageId).content,login,settledLinks)
+   ?bindBrowser(this.browserHost,{
+     conversationId:request.conversationId,projectId:this.get<Conversation>('conversations',request.conversationId).projectId,
+     requestId:request.id,allowPreview:(!resumed||resumed.epoch===1)&&!cp&&!request.imageJobId&&!request.noMoreTools
+   },this.get<Message>('messages',request.userMessageId).content,login,settledLinks)
    :undefined;
   if(request.imageJobId){browser?.release();await this.generateImage(request,controller,meter);return;}
   const stream=resumeReply(this.get<Message>('messages',request.assistantMessageId),request.continuationPrefix);
@@ -1427,7 +1470,7 @@ export class AppService {
       const work=this.works.get(request.workId!),policy=this.works.policy(work.id,input.route);
       const modelInput={...projected,instructions:input.instructions+'\n\n'+this.toolsCatalog(input.tools,input.route,policy.compactCatalog)};
       const metadata=policy.feedback?this.resolveModel(input.route).item.resources:undefined;
-      const feedback=policy.feedback||policy.discovery?prepareResourceRound(modelInput,metadata,meter.resourceRounds,work.harness.graph.budget,work.usage,work.runtime.deadline,discoveryCalls):undefined;
+      const feedback=policy.feedback||policy.discovery?prepareResourceRound(modelInput,metadata,meter.resourceRounds,work.usage,discoveryCalls):undefined;
       if(feedback){if(policy.feedback)modelInput.instructions+='\n'+feedback.line;meter.trackResource(feedback.round);pendingUsage=true;}
       const result=await this.runChat(modelInput);
       if(feedback)meter.settleResource(feedback.round,result.usage,metadata?.rates);
@@ -1435,7 +1478,7 @@ export class AppService {
       meter.completeRound(input.route.sourceId);return result;
      }catch(error){
       if(projected!==input&&error instanceof AppError&&['REMOTE','MODEL_CAPABILITY'].includes(error.code)){
-       throw new AppError(error.code,error.message+'。此轮包含浏览器截图，若模型不支持图片，请改用网页文字观察或切换支持图片的模型后重新授权。');
+       throw new AppError(error.code,error.message+'。此轮包含浏览器截图，若模型不支持图片，请改用页面文字或切换支持图片的模型。');
       }
       throw error;
      }
@@ -1469,9 +1512,13 @@ export class AppService {
       prepare:async state=>{
        const offered=await hooks.prepare(state);
        discoveryCalls=state.receipts.filter(r=>r.name===discoveryTool.name&&r.status==='complete').length;
-       return discovery&&offered.tools.some(t=>t.name===discoveryTool.name)?{instructions:offered.instructions+'\n'+discovery.index,tools:discovery.prepare(offered.tools,state)}:offered;
+       const prepared=discovery&&offered.tools.some(t=>t.name===discoveryTool.name)?{instructions:offered.instructions+'\n'+discovery.index,tools:discovery.prepare(offered.tools,state)}:offered;
+       // Preserve an in-flight batch until execute can report the stale preview as a tool result.
+       if(!state.pendingCalls?.length&&browser?.previewAvailable&&!browser.previewAvailable())
+        return {...prepared,tools:prepared.tools.filter(t=>t.name!==browser.tool.name)};
+       return prepared;
       },
-      authorizeTool:async(call,args)=>{await hooks.authorizeTool(call,args);if(call.name===browser?.tool.name)browser?.check();},
+      authorizeTool:async(call,args)=>{await hooks.authorizeTool(call,args);if(browser&&!browser.previewAvailable&&call.name===browser.tool.name)browser.check();},
       execute:async(call,args,_key,toolSignal)=>{
        if(call.name===askTool.name){try{askUser(args);}catch(e){if(e instanceof WorkInputRequired)throw e;if(e instanceof AppError)return JSON.stringify({ok:false,error:e.message});throw e;}}
        if(discovery&&call.name===discoveryTool.name){await this.authorizeTurn(request,toolSignal);return discovery.search(args);}
@@ -1484,6 +1531,12 @@ export class AppService {
     verify:async()=>{const calls=this.store.list<Message>('messages').filter(m=>m.requestId===request.id&&m.role==='tool').flatMap(m=>m.toolCalls??[]);const latest=new Map(calls.map(call=>[call.name,call]));return [...latest.values()].filter(call=>['failed','unknown'].includes(call.status??'')&&(call.kind==='component'&&!request.componentDraftId||call.name==='workday_skill_run'||call.kind==='media')).map(call=>'工具未完成：'+call.name+'。'+(call.result??''));},
     resolve:route=>{const role=this.resolveModel({sourceId:route.sourceId,modelId:route.modelId}),source=role.source;requireThat(source.configVersion===route.sourceVersion&&(source.protocol??'responses')===route.protocol,'角色模型源已变化，请发送新请求','ROUTE_CHANGED');requireThat(toolsAllowed(role.item,source.configVersion),'角色模型已停用工具调用','PERMISSION');return {baseUrl:source.baseUrl,secret:this.sourceSecret(source),supportsTools:true};},
     execute:(call,args)=>execute(call.id,call.name,args,signal),
+    onRejectedDraft:async()=>{
+     signal.throwIfAborted();this.projectGuard(request);
+     Object.assign(stream,resumeReply(stream,request.continuationPrefix));
+     this.emit({type:'chatReplan',conversationId:c.id,requestId:request.id,continuationPrefix:request.continuationPrefix});
+     nextCheckpoint=0;await checkpointStream();
+    },
     onActivity:async activity=>{
      signal.throwIfAborted();this.projectGuard(request);
      const updated=upsertReplyActivity(stream,activity);if(updated===stream)return;
@@ -1740,7 +1793,7 @@ export class AppService {
   if(pending)await this.dispatchSchedule(schedule,pending);
  }
  async tick(recovery=false,currentTime=now()){
-  if(this.ticking||this.componentMigrationBusy)return;this.ticking=true;
+  if(this.updating||this.ticking||this.componentMigrationBusy)return;this.ticking=true;
   try{
    const today=DateTime.fromISO(currentTime).toISODate()!;
    const taskRevision=this.store.revision('tasks');
@@ -1780,7 +1833,7 @@ export class AppService {
   if(!waiting||waiting.answer||!cp?.receipts.some(r=>waitingReceipt(cp,r)))return false;
   const r=this.store.get<Request>('requests',w.requestId),m=this.store.get<Message>('messages',w.assistantMessageId);
   if(!m||!r||r.workId!==w.id||r.conversationId!==w.conversationId||m.requestId!==r.id)return false;
-  if(w.status==='running'){w.epoch++;w.runtime.pausedRemainingMs??=Math.max(0,w.runtime.deadline-Date.parse(w.updatedAt));}
+  if(w.status==='running')w.epoch++;
   this.store.put('workSessions',{...w,status:'waiting_user',stopReason:waiting.question.prompt});
   this.store.put('requests',{...r,status:'waiting_user',pendingTool:undefined});
   const c=this.get<Conversation>('conversations',w.conversationId);
@@ -1788,7 +1841,7 @@ export class AppService {
   this.store.put('messages',{...m,status:'waiting_user',error:undefined});
   return true;
  }
- async recover(){await this.works.resultPages.prune(id=>!this.store.get('workSessions',id));await fs.rm(path.join(this.directory,'.component-proposals'),{recursive:true,force:true});await this.recoverInstalls();await this.recoverMigrations();await clearLegacyChats(this.store,this.directory);await this.images.recover();await this.change(()=>{for(const schedule of this.store.list<Schedule>('schedules'))if(!schedule.harness){const standard=this.harnesses.list().find(h=>h.builtin)!;this.store.put('schedules',{...schedule,harness:{id:standard.id,version:1,hash:standard.versions[0].hash}});}for(const w of this.store.list<WorkRecord>('workSessions')){if(this.recoverQuestion(w))continue;if(!w.runtime)this.store.put('workSessions',{...w,status:w.status==='completed'?'completed':'stopped',stopReason:w.status==='completed'?w.stopReason:'备份工作仅供查看，请发送新消息',runtime:{deadline:Date.parse(w.createdAt)+w.harness.graph.budget.maxDurationMs,agents:{},routes:{},attempt:1,restored:true}});else if(w.status==='running')this.store.put('workSessions',{...w,status:'interrupted',stopReason:'应用退出造成中断，可继续已保存的工作',epoch:w.epoch+1});}for(const d of this.store.list<Draft>('drafts'))if(d.kind==='component'&&['preparing','pending','applying'].includes(d.status))this.store.put('drafts',bump(d,{status:'unavailable',error:'应用已重启，请重新生成组件提案'}));for(const t of this.store.list<Task>('tasks'))if(t.dueDate===undefined||t.priority===undefined||t.completedDate===undefined)this.store.put('tasks',{...t,dueDate:t.dueDate??null,priority:t.priority??'P2',completedDate:t.completed?taskCalendarDate(t):null});for(const p of this.store.list<Project>('projects'))if(p.directory===undefined||p.repository===undefined)this.store.put('projects',{...p,directory:p.directory??null,repository:p.repository??null});for(const c of this.store.list<Conversation>('conversations'))if(c.archived===undefined)this.store.put('conversations',{...c,archived:false});for(const msg of this.store.list<Message>('messages'))if(msg.role==='tool'&&msg.status==='running')this.store.put('messages',this.interruptedReceipt(msg));for(const r of this.store.list<Request>('requests'))if(r.status==='running'){this.store.put('requests',{...r,status:'failed',error:'应用退出造成中断'});const m=this.store.get<Message>('messages',r.assistantMessageId);if(m){this.store.put('messages',{...m,status:'failed',error:'应用退出造成中断',...(m.metrics?{metrics:interruptedMetrics(m.metrics)}:{})});}}for(const c of this.store.list<Conversation>('conversations'))if(c.activeRequestId)this.store.put('conversations',bump(c,{activeRequestId:null}));for(const r of this.store.list<ScheduleRun>('runs'))if(r.status==='running')finishRun(this.store,r,'interrupted','应用退出造成中断',now());});await this.maintainDescriptions();await this.refreshPlatformCopies();await this.change(()=>this.pauseWhere(s=>this.platformRef(s.context),PLATFORM_COPY_NOTICE));await this.tick(true);
+ async recover(){await this.works.resultPages.prune(id=>!this.store.get('workSessions',id));await fs.rm(path.join(this.directory,'.component-proposals'),{recursive:true,force:true});await this.recoverInstalls();await this.recoverMigrations();await clearLegacyChats(this.store,this.directory);await this.images.recover();await this.change(()=>{for(const schedule of this.store.list<Schedule>('schedules'))if(!schedule.harness){const standard=this.harnesses.list().find(h=>h.builtin)!;this.store.put('schedules',{...schedule,harness:{id:standard.id,version:1,hash:standard.versions[0].hash}});}for(const w of this.store.list<WorkRecord>('workSessions')){if(this.recoverQuestion(w))continue;if(!w.runtime)this.store.put('workSessions',{...w,status:w.status==='completed'?'completed':'stopped',stopReason:w.status==='completed'?w.stopReason:'备份工作仅供查看，请发送新消息',runtime:{agents:{},routes:{},attempt:1,restored:true}});else if(w.status==='running')this.store.put('workSessions',{...w,status:'interrupted',stopReason:'应用退出造成中断，可继续已保存的工作',epoch:w.epoch+1});}for(const d of this.store.list<Draft>('drafts'))if(d.kind==='component'&&['preparing','pending','applying'].includes(d.status))this.store.put('drafts',bump(d,{status:'unavailable',error:'应用已重启，请重新生成组件提案'}));for(const t of this.store.list<Task>('tasks'))if(t.dueDate===undefined||t.priority===undefined||t.completedDate===undefined)this.store.put('tasks',{...t,dueDate:t.dueDate??null,priority:t.priority??'P2',completedDate:t.completed?taskCalendarDate(t):null});for(const p of this.store.list<Project>('projects'))if(p.directory===undefined||p.repository===undefined)this.store.put('projects',{...p,directory:p.directory??null,repository:p.repository??null});for(const c of this.store.list<Conversation>('conversations'))if(c.archived===undefined)this.store.put('conversations',{...c,archived:false});for(const msg of this.store.list<Message>('messages'))if(msg.role==='tool'&&msg.status==='running')this.store.put('messages',this.interruptedReceipt(msg));for(const r of this.store.list<Request>('requests'))if(r.status==='running'){this.store.put('requests',{...r,status:'failed',error:'应用退出造成中断'});const m=this.store.get<Message>('messages',r.assistantMessageId);if(m){this.store.put('messages',{...m,status:'failed',error:'应用退出造成中断',...(m.metrics?{metrics:interruptedMetrics(m.metrics)}:{})});}}for(const c of this.store.list<Conversation>('conversations'))if(c.activeRequestId)this.store.put('conversations',bump(c,{activeRequestId:null}));for(const r of this.store.list<ScheduleRun>('runs'))if(r.status==='running')finishRun(this.store,r,'interrupted','应用退出造成中断',now());});await this.maintainDescriptions();await this.refreshPlatformCopies();await this.change(()=>this.pauseWhere(s=>this.platformRef(s.context),PLATFORM_COPY_NOTICE));await this.tick(true);
   for(const c of this.store.list<Conversation>('conversations')){
    if(!c.queuedMessages?.length)continue;
    const last=this.store.list<Request>('requests').filter(r=>r.conversationId===c.id).at(-1);

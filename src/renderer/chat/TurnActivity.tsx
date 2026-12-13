@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import type { WorkSession } from '../../shared/cowork';
 import { COMFY_MODEL } from '../../shared/comfy';
 import { messageModel } from '../../shared/chat-history';
@@ -91,37 +91,77 @@ const ReplyText = memo(function ReplyText({ text, streaming, media }: { text: st
   return <MessageBody message={{ role: 'assistant', content: text, media }} streaming={streaming} />;
 });
 
-function PublicActivity({activity,running}:{activity:MessageActivity;running:boolean}) {
-  const active=running && activity.status==='running';
-  if(activity.kind==='compaction')return <div className="turn-activity model-activity-line" role="status">
-    {active?<ActivityDots/>:<Icon name="folder" size="sm"/>}
-    <span>{active?'正在压缩上下文':activity.status==='complete'?'已压缩上下文':'上下文压缩未确认完成'}</span>
+function PublicActivity({ activity, running }: { activity:MessageActivity; running:boolean }) {
+  if (activity.kind === 'compaction') {
+    const active = running && activity.status === 'running';
+    return <div className="turn-activity model-activity-line" role="status">
+      {active ? <ActivityDots/> : <Icon name="folder" size="sm"/>}
+      <span>{active ? '正在压缩上下文' : activity.status === 'complete' ? '已压缩上下文' : '上下文压缩未确认完成'}</span>
+    </div>;
+  }
+  return <div className={activity.kind === 'summary' ? 'model-summary' : 'model-commentary'}>
+    <span className="model-activity-text">{activity.text}</span>
   </div>;
-  if(activity.kind==='summary')return <details className="turn-activity model-summary">
-    <summary><Icon name="brain" size="sm"/><span>模型公开摘要</span><Icon name="chevron-right" size="xs" className="activity-chevron"/></summary>
-    <div className="activity-detail model-activity-text">{activity.text}</div>
-  </details>;
-  return <div className="model-commentary" aria-label="进度说明"><span className="model-activity-text">{activity.text}</span></div>;
 }
 
-export function ReplyFlow({ message, streaming = false, running = message.status === 'running',waitingApproval=false }: {
-  message: Message; streaming?: boolean; running?: boolean;waitingApproval?:boolean;
+export function ReplyFlow({ message, streaming = false, running = message.status === 'running', waitingApproval = false }: {
+  message: Message; streaming?: boolean; running?: boolean; waitingApproval?:boolean;
 }) {
   const calls = new Map(message.toolCalls?.map(tool => [tool.id, tool]));
-  const ordered = message.parts ?? [];
-  const anchored = new Set(ordered.flatMap(part => part.type === 'tool' ? [part.id] : []));
-  function activity(tool: ToolCall) {
-    return <ToolActivity key={'tool-' + tool.id} tool={tool} running={running} waitingApproval={waitingApproval} />;
+  const parts = message.parts ?? [];
+  const boundary = parts.map(part => part.type).lastIndexOf('tool');
+  const before:ReactNode[] = [], live:ReactNode[] = [];
+  let toolCount = 0;
+  function addTool(tool:ToolCall) {
+    const row = <ToolActivity key={'tool-' + tool.id} tool={tool} running={running} waitingApproval={waitingApproval} />;
+    if ((tool.status === 'running' && running) || tool.status === 'waiting_user') live.push(row);
+    else {
+      before.push(row);
+      toolCount++;
+    }
   }
-  return <div className="reply-flow">
-    {message.toolCalls?.filter(tool => !anchored.has(tool.id)).map(activity)}
-    {ordered.map((part, i) => {
-      if (part.type === 'text') return <ReplyText key={'text-' + i} text={part.text} media={message.media} streaming={streaming && i === ordered.length - 1} />;
-      if (part.type === 'activity') return <PublicActivity key={'activity-'+part.activity.id} activity={part.activity} running={running}/>;
+
+  // Earlier messages may include receipts without positions in the stream.
+  const anchored = new Set(parts.flatMap(part => part.type === 'tool' ? [part.id] : []));
+  for (const tool of calls.values()) if (!anchored.has(tool.id)) addTool(tool);
+
+  // The final content is what the model returned and what Copy will use. While
+  // streaming, only the text after the last tool belongs to the current answer.
+  const texts = parts.filter(part => part.type === 'text');
+  const accepted = message.status === 'complete' && !!message.content;
+  const allTextIsAnswer = accepted && texts.map(part => part.text).join('') === message.content;
+  let tail = '';
+  for (const [index, part] of parts.entries()) {
+    if (part.type === 'tool') {
       const tool = calls.get(part.id);
-      return tool && activity(tool);
-    })}
-    {!ordered.length && <MessageBody message={message} streaming={streaming} />}
+      if (tool) addTool(tool);
+      calls.delete(part.id);
+    } else if (part.type === 'activity') {
+      const { activity } = part;
+      const row = <PublicActivity key={'activity-' + activity.id} activity={activity} running={running}/>;
+      if (running && ((activity.kind === 'compaction' && activity.status === 'running')
+        || (activity.kind === 'commentary' && index === parts.length - 1))) live.push(row);
+      else before.push(row);
+    } else if (index > boundary) {
+      tail += part.text;
+    } else if (!allTextIsAnswer && part.text.trim() && (!accepted || part.text !== message.content)) {
+      before.push(<div key={'note-' + index} className="model-activity-text">{part.text}</div>);
+    }
+  }
+  const answer = accepted || !texts.length ? message.content : tail;
+  const singleTool = before.length === 1 && toolCount === 1;
+  return <div className="reply-flow">
+    {singleTool ? before : before.length > 0 && <details className="turn-activity reply-process">
+      <summary>
+        <Icon name="history" size="sm"/>
+        <span>执行过程</span>
+        {toolCount > 0 && <span className="activity-count">{toolCount} 次工具调用</span>}
+        <Icon name="chevron-right" size="xs" className="activity-chevron"/>
+      </summary>
+      <div className="activity-log">{before}</div>
+    </details>}
+    {live}
+    {answer && <ReplyText text={answer} media={message.media} streaming={streaming} />}
   </div>;
 }
 
@@ -139,11 +179,14 @@ export function WorkPlan({ work }: { work: WorkSession }) {
 
 export function replyStatus(message: Message, work?: WorkSession) {
   if (work) {
-    if(work.canResumeTimeLimit)return {label:'本段执行时间已到',reason:'进度已保存，可从上次完成的步骤继续。',status:'paused' as const};
-    const labels = {paused:'已暂停',waiting_user:'等待你补充',interrupted:'执行中断',stopped:'已停止',budget_exhausted:'已达执行上限',failed:'执行失败'};
+    if(work.canResumeTimeLimit)return {label:'回复未完成',reason:'进度已保存，可从上次完成的步骤继续。',status:'paused' as const};
+    if (work.status === 'budget_exhausted') return {label:'回复未完成',status:'interrupted'};
+    const labels = {paused:'已暂停',waiting_user:'等待你补充',interrupted:'执行中断',stopped:'已停止',failed:'执行失败'};
     if (work.status !== 'running' && work.status !== 'completed')
       return {label:labels[work.status], reason:work.stopReason ?? message.error, status:work.status};
   }
+  if (message.status === 'failed' && ['模型调用已达到工作或节点预算','工具调用批次超过工作剩余预算','工作时长预算已用完','工作已达到总时限'].includes(message.error ?? ''))
+    return {label:'回复未完成',status:'interrupted'};
   const comfy=messageModel(message)?.sourceId===COMFY_MODEL.sourceId;
   if (message.status === 'failed') return {label:comfy?'ComfyUI 运行失败':'回复失败',reason:message.error,status:message.status};
   if (message.status === 'waiting_user') return {label:'等待回答',status:message.status};

@@ -103,7 +103,7 @@ function prepare(root) {
       await composer.getByRole('button', { name: ['paused', 'waiting_user', 'interrupted'].includes(status) ? '继续生成' : '发送消息', exact: true }).waitFor();
       assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
       assert.equal(await outputs.count(), 0);
-      const labels={paused:'已暂停',waiting_user:'等待你补充',interrupted:'执行中断',failed:'执行失败',budget_exhausted:'已达执行上限',stopped:'已停止'};
+      const labels={paused:'已暂停',waiting_user:'等待你补充',interrupted:'执行中断',failed:'执行失败',budget_exhausted:'回复未完成',stopped:'已停止'};
       await page.locator('#message-assistant .message-status').getByText(labels[status],{exact:true}).waitFor();
       assert.equal(await page.locator('#message-assistant-second .message-status').count(),0);
     }

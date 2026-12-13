@@ -2,9 +2,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {maxReplyActivities,publicModelActivity} from '../../shared/chat-stream';
 import type {AgentCheckpoint,AgentLoopOptions,AgentLoopResult,RuntimeTool,RuntimeToolCall,ToolReceipt} from './runtime-contracts';
 import {appendToolResults,runModelTurn,toNativeMessages} from '../chat/model-adapter';
-import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,toolRegistry,validateToolBatch} from '../chat/model-validation';
+import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,ToolInputMismatch,toolRegistry,validateToolBatch} from '../chat/model-validation';
 import {AppError,requireThat} from '../validation';
-import {WorkTimeLimit} from './work-duration';
 import {askTool,retryLink,waitingReceipt,WorkInputRequired} from './work-question';
 import {editMemory,emptyMemory,invalidateMemoryEdit,memoryTool,projectMemory,recordEvidence,verifyPendingExpansions} from './working-memory';
 
@@ -20,8 +19,7 @@ function waitWithSignal<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
 
 /** No business services: the host owns authorization, transactions and tools. */
 export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopResult>{
- const {usage,budget}=options;toolRegistry(options.tools);
- requireThat(Number.isFinite(options.deadline),'工作截止时间无效');
+ const {usage,signal}=options;toolRegistry(options.tools);
  const state:AgentCheckpoint=options.checkpoint?structuredClone(options.checkpoint):{route:structuredClone(options.route),nativeHistory:options.initialHistory?structuredClone(options.initialHistory):toNativeMessages(options.route.protocol,options.messages),text:'',rounds:0,receipts:[],completed:false,acceptedInputIds:[]};
  if(options.hostSystemEntry)state.hostSystemEntry=structuredClone(options.hostSystemEntry);
  if(options.workingMemory&&!state.workingMemory){
@@ -31,17 +29,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
  requireThat(routeEqual(state.route,options.route),'模型源、版本或协议已改变，请建立新的工作段','ROUTE_CHANGED');
  requireThat(Number.isInteger(state.rounds)&&state.rounds>=0&&Array.isArray(state.receipts)&&Array.isArray(state.acceptedInputIds)&&new Set(state.acceptedInputIds).size===state.acceptedInputIds.length,'工作检查点无效');
  for(const value of [usage.modelCalls,usage.toolCalls])requireThat(Number.isInteger(value)&&value>=0,'工作用量无效');
- const deadline=options.currentDeadline??(()=>options.deadline),deadlineController=new AbortController();
- let deadlineTimer:ReturnType<typeof setTimeout>|undefined;
- const checkDeadline=()=>{
-  const remaining=deadline()-Date.now();
-  if(remaining<=0){deadlineController.abort();return;}
-  deadlineTimer=setTimeout(checkDeadline,Math.min(2147483647,remaining));deadlineTimer.unref?.();
- };
- checkDeadline();
- const signal=AbortSignal.any([options.signal,deadlineController.signal]);
- try{
- const boundary=()=>{options.signal.throwIfAborted();if(Date.now()>=deadline()||signal.aborted)throw new WorkTimeLimit();};
+ const boundary=()=>signal.throwIfAborted();
  const authorize=async()=>{boundary();await options.authorize();boundary();};
  const prepare=async()=>{
   const current=options.prepare?await options.prepare(state):{instructions:options.instructions,tools:options.tools,allowWorkingMemory:true};
@@ -51,7 +39,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
  };
  let checkpointBytes=0;
  const persist=async()=>{
-  requireThat(state.nativeHistory.length<=MODEL_LIMITS.historyItems&&state.receipts.length<=200&&state.acceptedInputIds.length<=256,'工作检查点超过上限','CONTEXT_LIMIT');
+  requireThat(state.nativeHistory.length<=MODEL_LIMITS.historyItems&&state.acceptedInputIds.length<=256,'工作检查点超过上限','CONTEXT_LIMIT');
   checkpointBytes=byteLength(JSON.stringify(state));
   requireThat(checkpointBytes<=MODEL_LIMITS.contextBytes,'工作上下文超过上限，请开始新的工作','CONTEXT_LIMIT');
   await options.persist(structuredClone(state),structuredClone(usage));
@@ -62,12 +50,12 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   if(!options.takeInput)return;const inputs=await options.takeInput();boundary();requireThat(inputs.length<=256,'用户补充超过上限','CONTEXT_LIMIT');const seen=new Set(state.acceptedInputIds);
   for(const entry of inputs){requireThat(typeof entry.id==='string'&&entry.id.length>0&&entry.id.length<=200,'补充消息 ID 无效');if(seen.has(entry.id))continue;requireThat(entry.message.role==='user','补充消息角色无效');state.nativeHistory.push(...toNativeMessages(options.route.protocol,[entry.message]));state.acceptedInputIds.push(entry.id);seen.add(entry.id);state.completed=false;invalidateMemoryEdit(state);}
  };
+ let reusedBatch=false;
  const completeBatch=async()=>{
   const calls=state.pendingCalls??[];requireThat(calls.length>0&&Array.isArray(state.pendingOutput),'待处理工具批次不完整','MODEL_PROTOCOL');requireThat(!options.prepare||state.pendingTools,'旧工具批次缺少阶段快照，请发送新请求','CONFLICT');const offered=state.pendingTools??options.tools,registry=toolRegistry(offered),args=validateToolBatch(calls,offered);
   const entries=calls.map((call,index)=>{const tool=registry.get(call.name)!;return {call,args:args[index],tool,key:operationKey(options.operationScope,call,args[index],tool)};});
   ensureFreshCallIds(calls,state.nativeHistory);await checkUnknown(state.receipts);
-  const newKeys=new Set(entries.filter(entry=>!state.receipts.some(r=>r.key===entry.key&&(r.status==='complete'||waitingReceipt(state,r)))).map(entry=>entry.key));
-  requireThat(usage.toolCalls+newKeys.size<=budget.maxToolCalls,'工具调用批次超过工作剩余预算','BUDGET_EXHAUSTED');
+  reusedBatch=entries.every(entry=>state.receipts.some(r=>r.key===entry.key&&r.status==='complete'));
   const results:string[]=[];
   for(const entry of entries){
    await authorize();const current=await prepare(),allowed=toolRegistry(current.tools).get(entry.call.name);requireThat(allowed&&canonical(allowed)===canonical(entry.tool),'工具授权或阶段已变化','PERMISSION');await options.authorizeTool?.(entry.call,entry.args);const existing=state.receipts.find(receipt=>receipt.key===entry.key);
@@ -124,63 +112,101 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
  for(;;){
   await authorize();await acceptInput();
   if(state.completed){await options.validateComplete?.(state);await persist();return {text:state.text,state,usage};}
-  requireThat(usage.modelCalls<budget.maxModelCalls&&state.rounds<budget.maxAgentRounds,'模型调用已达到工作或节点预算','BUDGET_EXHAUSTED');
   state.rounds++;usage.modelCalls++;await persist();await authorize();
   const projection=await prepare();const offered=structuredClone(projection.tools);toolRegistry(offered);
   const memory=options.workingMemory?state.workingMemory:undefined,candidate=!!memory?.pending;
-  const nearingLimit=state.nativeHistory.length>=MODEL_LIMITS.historyItems*.75||checkpointBytes>=MODEL_LIMITS.contextBytes*.75||state.receipts.length>=150;
+  const nearingLimit=state.nativeHistory.length>=MODEL_LIMITS.historyItems*.75||checkpointBytes>=MODEL_LIMITS.contextBytes*.75;
   let instructions=memory?.groups.length&&nearingLimit&&offered.some(t=>t.name===memoryTool.name)
-   ?projection.instructions+'\nThe authoritative checkpoint is approaching its storage limit. Use workday_working_memory to list and fold completed evidence before further reads. Finish the current deliverable within the remaining budget.':projection.instructions;
+   ?projection.instructions+'\nThe authoritative checkpoint is approaching its storage limit. Use workday_working_memory to list and fold completed evidence before further reads.':projection.instructions;
+  if(reusedBatch)instructions+='\nThe previous batch reused completed results. No new actions ran. Use those results to finish, or choose a different authorized action for any outstanding work. Do not repeat the same batch.';
   if(candidate){
    try{await verifyPendingExpansions(state,options.operationScope,offered,options.authorizeTool);}
    catch(error){invalidateMemoryEdit(state);await persist();throw error;}
   }
-  const canRecoverHtml=options.route.protocol==='codex-cli'&&offered.some(t=>t.name==='workday_artifact_write'&&t.effect==='artifact')&&options.htmlRequested?.()===true;
+  const cli=options.route.protocol==='codex-cli';
+  const canRecoverHtml=cli&&offered.some(t=>t.name==='workday_artifact_write'&&t.effect==='artifact')&&options.htmlRequested?.()===true;
   const htmlRecovery=canRecoverHtml&&state.cliHtmlRecoveryRound===state.rounds;
-  if(state.cliToolCorrectionRound===state.rounds)instructions+='\nThe previous tool selection is unavailable and was not executed. Follow only steps in Skill documents that the offered WorkDay functions can perform. Use the functions in the workday namespace directly. If an authorized source cannot be read, use available evidence or identify what is missing.'+
-   (canRecoverHtml?' Save the requested HTML via workday.workday_artifact_write.':'');
+  const correcting=state.cliToolCorrectionRound===state.rounds;
+  const restricted=state.toolRecoveryRound===state.rounds;
+  const answerOnly=state.answerRecoveryRound===state.rounds||
+   ((correcting||restricted)&&!offered.length);
+  const structured=cli&&(restricted||answerOnly);
+  const sentTools=htmlRecovery||answerOnly?[]:offered;
+  if(correcting||restricted||answerOnly){
+   instructions+='\nThe previous tool selection or input did not match this round’s tool list and schema. None of that batch ran. Keep verified results, avoid repeating completed actions, and finish the original task without asking for a retry.';
+   if(answerOnly)instructions+=' No tool calls are available. Give the best complete response possible from the supplied information. State any unverified or unfinished work accurately.';
+   else{
+    instructions+=' Choose a feasible alternative from the current tool list. Ignore example tool names from documents and previous stages.';
+    if(sentTools.some(t=>t.name==='workday_mcp_discover'))instructions+=' Use workday_mcp_discover to find authorized capabilities if needed.';
+    if(sentTools.some(t=>t.name===askTool.name))instructions+=' Ask via workday_ask_user only when essential information is missing.';
+    if(canRecoverHtml)instructions+=' Save the requested HTML via workday_artifact_write.';
+   }
+  }
   let modelHistory=structuredClone(memory?projectMemory(state):state.nativeHistory);
   if(options.hydrateHistory){modelHistory=await options.hydrateHistory(modelHistory,signal);await authorize();}
   const steering=new AbortController(),modelSignal=AbortSignal.any([signal,steering.signal]);
   const unwatch=options.watchModel?.(steering,state.acceptedInputIds);
-  let result,modelActive=true;
+  let result,modelActive=true,streamed=false;
   const itemIds=new Map<string,string>();
   const onActivity:AgentLoopOptions['onActivity']=options.onActivity?async value=>{
    if(!modelActive||modelSignal.aborted)return;
    boundary();
    const activity=publicModelActivity(value);if(!activity)return;
-   if(activity.kind==='commentary'&&correctionHasPriorCommentary&&state.cliToolCorrectionRound===state.rounds)return;
+   if(activity.kind==='commentary'&&correctionHasPriorCommentary&&(correcting||restricted||answerOnly))return;
    const key=activity.kind+'/'+activity.id;
    let id=itemIds.get(key);
    if(!id){if(itemIds.size>=maxReplyActivities)return;id=randomUUID();itemIds.set(key,id);}
    await options.onActivity!({...activity,id});boundary();
   }:undefined;
-  try{if(steering.signal.aborted)continue;result=await waitWithSignal((options.runModel??runModelTurn)({route:options.route,baseUrl:options.baseUrl,secret:options.secret,instructions,messages:[],nativeHistory:modelHistory,tools:htmlRecovery?[]:offered,signal:modelSignal,...(htmlRecovery?{htmlRecovery:true}:{}),...(candidate?{workingMemoryCandidate:true}:{}),onActivity:htmlRecovery?undefined:onActivity,onDelta:!htmlRecovery&&options.onDelta?async text=>{if(!modelActive||modelSignal.aborted)return;boundary();await options.onDelta!(text);boundary();}:undefined}),modelSignal);if(steering.signal.aborted)continue;}
+  try{
+   if(steering.signal.aborted)continue;
+   result=await waitWithSignal((options.runModel??runModelTurn)({
+    route:options.route,baseUrl:options.baseUrl,secret:options.secret,instructions,messages:[],nativeHistory:modelHistory,tools:sentTools,signal:modelSignal,
+    ...(htmlRecovery?{htmlRecovery:true}:{}),...(structured?{toolRecovery:true}:{}),...(candidate?{workingMemoryCandidate:true}:{}),
+    onActivity:htmlRecovery||structured?undefined:onActivity,
+    onDelta:!htmlRecovery&&!structured&&options.onDelta?async text=>{
+     if(!modelActive||modelSignal.aborted)return;
+     boundary();streamed=true;await options.onDelta!(text);boundary();
+    }:undefined
+   }),modelSignal);
+   if(steering.signal.aborted)continue;
+   // Reject an entire proposed batch before it can enter the checkpoint or dispatch loop.
+   validateToolBatch(result.calls,sentTools);
+  }
   catch(error){
    boundary();
    if(steering.signal.aborted)continue;
-   if(error instanceof AppError&&error.code==='CLI_TOOL_NOT_OFFERED'&&options.route.protocol==='codex-cli'&&offered.length&&!htmlRecovery&&
-    usage.toolCalls<budget.maxToolCalls&&usage.modelCalls<budget.maxModelCalls&&state.rounds<budget.maxAgentRounds){
-    if(canRecoverHtml&&state.cliToolCorrectionRound!==undefined){
-     state.cliHtmlRecoveryRound=state.rounds+1;await persist();continue;
-    }
-    if(state.cliToolCorrectionRound===state.rounds)throw error;
-    correctionHasPriorCommentary=[...itemIds.keys()].some(key=>key.startsWith('commentary/'));
-    state.cliToolCorrectionRound=state.rounds+1;await persist();continue;
+   const unavailable=error instanceof ToolInputMismatch||error instanceof AppError&&(error.code==='TOOL_NOT_OFFERED'||(cli&&error.code==='CLI_TOOL_NOT_OFFERED'));
+   if(unavailable&&!answerOnly){
+    modelActive=false;
+    if(streamed)await options.onRejectedDraft?.();
+    correctionHasPriorCommentary||=[...itemIds.keys()].some(key=>key.startsWith('commentary/'));
+    const next=state.rounds+1;
+    if(!offered.length||restricted||(!cli&&correcting))state.answerRecoveryRound=next;
+    else if(htmlRecovery)state.toolRecoveryRound=next;
+    else if(canRecoverHtml&&state.cliToolCorrectionRound!==undefined)state.cliHtmlRecoveryRound=next;
+    else if(correcting)state.toolRecoveryRound=next;
+    else state.cliToolCorrectionRound=next;
+    await persist();continue;
+   }
+   if(unavailable&&error.code==='CLI_TOOL_NOT_OFFERED'){
+    throw new AppError(error.code,'模型多次调整工具后仍未给出有效回复。已保留此前的执行记录，本批操作没有执行。');
    }
    if(candidate&&error instanceof AppError&&error.code==='MODEL_INPUT_REJECTED'){invalidateMemoryEdit(state,'MODEL_INPUT_REJECTED');await persist();}
    throw error;
   }
   finally{modelActive=false;unwatch?.();}
+  correctionHasPriorCommentary=false;
   await authorize();
   if(htmlRecovery)requireThat(!result.calls.length,'HTML 恢复轮返回了意外的工具调用','MODEL_PROTOCOL');
   if(result.htmlDraft){
    requireThat(htmlRecovery&&result.htmlDraft.name.toLowerCase().endsWith('.html'),'未请求此 HTML 草稿','MODEL_PROTOCOL');
    const call={id:randomUUID(),name:'workday_artifact_write',arguments:JSON.stringify(result.htmlDraft)};
+   validateToolBatch([call],offered);
    result={...result,calls:[call],nativeOutput:[]};
    state.pendingHtmlDraft=true;
   }
-  validateToolBatch(result.calls,offered);ensureFreshCallIds(result.calls,state.nativeHistory);boundedString(result.text,MODEL_LIMITS.textBytes,'模型文字超过上限');
+  ensureFreshCallIds(result.calls,state.nativeHistory);boundedString(result.text,MODEL_LIMITS.textBytes,'模型文字超过上限');
   if(memory?.pending){memory.accepted=memory.pending;delete memory.pending;}
   // The checkpoint candidate is the latest turn. Intermediate commentary stays
   // in nativeHistory/onDelta and must never prefix an independent review JSON.
@@ -190,5 +216,4 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   if(result.calls.length){state.pendingCalls=structuredClone(result.calls);state.pendingOutput=structuredClone(result.nativeOutput);state.pendingTools=offered;await persist();await completeBatch();}
   else{await options.validateComplete?.(state);state.nativeHistory.push(...structuredClone(result.nativeOutput));state.completed=true;await persist();}
  }
- }finally{clearTimeout(deadlineTimer);}
 }

@@ -14,9 +14,14 @@ async function main(){
  await fs.mkdir(output,{recursive:true});
  const env={...process.env,WORKDAY_DATA_DIR:data,CODEX_HOME:path.join(data,'empty-codex-home'),WORKDAY_CODEX_CLI:path.join(data,'missing-codex')};
  delete env.ELECTRON_RUN_AS_NODE;
- let recovering=false;
+ let recovering=false,reads=0;
  const mock=createMockServer({respond:({body})=>{
   assert.equal(body.model,'original-model');
+  if(!recovering && reads < 13) {
+   assert.ok(body.tools.some(tool=>tool.name==='workday_time'));
+   reads++;
+   return {tool:{name:'workday_time',args:{}}};
+  }
   return {text:recovering?'已从原工作的检查点完成':'合成的旧结果'};
  }});
  let app;
@@ -49,6 +54,8 @@ async function main(){
   const old=await send(oldModel,'完成合成的历史工作');
   await waitFor(history,rows=>rows.some(m=>m.requestId===old.requestId&&m.role==='assistant'&&m.status==='complete'),'Old source did not finish');
   const work=(await call('work.list',{conversationId:chat.id}))[0];
+  assert.ok(work.usage.modelCalls>12 && reads===13, 'The agent must continue past twelve rounds');
+  assert.equal(work.harness.graph.budget,undefined);
   await app.evaluate(async(_electron,id)=>{
    const s=globalThis.__durationSmokeStore;
    if(!s)throw Error('Missing isolated test store');
@@ -56,7 +63,18 @@ async function main(){
     const w=s.get('workSessions',id),r=s.get('requests',w.requestId),m=s.get('messages',r.assistantMessageId);
     const cp=w.runtime.agents[w.runtime.failedNodeRunId];
     if(!cp.receipts.some(t=>t.status==='complete'&&t.name==='workday_skill_read'))throw Error('Unverified synthetic receipt');
-    const reason='工作已达到总时限';delete w.runtime.timeWindow;w.status='budget_exhausted';w.stopReason=reason;
+    // Recreate a pre-upgrade snapshot with its original graph hash and spent counters.
+    w.harness.graph.budget={maxModelCalls:32,maxToolCalls:64,maxDurationMs:600000,maxAgentRounds:12};
+    const currentHash=w.harness.ref.hash;
+    w.harness.ref.hash='5b93b8cd0256c361d5f841a075ddd72b8a55d3abb63347f45bd0fef0d17fafe3';
+    // Role keys include the immutable flow hash, so the older build also
+    // saved its completed system-entry receipt under the old role identity.
+    const task=s.get('settings',r.skillTask.key);
+    const entries=Object.entries(task.roles);
+    if(!entries.some(([key])=>key.includes(currentHash)))throw Error('Missing fixture role');
+    task.roles=Object.fromEntries(entries.map(([key,role])=>[key.replace(currentHash,w.harness.ref.hash),role]));
+    s.put('settings',task);
+    const reason='模型调用已达到工作或节点预算';delete w.runtime.timeWindow;w.status='budget_exhausted';w.stopReason=reason;
     w.runtime.failureCode='BUDGET_EXHAUSTED';w.runtime.deadline=Date.now()-1000;w.runtime.graph={index:0,completed:false};
     cp.completed=false;cp.nativeHistory.pop();cp.text='';
     s.put('workSessions',w);s.put('requests',{...r,status:'failed',error:reason});
@@ -83,7 +101,7 @@ async function main(){
   assert.equal(finished.usage.modelCalls,work.usage.modelCalls+1);
   assert.equal(await picker.inputValue(),'CLI 默认模型');
   await page.screenshot({path:path.join(output,'older-work-resumed.png'),animations:'disabled'});assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({passed:true,legacyDeadline:true,originNamedOnButton:true,olderWorkIdPreserved:true,laterTurnPreserved:true,
+  console.log(JSON.stringify({passed:true,beyondTwelveRounds:true,legacyBudgetResume:true,originNamedOnButton:true,olderWorkIdPreserved:true,laterTurnPreserved:true,
    selectedCliPreserved:true,recoveryModelCalls:1,repeatedTools:0,isolated:true}));
  }finally{try{await app?.close();}finally{mock.server.closeAllConnections();await new Promise(r=>mock.server.close(r));}}
 }

@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Checkbox, Menu, NativeSelect, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Solar } from 'lunar-typescript';
 import { DateTime } from 'luxon';
 import { taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
@@ -136,7 +136,8 @@ function meetingTime(meeting:Meeting,timezone:string) {
   const start=DateTime.fromISO(meeting.start).setZone(timezone),end=DateTime.fromISO(meeting.end).setZone(timezone);
   return start.toISODate()===end.toISODate()?`${start.toFormat('HH:mm')}–${end.toFormat('HH:mm')}`:`${start.toFormat('MM/dd HH:mm')}–${end.toFormat('MM/dd HH:mm')}`;
 }
-export function Calendar({ date, onDate, month:controlledMonth, onMonth, meetings, meetingsLoading, onMeetingsRefresh }: {
+export function Calendar({ date, onDate, month:controlledMonth, onMonth, meetings, meetingsLoading, onMeetingsRefresh, jump }: {
+  jump?:ReactNode;
   date: string;
   onDate: (date: string) => void;
   month?:Date;
@@ -209,37 +210,29 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   }, [yearsKey]);
   return <section className="calendar">
     <div className="section-heading">
-      <div>
-        <div className="calendar-title">
-          <h1>
-            {month.getFullYear()}
-            年
-            <span>
-              {month.getMonth() + 1}
-              月
-            </span>
-          </h1>
-          <Hint label={busy || loading ? '刷新中…' : '刷新日历'}><span className="hint-target" tabIndex={busy || loading ? 0 : undefined}><ActionIcon type="button" className="calendar-refresh" aria-label="刷新日历" disabled={busy || loading} aria-busy={busy || loading} onClick={() => void run(async () => {
-            await Promise.all([refresh(), onMeetingsRefresh?.(), ...visibleYears.map(year => queryYear(year, true))]);
-          })}>
-            <Icon name={busy || loading ? 'loader-circle' : 'refresh-cw'} size="md" />
-          </ActionIcon></span></Hint>
-          {onMeetingsRefresh && <CalendarMeetingsControl result={meetings} loading={meetingsLoading} busy={busy} refresh={onMeetingsRefresh} />}
-        </div>
-      </div>
-      <div className="actions">
+      <div className="calendar-title">
+        <h1>{month.getFullYear()}年<span>{month.getMonth() + 1}月</span></h1>
         <ActionIcon type="button" aria-label="上个月" onClick={() => shift(-1)}>
           <Icon name="chevron-left" />
         </ActionIcon>
         <ActionIcon type="button" aria-label="下个月" onClick={() => shift(1)}>
           <Icon name="chevron-right" />
         </ActionIcon>
+      </div>
+      <div className="actions">
+        <Hint label={busy || loading ? '刷新中…' : '刷新日历'}><span className="hint-target" tabIndex={busy || loading ? 0 : undefined}><ActionIcon type="button" className="calendar-refresh" aria-label="刷新日历" disabled={busy || loading} aria-busy={busy || loading} onClick={() => void run(async () => {
+          await Promise.all([refresh(), onMeetingsRefresh?.(), ...visibleYears.map(year => queryYear(year, true))]);
+        })}>
+          <Icon name={busy || loading ? 'loader-circle' : 'refresh-cw'} size="md" />
+        </ActionIcon></span></Hint>
+        {onMeetingsRefresh && <CalendarMeetingsControl result={meetings} loading={meetingsLoading} busy={busy} refresh={onMeetingsRefresh} />}
         <Button type="button" onClick={() => {
           setMonth(new Date(`${today}T12:00:00`));
           onDate(today);
         }}>
           今天
         </Button>
+        {jump}
       </div>
     </div>
     <div className="weekdays">
@@ -353,7 +346,8 @@ function MoveTask({ task, onClose, onMoved }: { task: Task; onClose: () => void;
   </Modal>;
 }
 
-export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }: {
+export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, jump }: {
+  jump?:ReactNode;
   date: string;
   weatherPreference: WeatherPreference;
   meetings?:MeetingsResult|null;
@@ -538,6 +532,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
           {date === today ? ' · 今天' : ''}
         </p>
       </div>
+      {jump}
       <WeatherBlock date={date} preference={weatherPreference} />
     </div>
     <div className="task-list" ref={list} data-task-sorting={!!dragging || undefined}
@@ -620,7 +615,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
           </Menu>
           <Menu position="bottom-end" width="var(--size-taskMenu)" withinPortal>
             <Hint label={t.projectId ? `${projectName}${project?.archived ? '（已归档）' : ''}` : '未关联项目'}><span className="task-project-control"><Menu.Target><UnstyledButton type="button" className="task-project-picker tag" disabled={busy} aria-label={`关联项目 ${t.title}：${projectName}`}>
-              {Array.from(projectName)[0]}
+              {t.projectId ? Array.from(projectName)[0] : <Icon name="folder" size="sm" />}
             </UnstyledButton></Menu.Target></span></Hint>
             <Menu.Dropdown className="task-project-menu" aria-label="关联项目">
               <Menu.Label>关联项目</Menu.Label>
@@ -675,12 +670,12 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
     </div>}
     {undoError && <p className="error agenda-error" role="alert">{undoError}</p>}
     <div className="task-add">
-      <Hint label="新增待办"><ActionIcon type="button" aria-label="新增待办" disabled={busy || saving.has(`new:${date}`)} onMouseDown={event => event.preventDefault()} onClick={async () => {
+      <Hint label="新增待办"><UnstyledButton type="button" aria-label="新增待办" disabled={busy || saving.has(`new:${date}`)} onMouseDown={event => event.preventDefault()} onClick={async () => {
         if (creating && newTitles[date].trim() && !await saveNew(date, newTitles[date])) return;
         setNewTitles(previous => ({ ...previous, [date]: '' }));
         newInput.current?.focus();
         if (list.current) list.current.scrollTop = list.current.scrollHeight;
-      }}><Icon name="plus" /></ActionIcon></Hint>
+      }}><Icon name="plus" size="md" />新增待办</UnstyledButton></Hint>
     </div>
     {editing && <TaskEditor task={editing} date={date} onClose={() => setEditing(null)} />}
     {moving && <MoveTask task={moving} onMoved={task => notify({kind:'move', task, previous:moving.date})} onClose={() => setMoving(null)} />}
@@ -688,7 +683,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
 }
 
 function DayGroupHeading({icon,title,count}:{icon:'presentation'|'square'|'alarm-clock';title:string;count?:number}) {
-  return <h3 className="day-group-heading"><Icon name={icon} size="sm" /><span>{title}</span>{count!==undefined&&<span className="day-group-count">{count}</span>}</h3>;
+  return <h3 className="day-group-heading"><Icon name={icon} size="md" /><span>{title}</span>{count!==undefined&&<span className="day-group-count">{count}</span>}</h3>;
 }
 
 function DayMeetings({date,result,loading}:{date:string;result?:MeetingsResult|null;loading?:boolean}) {

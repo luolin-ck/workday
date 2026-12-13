@@ -138,7 +138,7 @@ async function main() {
     await call('harness.setDefault', { ref: { id: published.id, version: 1, hash: published.versions[0].hash } });
     await page.getByRole('button', { name: /报告协作 自定义/ }).click();
     for (const name of ['新建 Harness', '复制新建', '保存草稿', '设为默认']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0);
-    assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-budget input').count(), 0);
+    assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-budget').count(), 0);
     const drawnIds = await page.locator('.harness-detail [data-node-id]').evaluateAll(elements => elements.map(element => element.dataset.nodeId));
     assert.deepEqual(drawnIds, graph.nodes.flatMap(node => node.type === 'loop' ? [node.id, ...node.body.map(child => child.id)] : [node.id]));
     record('Controlled IPC fixture changes refresh the read-only Harness directory and saved node graph');
@@ -172,7 +172,11 @@ async function main() {
     const openConversation = async () => { await nav('项目').click(); await page.getByRole('button', { name: 'Cowork UI 验收', exact: true }).click(); await reportButton.waitFor(); };
     await openConversation();
     assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
-    assert.equal(await page.locator('article.assistant').getByText('整理 HTML 报告', { exact: true }).count(), 0);
+    // Collapsed plan details remain in the DOM. Check the visible reply and current progress.
+    const reply = await page.locator('article.assistant').innerText();
+    assert.match(reply, /已整理工作报告。/);
+    assert.doesNotMatch(reply, /读取待办和项目资料|检查并交付报告/);
+    assert.ok((reply.match(/整理 HTML 报告/g) ?? []).length <= 1, 'Running step should appear at most once');
     await page.getByRole('textbox', { name: '消息输入', exact: true }).fill('请在报告中突出未完成事项');
     await page.getByRole('button', { name: '立即引导', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="消息输入"]').value === '');
@@ -218,7 +222,13 @@ async function main() {
         await page.getByRole('button', { name: /报告协作 自定义/ }).click();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'Harness viewport overflow');
         await screenshot(`${theme}-harness-${width}.png`);
-        if (width === 660) { await page.locator('.harness-budget summary').scrollIntoViewIfNeeded(); assert.equal(await page.locator('.harness-budget summary').isVisible(), true); await screenshot(`${theme}-harness-details-${width}.png`); }
+        if (width === 660) {
+          const properties = page.getByRole('complementary', { name: '节点详情' });
+          await properties.scrollIntoViewIfNeeded();
+          assert.equal(await properties.isVisible(), true);
+          assert.doesNotMatch(await page.locator('.harness-detail').textContent(), /工作预算|模型调用上限|工具调用上限|单节点往返上限|总时限/);
+          await screenshot(`${theme}-harness-details-${width}.png`);
+        }
         await openConversation(); await reportButton.scrollIntoViewIfNeeded();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'Cowork viewport overflow');
         await screenshot(`${theme}-cowork-${width}.png`);

@@ -4,12 +4,17 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {ContextSelection} from '../../shared/types';
 import type {HarnessRef} from '../../shared/cowork';
-import type {ComfyViewport} from '../../shared/comfy';
+import type {ComfyNetwork,ComfyViewport} from '../../shared/comfy';
 import {AppError,requireThat} from '../validation';
 import {ComfyFlows} from './flows';
 import {readComfyImage,readComfyResponse,runComfy} from './runner';
 import {COMFY_URL} from './canvas-policy';
 
+export interface ComfyCloud {
+ readonly active:boolean;
+ open(network:Exclude<ComfyNetwork,{mode:'local'}>):Promise<void>;
+ dispose():void;
+}
 export interface ComfyCanvas {
  open():Promise<void>;
  viewport(bounds:ComfyViewport|null):void;
@@ -50,6 +55,7 @@ const png=Buffer.from('89504e470d0a1a0a','hex');
 export class ComfyRuntime {
  readonly flows:ComfyFlows;
  canvas?:ComfyCanvas;
+ cloud?:ComfyCloud;
  private child?:ChildProcess;
  private connecting?:Startup;
  private importing=false;
@@ -98,7 +104,7 @@ export class ComfyRuntime {
   if(!this.child){
    const child=spawn(python,['main.py','--listen','127.0.0.1','--port','8188','--disable-auto-launch','--disable-all-custom-nodes','--offline','--disable-product-tips','--disable-metadata'],{
     cwd,stdio:'ignore',env:{HOME:process.env.HOME,LANG:'en_US.UTF-8',PATH:'/usr/bin:/bin:/usr/sbin:/sbin',TMPDIR:process.env.TMPDIR,
-     XDG_CACHE_HOME:cache,HF_HOME:path.join(cache,'huggingface'),TORCH_HOME:path.join(cache,'torch'),PYTHONNOUSERSITE:'1',PYTORCH_ENABLE_MPS_FALLBACK:'1'}
+     HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',XDG_CACHE_HOME:cache,HF_HOME:path.join(cache,'huggingface'),TORCH_HOME:path.join(cache,'torch'),PYTHONNOUSERSITE:'1',PYTORCH_ENABLE_MPS_FALLBACK:'1'}
    });
    this.child=child;
    const ended=()=>{if(this.child===child)this.child=undefined;};
@@ -169,6 +175,7 @@ export class ComfyRuntime {
  }
  dispose(){
   this.shutdown.abort();
+  this.cloud?.dispose();
   this.connecting?.controller.abort();
   this.stopChild();
  }

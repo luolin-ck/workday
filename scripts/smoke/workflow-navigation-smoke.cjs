@@ -97,7 +97,7 @@ async function run() {
     await btn('聊天操作 周报整理').waitFor();
     console.log('Direct compose, task/project/chat search and archive recovery passed');
     await nav('知识库');
-    await page.getByRole('button',{name:/我的资料/}).click();
+    assert.equal(await page.getByRole('button',{name:/我的资料/}).getAttribute('aria-expanded'),'true');
     await btn('新建资料').click();
     await page.locator('[role=dialog] input[data-autofocus]:focus').waitFor();
     await role('textbox','资料名称').fill('迭代要求');

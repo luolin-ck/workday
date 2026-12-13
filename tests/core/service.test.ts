@@ -470,6 +470,14 @@ describe('official OpenAI API key',()=>{
  const secret='synthetic-official-only';
  const edit=(s:Source)=>({id:s.id,expectedVersion:s.version,name:s.name,baseUrl:s.baseUrl,models:s.models});
 
+ it('opens only the official API keys page and rejects renderer-supplied destinations and credentials',async()=>{
+  const f=await fixture();
+  expect(await f.service.call('sources.openApiKeys',{})).toBe(true);
+  for(const payload of [{url:'https://proxy.invalid/'},{secret}])
+   await expect(f.service.call('sources.openApiKeys',payload)).rejects.toMatchObject({code:'INVALID'});
+  expect(f.opened).toEqual(['https://platform.openai.com/api-keys']);
+ });
+
  it('requires a nonblank key on creation and after credential-free restore, and preserves a saved key on a blank edit',async()=>{
   const f=await fixture();
   for(const missing of [undefined,'','   '])await expect(f.service.call('sources.save',{...input,secret:missing})).rejects.toMatchObject({code:'CREDENTIAL'});
