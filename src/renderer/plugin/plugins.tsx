@@ -265,24 +265,24 @@ function ManualCall({ server, scope, capability, onClose }: {
     </div>}
   </Modal>;
 }
-function McpManager({ownerPluginId=null,initialServerId=null,initialConversationId=null}:{ownerPluginId?:string|null;initialServerId?:string|null;initialConversationId?:string|null}) {
+export function McpManager({ownerPluginId=null,initialServerId=null,initialConversationId=null,scheduleId}:{ownerPluginId?:string|null;initialServerId?:string|null;initialConversationId?:string|null;scheduleId?:string}) {
   const { state, call, report } = useApp();
   const authoring = useComponentChat();
   const [selected, setSelected] = useState<string | null>(initialServerId);
   const [edit, setEdit] = useState<McpServer | null>(null);
   const [enabling, setEnabling] = useState<McpServer | null>(null);
-  const [scopeType, setScopeType] = useState<Scope['scopeType']>('conversation');
-  const [scopeId, setScopeId] = useState(initialConversationId ?? '');
+  const [scopeType, setScopeType] = useState<Scope['scopeType']>(scheduleId ? 'schedule' : 'conversation');
+  const [scopeId, setScopeId] = useState(scheduleId ?? initialConversationId ?? '');
   const [grantEdit, setGrantEdit] = useState<{
     capability: Capability;
     grant?: Grant;
   } | null>(null);
   const [manual, setManual] = useState<Capability | null>(null);
   const { busy, run } = useAction();
-  const servers=state.mcpServers.filter(m=>m.ownerPluginId===ownerPluginId);
+  const servers=state.mcpServers.filter(m=>scheduleId ? !m.ownerPluginId || state.plugins.some(p=>p.id===m.ownerPluginId && p.enabled) : m.ownerPluginId===ownerPluginId);
   const server = servers.find(m => m.id === selected);
   const options = scopeType === 'conversation' ? state.conversations : state.schedules;
-  const actualScope = options.some(o => o.id === scopeId) ? scopeId : options[0]?.id ?? '';
+  const actualScope = scheduleId ?? (options.some(o => o.id === scopeId) ? scopeId : options[0]?.id ?? '');
   const scope = { scopeType, scopeId: actualScope };
   const grants = state.grants.filter(g => !g.revoked && g.mcpId === server?.id && g.scopeType === scopeType && g.scopeId === actualScope);
   const capabilities: Capability[] = server ? [...server.tools.map(t => ({ type: 'tool' as const, name: t.name, schema: t.inputSchema })), ...server.resources.map(r => ({ type: 'resource' as const, name: r.uri, schema: { type: 'object', properties: { uri: { const: r.uri } }, required: ['uri'], additionalProperties: false } }))] : [];
@@ -291,10 +291,10 @@ function McpManager({ownerPluginId=null,initialServerId=null,initialConversation
       <p className="muted">
         连接、能力发现和具体授权分别进行。
       </p>
-      <div className="actions">{server && <Button type="button" onClick={() => setSelected(null)}>返回 MCP 列表</Button>}{!ownerPluginId && <ComponentActions kind="MCP" busy={authoring.busy} onCreate={() => authoring.start('mcp', 'create')} onImport={() => authoring.start('mcp', 'import')} />}</div>
+      <div className="actions">{server && <Button type="button" onClick={() => setSelected(null)}>返回 MCP 列表</Button>}{!ownerPluginId && !scheduleId && <ComponentActions kind="MCP" busy={authoring.busy} onCreate={() => authoring.start('mcp', 'create')} onImport={() => authoring.start('mcp', 'import')} />}</div>
     </div>}
     {!servers.length && (ownerPluginId ? <p className="plugin-management-empty">此插件未包含 MCP 服务</p> : <Empty art="mcp" title="连接一个可信的 MCP 服务">
-      配置明确的本地程序或 HTTP 地址。
+      {scheduleId ? '在插件页添加 MCP 服务后，可回到这份计划授予只读权限。' : '配置明确的本地程序或 HTTP 地址。'}
     </Empty>)}
     {!!servers.length && !server && <div className="plugin-list" role="list" aria-label="MCP 列表">
       {servers.map(m => <PluginListItem key={m.id} name={m.name} description={m.configurationReason ? `需配置：${m.configurationReason}` : m.transport === 'http' ? m.url : [m.command, ...m.args].join(' ')} meta={`${m.transport} · 配置 v${m.configVersion}${m.ownerPluginId ? ' · Plugin：' + (state.plugins.find(p => p.id === m.ownerPluginId)?.name ?? '所属包') : ' · 独立配置'}`} kind="mcp" enabled={m.enabled && (!m.ownerPluginId || !!state.plugins.find(p => p.id === m.ownerPluginId)?.enabled)} onOpen={() => setSelected(m.id)}>
@@ -337,7 +337,7 @@ function McpManager({ownerPluginId=null,initialServerId=null,initialConversation
           上次发现：
           {stamp(server.discoveredAt)}
         </p>
-        <div className="scope-selector">
+        {!scheduleId && <div className="scope-selector">
           <Field label="授权所属范围">
             <NativeSelect value={scopeType} onChange={e => {
               setScopeType(e.target.value as Scope['scopeType']);
@@ -368,7 +368,7 @@ function McpManager({ownerPluginId=null,initialServerId=null,initialConversation
           })}>
             创建无项目聊天
           </Button>}
-        </div>
+        </div>}
         <h3>
           发现的工具 ·
           {server.tools.length}

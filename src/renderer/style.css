@@ -655,7 +655,7 @@ html[data-background=true] .app-shell {
   font-variant-numeric:tabular-nums
 }
 .day-group .task-row,.day-group .meeting-row {
-  min-height:var(--size-dayListRow);
+  min-height:max(var(--size-dayListRow),calc(var(--size-inlineInput) + 2 * var(--space-8)));
   padding:var(--space-8) var(--space-10);
   border:0;
   border-radius:var(--radius-md);

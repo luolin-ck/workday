@@ -269,7 +269,7 @@ async function main() {
     await modal.getByLabel('IANA 时区', {exact: true}).fill('Asia/Shanghai');
     await selectModel(modal.getByRole('combobox', {name: '选择模型与模型源', exact: true}), JSON.stringify([source.id, 'fixture-model']));
     await modal.getByLabel('提示词', {exact: true}).fill('组件测试，不启用运行');
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
+    await modal.getByRole('button', {name: '保存为暂停', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     let schedule = (await call('state.get', {})).schedules[0];
     assert.deepEqual(schedule.spec, {kind: 'once', date: futureDate, time: '23:45', timezone: 'Asia/Shanghai'});
     assert.equal(schedule.enabled, false); assert.equal(schedule.model.sourceId, source.id);
@@ -278,7 +278,7 @@ async function main() {
     await modal.getByLabel('执行频率', {exact: true}).selectOption('weekly');
     await modal.getByLabel('星期', {exact: true}).selectOption('5');
     await modal.getByLabel('当地执行时间', {exact: true}).fill('18:30');
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
+    await modal.getByRole('button', {name: '保存为暂停', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     schedule = (await call('state.get', {})).schedules[0];
     assert.deepEqual(schedule.spec, {kind: 'weekly', weekday: 5, time: '18:30', timezone: 'Asia/Shanghai'});
     assert.equal(schedule.enabled, false); assert.equal((await call('state.get', {})).runs.length, 0);

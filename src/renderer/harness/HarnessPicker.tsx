@@ -1,8 +1,18 @@
 import {useEffect,useRef,useState} from 'react';
 import type { HarnessRef,HarnessDefinition } from '../../shared/cowork';
+import {isComfy, type ComfyFlow} from '../../shared/comfy';
 import { Dropdown, useApp, type DropdownWidth } from '../shared/ui';
 
 export const harnessValue = (ref: HarnessRef | null | undefined) => ref ? JSON.stringify([ref.id, ref.version, ref.hash]) : '';
+export function selectedFlow(items:ComfyFlow[] | undefined,ref?:HarnessRef|null) {
+  if (!isComfy(ref)) return;
+  return items?.find(item=>item.ref.version===ref.version&&item.ref.hash===ref.hash);
+}
+export function flowPromptHint(flow:ComfyFlow|undefined) {
+  if(!flow)return '工作流不可用，请重新选择';
+  if(flow.builtin)return '输入文字生成对应色卡，无需模型';
+  return flow.usesPrompt?'输入文字替换工作流里的 {{prompt}}':'输入运行备注，工作流将使用原有参数';
+}
 export function HarnessPicker({ value, onChange, disabled, simple = true, width = 'fill', id, projectId=null }: {
   value: HarnessRef | null; onChange: (ref: HarnessRef | null) => void; disabled?: boolean; simple?: boolean; width?: DropdownWidth; id?: string;projectId?:string|null;
 }) {
@@ -15,9 +25,17 @@ export function HarnessPicker({ value, onChange, disabled, simple = true, width 
     value: harnessValue({ id: item.id, version: version.version, hash: version.hash }),
     label: item.source==='global'||item.source==='project'?`${item.name} · ${item.source==='project'?'项目文件':'全局文件'}`:`${item.name} · v${version.version}`
   })));
+  const flows=state.comfyWorkflows??[];
+  const variants=new Map<string,number>();
+  for(const flow of flows)variants.set(flow.name,(variants.get(flow.name)??0)+1);
+  const comfy=flows.map(({name,ref})=>({
+    value:harnessValue(ref),label:variants.get(name)!>1?`${name} · ${ref.hash.slice(0,8)}`:name
+  }));
   const current = harnessValue(value);
-  return <Dropdown id={id} width={width} className="harness-picker" aria-label="选择 Harness" value={current || null} disabled={disabled}
-    allowDeselect={false} placeholder={simple ? '普通聊天' : '选择 Harness'}
+  const unavailable=current&&![...available,...comfy].some(item=>item.value===current);
+  return <Dropdown id={id} width={width} className="harness-picker" aria-label="选择工作流" value={current || null} disabled={disabled}
+    classNames={{dropdown:'dropdown-menu workflow-menu'}}
+    allowDeselect={false} placeholder={simple ? '普通聊天' : '选择工作流'}
     checkIconPosition="right" maxDropdownHeight="var(--size-modelMenuMaxHeight)"
     comboboxProps={{ width: 'max-content', position: 'bottom-start' }}
     onChange={next => {
@@ -26,7 +44,8 @@ export function HarnessPicker({ value, onChange, disabled, simple = true, width 
     }}
     data={[
       ...(simple ? [{ value: '', label: '普通聊天' }] : []),
-      ...(current && !available.some(item => item.value === current) ? [{ value: current, label: '已绑定版本（不可用）', disabled: true }] : []),
-      ...available
+      ...(unavailable ? [{ value: current, label: '已绑定版本（不可用）', disabled: true }] : []),
+      ...(comfy.length ? [{group:'ComfyUI',items:comfy}] : []),
+      ...(available.length ? [{group:'对话工作流',items:available}] : [])
     ]} />;
 }

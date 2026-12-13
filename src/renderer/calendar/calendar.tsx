@@ -3,9 +3,11 @@ import { Icon } from '../shared/icons';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Solar } from 'lunar-typescript';
 import { DateTime } from 'luxon';
-import { calendarMeetings, calendarSchedules, taskCalendarDate, dayTasks } from '../../shared/dates';
+import { taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
+import { groupedTasks, groupedMeetings, newTaskKey, rescheduleInput, runKey, scheduleMonth } from './agenda';
+import './agenda.css';
 import type { HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
-import { InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
+import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { WeatherBlock } from '../weather/weather';
 import emptyTasksArt from '../../../assets/illustrations/tasks-empty.png';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
@@ -62,6 +64,23 @@ export function monthDays(month: Date) {
   const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
   const offset = first.getDay();
   return Array.from({ length: 42 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), i - offset + 1, 12));
+}
+const slotStatus = { scheduled:'待执行', running:'执行中', success:'已执行', failed:'失败', cancelled:'已取消', interrupted:'已中断', missed:'已错过' };
+function useScheduleMonth(days: Date[]) {
+  const { state } = useApp();
+  const [, redraw] = useState(0);
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const month = scheduleMonth(state.schedules, state.runs, localDate(days[0]), localDate(days[days.length - 1]), timezone);
+  useEffect(() => {
+    const refresh = () => redraw(value => value + 1);
+    // A newly committed run invalidates the snapshot. Also expire at a time boundary
+    // if a scheduler tick is delayed or the machine wakes in another timezone.
+    const tomorrow = DateTime.local().plus({days:1}).startOf('day').toMillis();
+    const timer = setTimeout(refresh, Math.max(1, Math.min(month.expires, tomorrow) - Date.now()));
+    window.addEventListener('focus', refresh);
+    return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); };
+  }, [month, localDate()]);
+  return { month, timezone };
 }
 export function TaskEditor({ task, date, onClose }: {
   task?: Task;
@@ -138,15 +157,24 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   const requestSequence = useRef(0);
   const mounted = useRef(true);
   const days = useMemo(() => monthDays(month), [month]);
-  const annotations = useMemo(() => days.map(calendarAnnotation), [days]);
+  const annotations = useMemo(() => days.map(day => ({ annotation: calendarAnnotation(day), lunar: lunarDate(day) })), [days]);
   const visibleYears = [...new Set(days.map(day => day.getFullYear()))].sort((a, b) => a - b);
   const yearsKey = visibleYears.join(',');
   const holidayMarks = new Map(visibleYears.flatMap(year => holidayResults[year]?.data?.days ?? []).map(mark => [mark.date, mark]));
   const loading = visibleYears.some(year => loadingYears.has(year));
-  const tasks = state.tasks.filter(t => !t.deletedAt);
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const meetingDays=useMemo(()=>meetings?.status==='ready'?calendarMeetings(meetings.meetings,meetings.startDate,meetings.endDate,meetings.timezone):new Map<string,Meeting[]>(),[meetings]);
-  const scheduledDays = calendarSchedules(state.schedules, state.runs, localDate(days[0]), localDate(days[days.length - 1]), new Date().toISOString(), timezone);
+  const tasks = useMemo(() => groupedTasks(state.tasks), [state.tasks]);
+  const meetingDays = groupedMeetings(meetings);
+  const { month: scheduleGrid, timezone } = useScheduleMonth(days);
+  const scheduledDays = scheduleGrid.days;
+  const descriptions = useMemo(() => {
+    const labels = new Map<CalendarSchedule, string>();
+    for (const slots of scheduledDays.values()) for (const slot of slots) {
+      const instant = DateTime.fromISO(slot.at), time = instant.setZone(timezone).toFormat('HH:mm');
+      const origin = slot.status === 'scheduled' && slot.timezone !== timezone ? `（${slot.timezone} ${instant.setZone(slot.timezone).toFormat('MM-dd HH:mm')}）` : '';
+      labels.set(slot, `${slot.name} ${time}${origin} · ${slot.gap ? '夏令时该时间不存在，' : ''}${slotStatus[slot.status]}`);
+    }
+    return labels;
+  }, [scheduledDays, timezone]);
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1, 12));
   async function queryYear(year: number, refresh = false) {
     const sequence = ++requestSequence.current;
@@ -222,29 +250,23 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
     <div className="month-grid">
       {days.map((day, i) => {
         const key = localDate(day);
-        const lunar = lunarDate(day);
-        const annotation = annotations[i];
+        const { lunar, annotation } = annotations[i];
         const holiday = holidayMarks.get(key);
         const holidayDescription = holiday ? `${holiday.name}，${holiday.kind === 'rest' ? '放假休息' : '调休上班'}` : '';
         const shortName = holiday?.name.replace(/(清明|劳动|端午|中秋|国庆)节/g, '$1').replace(/、/g, '·');
-        const daily = tasks.filter(t => taskCalendarDate(t) === key);
+        const daily = tasks.days.get(key) ?? [];
         const pending = daily.filter(t => !t.completed);
         const pendingPriority = taskPriorities.find(priority => pending.some(task => task.priority === priority)) ?? 'P2';
         const done = daily.length - pending.length;
         const overdue = pending.filter(t => t.dueDate && t.dueDate < today).length;
-        const due = tasks.filter(t => !t.completed && t.dueDate === key);
+        const due = tasks.deadlines.get(key) ?? [];
         const deadlineLabel = `本日截止 ${due.length} 项`;
         const deadlineDetails = `${deadlineLabel}：${due.map(t => t.title).join('；')}`;
         const scheduled = scheduledDays.get(key) ?? [];
-        const dailyMeetings=meetingDays.get(key)??[];
+        const dailyMeetings=meetingDays?.get(key)??[];
         const meetingDetails=dailyMeetings.map(meeting=>`${meetingTime(meeting,meetings!.timezone)} ${meeting.title}`).join('；');
         const scheduleCount = new Set(scheduled.map(s => s.scheduleId)).size;
-        const scheduleDetails = scheduled.map(s => {
-          const instant = DateTime.fromISO(s.at), time = instant.setZone(timezone).toFormat('HH:mm');
-          const origin = s.status === 'scheduled' && s.timezone !== timezone ? `（${s.timezone} ${instant.setZone(s.timezone).toFormat('MM-dd HH:mm')}）` : '';
-          const status = { scheduled:'待执行', running:'执行中', success:'已执行', failed:'失败', cancelled:'已取消', interrupted:'已中断', missed:'已错过' }[s.status];
-          return `${s.name} ${time}${origin} · ${s.gap ? '夏令时该时间不存在，' : ''}${status}`;
-        }).join('；');
+        const scheduleDetails = scheduled.map(slot => descriptions.get(slot)).join('；');
         return <Hint key={key} label={`${key} · ${lunar.full}${annotation.label ? ` · ${annotation.label}` : ''}${holiday ? ` · ${holidayDescription}` : ''}${due.length ? ` · ${deadlineDetails}` : ''}${scheduleCount ? ` · 定时任务 ${scheduleCount} 项：${scheduleDetails}` : ''}${dailyMeetings.length ? ` · 会议 ${dailyMeetings.length} 项：${meetingDetails}` : ''}`}><UnstyledButton type="button" className={`day ${day.getMonth() !== month.getMonth() ? 'outside' : ''} ${i % 7 === 0 || i % 7 === 6 ? 'weekend' : ''} ${key === date ? 'selected' : ''}`} data-holiday={holiday?.kind} aria-label={`${key}，${lunar.full}，${annotation.label ? `${annotation.label}，` : ''}${holidayDescription ? `${holidayDescription}，` : ''}${pending.length}项未完成，${done}项已完成${overdue ? `，其中${overdue}项逾期` : ''}${due.length ? `，${due.length}项待办本日截止` : ''}${scheduleCount ? `，${scheduleCount}项定时任务` : ''}${dailyMeetings.length ? `，${dailyMeetings.length}项会议` : ''}`} aria-pressed={key === date} onClick={() => onDate(key)}>
           <div className="day-heading">
             <span className={`calendar-date${due.length ? ' has-deadline' : ''}`}>
@@ -308,15 +330,56 @@ function CalendarMeetingsControl({ result, loading, busy, refresh }: {
   </span></Hint>;
 }
 
+type TaskReceipt = { task: Task } & ({ kind: 'delete' } | { kind: 'move'; previous: string } | { kind: 'rolled' });
+
+function MoveTask({ task, onClose, onMoved }: { task: Task; onClose: () => void; onMoved: (saved: Task) => void }) {
+  const { call } = useApp();
+  const tomorrow = DateTime.local().plus({ days: 1 }).toISODate()!;
+  const [target, setTarget] = useState(task.date === tomorrow ? localDate() : tomorrow);
+  return <Modal title="快速改期" onClose={onClose} submit="确认改期" confirmation onSubmit={async () => {
+    if (target === task.date) throw new InputError('请选择其他日期。');
+    if (target < localDate()) throw new InputError('待办日期不能早于今天。');
+    try {
+      onMoved(await call('tasks.save', rescheduleInput(task, target)));
+    } catch (error) {
+      throw new InputError(error instanceof Error ? error.message : '改期失败，请重试。');
+    }
+  }}>
+    <strong className="break">{task.title}</strong>
+    <p>{task.date} → {target || '请选择日期'}</p>
+    <Field label="移至日期" hint={task.dueDate ? `截止日期仍为 ${task.dueDate}` : undefined}>
+      <TextInput type="date" min={localDate()} required value={target} onChange={e => setTarget(e.currentTarget.value)}/>
+    </Field>
+  </Modal>;
+}
+
 export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }: {
   date: string;
   weatherPreference: WeatherPreference;
   meetings?:MeetingsResult|null;
   meetingsLoading?:boolean;
 }) {
-  const { state, call } = useApp();
+  const { state, call, askTask, openDay } = useApp();
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<Task | null>(null);
+  const [moving, setMoving] = useState<Task | null>(null);
+  const [receipt, setReceipt] = useState<TaskReceipt | null>(null);
+  const [undoError, setUndoError] = useState('');
+  function notify(next: TaskReceipt | null) { setReceipt(next); setUndoError(''); }
+  async function undo(change: TaskReceipt) {
+    const { task } = change;
+    try {
+      const restored = change.kind === 'move' ? await call('tasks.save', rescheduleInput(task, change.previous))
+        : await call('tasks.restore', { id: task.id, expectedVersion: task.version });
+      notify(null);
+      if (taskCalendarDate(restored) !== date) openDay?.(taskCalendarDate(restored), task.id);
+    } catch (error) {
+      const current = state.tasks.find(t => t.id === task.id);
+      setUndoError((error as {code?:string}).code === 'CONFLICT'
+        ? `事项已变更，未覆盖后续修改。${current && !current.deletedAt ? `当前为「${current.title}」· ${taskCalendarDate(current)}` : ''}`
+        : error instanceof Error ? error.message : '撤销失败，请重试。');
+    }
+  }
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [newTitles, setNewTitles] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -327,7 +390,8 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   const newInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const today = localDate();
-  const visible = dayTasks(state.tasks, date);
+  const taskDays = useMemo(() => groupedTasks(state.tasks).days, [state.tasks]);
+  const visible = useMemo(() => dayTasks(taskDays.get(date) ?? [], date), [taskDays, date]);
   const creating = newTitles[date] !== undefined;
   const [dragging, setDragging] = useState<string | null>(null);
   const [insertion, setInsertion] = useState<{ id: string; after: boolean } | null>(null);
@@ -435,15 +499,25 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
     setNewTitles(previous => { const next = { ...previous }; delete next[planned]; return next; });
     setErrors(previous => ({ ...previous, [`new:${planned}`]: '' }));
   }
-  async function saveNew(planned: string, title: string) {
+  async function saveNew(planned: string, title: string, continuous = false) {
     const key = `new:${planned}`;
     if (pending.current.has(key)) return false;
-    if (!title.trim()) { removeNew(planned); return true; }
+    if (!title.trim()) { if (!continuous) removeNew(planned); return true; }
     setErrors(previous => ({ ...previous, [key]: '' }));
     const request = call('tasks.save', { title: title.trim(), notes: '', date: planned, dueDate: null, projectId: null, completed: false });
     pending.current.set(key, request);
     setSaving(previous => new Set(previous).add(key));
-    try { await request; removeNew(planned); return true; }
+    try {
+      const saved = await request;
+      if (saved.date !== planned) notify({kind:'rolled',task:saved});
+      if (continuous && newInput.current && document.activeElement === newInput.current && newInput.current.dataset.day === planned) {
+        setNewTitles(previous => ({ ...previous, [planned]: '' }));
+        requestAnimationFrame(() => {
+          if (newInput.current?.dataset.day === planned && list.current) list.current.scrollTop = list.current.scrollHeight;
+        });
+      } else removeNew(planned);
+      return true;
+    }
     catch (error) { setErrors(previous => ({ ...previous, [key]: error instanceof Error ? error.message : String(error) })); return false; }
     finally {
       pending.current.delete(key);
@@ -476,6 +550,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) { dragPointer.current = null; setInsertion(null); }
       }} onDrop={clearDrag}>
       <DayMeetings date={date} result={meetings} loading={meetingsLoading} />
+      <DaySchedules date={date} />
       <section className="day-group day-items" aria-label="事项">
         <DayGroupHeading icon="square" title="事项" count={visible.length} />
       {visible.map(t => {
@@ -555,10 +630,19 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
           </Menu>
         </div>
         <div className="task-corner-actions">
+          {askTask && <Hint label="交给 AI"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-quick-action" aria-label={`交给 AI ${t.title}`} disabled={busy || !!project?.archived} onClick={() => act(t, askTask)}>
+            <Icon name="sparkles" size="taskCornerAction" />
+          </ActionIcon></Hint>}
+          {!t.completed && <Hint label="快速改期"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-quick-action" aria-label={`快速改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setMoving(saved))}>
+            <Icon name="calendar-clock" size="taskCornerAction" />
+          </ActionIcon></Hint>}
           <Hint label="编辑与改期"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-edit-action" aria-label={`编辑与改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setEditing(saved))}>
             <Icon name="pencil" size="taskCornerAction" />
           </ActionIcon></Hint>
-          <Hint label="删除待办"><span className="hint-target task-delete-action" tabIndex={busy ? 0 : undefined}><ActionIcon type="button" size="var(--size-taskCornerAction)" className="danger-icon" aria-label={`删除 ${t.title}`} disabled={busy} onClick={() => act(t, saved => call('tasks.delete', { id: saved.id, expectedVersion: saved.version }))}>
+          <Hint label="删除待办"><span className="hint-target task-delete-action" tabIndex={busy ? 0 : undefined}><ActionIcon type="button" size="var(--size-taskCornerAction)" className="danger-icon" aria-label={`删除 ${t.title}`} disabled={busy} onClick={() => act(t, async saved => {
+            const task = await call('tasks.delete', { id: saved.id, expectedVersion: saved.version });
+            notify({kind:'delete', task});
+          })}>
             <Icon name="trash" size="taskCornerAction" />
           </ActionIcon></span></Hint>
         </div>
@@ -567,19 +651,29 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       {creating && <div className="task-row task-new-row" key={`new:${date}`}>
         <Checkbox disabled aria-label="新待办未保存" />
         <div className="task-title">
-          <TextInput ref={newInput} aria-label="新增待办内容" placeholder="新增待办" maxLength={300} value={newTitles[date]} readOnly={saving.has(`new:${date}`)} error={errors[`new:${date}`]}
+          <TextInput ref={newInput} data-day={date} aria-label="新增待办内容" placeholder={date < today ? '未完成事项将移至今天' : '回车继续添加，Esc 退出'} maxLength={300} value={newTitles[date]} readOnly={saving.has(`new:${date}`)} error={errors[`new:${date}`]}
             onChange={event => { const title = event.currentTarget.value; setNewTitles(previous => ({ ...previous, [date]: title })); setErrors(previous => ({ ...previous, [`new:${date}`]: '' })); }}
             onBlur={event => void saveNew(date, event.currentTarget.value)}
             onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-              if (event.key === 'Escape' && !saving.has(`new:${date}`)) { event.preventDefault(); removeNew(date); }
+              const intent = newTaskKey(event.nativeEvent);
+              if (!intent) return;
+              event.preventDefault();
+              if (intent === 'continue') void saveNew(date, event.currentTarget.value, true);
+              else if (pending.current.has(`new:${date}`)) event.currentTarget.blur();
+              else removeNew(date);
             }} />
         </div>
       </div>}
       {!visible.length && !creating && <div className="day-empty"><img src={emptyTasksArt} alt="暂无待办" draggable={false} /></div>}
       </section>
     </div>
+    {receipt && <div className="agenda-receipt" role="status">
+      <span title={receipt.task.title}>{receipt.kind === 'delete' ? '已删除' : `已移至 ${receipt.task.date}`} · {receipt.task.title}</span>
+      {openDay && receipt.kind !== 'delete' && <UnstyledButton type="button" onClick={() => openDay(receipt.task.date,receipt.task.id)}>查看</UnstyledButton>}
+      {receipt.kind !== 'rolled' && <UnstyledButton type="button" disabled={busy} onClick={() => void run(() => undo(receipt))}>{receipt.kind === 'delete' ? '撤销删除' : '撤销改期'}</UnstyledButton>}
+      <ActionIcon type="button" aria-label="关闭事项提示" onClick={() => notify(null)}><Icon name="x" size="sm"/></ActionIcon>
+    </div>}
+    {undoError && <p className="error agenda-error" role="alert">{undoError}</p>}
     <div className="task-add">
       <Hint label="新增待办"><ActionIcon type="button" aria-label="新增待办" disabled={busy || saving.has(`new:${date}`)} onMouseDown={event => event.preventDefault()} onClick={async () => {
         if (creating && newTitles[date].trim() && !await saveNew(date, newTitles[date])) return;
@@ -589,21 +683,64 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       }}><Icon name="plus" /></ActionIcon></Hint>
     </div>
     {editing && <TaskEditor task={editing} date={date} onClose={() => setEditing(null)} />}
+    {moving && <MoveTask task={moving} onMoved={task => notify({kind:'move', task, previous:moving.date})} onClose={() => setMoving(null)} />}
   </section>;
 }
 
-function DayGroupHeading({icon,title,count}:{icon:'presentation'|'square';title:string;count?:number}) {
+function DayGroupHeading({icon,title,count}:{icon:'presentation'|'square'|'alarm-clock';title:string;count?:number}) {
   return <h3 className="day-group-heading"><Icon name={icon} size="sm" /><span>{title}</span>{count!==undefined&&<span className="day-group-count">{count}</span>}</h3>;
 }
 
 function DayMeetings({date,result,loading}:{date:string;result?:MeetingsResult|null;loading?:boolean}) {
   if(loading||result?.status!=='ready')return null;
-  const entries=calendarMeetings(result.meetings,result.startDate,result.endDate,result.timezone).get(date)??[];
+  const entries=groupedMeetings(result)?.get(date)??[];
   if(!entries.length)return null;
   return <section className="day-group day-meetings" aria-label="钉钉会议">
     <DayGroupHeading icon="presentation" title="会议" count={entries.length} />
     {entries.map(meeting=>{const time=meetingTime(meeting,result.timezone),label=`${time} ${meeting.title}`;return <Hint key={`${meeting.id}/${meeting.start}`} label={label}><div className="meeting-row" tabIndex={0} aria-label={label}>
       <span className="meeting-time">{time}</span><span className="meeting-title">{meeting.title}</span>
     </div></Hint>;})}
+  </section>;
+}
+
+function DaySchedules({date}: {date: string}) {
+  const { state, call, openChat } = useApp();
+  const [retry, setRetry] = useState<CalendarSchedule | null>(null);
+  const monthKey = date.slice(0,7);
+  const days = useMemo(() => monthDays(new Date(monthKey + '-01T12:00:00')), [monthKey]);
+  const { month, timezone } = useScheduleMonth(days);
+  const slots = month.days.get(date);
+  if (!slots?.length) return null;
+  return <section className="day-group day-schedules" aria-label="当日计划">
+    <DayGroupHeading icon="alarm-clock" title="计划" count={slots.length}/>
+    {slots.map(slot => {
+      const key = runKey(slot.scheduleId, slot.at);
+      const result = month.results.get(key);
+      const time = DateTime.fromISO(slot.at).setZone(timezone).toFormat('HH:mm');
+      const label = slot.name + ' · ' + slotStatus[slot.status];
+      const chatId = result?.conversationId;
+      return <div key={key} className="meeting-row agenda-plan">
+        <time dateTime={slot.at} className="meeting-time">{time}</time>
+        <div className="agenda-plan-copy">
+          <Hint label={label}><span tabIndex={0} className="meeting-title">{slot.name}</span></Hint>
+          {result?.error && <small>{result.error}</small>}
+        </div>
+        <span className="agenda-plan-state">{slotStatus[slot.status]}</span>
+        {chatId && <UnstyledButton type="button" aria-label={'打开结果 ' + slot.name} onClick={() => openChat(chatId)}>查看结果</UnstyledButton>}
+        {slot.status === 'missed' && <UnstyledButton type="button" aria-label={'补跑 ' + slot.name}
+          disabled={state.runs.some(r => r.scheduleId === slot.scheduleId && r.status === 'running')}
+          onClick={() => setRetry(slot)}>补跑</UnstyledButton>}
+      </div>;
+    })}
+    {retry && <Confirm title="补跑定时任务" submit="立即运行" onClose={() => setRetry(null)} onConfirm={async () => {
+      try {
+        const run = await call('schedules.run', { id: retry.scheduleId, triggerId: crypto.randomUUID() });
+        if (run.conversationId) openChat(run.conversationId);
+      } catch (error) {
+        throw new InputError(error instanceof Error ? error.message : '补跑失败，请检查计划绑定。');
+      }
+    }}>
+      <p>按当前绑定手动运行一次「{retry.name}」，可能消耗模型额度。原来的错过记录和下次执行时间都会保留。</p>
+    </Confirm>}
   </section>;
 }

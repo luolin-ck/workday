@@ -1,3 +1,4 @@
+import {TaskDraftPreview} from './TaskDraftPreview';
 import { ChatTranscript } from './ChatTranscript';
 import { ProjectBrowser } from '../projects/ProjectBrowser';
 import { ActivityDots, ReplyFlow, WorkPlan, replyStatus } from './TurnActivity';
@@ -5,7 +6,8 @@ import { appendReplyText, markReplyTool, resumeReply, upsertReplyActivity } from
 import {toolsAllowed} from '../../shared/model-capability';
 import {messageModel as historyModel,previousHistorySource,singleHistoryDestination} from '../../shared/chat-history';
 import { contextForHarness, type HarnessRef, type WorkArtifact, type WorkSession } from '../../shared/cowork';
-import { HarnessPicker } from '../harness/HarnessPicker';
+import {COMFY_MODEL,isComfy} from '../../shared/comfy';
+import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
 import { UnboundWorkFiles } from './MessageArtifacts';
 import { QueuedMessages, WorkQuestion } from './WorkInteraction';
@@ -16,26 +18,26 @@ import { acceptRetryAttempt, chatUserResolver, failChatAttempt, inlineToolMessag
 import { ContextPicker,type ContextPickerController } from './ContextPicker';
 import { ComposerAttachments,useComposerAttachments } from './ComposerAttachments';
 import { useComposerSuggestions } from './ComposerSuggestions';
-import type { ComposerCommand } from './composer-commands';
+import {addContextReference,type ComposerCommand} from './composer-commands';
+import {composerDrafts} from './composer-drafts';
+import {DraftSwitcher} from './DraftSwitcher';
+import {bindTaskScope,selectTask,outOfScopeTask} from './context-selection';
+import {useComposeIntent} from '../shared/compose-intent';
+import './chat-workflow.css';
 import type {ContextOwner} from '../../shared/chat-context';
 import { taskCalendarDate } from '../../shared/dates';
 import { ActionIcon, Button, Checkbox, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type TaskDraft, type FileDraft, type Message, type ModelRef, type TaskAction } from '../../shared/types';
-import { Empty, Hint, Field, Modal, ModelPicker, ProjectPicker, RuntimeContext, useAction, useApp, type Call } from '../shared/ui';
+import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type FileDraft, type Message, type ModelRef } from '../../shared/types';
+import { Empty, Hint, Modal, ModelPicker, ProjectPicker, RuntimeContext, useAction, useApp, type Call } from '../shared/ui';
 import {createFeedbackStore} from '../shared/feedback';
 import { ComponentDraftPreview } from '../shared/ComponentDraftPreview';
 import { ComponentMaterials } from '../shared/ComponentMaterials';
-const inputDrafts = new Map<string, string>();
+const {inputDrafts,pendingModels,pendingContexts,pendingHarnesses,draftKey}=composerDrafts;
 export function prepareChatInput(conversationId: string, text: string) { inputDrafts.set(conversationId, text); }
-const pendingContexts = new Map<string, ContextSelection>();
-const pendingModels = new Map<string, ModelRef | null>();
-const pendingHarnesses = new Map<string, HarnessRef | null>();
 type ComposerError = { owner: string; key: string; text: string; scope?: string };
-const draftOwners=new Map<string,string>();
 const chatFeedback=createFeedbackStore();
-function draftKey(key:string){if(!draftOwners.has(key))draftOwners.set(key,crypto.randomUUID());return draftOwners.get(key)!;}
 function messageModel(snapshot: unknown, sources: {
   id: string;
   name: string;
@@ -82,75 +84,7 @@ const MessageRow=memo(function MessageRow({m,model,showContinue,continueDisabled
 });
 
 
-function actionText(a: TaskAction) {
-  if (a.type === 'create')
-    return `新增 · ${a.title} · ${a.date}`;
-  if (a.type === 'update')
-    return `修改 · ${a.title ?? a.taskId} · v${a.expectedVersion}`;
-  if (a.type === 'complete')
-    return `${a.completed ? '完成' : '恢复未完成'} · ${a.taskId} · v${a.expectedVersion}`;
-  return `改期 · ${a.taskId} → ${a.date} · v${a.expectedVersion}`;
-}
-function TaskDraftPreview({ draft, readOnly }: {
-  draft: TaskDraft;
-  readOnly: boolean;
-}) {
-  const { call, report, openBrowser } = useApp();
-  const [editing, setEditing] = useState(false);
-  const [json, setJson] = useState(JSON.stringify(draft.actions, null, 2));
-  const [confirm, setConfirm] = useState(false);
-  const { busy, run } = useAction();
-  useEffect(() => {
-    setJson(JSON.stringify(draft.actions, null, 2));
-    setConfirm(false);
-  }, [draft.version]);
-  return <div className="draft-card">
-    <div className="section-heading">
-      <h4>{openBrowser&&!readOnly&&draft.status==='pending'?<UnstyledButton title="查看待办修改前后内容" onClick={()=>openBrowser({kind:'taskDraft',draftId:draft.id,version:draft.version})}>待办草案 · {draft.actions.length} 项</UnstyledButton>:<>待办草案 · {draft.actions.length} 项</>}</h4>
-      <span className="tag">
-        {draft.status === 'applied' ? '已应用' : draft.status === 'discarded' ? '已放弃' : draft.status === 'needsConfirmation' ? '待重新确认' : '待确认'}
-      </span>
-    </div>
-    {draft.actions.map((a, i) => <p key={i}>
-      {i + 1}
-      .
-      {actionText(a)}
-    </p>)}
-    {!readOnly && (draft.status === 'pending' || draft.status === 'needsConfirmation') && <><div className="actions">
-      <Button type="button" onClick={() => setEditing(true)} disabled={busy}>
-        编辑 / 验证 JSON
-      </Button>
-      <Button type="button" className="primary" disabled={busy || draft.status === 'needsConfirmation'} onClick={() => void run(async () => {
-        await call('drafts.apply', { id: draft.id, expectedVersion: draft.version });
-        report('草案已应用到月历。');
-      })}>
-        应用到月历
-      </Button>
-      <Button type="button" disabled={busy} onClick={() => void run(async () => {
-        await call('drafts.discard', { id: draft.id, expectedVersion: draft.version });
-      })}>
-        放弃
-      </Button>
-    </div>{draft.status === 'needsConfirmation' && <p className="notice">
-      聊天已移动。请编辑项目归属并重新验证草案，确认后才可应用。
-    </p>}</>}
-    {editing && !readOnly && <Modal title="编辑并重新验证任务草案" wide onClose={() => setEditing(false)} submit="验证并保存" onSubmit={async () => {
-      const actions: unknown = JSON.parse(json);
-      if (!Array.isArray(actions))
-        throw new Error('JSON 顶层必须是 actions 数组。');
-      await call('drafts.save', { id: draft.id, expectedVersion: draft.version, actions: actions as TaskAction[], ...(draft.status === 'needsConfirmation' ? { confirmProject: confirm } : {}) });
-    }}>
-      <p className="muted">
-        四种操作：create / update / complete / reschedule。新增和改期使用 date，已有任务使用 taskId 与 expectedVersion。所有字段与任务范围会由主进程重新校验。
-      </p>
-      <Field label="actions JSON 数组">
-        <Textarea className="code" rows={15} value={json} onChange={e => setJson(e.target.value)} spellCheck={false} />
-      </Field>
-      {draft.status === 'needsConfirmation' && <Checkbox className="check" required checked={confirm} onChange={e => setConfirm(e.target.checked)} label="我已检查草案的项目归属与当前任务范围" />}
-    </Modal>}
-  </div>;
-}
-function DraftPreview({draft,readOnly,running,componentReady}:{draft:Draft;readOnly:boolean;running:boolean;componentReady:boolean}){return draft.kind==='component'?<ComponentDraftPreview draft={draft} readOnly={readOnly||!componentReady} running={running}/>:draft.kind==='file'?<FileDraftPreview draft={draft} readOnly={readOnly}/>:<TaskDraftPreview draft={draft} readOnly={readOnly}/>;}
+function DraftPreview({draft,readOnly,running,componentReady,onSelectTasks}:{onSelectTasks:()=>void;draft:Draft;readOnly:boolean;running:boolean;componentReady:boolean}){return draft.kind==='component'?<ComponentDraftPreview draft={draft} readOnly={readOnly||!componentReady} running={running}/>:draft.kind==='file'?<FileDraftPreview draft={draft} readOnly={readOnly}/>:<TaskDraftPreview draft={draft} readOnly={readOnly} onSelectTasks={onSelectTasks}/>;}
 function FileDraftPreview({draft,readOnly}:{draft:FileDraft;readOnly:boolean}){
  const {call,report,openBrowser}=useApp(),{busy,run}=useAction();
  return <div className="draft-card" aria-label="文件修改提案"><div className="section-heading"><h4>{openBrowser&&!readOnly?<UnstyledButton onClick={()=>openBrowser({kind:'fileDraft',draftId:draft.id,version:draft.version})} title="查看修改前后内容">文件修改 · {draft.file.path}</UnstyledButton>:<>文件修改 · {draft.file.path}</>}</h4>{draft.status==='applied'&&openBrowser&&<Button size="compact-sm" onClick={()=>openBrowser({kind:'link',url:draft.file.path})}>预览文件</Button>}<span className="tag">{draft.status==='applied'?'已应用':draft.status==='discarded'?'已放弃':draft.status==='unavailable'?'不可应用':draft.status==='applying'?'应用待核对':'待确认'}</span></div>
@@ -177,7 +111,8 @@ export function Chat(props: ChatProps) {
   const call=useMemo<Call>(()=>(operation,input)=>app.call(operation,input,report),[app.call,report]);
   const quoteHandler=useRef<((text:string)=>boolean)|null>(null);
   const onQuote=useCallback((text:string)=>quoteHandler.current?.(text)??false,[]);
-  const chat=<ChatContent key={scope} {...props} feedbackScope={scope} quoteHandler={quoteHandler}/>;
+  const [,refreshDraft]=useState(0);
+  const chat=<ChatContent key={scope} onRestore={()=>refreshDraft(n=>n+1)} {...props} feedbackScope={scope} quoteHandler={quoteHandler}/>;
   const conversation=app.state.conversations.find(item=>item.id===props.conversationId);
   const projectId=conversation?conversation.projectId:props.newProjectId??null;
   const owner={projectId,conversationId:props.conversationId,draftKey:draftKey(pendingKey)};
@@ -187,7 +122,7 @@ export function Chat(props: ChatProps) {
       : chat}
   </RuntimeContext.Provider>;
 }
-function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, quoteHandler }: ChatProps & {feedbackScope:string;quoteHandler:React.RefObject<((text:string)=>boolean)|null>}) {
+function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, quoteHandler }: ChatProps & {onRestore:()=>void;feedbackScope:string;quoteHandler:React.RefObject<((text:string)=>boolean)|null>}) {
   const feedback=useSyncExternalStore(chatFeedback.subscribe,()=>chatFeedback.get(feedbackScope),()=>chatFeedback.get(feedbackScope));
   const { state, call, report, go, openChat, browseProject } = useApp();
   const conversation = state.conversations.find(c => c.id === conversationId);
@@ -217,22 +152,25 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   const latestTurn=useRef({latestUser,latestAttempt});
   latestTurn.current={latestUser,latestAttempt};
   const [input, setInput] = useState('');
-  const [model, setModel] = useState<ModelRef | null>(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : conversation?.model ?? state.defaultModel);
+  const chatModel=conversation?.model?.sourceId===COMFY_MODEL.sourceId?state.defaultModel:conversation?.model??state.defaultModel;
+  const [model, setModel] = useState<ModelRef | null>(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : chatModel);
   const [harness, setHarness] = useState<HarnessRef | null>(pendingHarnesses.has(pendingKey) ? pendingHarnesses.get(pendingKey)! : conversation?.harness ?? null);
+  const [componentSession,setComponentSession]=useState<ComponentSession|null>(null);
+  const managerSelected=!!conversation?.componentMode;
+  const managerChat=managerSelected||!!componentSession;
+  const { works, activeWork } = useCowork(conversationId, !managerChat);
+  const comfy=!managerChat&&!activeWork&&isComfy(harness);
+  const flow=selectedFlow(state.comfyWorkflows,harness);
   const [shareChoice,setShareChoice]=useState<string|null>(null);
   const [contextValue, setContext] = useState<ContextSelection>(() => pendingContexts.get(pendingKey) ?? conversation?.context ?? { ...emptyContext(), date });
   const homeDate = !conversationId && onProjectChange ? date : null;
-  function bindCalendarContext(value: ContextSelection): ContextSelection {
-    return homeDate ? { ...value, date: homeDate, calendarTasks: true, taskIds: value.taskIds.filter(id => state.tasks.some(task => task.id === id && !task.deletedAt && taskCalendarDate(task) === homeDate && task.projectId === newProjectId)) } : value;
-  }
-  const calendarContext = bindCalendarContext(contextValue);
-  const context = conversation?.componentMode ? contextForHarness(calendarContext, null) : calendarContext;
+  const calendarContext = bindTaskScope(contextValue,homeDate);
+  const context = comfy ? emptyContext() : managerSelected ? contextForHarness(calendarContext, null) : calendarContext;
   const owner:ContextOwner={projectId:conversation?conversation.projectId:newProjectId,conversationId,draftKey:draftKey(pendingKey)};
   const [uploading,setUploading]=useState(false);
   const uploadLock=useRef(false);const uploadBusy=useCallback((value:boolean)=>{uploadLock.current=value;setUploading(value);},[]);
   const [materialBusy,setMaterialBusy]=useState(false);
   const materialLock=useRef(false);const materialsBusy=useCallback((value:boolean)=>{materialLock.current=value;setMaterialBusy(value);},[]);
-  const [componentSession,setComponentSession]=useState<ComponentSession|null>(null);
   const [componentSessionLoaded,setComponentSessionLoaded]=useState(false);
   const [modelOpenRequest,setModelOpenRequest]=useState(0);
   const inputRef=useRef<HTMLTextAreaElement>(null),composerRef=useRef<HTMLDivElement>(null);
@@ -241,7 +179,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   const commandRuntime=useRef({scope:commandScope,alive:true,revision:0});
   if(commandRuntime.current.scope!==commandScope){commandRuntime.current.scope=commandScope;commandRuntime.current.revision++;}
   useEffect(()=>{commandRuntime.current.alive=true;return()=>{commandRuntime.current.alive=false;};},[]);
-  function changeInput(text:string){setInput(text);inputDrafts.set(pendingKey,text);}
+  function changeInput(text:string){setInput(text);composerDrafts.edit(pendingKey,text,!managerChat&&(!conversationId||!!conversation));}
   useLayoutEffect(()=>{
     quoteHandler.current=quote=>{
       const field=inputRef.current;
@@ -256,7 +194,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
       return true;
     };
     return ()=>{quoteHandler.current=null;};
-  },[pendingKey,quoteHandler]);
+  },[pendingKey,quoteHandler,managerChat,!!conversation]);
   const [localRequest, setLocalRequest] = useState<string | null>(null);
   const { busy, run } = useAction();
   const [requestError, setRequestError] = useState<ComposerError | null>(null);
@@ -295,7 +233,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   function chooseContext(next: ContextSelection) {
     if(conversation?.componentMode&&(next.skillRef||next.mcpRefs.length||next.pluginRefs?.length)){report('管理对话不能混合普通组件，请新建普通聊天。');return;}
     if(invokedSkill.current&&next.skillRef?.id!==invokedSkill.current.id)invokedSkill.current=null;
-    const selected = bindCalendarContext(next);
+    const selected = bindTaskScope(next,homeDate);
     pendingContexts.set(pendingKey, selected); setContext(selected);
 
   }
@@ -362,7 +300,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
     setInput(inputDrafts.get(pendingKey) ?? '');
     setLocalRequest(conversation?.activeRequestId ?? null);
     setHarness(pendingHarnesses.has(pendingKey) ? pendingHarnesses.get(pendingKey)! : conversation?.harness ?? null);
-    setModel(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : conversation?.model ?? state.defaultModel);
+    setModel(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : chatModel);
     setContext(pendingContexts.get(pendingKey) ?? conversation?.context ?? { ...emptyContext(), date:newDate ?? date });
     if (conversationId)
       void history(conversationId).catch(e => report(e.message));
@@ -461,18 +399,15 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   const source = state.sources.find(s => s.id === model?.sourceId);
   const selectedModel = source?.models.find(m => m.id === model?.modelId);
   const validModel = !!source?.enabled && !!selectedModel && selectedModel.supportsChat!==false && (!!conversationId || !!source.chatModelIds?.includes(selectedModel.id));
-  const imageRequest=!conversation?.componentMode&&!componentSession&&isImageRequest(input);
+  const imageRequest=!comfy&&!managerChat&&isImageRequest(input);
   const imagePrimary=state.imageGeneration?.primary;
   const imageReady=imageRequest&&!!imagePrimary&&state.sources.some(s=>s.id===imagePrimary.sourceId&&s.enabled&&s.imageModelIds?.includes(imagePrimary.modelId));
-  const validSendModel=validModel||imageReady;
+  const validSendModel=comfy?!!flow:validModel||imageReady;
   const selectedSkill=state.skills.find(s=>s.id===context.skillRef?.id);
-  const managerSelected=!!conversation?.componentMode;
   const needsSkillTools=!imageRequest&&(!!selectedSkill?.installation||managerSelected)&&(!selectedModel||!toolsAllowed(selectedModel));
-  const managerChat=managerSelected||!!componentSession;
-  const { works, activeWork } = useCowork(conversationId, !managerChat);
   const workRunning=activeWork?.status==='running';
   const asked=activeWork?.status==='waiting_user'&&activeWork.question;
-  const canShareHistory=!activeWork&&!running&&!imageRequest&&!managerChat;
+  const canShareHistory=!comfy&&!activeWork&&!running&&!imageRequest&&!managerChat;
   const destination=state.sources.find(s=>s.id===model?.sourceId);
   const previousSource=useMemo(()=>canShareHistory&&destination?previousHistorySource(messages,conversationId,{sourceId:destination.id,sourceVersion:destination.configVersion}):undefined,[canShareHistory,messages,conversationId,destination?.id,destination?.configVersion]);
   const previousSourceId=previousSource?.sourceId;
@@ -484,8 +419,15 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   const componentReady=!!componentSession?.active&&componentSession.conversationId===conversationId&&managerSelected&&!context.skillRef&&!context.mcpRefs.length&&!context.pluginRefs?.length;
   const projectId = conversation ? conversation.projectId : newProjectId;
   const drafts = state.drafts.filter(d => d.conversationId === conversationId);
-  const calendarTaskCount = context.calendarTasks ? state.tasks.filter(task => !task.deletedAt && taskCalendarDate(task) === context.date).length : 0;
-  const calendarHint = `${context.date} · 自动携带当天全部 ${calendarTaskCount} 项待办（含已完成及其他项目），作为只读参考。`;
+  const calendarTaskCount=useMemo(()=>(homeDate||context.calendarTasks)?
+    state.tasks.filter(task=>!task.deletedAt&&taskCalendarDate(task)===context.date).length:0,
+    [homeDate,context.calendarTasks,context.date,state.tasks]);
+  const missingTask=outOfScopeTask(context,state.tasks,projectId);
+  const calendarHint=`${context.date} · 当天全部 ${calendarTaskCount} 项待办`;
+  const scopeLabel=context.taskIds.length?'仅选中 '+context.taskIds.length+' 项':
+    context.date?.slice(5).replace('-','/')+' · '+calendarTaskCount+' 项';
+  const scopeHint=context.taskIds.length?'只引用选中的 '+context.taskIds.length+' 项待办，点击修改。':
+    calendarHint+(context.calendarTasks?'，已引用全天待办和备注，含其他项目和已完成事项。':'。未引用待办。总结全天会附带所有项目的待办和备注，包括已完成事项。');
   const ownedError = requestError?.owner === pendingKey && requestError.scope === commandScope ? requestError : null;
   const currentError = ownedError;
   const composerError = !running && currentError && !dismissedErrors.has(currentError.key) ? currentError : null;
@@ -513,6 +455,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   }
   function canRetryMessage(message:Message){
     const original=userForMessage(message),snapshot=(message.snapshot??original?.snapshot) as {componentMode?:boolean;context?:ContextSelection}|undefined;
+    if(historyModel(message)?.sourceId===COMFY_MODEL.sourceId||original&&historyModel(original)?.sourceId===COMFY_MODEL.sourceId)return false;
     return !!original&&!snapshot?.componentMode&&!/^b17d0000-0000-4000-8000-00000000000[123]$/.test(snapshot?.context?.skillRef?.id??'');
   }
   function retryMessage(message:Message,continuing=false){
@@ -537,7 +480,12 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   const onRowRetry=useCallback((message:Message,continuing?:boolean)=>retryRef.current(message,continuing),[]);
   const commandsDisabled=busy||uploading||materialBusy||!!running||!!activeWork||!!conversation?.archived;
   const projectDisabled=commandsDisabled||managerChat||!!conversationId&&!conversation;
-  function changeProject(id:string|null) {
+  const [conflict,setConflict]=useState<{id:string|null}|null>(null);
+  function openProjectDraft(id:string|null) {
+    setConflict(null);
+    if(onProjectChange)onProjectChange(id);else browseProject(id);
+  }
+  function changeProject(id:string|null,saveCopy=false) {
     if(projectDisabled||uploadLock.current||materialLock.current||id===projectId)return;
     if(conversation){
       void run(async()=>{
@@ -547,20 +495,30 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
       return;
     }
     const nextKey=`${onProjectChange?'home':'new'}:${id??'none'}`;
-    if(context.attachmentRefs?.length)void call('context.attachments.remove',{owner,tokens:context.attachmentRefs.map(a=>a.token)}).catch(e=>report(e.message));
-    const nextPending=pendingContexts.get(nextKey);
-    if(nextPending?.attachmentRefs?.length)void call('context.attachments.remove',{owner:{projectId:id,conversationId:null,draftKey:draftKey(nextKey)},tokens:nextPending.attachmentRefs.map(a=>a.token)}).catch(e=>report(e.message));
-    draftOwners.delete(pendingKey);draftOwners.delete(nextKey);
-    inputDrafts.delete(pendingKey);inputDrafts.set(nextKey,input);
-    pendingModels.set(nextKey,model);
-    const sharedHarness = harness && state.harnesses?.some(item => item.id === harness.id && !item.archived && item.versions.some(version => version.version === harness.version && version.hash === harness.hash));
-    pendingHarnesses.delete(pendingKey);
-    pendingHarnesses.set(nextKey, sharedHarness ? harness : null);
-    pendingContexts.delete(pendingKey);pendingContexts.delete(nextKey);
-    setContext(emptyContext());
-    if(onProjectChange)onProjectChange(id);else browseProject(id);
+    const sharedHarness=comfy||harness && state.harnesses?.some(item=>item.id===harness.id&&!item.archived&&item.versions.some(version=>version.version===harness.version&&version.hash===harness.hash));
+    const action=composerDrafts.change(pendingKey,nextKey,input,model,sharedHarness?harness:null,saveCopy);
+    if(action==='conflict'){setConflict({id});return;}
+    if(comfy&&!input&&!inputDrafts.has(nextKey)&&!pendingContexts.has(nextKey)&&!pendingHarnesses.has(nextKey))pendingHarnesses.set(nextKey,harness);
+    openProjectDraft(id);
   }
-  const commandAvailability=useRef(commandsDisabled);commandAvailability.current=commandsDisabled;
+  useComposeIntent(projectId,conversationId,!!onProjectChange,intent=>{
+    if(commandsDisabled||managerChat||comfy){report('当前聊天无法添加引用，请在空闲的普通聊天中重试。');return;}
+    try{
+      if(intent.kind==='task'){
+        const task=state.tasks.find(t=>t.id===intent.task.id&&t.projectId===projectId&&!t.deletedAt);
+        if(!task)throw Error('待办已变更，请重新选择。');
+        chooseContext(selectTask(context,task.id,true));
+      }else{
+        const doc=state.knowledge.find(k=>k.id===intent.knowledge.id&&k.projectId===projectId&&!k.removed);
+        if(!doc||doc.version!==intent.knowledge.version)throw Error('资料已变更，请重新选择。');
+        const selected=addContextReference(context,{kind:'knowledge',id:doc.id,version:doc.version});
+        if(selected.knowledgeRefs.length>20)throw Error('最多选择 20 条资料，请先移除部分资料。');
+        chooseContext(selected);
+      }
+      inputRef.current?.focus();
+    }catch(error){report(error instanceof Error?error.message:String(error));}
+  });
+  const commandAvailability=useRef(commandsDisabled);commandAvailability.current=commandsDisabled||comfy;
   function executeCommand(command:ComposerCommand){
     if(commandAvailability.current||uploadLock.current||materialLock.current)return;
     if(command==='attach'){contextPickerRef.current?.upload();return;}
@@ -572,8 +530,9 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
     }
     browseProject(projectId);
   }
-  const attachments=useComposerAttachments({owner,scope:commandScope,value:context,onChange:chooseContext,onBusyChange:uploadBusy,disabled:busy||materialBusy||!!running||!!activeWork||!!conversation?.archived});
-  const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||!!activeWork,management:managerChat,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
+  const blockedContext=missingTask||needsSkillTools||(!imageRequest&&(!selectedModel||!toolsAllowed(selectedModel))&&context.mcpRefs.length>0);
+  const attachments=useComposerAttachments({owner,scope:commandScope,value:context,onChange:chooseContext,onBusyChange:uploadBusy,disabled:comfy||busy||materialBusy||!!running||!!activeWork||!!conversation?.archived});
+  const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||comfy,management:managerChat,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
   async function submitWork(mode:'steer'|'queue') {
     if (!activeWork || (asked&&mode==='steer') || !input.trim() || conversation?.archived) return;
     const text = input;
@@ -587,30 +546,28 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
     else runRequest(send);
   }
   async function send(isCurrent: () => boolean) {
-    if (activeWork || uploadLock.current || materialLock.current || conversation?.archived || needsSkillTools || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || running)
+    if (activeWork || uploadLock.current || materialLock.current || conversation?.archived || blockedContext || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || running)
       return;
-    const outgoingModel=validModel?model:null;
+    const outgoingModel=!comfy&&validModel?model:null;
     const historyTransfer=shareKey&&shareChoice===shareKey&&previousSource&&destination?{...previousSource,destinationVersion:destination.configVersion}:undefined;
-    const sent = await call('chat.send', { conversationId, text: input, model:outgoingModel, context, ...(historyTransfer?{historyTransfer}:{}), ...(invokedSkill.current?{invokedSkill:invokedSkill.current}:{}), owner, harness:managerChat?null:harness });
+    const sent = await call('chat.send', { conversationId, text: input, model:outgoingModel, context, ...(historyTransfer?{historyTransfer}:{}), ...(!comfy&&invokedSkill.current?{invokedSkill:invokedSkill.current}:{}), owner, harness:managerChat?null:harness });
     setShareChoice(null);
     const id = sent.conversationId;
-    const sentContext={...context,attachmentRefs:[]};pendingContexts.set(id,sentContext);
-    inputDrafts.set(id, '');
+    const sentContext={...context,attachmentRefs:[]};
+    const sameDraft=draftKey(pendingKey)===owner.draftKey&&(inputDrafts.get(pendingKey)??'')===input;
+    if(!conversationId||sameDraft)pendingContexts.set(id,sentContext);
     if (!conversationId) {
       chatFeedback.move(feedbackScope,'conversation:'+id);
       pendingHarnesses.set(id, harness);
-      if (draftOwners.get(pendingKey) === owner.draftKey) {
-        inputDrafts.delete(pendingKey);
-        pendingContexts.delete(pendingKey);
-        pendingHarnesses.delete(pendingKey);
-        draftOwners.delete(pendingKey);
-      }
+      if(comfy&&validModel)pendingModels.set(id,model);
+      composerDrafts.clearAfterSend(pendingKey,owner.draftKey,input);
       if (isCurrent()) openChat(id, newProjectId);
       return;
     }
+    if(sameDraft)composerDrafts.edit(pendingKey,'',!managerChat);
     if (isCurrent()) {
       followLatest.current = true;
-      invokedSkill.current=null;setInput('');setContext(sentContext);
+      if(sameDraft){invokedSkill.current=null;setInput('');setContext(sentContext);}
       if (requestEvent.current.requestId !== sent.requestId || requestEvent.current.status !== 'terminal') {
         requestEvent.current = { scope: commandScope, requestId: sent.requestId, status: 'running' };
         setLocalRequest(sent.requestId);
@@ -633,10 +590,17 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
   for (const draft of drafts) {
     const reply = visibleMessages.find(m => m.id === draft.messageId) ??
       ('requestId' in draft && owners.get(draft.requestId)?.id === `stream-${draft.requestId}` ? owners.get(draft.requestId) : undefined);
-    addExtra(reply?.id,<DraftPreview key={draft.id} draft={draft} readOnly={!!conversation?.archived} running={!!running} componentReady={componentReady}/>);
+    addExtra(reply?.id,<DraftPreview onSelectTasks={()=>contextPickerRef.current?.open('tasks')} key={draft.id} draft={draft} readOnly={!!conversation?.archived} running={!!running} componentReady={componentReady}/>);
   }
   const showEmpty=(!conversationId||historyLoadedId===conversationId)&&!visibleMessages.length&&!works.length&&!running&&!drafts.length&&!managerChat&&!conversation?.archived&&!(state.pendingSkillRuns??[]).some(p=>p.conversationId===conversationId);
   return <section className={onProjectChange ? 'chat new-chat' : 'chat'} aria-label={onProjectChange ? '新聊天' : '聊天'}>
+    {conflict&&<Modal title="目标项目已有草稿" onClose={()=>setConflict(null)}>
+      <p>「{state.projects.find(p=>p.id===conflict.id)?.name??'不在项目中'}」已有未发送的内容。两份草稿都会保留，附件和引用留在原项目。</p>
+      <div className="actions">
+        <Button type="button" disabled={projectDisabled} onClick={()=>openProjectDraft(conflict.id)}>打开原稿</Button>
+        <Button type="button" disabled={projectDisabled} onClick={()=>changeProject(conflict.id,true)}>另存为新草稿</Button>
+      </div>
+    </Modal>}
     {feedback&&<div className="chat-feedback" role="status"><span>{feedback}</span><ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭对话提示" onClick={()=>chatFeedback.clear(feedbackScope)}><Icon name="x" size="sm"/></ActionIcon></div>}
     {!onProjectChange && <ChatTranscript conversationId={conversationId} turns={turns} latestReply={latestReply} showEmpty={showEmpty}
       running={!!running} followLatest={followLatest} sourceMessageId={sourceMessageId} onSourceReached={onSourceReached}
@@ -649,7 +613,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
           artifacts={artifactsForReply.get(m.id)} archived={conversation?.archived}
           showRetry={workForReply.get(m.id)?.status!=='budget_exhausted'&&m.role==='assistant'&&(m.status==='complete'||(!conversation?.archived&&['failed','cancelled'].includes(m.status)))&&canRetryMessage(m)}
           retryReason={m.role==='assistant'?retryDisabledReason(m):undefined}
-          showContinue={!!(!conversation?.archived&&m.status==='cancelled'&&m.continuable&&original?.id===latestUser?.id)}
+          showContinue={!!(!conversation?.archived&&m.status==='cancelled'&&m.continuable&&original?.id===latestUser?.id&&historyModel(m)?.sourceId!==COMFY_MODEL.sourceId)}
           continueDisabled={!!(busy||running||workForReply.get(m.id)?.canResumeTimeLimit&&activeWork)} retryMessage={onRowRetry}
           resumeTimeLimit={workForReply.get(m.id)?.canResumeTimeLimit?id=>void run(()=>call('work.resume',{id})):undefined}>{extras.get(m.id)}</MessageRow>;
       })}
@@ -669,22 +633,42 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
         </div>
         <div className="composer-picker composer-harness">
           <Icon name="brain" size="sm" />
-          <HarnessPicker projectId={projectId} width="content" value={activeWork?.harness.ref ?? harness} disabled={busy || !!activeWork || !!running} onChange={value => {
+          <HarnessPicker projectId={projectId} width="content" value={activeWork?.harness.ref ?? harness} disabled={commandsDisabled} onChange={value => {
+            if(isComfy(value)&&context.attachmentRefs?.length){report('ComfyUI 只接收文字。请先移除附件。');return;}
             setShareChoice(null);setHarness(value); pendingHarnesses.set(pendingKey,value);
           }} />
         </div>
-        {homeDate && <Hint label={calendarHint}><span className="composer-calendar" tabIndex={0} aria-label={calendarHint}>
-          <Icon name="calendar-clock" size="sm" />
-          {homeDate.slice(5).replace('-', '/')} · {calendarTaskCount} 项待办
-        </span></Hint>}
+        <DraftSwitcher pendingKey={pendingKey} disabled={projectDisabled} onRestore={()=>{
+          if(conversationId){
+            setInput(inputDrafts.get(pendingKey)??'');
+            setModel(pendingModels.has(pendingKey)?pendingModels.get(pendingKey)!:chatModel);
+            setHarness(pendingHarnesses.has(pendingKey)?pendingHarnesses.get(pendingKey)!:conversation?.harness??null);
+            chooseContext(pendingContexts.get(pendingKey)??emptyContext());
+            setShareChoice(null);
+            invokedSkill.current=null;
+          }
+          onRestore();
+        }}/>
+        {!comfy&&(homeDate||context.taskIds.length>0||context.calendarTasks)&&<Hint label={scopeHint}>
+          <span className="composer-calendar" role="group" aria-label={scopeHint}>
+            <UnstyledButton type="button" aria-label="选择待办" disabled={commandsDisabled}
+              onClick={()=>contextPickerRef.current?.open('tasks')}>{scopeLabel}</UnstyledButton>
+            {!context.taskIds.length&&<UnstyledButton type="button" aria-pressed={!!context.calendarTasks}
+              disabled={commandsDisabled} onClick={()=>chooseContext({...context,calendarTasks:!context.calendarTasks,taskIds:[]})}>
+              {context.calendarTasks?'取消全天':'总结全天'}
+            </UnstyledButton>}
+          </span>
+        </Hint>}
       </div>}
-      {!validSendModel && !onProjectChange && !activeWork && <div className="composer-model-hint">
+      {!comfy && !validSendModel && !onProjectChange && !activeWork && <div className="composer-model-hint">
         <span>选择模型后即可开始对话</span>
         <UnstyledButton type="button" className="composer-model-action" onClick={() => go('设置')}>
           配置模型源<Icon name="arrow-right" size="sm" />
         </UnstyledButton>
       </div>}
       {conversation?.platformContextNotice&&!managerChat&&<p className="notice">{conversation.platformContextNotice}</p>}
+      {missingTask&&<p className="notice">已选待办已移除或不在当前项目。<Button type="button" size="compact-sm" variant="subtle" disabled={commandsDisabled}
+        onClick={()=>contextPickerRef.current?.open('tasks')}>重新选择待办</Button></p>}
       {needsSkillTools&&<p className="notice">{managerSelected?'创建和导入需要支持工具的模型。请选择支持工具的模型后继续。':'所选 Skill 需要支持工具的模型。请先在模型源确认能力，或切换模型。'}</p>}
       {!imageRequest && (!selectedModel||!toolsAllowed(selectedModel)) && context.mcpRefs.length > 0 && <p className="notice">
         此模型不支持工具调用，请清除所选 MCP 工具后发送。
@@ -694,15 +678,15 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
         <span>{composerError.text}</span>
         <ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭错误提示" onClick={() => dismissError(composerError)}><Icon name="x" size="sm" /></ActionIcon>
       </div>}
-      {conversation&&<QueuedMessages key={conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
+      {conversation&&!comfy&&<QueuedMessages key={conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
         onSendDraft={validModel&&(!managerChat||componentReady)?async draft=>{
           await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,model,context:emptyContext(),harness:managerChat?null:harness});
         }:undefined}/>}
       <div className="composer-input" ref={composerRef}>
         {shareKey&&destinationName&&!managerChat&&!imageRequest&&!activeWork&&!running&&<Checkbox size="xs" m="xs" checked={shareChoice===shareKey} disabled={busy||!!conversation?.archived} onChange={e=>setShareChoice(e.currentTarget.checked?shareKey:null)}
           label={`本次向「${destinationName}」带入「${previousName}」的聊天文字`} description="仅含本聊天最近的提问和完整回复，最多 20 条。"/>}
-        <ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} error={attachments.error} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>
-        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={asked?'在此排队后续消息，在上方回答当前问题':workRunning?'输入后续消息，或立即引导当前工作…':activeWork ? '补充要求，继续同一项工作…' : onProjectChange ? '随心输入，@ 添加上下文，/ 快捷命令' : '和 AI 一起安排工作… @ 上下文 / 命令'} value={input}
+        {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} error={attachments.error} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
+        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':workRunning?'输入后续消息，或立即引导当前工作…':activeWork ? '补充要求，继续同一项工作…' : onProjectChange ? '随心输入，@ 添加上下文，/ 快捷命令' : '和 AI 一起安排工作… @ 上下文 / 命令'} value={input}
           onPaste={e=>{attachments.paste(e,(text,start,end)=>{const field=e.currentTarget,next=field.value.slice(0,start)+text+field.value.slice(end);changeInput(next);requestAnimationFrame(()=>{if(inputRef.current===field&&field.value===next)field.setSelectionRange(start+text.length,start+text.length);});});}}
           onChange={e=>{changeInput(e.currentTarget.value);suggestions.detect(e.currentTarget);}}
           onClick={e=>suggestions.detect(e.currentTarget)}
@@ -723,14 +707,15 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
               }else if(!e.repeat&&!busy&&activeWork&&input.trim()&&!conversation?.archived){
                 const interrupt=e.metaKey||e.ctrlKey;
                 if(!asked||!interrupt)submitInput(interrupt);
-              }else if(!e.repeat&&!busy&&!uploadLock.current&&!materialLock.current&&!needsSkillTools&&(input.trim()||context.attachmentRefs?.length)&&validSendModel&&!running&&!(managerChat&&!componentReady)&&!conversation?.archived)submitInput();
+              }else if(!e.repeat&&!busy&&!uploadLock.current&&!materialLock.current&&!blockedContext&&(input.trim()||context.attachmentRefs?.length)&&validSendModel&&!running&&!(managerChat&&!componentReady)&&!conversation?.archived)submitInput();
             }
           }}/>
         {suggestions.menu}
         <div className="composer-footer">
-          <ContextPicker management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running||!!activeWork} onUpload={attachments.upload}/>
+          {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running||!!activeWork} onUpload={attachments.upload}/>}
           <div className="composer-model-controls">
-          {onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy || !!activeWork} />}
+          {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
+          : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy || !!activeWork} />}
           {activeWork && <>
             {!asked&&<Hint label={workRunning ? '暂停生成' : '继续生成'}><span className="hint-target"><ActionIcon type="button" aria-label={workRunning ? '暂停生成' : '继续生成'} disabled={busy} onClick={() => void run(() => call(workRunning ? 'work.pause' : 'work.resume', { id: activeWork.id }))}><Icon name={workRunning ? 'pause' : 'arrow-right'} /></ActionIcon></span></Hint>}
             <Hint label="停止"><span className="hint-target"><ActionIcon type="button" aria-label="停止" disabled={busy} onClick={() => void run(() => call('work.stop', { id: activeWork.id }))}><Icon name="square" /></ActionIcon></span></Hint>
@@ -745,7 +730,7 @@ function ChatContent({ conversationId, sourceMessageId, onSourceReached, newProj
             await call('chat.cancel', { requestId: running });
           })}>
             {busy?<Icon name="loader-circle" />:<span className="stop-square" aria-hidden="true" />}
-          </ActionIcon></span></Hint> : <Hint position="top-end" label="发送（Enter） · 换行（Option + Enter）"><span className="hint-target" tabIndex={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || needsSkillTools || (!imageRequest && (!selectedModel||!toolsAllowed(selectedModel)) && context.mcpRefs.length > 0) ? 0 : undefined}><ActionIcon type="button" className="primary send" aria-label="发送消息" disabled={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || needsSkillTools || (!imageRequest && (!selectedModel||!toolsAllowed(selectedModel)) && context.mcpRefs.length > 0)} onClick={()=>submitInput()}>
+          </ActionIcon></span></Hint> : <Hint position="top-end" label="发送（Enter） · 换行（Option + Enter）"><span className="hint-target" tabIndex={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext ? 0 : undefined}><ActionIcon type="button" className="primary send" aria-label="发送消息" disabled={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext} onClick={()=>submitInput()}>
             <Icon name={busy ? 'loader-circle' : 'arrow-up'} />
           </ActionIcon></span></Hint>}
           </div>

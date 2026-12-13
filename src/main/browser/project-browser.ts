@@ -6,6 +6,7 @@ import type { BrowserHost } from '../cowork/browser-tool';
 import {loginRequired} from '../cowork/work-question';
 import type { AppService } from '../service';
 import { AppError, contextOwner, parse, requireThat } from '../validation';
+import { capturePageImage } from '../screenshots/page';
 import { address, commandSchema, PageAccess, webURL } from './policy';
 import {
   checkScope,
@@ -43,6 +44,7 @@ const origin = (url: string) => {
 export class ProjectBrowser implements BrowserHost {
   private groups = new Map<string, Group>();
   private visible?: Tab;
+  private pageCapture?: AbortController;
   private chatScope?:string;
   private layoutRevision=0;
   private disposed = false;
@@ -88,6 +90,7 @@ export class ProjectBrowser implements BrowserHost {
   }
   private conceal(t: Tab) {
     if (this.visible === t) {
+      this.pageCapture?.abort();
       t.view.setVisible(false);
       this.visible = undefined;
     }
@@ -120,6 +123,7 @@ export class ProjectBrowser implements BrowserHost {
     this.clear();
   }
   suspend() {
+    this.pageCapture?.abort();
     this.layoutRevision++;
     for (const g of this.groups.values())
       if (g.active?.access.current()) {
@@ -160,6 +164,7 @@ export class ProjectBrowser implements BrowserHost {
     this.visible = t;
   }
   private load(g: Group, t: Tab, url: string) {
+    if (this.visible === t) this.pageCapture?.abort();
     t.error = undefined;
     t.url = url;
     if(!t.file)t.openedUrl=url;
@@ -224,6 +229,7 @@ export class ProjectBrowser implements BrowserHost {
     });
     wc.on('did-start-navigation', (event) => {
       if (!event.isMainFrame) return;
+      if (this.visible === t) this.pageCapture?.abort();
       t.revision++;
       t.shot = undefined;
       if (t.access.current() && (!valid(event.url) || origin(event.url) !== t.origin)) this.revoke(t);
@@ -419,6 +425,34 @@ export class ProjectBrowser implements BrowserHost {
     }
     this.publish(g);
     return this.state(g);
+  }
+  async captureFullPage(): Promise<Electron.NativeImage> {
+    requireThat(!this.pageCapture, '正在截取网页，请稍候');
+    const tab = this.visible;
+    const group = tab && [...this.groups.values()].find(g => g.active === tab);
+    requireThat(tab && group && !tab.file && webURL(tab.url), '请先在项目浏览器中打开需要截图的网页');
+    const wc = tab.view.webContents, url = tab.url, revision = tab.revision;
+    const capture = new AbortController();
+    const check = () => {
+      requireThat(
+        !capture.signal.aborted && !this.disposed && this.visible === tab && group.active === tab &&
+          (!this.chatScope || this.chatScope === key(group.scope)) &&
+          !this.window.isDestroyed() && this.window.isVisible() && !this.window.isMinimized() &&
+          !wc.isDestroyed() && tab.view.getVisible() && !tab.error && tab.revision === revision,
+        '网页已隐藏或变化，请打开要截图的网页后重试',
+      );
+      requireThat(!wc.isLoadingMainFrame() && wc.getURL() === url, '请等待网页加载完成后重试');
+      checkScope(this.service, group.scope);
+    };
+    check();
+    this.pageCapture = capture;
+    try {
+      const image = await capturePageImage(wc, this.window, capture.signal, check);
+      check();
+      return image;
+    } finally {
+      this.pageCapture = undefined;
+    }
   }
   async readLink(ctx:Parameters<NonNullable<BrowserHost['readLink']>>[0],url:string){
     const scope={projectId:ctx.projectId,conversationId:ctx.conversationId,draftKey:ctx.conversationId};

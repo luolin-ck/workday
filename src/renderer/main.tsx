@@ -3,7 +3,14 @@ import '@mantine/core/styles.css';
 import { WorkDayProvider } from './shared/component-theme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { AppState, WeatherPreference } from '../shared/types';
+import {ShotMenu} from './screenshots/ShotMenu';
+import {ShotWindow} from './screenshots/ShotWindow';
+import { QuickOpen } from './shared/QuickOpen';
+import type { QuickResult } from './shared/quick-results';
+import { pages, pageLinks } from './shared/navigation';
+import { requestCompose } from './shared/compose-intent';
+import { batchRefresh, mergeTasks } from './shared/task-sync';
+import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/types';
 import { RuntimeContext, Hint, localDate, type Page } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
 import { Calendar, DayTasks } from './calendar/calendar';
@@ -14,8 +21,8 @@ import { KnowledgePage } from './knowledge/knowledge';
 import { Settings } from './settings/settings';
 import { Schedules } from './calendar/schedules';
 import { PluginsPage } from './plugin/plugins';
-import { HarnessPage } from './harness/HarnessPage';
-import { Icon, type IconName } from './shared/icons';
+import { ComfyPage } from './comfy/ComfyPage';
+import { Icon } from './shared/icons';
 import { applyAppearance, defaultAppearance, readAppearance, saveAppearance, type AppearancePatch } from './shared/appearance';
 import { createAppearanceStorage } from './shared/appearance-storage';
 import { readWeatherPreference, saveWeatherPreference } from './weather/weather-preference';
@@ -24,16 +31,15 @@ import { useMeetings } from './calendar/use-meetings';
 import { MenubarApp } from './calendar/menubar';
 import { WorkDayMark } from './shared/workday-mark';
 import './style.css';
-const navigation: Page[] = ['Home', '项目', '定时任务', '知识库', '插件', 'Harness'];
-const navIcons: Record<Page, IconName> = { Home: 'house', 项目: 'folders', 定时任务: 'alarm-clock', 知识库: 'library-big', 插件: 'puzzle', Harness: 'brain', 设置: 'settings' };
+const navigation = pages.filter(item => item !== '设置');
 function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [page, setPage] = useState<Page>('Home');
+  const [{page, jump, initialId}, navigate] = useState<{page: Page; jump: number; initialId?: string}>({page:'Home', jump:0});
   const [selectedDate, setSelectedDate] = useState(localDate());
   const [calendarMonth, setCalendarMonth] = useState(() => new Date(`${localDate()}T12:00:00`));
   useEffect(() => window.workday?.onNavigateToday?.(() => {
     const today = localDate();
-    setPage('Home'); setSelectedDate(today); setCalendarMonth(new Date(`${today}T12:00:00`));
+    go('Home'); setSelectedDate(today); setCalendarMonth(new Date(`${today}T12:00:00`));
   }), []);
   const [newChatProjectId, setNewChatProjectId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -96,15 +102,34 @@ function App() {
     saveWeatherPreference(window.localStorage, next);
     setWeatherPreference(next);
   }
-  async function refresh() {
-    const request = ++sequence.current;
-    const result = await window.workday.call('state.get', {});
-    if (!result.ok)
-      throw new Error(result.error.message);
-    if (request === sequence.current)
-      setState(result.value);
+  // A patch can arrive while an earlier state.get is in flight.
+  const pendingRows = useRef(new Map<string,Task>());
+  const reading = useRef(false);
+  function updateTasks(tasks:Task[]) {
+    if(reading.current)for(const task of tasks){
+      if((pendingRows.current.get(task.id)?.version??-1)<task.version)pendingRows.current.set(task.id,task);
+    }
+    setState(current=>{
+      if(!current)return current;
+      const rows=mergeTasks(current.tasks,tasks);
+      return rows===current.tasks?current:{...current,tasks:rows};
+    });
   }
-  const call = useMemo(() => createRuntimeCall(window.workday, refresh, report), [report]);
+  const [refresh] = useState(()=>batchRefresh(async()=>{
+    const request = ++sequence.current;
+    reading.current=true;
+    try{
+      const result = await window.workday.call('state.get', {});
+      if (!result.ok) throw new Error(result.error.message);
+      if(request===sequence.current){
+        const tasks=mergeTasks(result.value.tasks,[...pendingRows.current.values()]);
+        setState({...result.value,tasks});
+      }
+    }finally{
+      if(request===sequence.current){reading.current=false;pendingRows.current.clear();}
+    }
+  }));
+  const call = useMemo(() => createRuntimeCall(window.workday, refresh, report,updateTasks), [report,refresh]);
   const meetings = useMeetings(localDate(calendarMonth), Boolean(state) && page === 'Home', call);
   useEffect(() => {
     if (!window.workday) {
@@ -113,13 +138,25 @@ function App() {
     }
     void refresh().catch(e => setStartError(e.message));
     return window.workday.subscribe(event => {
+      if(event.type==='stateChanged'&&event.tasks){updateTasks(event.tasks);return;}
       if (event.type === 'stateChanged')
         void refresh().catch(() => report('界面刷新失败，请稍后重试。'));
     });
   }, []);
-  function go(next: Page, tab?: 'models' | 'system' | 'weather' | 'links') {
+  function quickOpen(item:QuickResult) {
+    switch(item.kind){
+      case '项目': browseProject(item.id); break;
+      case '聊天': openChat(item.id); break;
+      case '事项': openDay(item.date,item.id); break;
+      case '页面': go(item.id, undefined, {}); break;
+      case '定时任务': go('定时任务', undefined, {id:item.id}); break;
+      case '工作流': go('ComfyUI', undefined, {id:item.id}); break;
+    }
+  }
+  function go(next: Page, tab?: 'models' | 'system' | 'weather' | 'links', target?: {id?:string}) {
     if (next === '设置') setSettingsTab(tab === 'weather' ? 'system' : tab ?? 'models');
-    setPage(next);
+    // A second jump to the same result must reopen it even after going back to the list.
+    navigate(current => ({page:next, jump:target ? current.jump+1 : current.jump, initialId:target?.id}));
   }
   function openChat(id: string, knownProjectId?: string | null, messageId?: string) {
     setSourceMessage(messageId ? {chatId: id, id: messageId} : null);
@@ -133,6 +170,27 @@ function App() {
     setProjectId(id);
     setChatId(null);
     go('项目');
+  }
+  const [focusDay,setFocusDay]=useState<{id:string}|null>(null);
+  function openDay(date:string,taskId?:string){
+    setSelectedDate(date);setCalendarMonth(new Date(date+'T12:00:00'));
+    setFocusDay(taskId?{id:taskId}:null);
+    go('Home');
+  }
+  useEffect(()=>{
+    if(!focusDay||page!=='Home')return;
+    const row=document.querySelector<HTMLElement>('.task-row[data-task-id="'+CSS.escape(focusDay.id)+'"]');
+    if(!row)return;
+    row.scrollIntoView({block:'nearest'});
+    row.dataset.quickResult='true';
+    row.querySelector<HTMLInputElement>('.task-title input')?.focus({preventScroll:true});
+    const timer=setTimeout(()=>setFocusDay(null),1800);
+    return ()=>{clearTimeout(timer);delete row.dataset.quickResult;};
+  },[focusDay,page,selectedDate]);
+  function askTask(task:Task){
+    setNewChatProjectId(task.projectId);
+    requestCompose({home:true,projectId:task.projectId,conversationId:null},{kind:'task',task});
+    go('Home');
   }
   if (!state)
     return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><div className="startup">
@@ -152,8 +210,15 @@ function App() {
     </div></WorkDayProvider>;
   const conversationPage = page === 'Home' || page === '项目';
   const activeConversation = state.conversations.find(chat => chat.id === chatId);
+  const chatForReference=activeConversation&&!activeConversation.componentMode&&!activeConversation.activeRequestId&&!activeConversation.waitingRequestId&&!activeConversation.archived?activeConversation:undefined;
+  function insertReference(knowledge:Knowledge){
+    const target=chatForReference?.projectId===knowledge.projectId?chatForReference:undefined;
+    if(target)openChat(target.id,knowledge.projectId);
+    else browseProject(knowledge.projectId);
+    requestCompose({home:false,projectId:knowledge.projectId,conversationId:target?.id??null},{kind:'knowledge',knowledge});
+  }
   const currentProjectId = activeConversation ? activeConversation.projectId : projectId;
-  return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject }}>
+  return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <div className="app-shell">
       <header className="titlebar">
         <span className="wordmark">
@@ -161,11 +226,13 @@ function App() {
           WorkDay
         </span>
         <DailyBanner preference={weatherPreference} />
+        <QuickOpen onOpen={quickOpen} />
+        <ShotMenu />
       </header>
       <nav className="navigation" aria-label="全局导航">
         <div className="nav-items">
           {navigation.map(item => <Hint label={item} position="right" key={item}><ActionIcon type="button" aria-label={item} aria-current={page === item ? 'page' : undefined} className={page === item ? 'active' : ''} key={item} onClick={() => go(item)}>
-            <Icon name={navIcons[item]} size="nav" />
+            <Icon name={pageLinks[item].icon} size="nav" />
           </ActionIcon></Hint>)}
         </div>
         <Hint label="设置" position="right"><ActionIcon type="button" aria-label="设置" aria-current={page === '设置' ? 'page' : undefined} className={`settings-nav ${page === '设置' ? 'active' : ''}`} onClick={() => go('设置')}>
@@ -179,14 +246,14 @@ function App() {
             <div className="primary-area" key={page} hidden={page === '项目'}>
               {page === 'Home' && <Calendar date={selectedDate} onDate={setSelectedDate} month={calendarMonth} onMonth={setCalendarMonth} meetings={meetings.result} meetingsLoading={meetings.loading} onMeetingsRefresh={meetings.refresh} />}
 
-              {page === '知识库' && <KnowledgePage />}
+              {page === '知识库' && <KnowledgePage currentChat={chatForReference} onInsert={insertReference} />}
 
               {page === '设置' && <Settings appearance={appearance} backgroundUrl={backgroundUrl} appearanceDisabled={!appearanceReady || appearanceBusy} onAppearanceChange={changeAppearance} weatherPreference={weatherPreference} onWeatherChange={changeWeatherPreference} initialTab={settingsTab} />}
 
-              {page === '定时任务' && <Schedules />}
+              {page === '定时任务' && <Schedules key={jump} initialScheduleId={initialId} />}
 
               {page === '插件' && <PluginsPage />}
-              {page === 'Harness' && <HarnessPage />}
+              {page === 'ComfyUI' && <ComfyPage key={jump} initialFlowHash={initialId} />}
             </div>
             <aside className="conversation-column" hidden={!conversationPage}>
               <div className="daily-wrapper" hidden={page !== 'Home'}>
@@ -203,4 +270,4 @@ function App() {
     </div>
   </RuntimeContext.Provider></WorkDayProvider>;
 }
-createRoot(document.getElementById('root')!).render(window.workdayMenubar ? <MenubarApp /> : <App />);
+createRoot(document.getElementById('root')!).render(window.workdayShot ? <ShotWindow/> : window.workdayMenubar ? <MenubarApp /> : <App />);

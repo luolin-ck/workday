@@ -1,0 +1,139 @@
+import {describe,expect,it} from 'vitest';
+import {ScrollStitcher,type Frame} from '../../src/main/screenshots/stitch';
+
+function image(width:number,height:number,offset=0):Frame{
+ const data=Buffer.alloc(width*height*4,255);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const n=Math.imul((y+offset+1)*157+x,0x9e3779b1);
+  data.writeUInt32LE((n>>>8)+0xff000000,4*(y*width+x));
+ }
+ return {width,height,data};
+}
+function block(frame:Frame,x:number,y:number,w:number,h:number,value:number){
+ for(let row=Math.max(0,y);row<Math.min(frame.height,y+h);row++){
+  for(let col=x;col<Math.min(frame.width,x+w);col++){
+   frame.data.fill(value,4*(row*frame.width+col),4*(row*frame.width+col)+3);
+  }
+ }
+}
+// Rasterized row numbers within otherwise identical table rows.
+const digits=[
+ [7,5,5,5,7],[2,6,2,2,7],[7,1,7,4,7],[7,1,7,1,7],[5,5,7,1,1],
+ [7,4,7,1,7],[7,4,7,5,7],[7,1,2,2,2],[7,5,7,5,7],[7,5,7,1,7],
+];
+function page(offset:number,height=352,options:{bar?:boolean;repeat?:boolean;faint?:boolean;sparse?:boolean}={}):Frame{
+ const width=268,frame={width,height,data:Buffer.alloc(width*height*4,255)};
+ const line=options.sparse?97:22;
+ for(let i=0;i*line-offset<height;i++){
+  const y=43+i*line-offset;
+  const num=String(options.repeat?111:i+100);
+  for(let c=0;c<num.length;c++){
+   const glyph=digits[Number(num[c])];
+   glyph.forEach((mask,r)=>{
+    for(let x=0;x<3;x++)if(mask&(4>>x))block(frame,18+c*9+x*2,y+r*2,2,2,options.faint?23:22);
+   });
+  }
+  if(!options.sparse){
+   block(frame,58,y+2,102,5,98);block(frame,197,y,42,11,224);
+   block(frame,8,y+15,width-16,1,236);
+  }
+ }
+ block(frame,0,0,width,35,45);block(frame,89,14,89,7,222);
+ block(frame,0,height-27,width,27,166);block(frame,22,height-18,72,6,36);
+ if(options.bar)block(frame,width-10,41+Math.floor(offset/3),8,56,115);
+ return frame;
+}
+
+describe('manual downward scroll capture',()=>{
+ it('keeps the first header and last footer once across uneven steps, including repeated row labels',()=>{
+  const s=new ScrollStitcher();
+  expect([s.count,s.height]).toEqual([0,0]);
+  expect(s.add(page(0))).toBe('first');
+  for(const step of [44,127,135,251,328])expect(s.add(page(step))).toBe('appended');
+  expect([s.count,s.height]).toEqual([6,680]);
+  const image=s.finish();
+  expect(image.width).toBe(268);
+  expect(image.data.equals(page(0,680).data)).toBe(true);
+ });
+ it('recognizes a scrolling strip on the right and small color variations without growing on idle frames',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(0));
+  expect(s.add(page(0,352,{bar:true}))).toBe('same');
+  expect(s.add(page(71,352,{bar:true,faint:true}))).toBe('appended');
+  expect(s.add(page(71,352,{bar:true,faint:true}))).toBe('same');
+  expect([s.height,s.count]).toEqual([423,2]);
+ });
+ it('ignores a wide Retina scroll thumb, including on unaligned bitmap slices',()=>{
+  const s=new ScrollStitcher(),a=image(288,324),b=image(288,324,112);
+  const padded=Buffer.concat([Buffer.alloc(1),b.data]);
+  b.data=padded.subarray(1);
+  expect(b.data.byteOffset%4).toBe(1);
+  block(b,b.width-20,89,18,163,111);
+  expect(s.add(a)).toBe('first');
+  expect(s.add(b)).toBe('appended');
+  expect(s.height).toBe(436);
+ });
+ it('cannot infer a new downward offset from previous versions of similar-looking table rows',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(0));
+  for(const offset of [22,88,153,246])expect(s.add(page(offset))).toBe('appended');
+  for(const offset of [224,202,158,45,0])expect(s.add(page(offset))).toBe('mismatch');
+  expect(s.add(page(246))).toBe('same');
+  expect(s.finish().data.equals(page(0,598).data)).toBe(true);
+ });
+ it('stitches sparse ink on white but rejects low-overlap, reversed and unrelated frames without losing progress',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(0,352,{sparse:true}));
+  expect(s.add(page(45,352,{sparse:true}))).toBe('appended');
+  expect(s.add(page(0,352,{sparse:true}))).toBe('mismatch');
+  expect(s.add(page(321,352,{sparse:true}))).toBe('mismatch');
+  expect(s.add(image(268,352))).toBe('mismatch');
+  expect(s.add(page(91,352,{sparse:true}))).toBe('appended');
+  expect(s.finish().data.equals(page(0,443,{sparse:true}).data)).toBe(true);
+ });
+ it('does not invent displacement from blank areas or an ambiguous repeating pattern',()=>{
+  const blank=page(0);blank.data.fill(255);
+  const s=new ScrollStitcher();
+  expect(s.add(blank)).toBe('first');
+  expect(s.add(blank)).toBe('same');
+  expect(s.add(page(154))).toBe('mismatch');
+  const repeating=new ScrollStitcher();
+  repeating.add(page(0,352,{repeat:true}));
+  expect(repeating.add(page(9,352,{repeat:true}))).toBe('mismatch');
+  expect(repeating.count).toBe(1);
+ });
+ it('stitches textured views bit-for-bit, rejects very short overlap and tolerates a one-pixel step',()=>{
+  const s=new ScrollStitcher();
+  expect(s.add(image(193,211))).toBe('first');
+  expect(s.add(image(193,211,1))).toBe('appended');
+  expect(s.add(image(193,211,201))).toBe('mismatch');
+  expect(s.add(image(193,211,148))).toBe('appended');
+  expect(s.finish().data.equals(image(193,359).data)).toBe(true);
+ });
+ it('rejects corrupt or transparent inputs and changes in bitmap size; finish requires an accepted frame',()=>{
+  const s=new ScrollStitcher(),original=image(100,128);
+  expect(()=>s.finish()).toThrow();
+  expect(s.add({...original,data:Buffer.alloc(5)})).toBe('mismatch');
+  expect(s.add({...original,width:-1})).toBe('mismatch');
+  expect(s.add({...original,data:Buffer.alloc(original.data.length)})).toBe('mismatch');
+  const transparent=image(100,128);
+  transparent.data[59]=0;
+  expect(s.add(transparent)).toBe('mismatch');
+  expect(s.add(original)).toBe('first');
+  expect(s.add(image(99,128))).toBe('mismatch');
+  expect(s.add(image(100,129))).toBe('mismatch');
+  expect(s.finish().data.equals(original.data)).toBe(true);
+ });
+ it('bounds per-frame dimensions, output height and accepted count, retaining the last good image',()=>{
+  const s=new ScrollStitcher(),empty=Buffer.alloc(0);
+  expect(s.add({width:8193,height:1,data:empty})).toBe('limit');
+  expect(s.add({width:4096,height:4096,data:empty})).toBe('limit');
+  for(let i=0;i<100;i++)expect(s.add(image(48,64,i*11))).toBe(i?'appended':'first');
+  expect(s.add(image(48,64,1100))).toBe('limit');
+  expect(s.finish().data.equals(image(48,1153).data)).toBe(true);
+  const tall=new ScrollStitcher();
+  for(let i=0;i<5;i++)expect(tall.add(image(48,7200,i*5500))).toBe(i?'appended':'first');
+  expect(tall.add(image(48,7200,27500))).toBe('limit');
+  expect(tall.height).toBe(29200);
+ });
+});

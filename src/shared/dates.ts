@@ -47,6 +47,23 @@ export function nextSlot(spec:ScheduleSpec,after:string):Slot|null {
  return null;
 }
 
+// Compute the entire catch-up window before the write. The caller checks the
+// captured schedule version again inside the transaction that records the slots.
+export function dueScheduleSlots(schedule:Schedule,instant:string,recovery:boolean) {
+ const result:{at:string;missed:string|null}[]=[];
+ const end=Date.parse(instant);
+ let at=schedule.nextRunAt,key=schedule.nextSlot;
+ while(at&&key&&Date.parse(at)<=end&&result.length<3660){
+  const slot=slotFor(schedule.spec,key.slice(0,10));
+  const missed=slot.gap?'夏令时造成该当地时间不存在':
+   recovery||end-Date.parse(at)>60000?'应用退出或休眠期间已错过':null;
+  result.push({at,missed});
+  const next=nextSlot(schedule.spec,at);
+  at=next?.at??null;key=next?.key??null;
+ }
+ return {slots:result,nextRunAt:at,nextSlot:key,overflow:!!at&&Date.parse(at)<=end};
+}
+
 export interface CalendarSchedule {scheduleId:string;name:string;at:string;timezone:string;status:ScheduleRun['status']|'scheduled';gap:boolean}
 export function calendarSchedules(schedules:Schedule[],runs:ScheduleRun[],firstDay:string,lastDay:string,now:string,timezone:string):Map<string,CalendarSchedule[]> {
  const result=new Map<string,CalendarSchedule[]>(),seen=new Set<string>();

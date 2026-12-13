@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WeatherLocation, WeatherPreference } from '../../src/shared/types';
-import { WEATHER_KEY, parseWeatherPreference, readWeatherPreference, saveWeatherPreference, weatherArtKind, weatherCondition } from '../../src/renderer/weather/weather-preference';
+import { WEATHER_KEY, describeWeather, parseWeatherPreference, readWeatherPreference, saveWeatherPreference, weatherArtKind, weatherCondition } from '../../src/renderer/weather/weather-preference';
 
 const location: WeatherLocation = { name: '杭州', country: '中国', region: '浙江', latitude: 30.2936, longitude: 120.1614, timezone: 'Asia/Shanghai' };
 const manual: WeatherPreference = { mode: 'manual', location };
@@ -54,6 +54,25 @@ describe('local weather preferences', () => {
     const setItem = vi.fn();
     expect(() => saveWeatherPreference({ setItem }, { mode: 'manual', location: { ...location, latitude: NaN } })).toThrow('无效');
     expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('weather location display', () => {
+  const day = { date: '2026-12-13', code: 55, temperatureMin: 5.3, temperatureMax: 10.3 };
+
+  it('omits the inferred city from weather text and accessible descriptions', () => {
+    const inferred = { name: 'Seattle', region: 'Washington', country: 'US', latitude: 47.6, longitude: -122.3, timezone: 'America/Los_Angeles' };
+    const view = describeWeather(day.date, null, { status: 'ready', location: inferred, day, message: null }, '', false);
+    expect(view.summary).toBe('2026-12-13，强毛毛雨，最低 5.3 摄氏度，最高 10.3 摄氏度');
+    expect(view).toMatchObject({ cityName: '', condition: '强毛毛雨', temperature: '5.3–10.3℃', artKind: 'drizzle' });
+    expect(describeWeather(day.date, null, { status: 'unavailable', location: inferred, day: null, message: '超出范围' }, '', false).summary)
+      .toBe('2026-12-13，该日期暂无天气，超出范围');
+  });
+
+  it('retains the city when explicitly selected in settings', () => {
+    const view = describeWeather(day.date, location, { status: 'ready', location, day, message: null }, '', false);
+    expect(view.cityName).toBe('杭州');
+    expect(view.summary).toContain('杭州 · 浙江 · 中国，强毛毛雨');
   });
 });
 

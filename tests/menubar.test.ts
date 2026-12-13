@@ -164,7 +164,7 @@ describe('menu bar selected-day IPC',()=>{
    finish[1]();expect(await second).toMatchObject({ok:true,value:{date:days[1],tasks:[]}});
    finish[0]();expect(await first).toMatchObject({ok:true,value:{date:days[0],tasks:[{id}]}});
    expect(await add(trusted,'new','2026-02-30')).toMatchObject({ok:false,error:{code:'INVALID'}});
-   expect(await add(trusted,'  new  ',days[1])).toEqual({ok:true,value:true});expect(addTask).toHaveBeenCalledExactlyOnceWith('new',days[1]);
+   expect(await add(trusted,'  new  ',days[1])).toMatchObject({ok:true,value:{date:days[1],tasks:[]}});expect(addTask).toHaveBeenCalledExactlyOnceWith('new',days[1]);
    expect(await update(trusted,{id,expectedVersion:1,priority:'P0',date:days[1]})).toMatchObject({ok:false,error:{code:'CONFLICT'}});
    expect(await update(trusted,{id,expectedVersion:1,priority:'P0',date:days[0]})).toMatchObject({ok:true,value:{date:days[0],tasks:[{id,priority:'P0'}]}});
   }finally{menu.dispose();}
@@ -196,12 +196,12 @@ it('only creates a task through a validated, single-flight popup title request',
   expect(addTask).not.toHaveBeenCalled();
   const first=handler(trusted,'  新事项  ');expect(addTask).toHaveBeenCalledExactlyOnceWith('新事项',DateTime.local().toISODate());
   expect(await handler(trusted,'新事项')).toMatchObject({ok:false,error:{code:'BUSY'}});
-  finish();expect(await first).toEqual({ok:true,value:true});
+  finish();expect(await first).toMatchObject({ok:true,value:{date:DateTime.local().toISODate(),tasks:[]}});
   addTask.mockRejectedValueOnce(new AppError('INVALID','事项标题不能为空'));
   expect(await handler(trusted,'second')).toEqual({ok:false,error:{code:'INVALID',message:'事项标题不能为空'}});
   addTask.mockRejectedValueOnce(new Error('/private/token'));
   const unknown=await handler(trusted,'third');expect(unknown.ok).toBe(false);expect(JSON.stringify(unknown)).not.toContain('/private/token');
-  addTask.mockResolvedValueOnce();expect(await handler(trusted,'fourth')).toEqual({ok:true,value:true});
+  addTask.mockResolvedValueOnce();expect(await handler(trusted,'fourth')).toMatchObject({ok:true,value:{date:DateTime.local().toISODate(),tasks:[]}});
  }finally{menu.dispose();}
  expect(native.handlers.has('workday:menubar:add-task')).toBe(false);
 });
@@ -259,10 +259,11 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
  const script=stripTypeScriptTypes(fs.readFileSync('src/preload/menubar.ts','utf8')).replace("import {contextBridge,ipcRenderer} from 'electron';","const {contextBridge,ipcRenderer}=require('electron');");
  let bridge:any,callback:any;const invoke=vi.fn(),removeListener=vi.fn();
  vm.runInNewContext(script,{require:()=>({contextBridge:{exposeInMainWorld:(name:string,value:any)=>{expect(name).toBe('workdayMenubar');bridge=value;}},ipcRenderer:{invoke,on:(_name:string,fn:any)=>{callback=fn;},removeListener}})});
- expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
+ expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
  bridge.getToday({requestAccess:true});bridge.openToday('unexpected');bridge.hide('unexpected');expect(invoke.mock.calls).toEqual([['workday:menubar:today'],['workday:menubar:open'],['workday:menubar:hide']]);
  bridge.updateTask({id:'task'},'ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:update-task',{id:'task'}]);
  bridge.getDay('2026-11-13','ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:day','2026-11-13']);
+ bridge.getTasks('2026-11-13','ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:tasks','2026-11-13']);
  bridge.getHolidays(2026,true);expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:holidays',2026]);
  bridge.getWeather('2026-12-09',null,true);expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:weather','2026-12-09',null]);
  bridge.setHeight(450,'ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:height',450]);
@@ -296,7 +297,7 @@ const snapshot: MenubarSnapshot = { date: '2026-11-09', timezone: 'Asia/Shanghai
   {id:'m2',title:'团队同步',start:'2026-11-09T09:00:00+08:00',end:'2026-11-09T09:30:00+08:00',allDay:false},
   {id:'m3',title:'专注日',start:'2026-11-09T00:00:00+08:00',end:'2026-11-10T00:00:00+08:00',allDay:true}
 ]}};
-function render(patch: Record<string, unknown> = {}) { return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono',children:createElement(MenubarView, { snapshot, selectedDate:snapshot.date, onSelect:()=>{}, now:new Date(snapshot.now), loading:false, error:'', onRetry:()=>{}, onOpen:()=>{}, onAdd:async()=>({ok:true as const,value:true as const}),onUpdate:async()=>({ok:true as const,value:{date:snapshot.date,tasks:snapshot.tasks}}), ...patch })})); }
+function render(patch: Record<string, unknown> = {}) { return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono',children:createElement(MenubarView, { snapshot, selectedDate:snapshot.date, onSelect:()=>{}, now:new Date(snapshot.now), loading:false, error:'', onRetry:()=>{}, onOpen:()=>{}, onAdd:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}),onUpdate:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}), ...patch })})); }
 describe('menu bar month calendar',()=>{
   it('reads the shared city on first open, follows settings, and drops superseded or hidden weather replies',async()=>{
     const city:WeatherLocation={name:'示例城',country:'中国',latitude:30,longitude:120,timezone:'Asia/Shanghai'};
@@ -347,6 +348,14 @@ describe('menu bar month calendar',()=>{
       expect(html).toContain('aria-label="下个月"');
       expect(html).toContain('方案评审');
     }
+  });
+  it('keeps the automatic city out of the menu bar, tooltip and accessible label',()=>{
+    const location={name:'Seattle',country:'US',latitude:47.6,longitude:-122.3,timezone:'America/Los_Angeles'};
+    const result={status:'ready',location,day:{date:snapshot.date,code:55,temperatureMin:5.3,temperatureMax:10.3},message:null};
+    const html=render({weather:{date:snapshot.date,location:null,result,error:'',loading:false}});
+    expect(html).not.toMatch(/Seattle|menubar-weather-city/);
+    expect(html).toContain('>强毛毛雨<');
+    expect(html).toContain('>5.3–10.3℃<');
   });
   it('replaces the left date heading with the selected date’s city, condition and temperatures on the brand line',()=>{
     const location={name:'示例城',region:'东部',country:'中国',latitude:31,longitude:120,timezone:'Asia/Shanghai'};
@@ -555,4 +564,28 @@ it('preserves task fields and completion dates, leaving completion transitions t
  const restore=menubarTaskSave([original],parseMenubarTaskUpdate({id,expectedVersion:1,date:today,completed:false}));
  expect(restore).toMatchObject({date:'2026-11-09',completed:false,priority:'P2'});expect(restore).not.toHaveProperty('completedDate');
  expect(()=>menubarTaskSave([],parseMenubarTaskUpdate({id,expectedVersion:1,date:today,completed:true}))).toThrow('不存在');
+});
+
+it('loads local tasks and accepts new ones before the native meeting read finishes, preserving the month cache',async()=>{
+ const date='2026-11-01',rows=[task('first')];
+ let release!:(value:MeetingsResult)=>void;
+ const query=vi.fn(()=>new Promise<MeetingsResult>(resolve=>{release=resolve;}));
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>rows,query,saveTask:vi.fn(),addTask:async title=>{rows.push(task(title));},openToday:vi.fn(),quit:vi.fn()});
+ const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
+ const day=native.handlers.get('workday:menubar:day'),pending=day(trusted,date);
+ try{
+  const tasks=native.handlers.get('workday:menubar:tasks');
+  expect(tasks).toBeTypeOf('function');
+  expect(await tasks({...trusted,sender:{}},date)).toMatchObject({ok:false,error:{code:'ORIGIN'}});
+  expect(await tasks(trusted,'2026-02-30')).toMatchObject({ok:false,error:{code:'INVALID'}});
+  expect(await tasks(trusted,date)).toMatchObject({ok:true,value:{date,markerDates:[date],tasks:[{id:'first'}]}});
+  const add=await native.handlers.get('workday:menubar:add-task')(trusted,'next',date);
+  expect(add).toMatchObject({ok:true,value:{date,tasks:[{id:'first'},{id:'next'}]}});
+  expect(JSON.stringify(add)).not.toContain('private');
+  menu.invalidateTasks();
+  release(result());await pending;
+  const second=day(trusted,date);
+  expect(query).toHaveBeenCalledTimes(1);
+  await second;
+ }finally{release(result());menu.dispose();}
 });

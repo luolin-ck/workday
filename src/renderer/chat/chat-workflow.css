@@ -1,0 +1,50 @@
+.task-scope-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--space-8);
+  margin-top:var(--space-10);
+}
+.task-scope-actions > span {flex:1 1 12em; min-width:0;overflow-wrap:anywhere;}
+.context-picker-fields .context-task-row {
+  padding:var(--space-8) var(--space-4);
+  border-bottom:var(--border-width-thin) solid var(--border-subtle);
+  overflow-wrap:anywhere;
+}
+.context-task-row small {display:block; margin-top:var(--space-2);font-size:var(--text-xs);color:var(--muted);}
+.composer .context-chips {max-height: min(18vh, 8em); overflow:auto;}
+.composer .composer-calendar button {font-size:inherit;color:inherit;}
+.composer .composer-calendar button:last-child {color:var(--accent-text);}
+.composer .composer-calendar button:not(:disabled):hover {text-decoration:underline;}
+.composer .composer-calendar button:disabled {opacity:.65;}
+.composer .composer-project:has(.mantine-Button-root) {flex-wrap:wrap;}
+.dropdown-menu.workflow-menu {max-width:min(var(--size-modelMenu), calc(100vw - var(--space-24)));}
+.composer:has(.composer-comfy) .composer-picker:first-child {flex-shrink:0;max-width:40%;}
+.composer-model-controls > .composer-comfy {
+  flex:1;
+  min-width:0;
+  color:var(--muted);
+  font-size:var(--text-sm);
+  overflow-wrap:anywhere;
+}
+.task-draft .task-draft-row {
+  display:flex;
+  gap:var(--space-8);
+  align-items:flex-start;
+  padding-block:var(--space-8);
+  border-bottom:var(--border-width-thin) solid var(--border-subtle);
+}
+.task-draft-row .draft-change {
+  display:grid;
+  flex:1;
+  min-width:0;
+  gap:var(--space-4);
+  font-size:var(--text-sm);
+  color:var(--soft-text);
+  overflow-wrap:anywhere;
+}
+.draft-change strong {font-weight:var(--weight-medium); color:var(--text);}
+.draft-change del {color:var(--muted);}
+.draft-change .draft-notes {white-space:pre-wrap;max-height:8em;overflow:auto;}
+.task-draft-row[data-excluded=true] .draft-change {color:var(--muted);text-decoration:line-through;}
+.task-draft .actions {flex-wrap:wrap;}

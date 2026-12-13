@@ -115,25 +115,28 @@ export function replaceDistillations(store:Store,projectId:string|null,conversat
  for(const old of existing)if(!contents.some(d=>d.kind===old.kind))store.remove('distillations',old.id);
 }
 
-export function hasDistillationEvidence(store:Reader,row:KnowledgeDistillation,withdrawn:Set<string>){
+export function hasDistillationEvidence(store:Reader,row:KnowledgeDistillation,withdrawn:Set<string>,works?:readonly WorkRecord[]){
  const chat=store.get<Conversation>('conversations',row.conversationId);
  if(!chat||chat.archived||row.projectId!==chat.projectId||row.kind==='projectExperience'&&!row.projectId||
     row.projectId&&store.get<Project>('projects',row.projectId)?.archived!==false)return false;
  return row.steps.every(step=>step.evidence.every(e=>{
   if(withdrawn.has(e.messageId)||e.quote.includes(redaction))return false;
-  const source=original(store,row.conversationId,e.messageId,row.projectId);
+  const source=original(store,row.conversationId,e.messageId,row.projectId,works);
   if(source)return source.role==='user'&&source.text.includes(e.quote)&&!reportedSpeech(source.text,e.quote)&&!acknowledgment.test(e.quote);
   if(row.kind!=='projectExperience')return false;
   const message=store.get<Message>('messages',e.messageId);
   if(!message||message.conversationId!==row.conversationId||!projectResult(message)?.includes(e.quote))return false;
-  const work=store.list<WorkRecord>('workSessions').find(w=>w.requestId===message.requestId&&w.conversationId===row.conversationId&&w.projectId===row.projectId&&w.status==='completed');
+  const work=(works??store.list<WorkRecord>('workSessions')).find(w=>w.requestId===message.requestId&&w.conversationId===row.conversationId&&w.projectId===row.projectId&&w.status==='completed');
   return !!work&&![work.userMessageId,work.assistantMessageId,...work.inbox.filter(i=>i.applied).map(i=>work.assistantMessageId+':input:'+i.id)].some(id=>withdrawn.has(id));
  }));
 }
-export function visibleDistillations(store:Store):KnowledgeDistillation[]{
+export function visibleDistillations(store:Store,snapshot?:readonly WorkRecord[]):KnowledgeDistillation[]{
+ const records=store.list<DistillationRecord>('distillations');
+ if(!records.length)return [];
  const withdrawn=withdrawnMessages(store);
- const anchors=new Map(store.list<WorkRecord>('workSessions').map(w=>[w.requestId,w.assistantMessageId]));
- return store.list<DistillationRecord>('distillations').filter(row=>hasDistillationEvidence(store,row,withdrawn)).map(({routeHash,...row})=>({
+ const works=snapshot??store.list<WorkRecord>('workSessions');
+ const anchors=new Map(works.map(w=>[w.requestId,w.assistantMessageId]));
+ return records.filter(row=>hasDistillationEvidence(store,row,withdrawn,works)).map(({routeHash,...row})=>({
   ...row,steps:row.steps.map(step=>({...step,evidence:step.evidence.map(e=>{
    const [messageId,steerId]=e.messageId.split(':input:');
    const message=store.get<Message>('messages',messageId);

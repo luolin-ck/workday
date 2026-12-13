@@ -1,21 +1,37 @@
 import { ActionIcon, Button, Menu, NativeSelect, TextInput, Textarea } from '@mantine/core';
 import { Icon, type IconName } from '../shared/icons';
 import { CatalogListItem } from '../shared/CatalogListItem';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { sameScheduleBinding } from '../../shared/schedule-edit';
+import { McpManager } from '../plugin/plugins';
 import { emptyContext, type Schedule, type ScheduleRun, type ScheduleSpec } from '../../shared/types';
 import { BUILTIN_HARNESS_IDS, contextForHarness } from '../../shared/cowork';
-import { InputError, ContextEditor, Empty, Field, Hint, localDate, Modal, ModelPicker, ProjectPicker, stamp, useAction, useApp } from '../shared/ui';
-import { HarnessPicker } from '../harness/HarnessPicker';
-function ScheduleEditor({ schedule, onClose }: {
+import { COMFY_MODEL, isComfy } from '../../shared/comfy';
+import { InputError, ContextEditor, Empty, Field, Hint, localDate, Modal, ModelPicker, ProjectPicker, useAction, useApp } from '../shared/ui';
+import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
+function scheduleReceipt(s: Schedule) {
+  if (s.enabled && s.nextRunAt) return `下次执行 ${new Date(s.nextRunAt).toLocaleString('zh-CN',{timeZone:s.spec.timezone,hour12:false})}（${s.spec.timezone}）`;
+  return [statusText[s.status], s.pauseReason].filter(Boolean).join(' · ');
+}
+function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   schedule?: Schedule;
   onClose: () => void;
+  onSaved: (saved: Schedule) => void;
 }) {
   const { state, call } = useApp();
+  const [schedule, setSchedule] = useState(initial);
+  const [managing, setManaging] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [grantError, setGrantError] = useState('');
+  const locked = useRef(false);
   const [name, setName] = useState(schedule?.name ?? '');
   const [prompt, setPrompt] = useState(schedule?.prompt ?? '');
   const [projectId, setProjectId] = useState(schedule?.projectId ?? null);
-  const [model, setModel] = useState(schedule?.model ?? state.defaultModel);
+  const [chatModel, setModel] = useState(isComfy(schedule?.harness) ? state.defaultModel : schedule?.model ?? state.defaultModel);
   const [harness, setHarness] = useState(schedule?.harness ?? state.defaultHarness ?? null);
+  const comfy=isComfy(harness);
+  const flow=selectedFlow(state.comfyWorkflows,harness);
+  const model=comfy?COMFY_MODEL:chatModel;
   const [context, setContext] = useState(() => contextForHarness(schedule?.context ?? emptyContext(),harness));
   const [kind, setKind] = useState<ScheduleSpec['kind']>(schedule?.spec.kind ?? 'daily');
   const [date, setDate] = useState(schedule?.spec.kind === 'once' ? schedule.spec.date : localDate());
@@ -23,13 +39,50 @@ function ScheduleEditor({ schedule, onClose }: {
   const [time, setTime] = useState(schedule?.spec.time ?? '09:00');
   const [timezone, setTimezone] = useState(schedule?.spec.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [weekday, setWeekday] = useState(schedule?.spec.kind === 'weekly' ? schedule.spec.weekday : 1);
-  return <Modal title={schedule ? '编辑定时任务' : '创建定时任务'} wide onClose={onClose} onSubmit={async () => {
-    if (!model)
-      throw new InputError('请选择固定的模型源与模型。');
-    if (!harness) throw new InputError('请选择固定的 Harness 版本。');
-    const spec: ScheduleSpec = kind === 'once' ? { kind, date, time, timezone } : kind === 'weekly' ? { kind, weekday, time, timezone } : kind === 'biweekly' ? { kind, startDate, time, timezone } : { kind, time, timezone };
-    await call('schedules.save', { ...(schedule ? { id: schedule.id, expectedVersion: schedule.version } : {}), name: name.trim(), prompt, projectId, model, context, spec, harness });
-  }}>
+  const spec: ScheduleSpec = kind === 'once' ? { kind, date, time, timezone } : kind === 'weekly' ? { kind, weekday, time, timezone } : kind === 'biweekly' ? { kind, startDate, time, timezone } : { kind, time, timezone };
+  const fields = { name: name.trim(), prompt, projectId, context:comfy?emptyContext():context, spec };
+  const unchanged = !!(schedule && model && harness && sameScheduleBinding(schedule, {...fields, model, harness}));
+  async function save(enabled?: boolean) {
+    if (locked.current) throw new InputError('正在保存计划，请稍候。');
+    if (!fields.name || !prompt.trim()) throw new InputError('请填写计划名称和提示词。');
+    if (!harness) throw new InputError('请选择固定的工作流。');
+    if (comfy && !flow) throw new InputError('此 ComfyUI 工作流已不可用，请重新选择。');
+    if (!model) throw new InputError('请选择固定的模型源与模型。');
+    locked.current = true;
+    setSaving(true);
+    try {
+      const saved = await call('schedules.save', {
+        ...(schedule ? { id: schedule.id, expectedVersion: schedule.version } : {}),
+        ...fields, model, harness, ...(enabled === undefined ? {} : { enabled }),
+      });
+      setSchedule(saved);
+      onSaved(saved);
+    } catch (error) {
+      throw new InputError(error instanceof Error ? error.message : '保存失败，请检查计划绑定。');
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
+  async function manageSchedule() {
+    setGrantError('');
+    try {
+      if (!schedule) await save(false);
+      setManaging(true);
+    } catch (error) {
+      setGrantError(error instanceof Error ? error.message : '请先保存计划。');
+    }
+  }
+  function backFromGrants() {
+    setManaging(false);
+    const latest = state.schedules.find(s => s.id === schedule?.id);
+    // A revocation can pause this plan. Only adopt that status change, never a concurrent edit.
+    if (schedule?.enabled && latest?.status === 'paused' && latest.name === schedule.name &&
+      latest.version === schedule.version + 1 && sameScheduleBinding(schedule, latest)) setSchedule(latest);
+  }
+  return <><Modal title={schedule ? '编辑定时任务' : '创建定时任务'} wide onClose={onClose} pending={saving || managing}
+    submit={unchanged ? '保存' : '保存为暂停'} onSubmit={() => save(unchanged ? undefined : false)}
+    alternate={unchanged && schedule?.enabled ? undefined : { label: '检查并启用', onSubmit: () => save(true) }}>
     <Field label="计划名称">
       <TextInput required data-autofocus maxLength={100} value={name} onChange={e => setName(e.target.value)} />
     </Field>
@@ -76,26 +129,35 @@ function ScheduleEditor({ schedule, onClose }: {
           setContext({ ...emptyContext(), date: context.date, skillRef: context.skillRef });
         }} />
       </Field>
-      <Field label="固定模型 · 模型源">
+      {!comfy&&<Field label="固定模型 · 模型源">
         <ModelPicker value={model} onChange={setModel} required />
-      </Field>
+      </Field>}
     </div>
-    <Field label="固定 Harness"><HarnessPicker projectId={projectId} value={harness} onChange={next => {
-      setContext(current => contextForHarness(current,next)); setHarness(next);
+    <Field label="固定工作流"><HarnessPicker projectId={projectId} value={harness} onChange={next => {
+      if(!isComfy(next))setContext(current => contextForHarness(current,next));
+      setHarness(next);
     }} simple={false} /></Field>
-    <Field label="提示词">
-      <Textarea required rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="例如：根据选择的资料，生成今天的工作摘要与待办草案。" />
+    <Field label="提示词" hint={comfy?'ComfyUI · '+flowPromptHint(flow):undefined}>
+      <Textarea required rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={comfy?(flow?.usesPrompt?'每次执行时使用这段文字':'填写运行备注'):'例如：根据选择的资料，生成今天的工作摘要与待办草案。'} />
     </Field>
-    <details>
+    {!comfy&&<details>
       <summary>
         绑定上下文、资料、Skill 与 MCP
       </summary>
-      <ContextEditor value={context} onChange={setContext} projectId={projectId} scopeType="schedule" scopeId={schedule?.id ?? null} knowledgeEnabled={harness?.id===BUILTIN_HARNESS_IDS.knowledge} />
-    </details>
+      <ContextEditor value={context} onChange={setContext} projectId={projectId} scopeType="schedule" scopeId={schedule?.id ?? null}
+        onManageSchedule={saving ? undefined : manageSchedule} knowledgeEnabled={harness?.id===BUILTIN_HARNESS_IDS.knowledge} />
+      {grantError && <p role="alert" className="error">{grantError}</p>}
+    </details>}
     <p className="notice">
-      应用运行时执行；退出或休眠错过的计划会记录为错过。仅生成结果与草案，由你确认应用待办。
+      {unchanged && schedule ? `保存后保留当前状态 · ${scheduleReceipt(schedule)}` : comfy?'定时运行所选版本，结果保存在聊天里。保存为暂停后，计划不会自动运行。':'启用前会检查模型、资料和工具授权。保存为暂停后，计划不会自动运行。'}
+      <br />仅在应用运行时执行。退出或休眠期间错过的计划可手动补跑。
     </p>
-  </Modal>;
+  </Modal>
+    {managing && schedule && <Modal title={`管理 MCP 授权 · ${schedule.name}`} wide onClose={backFromGrants}>
+      <p className="notice">{!initial && '计划已保存为暂停草稿。'}仅管理此计划的授权。关闭后回到编辑器，勾选要使用的工具。</p>
+      <McpManager scheduleId={schedule.id} />
+    </Modal>}
+  </>;
 }
 const statusText: Record<Schedule['status'] | ScheduleRun['status'], string> = { active: '已启用', paused: '已暂停', completed: '已完成', missed: '已错过', running: '执行中', success: '成功', failed: '失败', cancelled: '已取消', interrupted: '已中断' };
 const scheduleStatusIcon: Record<Schedule['status'], IconName> = {
@@ -119,32 +181,71 @@ function scheduleTime(spec: ScheduleSpec) {
   const day = spec.kind === 'once' ? spec.date : spec.kind === 'biweekly' ? `每两周 · 自 ${spec.startDate}` : spec.kind === 'weekly' ? `每周${' 一二三四五六日'[spec.weekday]}` : '每天';
   return `${day} ${spec.time}`;
 }
-export function Schedules() {
-  const { state, call, openChat } = useApp();
-  const [selectedId, select] = useState<Schedule['id'] | null>(null);
+export function Schedules({initialScheduleId}:{initialScheduleId?:string}={}) {
+  const { state, call, openChat, refresh } = useApp();
+  const [selectedId, select] = useState<Schedule['id'] | null>(initialScheduleId??null);
   const [edit, setEdit] = useState<Schedule | true | null>(null);
-  const [logs, setLogs] = useState<{
-    schedule: Schedule;
-    runs: ScheduleRun[];
-  } | null>(null);
-  const { busy, run } = useAction();
+  const [receipt, setReceipt] = useState<Schedule | null>(null);
+  const saved = receipt && (state.schedules.find(item => item.id === receipt.id && item.version >= receipt.version) ?? receipt);
+  const [logId, setLogId] = useState<string|null>(null);
+  const [limit, setLimit] = useState(30);
+  const [manual, setManual] = useState<ScheduleRun|null>(null);
+  const [failure, setFailure] = useState('');
+  const { busy, run } = useAction(setFailure);
   const s = state.schedules.find(item => item.id === selectedId);
+  const latest = manual && (state.runs.find(item => item.id === manual.id) ?? manual);
+  const latestPlan = latest && state.schedules.find(item => item.id === latest.scheduleId);
+  // Only keep the selection in component state. The history and receipt use the
+  // same committed run as the calendar, including a result arriving mid-dialog.
+  const logs = useMemo(() => {
+    if (!logId) return null;
+    const schedule = state.schedules.find(item => item.id === logId);
+    if (!schedule) return null;
+    const runs = state.runs.filter(item => item.scheduleId === logId).reverse();
+    const format = new Intl.DateTimeFormat('zh-CN', {timeZone:schedule.spec.timezone, dateStyle:'short', timeStyle:'medium', hour12:false});
+    return {schedule,runs,stamp:(at:string)=>format.format(new Date(at))};
+  }, [logId,state.schedules,state.runs]);
   const runningIds = new Set(state.runs.filter(r => r.status === 'running').map(r => r.scheduleId));
-  const runNow = (item: Schedule) => run(() => call('schedules.run', { id: item.id, triggerId: crypto.randomUUID() }));
-  const loadLogs = (item: Schedule) => run(async () => {
-    const runs = await call('schedules.runs', { id: item.id });
-    setLogs({ schedule: item, runs });
+  const runNow = (item: Schedule) => run(async () => {
+    setReceipt(null);setManual(null);
+    try {
+      setManual(await call('schedules.run', { id: item.id, triggerId: crypto.randomUUID() }));
+    } catch (error) {
+      throw new InputError(error instanceof Error ? error.message : '计划启动失败，请检查绑定。');
+    }
   });
+  function loadLogs(item: Schedule) {
+    setLimit(30);
+    setLogId(item.id);
+  }
+  function showSaved(item: Schedule) {
+    setFailure('');setManual(null);setReceipt(item);
+  }
   const projectName = (item: Schedule) => item.projectId
     ? state.projects.find(project => project.id === item.projectId)?.name ?? '项目不可用' : '不在项目中';
-  const toggleSchedule = (item: Schedule) => run(() => call('schedules.toggle', {
+  const toggleSchedule = (item: Schedule) => run(async () => showSaved(await call('schedules.toggle', {
     id: item.id, expectedVersion: item.version, enabled: !item.enabled,
-  }));
+  })));
   function backToList() {
     select(null);
     requestAnimationFrame(() => document.getElementById(`schedule-item-${selectedId}`)?.focus());
   }
   return <section className="page">
+    {failure && !edit && <div className="agenda-receipt" role="alert">
+      <span className="error">{failure}</span>
+      <ActionIcon type="button" aria-label="关闭错误提示" onClick={() => setFailure('')}><Icon name="x" size="sm"/></ActionIcon>
+    </div>}
+    {latest && latestPlan && !edit && (!s || s.id===latest.scheduleId) && <div className="agenda-receipt" role="status">
+      <span>{latestPlan.name} · {statusText[latest.status]}{latest.error && ' · '+latest.error}</span>
+      {latest.conversationId && <Button type="button" variant="subtle" size="compact-sm" onClick={() => openChat(latest.conversationId!)}>
+        {latest.status==='running'?'查看进度':'查看结果'}
+      </Button>}
+      <ActionIcon type="button" aria-label="关闭运行提示" onClick={() => setManual(null)}><Icon name="x" size="sm"/></ActionIcon>
+    </div>}
+    {saved && !edit && (!s || s.id===saved.id) && <div className="agenda-receipt" role="status">
+      <span>{saved.name} · {scheduleReceipt(saved)}</span>
+      <ActionIcon type="button" aria-label="关闭保存提示" onClick={() => setReceipt(null)}><Icon name="x" size="sm"/></ActionIcon>
+    </div>}
     {s ? <article className="plugin-detail-page" aria-label={`${s.name} 定时任务详情`}>
       <Button type="button" className="plugin-detail-back" variant="subtle" autoFocus
         leftSection={<Icon name="chevron-left" size="sm" />} onClick={backToList}>返回定时任务</Button>
@@ -163,7 +264,7 @@ export function Schedules() {
                 <Menu.Item disabled={busy} onClick={() => void loadLogs(s)}>运行记录</Menu.Item>
               </Menu.Dropdown>
             </Menu>
-            <Button type="button" leftSection={<Icon name="pencil" size="sm" />} disabled={busy} onClick={() => setEdit(s)}>编辑绑定</Button>
+            <Button type="button" leftSection={<Icon name="pencil" size="sm" />} disabled={busy || runningIds.has(s.id)} onClick={() => setEdit(s)}>编辑绑定</Button>
             <Button type="button" className="primary" disabled={busy || runningIds.has(s.id)} onClick={() => void runNow(s)}>
               {runningIds.has(s.id) ? '执行中…' : '立即运行'}
             </Button>
@@ -179,8 +280,10 @@ export function Schedules() {
           <div><dt>执行时区</dt><dd>{s.spec.timezone}</dd></div>
           {s.enabled && s.nextRunAt && <div><dt>下次执行</dt><dd>{new Date(s.nextRunAt).toLocaleString('zh-CN', { timeZone: s.spec.timezone, hour12: false })}</dd></div>}
           {s.pauseReason && <div><dt>暂停原因</dt><dd>{s.pauseReason}</dd></div>}
-          <div><dt>固定模型</dt><dd>{s.model.modelId} · {state.sources.find(src => src.id === s.model.sourceId)?.name ?? '源失效'}</dd></div>
-          {s.harness && <div><dt>Harness</dt><dd>{state.harnesses?.find(item => item.id === s.harness?.id)?.name ?? 'Harness 不可用'} · v{s.harness.version}</dd></div>}
+          {!isComfy(s.harness)&&<div><dt>固定模型</dt><dd>{s.model.modelId} · {state.sources.find(src => src.id === s.model.sourceId)?.name ?? '源失效'}</dd></div>}
+          {s.harness && <div><dt>工作流</dt><dd>{isComfy(s.harness)
+            ? `ComfyUI · ${selectedFlow(state.comfyWorkflows,s.harness)?.name??'工作流不可用'} · ${s.harness.hash.slice(0,8)}`
+            : `${state.harnesses?.find(item => item.id === s.harness?.id)?.name ?? '工作流不可用'} · v${s.harness.version}`}</dd></div>}
           <div><dt>所属项目</dt><dd>{projectName(s)}</dd></div>
         </dl>
       </section>
@@ -197,9 +300,9 @@ export function Schedules() {
         return <CatalogListItem key={item.id} buttonId={`schedule-item-${item.id}`} name={item.name}
           icon={<Icon name="alarm-clock" />} description={scheduleTime(item.spec)}
           status={{ icon: scheduleStatusIcon[item.status], label: statusText[item.status] }}
-          meta={`${item.spec.timezone} · ${projectName(item)}`}
+          meta={`${isComfy(item.harness)?'ComfyUI · ':''}${item.spec.timezone} · ${projectName(item)}`}
           onOpen={() => select(item.id)} inlineActions>
-          <ScheduleAction label="编辑绑定" icon="pencil" disabled={busy} onClick={() => setEdit(item)} />
+          <ScheduleAction label="编辑绑定" icon="pencil" disabled={busy || running} onClick={() => setEdit(item)} />
           <ScheduleAction label={running ? '执行中…' : '立即运行'} icon={running ? 'loader-circle' : 'play'}
             disabled={busy || running} onClick={() => void runNow(item)} />
           <ScheduleAction label={item.enabled ? '暂停' : '启用'} icon={item.enabled ? 'toggle-right' : 'toggle-left'}
@@ -209,18 +312,19 @@ export function Schedules() {
       })}
     </div>}
     {!state.schedules.length && <Empty art="schedules" title="为重复工作建立一个节奏">
-      选择一次、每天、每周或每两周，绑定固定模型和所需资料。
+      选择执行频率，绑定 ComfyUI 工作流或对话模型。
     </Empty>}
     </>}
-    {edit && <ScheduleEditor schedule={edit === true ? undefined : edit} onClose={() => setEdit(null)} />}
+    {edit && <ScheduleEditor schedule={edit === true ? undefined : edit} onSaved={showSaved} onClose={() => setEdit(null)} />}
 
-    {logs && <Modal title={`${logs.schedule.name} · 运行记录`} wide onClose={() => setLogs(null)}>
+    {logs && <Modal title={`${logs.schedule.name} · 运行记录`} wide onClose={() => setLogId(null)}>
       <div className="actions">
-        <Button type="button" disabled={busy} onClick={() => void loadLogs(logs.schedule)}>
+        <span className="muted">{logs.schedule.spec.timezone} · 共 {logs.runs.length} 次</span>
+        <Button type="button" disabled={busy} onClick={() => void run(refresh)}>
           刷新记录
         </Button>
       </div>
-      {logs.runs.map(r => <article className="run-log" key={r.id}>
+      {logs.runs.slice(0,limit).map(r => <article className="run-log" key={r.id}>
         <div className="section-heading">
           <strong>
             {statusText[r.status] ?? r.status}
@@ -230,18 +334,13 @@ export function Schedules() {
           </span>
         </div>
         <p>
-          预定：
-          {stamp(r.scheduledFor)}
-          <br />
-          开始：
-          {stamp(r.startedAt)}
-          · 结束：
-          {stamp(r.endedAt)}
+          {r.scheduledFor && <>预定 {logs.stamp(r.scheduledFor)}<br /></>}
+          {r.status==='missed'?'记录':'开始'} {logs.stamp(r.startedAt)}
+          {r.endedAt && r.status!=='missed' && <> · 结束 {logs.stamp(r.endedAt)}</>}
         </p>
         <p className="muted">
-          {r.model.modelId}
-          ·
-          {state.sources.find(s => s.id === r.model.sourceId)?.name ?? '源失效'}
+          {r.model.sourceId===COMFY_MODEL.sourceId?'ComfyUI · 本机运行'
+            : `${r.model.modelId} · ${state.sources.find(s => s.id === r.model.sourceId)?.name ?? '源失效'}`}
         </p>
         {r.error && <p className="error">
           {r.error}
@@ -249,13 +348,14 @@ export function Schedules() {
         {r.conversationId && <Button type="button" onClick={() => {
           openChat(r.conversationId!);
           select(null);
-          setLogs(null);
+          setLogId(null);
         }}>
           打开结果聊天<Icon name="arrow-right" className="icon-suffix" />
         </Button>}
       </article>)}
+      {logs.runs.length>limit && <Button type="button" variant="subtle" onClick={()=>setLimit(n=>n+30)}>加载更早记录</Button>}
       {!logs.runs.length && <Empty art="runHistory" title="还没有运行记录">
-        执行后会记录模型、状态与结果聊天。
+        执行后会记录状态与结果聊天。
       </Empty>}
     </Modal>}
   </section>;

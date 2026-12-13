@@ -1,0 +1,85 @@
+# 在 WorkDay 运行本机 ComfyUI 工作流
+
+侧栏的 **ComfyUI** 取代了 Harness 入口。打开「画布」可以编辑 ComfyUI 节点。在「对话流程」仍可按项目只读查看原有的对话流程、版本和节点详情。已有聊天和计划保留原来的绑定。
+
+## 先试一次文字色卡
+
+1. 确认本机服务已启动，或先按下文配置 WorkDay 按需启动。
+2. 在普通聊天输入区打开「选择工作流」（初始显示「普通聊天」），选择「ComfyUI → 文字色卡」。输入「晨光」并发送。
+3. 聊天中应出现一张 512 × 320 的 PNG 和对应色号。相同文字生成相同颜色。这个示例只用 `EmptyImage` 和 `SaveImage`，无需下载模型或配置聊天 API 密钥。
+4. 要定时运行，在「定时任务」的新建或编辑窗口中，打开「固定工作流」下的「选择工作流」，选同一工作流，填写提示词和时间。保存后可用「立即运行」验证，从「运行记录」查看对应聊天。自动执行需要启用计划、保持 WorkDay 运行且电脑唤醒。
+
+## 保存和导入
+
+- **画布** 是默认页。搭好节点后点「保存工作流」，输入名称，保存当前画布的可执行版本。若要保留布局以便继续编辑，另存一份 ComfyUI 画布文件。
+- **导入 API** 可从「画布」或「工作流」页选择可信的 ComfyUI API 格式 JSON。每个节点需含 `class_type` 和 `inputs`。普通画布 JSON 需先转换为 API 格式。文件和保存后的工作流各有 2 MB 上限。
+- **工作流** 列表显示内置示例与已保存的版本。更改名称或节点后重新保存会产生新版本，旧计划仍按原版本执行。同名版本可用短哈希区分。要移除计划正在使用的版本，先为计划改选工作流。
+- **在画布中打开** 可从列表或详情进入。先保存当前编辑并关闭自动运行，确认后会在本机 ComfyUI 中创建临时副本。WorkDay 只按已校验的版本加载节点，不会提交运行请求。API 文件不含原始画布布局，节点会重新排布。编辑后点「保存工作流」另存，旧计划仍使用原版本。文字色卡在画布中显示固定颜色，按文字取色仅在聊天和计划执行内置示例时生效。
+
+## 输入与结果
+
+聊天和定时任务都直接向本机 ComfyUI 提交工作流。只使用本次输入的文字或计划的提示词，不附加聊天历史、附件、待办、知识库或工具授权。请自己准备工作流需要的模型。
+
+| 节点的 `inputs` 示例 | 每次运行时的值 |
+| --- | --- |
+| `"text": "水彩画，{{prompt}}"` | 输入「海边」后得到「水彩画，海边」 |
+| `"seed": "{{seed}}"` | 当次运行随机生成的 32 位非负整数 |
+| `"filename_prefix": "WorkDay/Art-{{seed}}"` | 在文件名前缀中插入本次运行的同一个种子 |
+
+只替换节点的直接字符串输入。自定义工作流未使用 `{{prompt}}` 时，聊天输入或计划提示词仅作运行备注。用 `SaveImage` 输出 PNG。WorkDay 在聊天中保存文字和最多 6 张图片，预览图也计入上限，每张下载上限为 20 MB。
+
+业务备份包含聊天中已保存的文字和 PNG。请单独保留 API JSON、可编辑画布和模型。备份不复制数据目录中的 `comfy-workflows/`、`comfy-runtime` 软链接或 ComfyUI 安装文件。恢复到新目录后重新配置服务，导入所需工作流，核对计划绑定再启用。使用其他启动方式生成的 PNG 可能在元数据中保存提示词和节点参数，分享前请检查。
+
+## macOS 安装
+
+WorkDay 通过本机 HTTP 连接独立安装的 [ComfyUI](https://github.com/Comfy-Org/ComfyUI)。ComfyUI v0.48.0 使用 [GNU GPL v3](https://github.com/Comfy-Org/ComfyUI/blob/v0.48.0/LICENSE)，WorkDay 原创代码使用 [MIT 许可](../LICENSE)。模型和前端组件各自遵循其许可。
+
+已有兼容的本机安装时，可以直接选择下方一种启动方式。新安装可参考[官方手动安装指南](https://docs.comfy.org/installation/manual_install)。下面的示例使用 Git、Python 3.12 和全新的独立目录。完整依赖包含官方模板素材，模型需另行准备。
+
+```sh
+root="$HOME/WorkDay-ComfyUI"
+mkdir "$root" &&
+git clone --depth 1 --branch v0.48.0 https://github.com/Comfy-Org/ComfyUI.git "$root/ComfyUI" &&
+python3.12 -m venv "$root/.venv" &&
+"$root/.venv/bin/python" -m pip install -r "$root/ComfyUI/requirements.txt"
+```
+
+### 手动启动
+
+在终端运行以下命令，保持终端打开。如果安装在其他位置，请调整 `root`。只监听本机，启用离线模式并关闭第三方节点。
+
+```sh
+root="$HOME/WorkDay-ComfyUI"
+cd "$root/ComfyUI" &&
+"$root/.venv/bin/python" main.py --listen 127.0.0.1 --port 8188 \
+  --disable-auto-launch --offline --disable-all-custom-nodes \
+  --disable-product-tips --disable-metadata
+```
+
+打开 [本机服务状态](http://127.0.0.1:8188/system_stats) 应能看到版本和设备信息。返回「画布」点「重试」。手动启动的服务由你管理，可在终端按 Ctrl+C 停止。
+
+### 由 WorkDay 按需启动
+
+安装根目录中必须同时存在 `ComfyUI/main.py` 和 `.venv/bin/python`。在 WorkDay 的实际数据目录创建名为 `comfy-runtime` 的软链接，指向该安装根目录。下例使用 macOS 默认数据目录，若启动 WorkDay 时指定了 `WORKDAY_DATA_DIR`，请在同一个环境中执行或将 `data` 改为对应的绝对路径。
+
+```sh
+root="$HOME/WorkDay-ComfyUI"
+data="${WORKDAY_DATA_DIR:-$HOME/Library/Application Support/WorkDay}"
+test -f "$root/ComfyUI/main.py" && test -x "$root/.venv/bin/python" &&
+test -d "$data" && test ! -e "$data/comfy-runtime" && test ! -L "$data/comfy-runtime" &&
+ln -s "$root" "$data/comfy-runtime"
+```
+
+请先运行一次 WorkDay，确保数据目录已创建。以上命令会保留已有链接。打开画布或运行工作流时，WorkDay 会优先连接 `127.0.0.1:8188` 上已有的 ComfyUI。端口空闲时才通过链接启动本机离线服务。退出 WorkDay 时只关闭它自己启动的进程。
+
+若画布提示连接失败，先检查软链接、Python 环境和 8188 端口。首次启动可能较慢，可稍后点「重试」。若文字色卡成功而自定义工作流失败，检查节点、模型和输入参数。本机离线配置禁用了第三方节点和付费 API 节点。
+
+## 开发验证
+
+按 [开发说明](../README.zh-CN.md) 完成构建并配置 Playwright 后，确保本机 8188 端口空闲。在 WorkDay 仓库根目录执行以下命令，按实际安装位置调整路径。
+
+```sh
+WORKDAY_COMFY_TEST_RUNTIME="$HOME/WorkDay-ComfyUI" node scripts/smoke/comfy-smoke.cjs
+```
+
+测试目录与个人数据隔离。脚本会从指定目录启动临时服务，用免模型节点检查画布、聊天和定时任务。

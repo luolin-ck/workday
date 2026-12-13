@@ -1,3 +1,7 @@
+import {COMFY_MODEL,isComfy} from '../shared/comfy';
+import {ComfyRuntime,checkComfyContext} from './comfy/runtime';
+import type {HarnessRef} from '../shared/cowork';
+import {sameScheduleBinding} from '../shared/schedule-edit';
 import {executionRules,policyRoleIdentity,setExecutionDefaults,setExecutionRule} from './cowork/execution-policy';
 import {deferredTools,discoveryTool} from './cowork/tool-discovery';
 import {prepareResourceRound} from './cowork/resource-feedback';
@@ -62,7 +66,8 @@ import {supplementDescription} from './platform/component-descriptions';
 import {readSkill,readPackage,readTree,writeTree,validateTree,treeHash,type PackageTree} from './plugin/components';
 import {SKILL_INTERPRETERS,readSkillResource,prepareSkillRun,runApprovedSkill,type SkillBinding,type SkillRunSpec} from './skill/skill-runtime';
 import {digest,componentFileBudget,COMPONENT_BACKUP_BYTES,readMigrationInput,readMigrationJournal,verifyLegacy,migrationCandidates,type MigrationInput,type MigrationCandidate} from './plugin/component-migration';
-import {nextSlot,slotFor,taskCalendarDate,taskCompletionDate,dayTasks} from '../shared/dates';
+import {finishRun,finishScheduledChat,newRun} from './calendar/schedule-runs';
+import {nextSlot,dueScheduleSlots,taskCalendarDate,taskCompletionDate,dayTasks} from '../shared/dates';
 import {z} from 'zod';
 import {backupSchemas} from './storage/backup-schema';
 import {handbookTables,filterHandbookBackup,validateHandbookRefs} from './storage/handbook-backup';
@@ -122,6 +127,7 @@ export class AppService {
  private publicSnapshot(value:unknown){const snapshot=normalizeSnapshot(value);if(snapshot?.context){const legacy=legacyComponentKind(snapshot.context.skillRef?.id);snapshot.context=this.publicContext(snapshot.context);if(legacy)snapshot.componentMode=true;}return snapshot;}
  private publicConversation(c:Conversation){const mode=componentMode(c);const {codexThread:_localThread,...visible}=c;return {...visible,...(mode?{componentMode:mode}:{}),context:this.publicContext(c.context),...(this.platformRef(c.context)?{platformContextNotice:PLATFORM_COPY_NOTICE}:{})};}
  public descriptionMaintenance={skills:0,plugins:0,unmatched:[] as string[],creator:'not-installed'};
+ readonly comfy:ComfyRuntime;
  public images:ImageJobs;
  public browserHost?:BrowserHost;
  private holidays:Holidays;
@@ -151,19 +157,24 @@ export class AppService {
  private gitChanging=false;
  private gitPreviews=new Map<string,{expires:number;projectId:string;projectVersion:number;repository:RepositoryRef;preview:Omit<GitPreview,'token'>}>();
  private ticking=false;
+ private rolloverChecked?:{day:string;revision:number};
+ private scheduleCheck?:{next:string|null;revision:number};
  private pending=new Set<Promise<void>>();
  private memoryShutdown=new AbortController();
  private memoryFlights=new Map<string,Promise<number|null>>();
  private knowledgeAllowed(scope:Request['scopeType'],harnessId?:string){return scope==='conversation'||harnessId===BUILTIN_HARNESS_IDS.knowledge;}
  private checkKnowledgeRefs(context:ContextSelection,scope:Request['scopeType'],harnessId?:string,component=false){
-  requireThat(!context.knowledgeRefs.length||!component&&this.knowledgeAllowed(scope,harnessId),'当前对话不能引用知识资料；定时任务请选用「读知识库」Harness','PERMISSION');
+  requireThat(!context.knowledgeRefs.length||!component&&this.knowledgeAllowed(scope,harnessId),'当前对话不能引用知识资料；定时任务请选用「读知识库」工作流','PERMISSION');
  }
  private secretQueue:Promise<unknown>=Promise.resolve();
  private secretChange<T>(fn:()=>Promise<T>){const run=this.secretQueue.then(fn);this.secretQueue=run.catch(()=>undefined);return run;}
- constructor(public store:Store,public credentials:Credentials,private dialogs:NativeDialogs,public directory:string,private runChat:ModelTurnRunner=runModelTurn,options:{globalSkillRoot?:string|null;builtinSkillRoot?:string;globalHarnessRoot?:string|null}={}){credentials.attachStore(store);this.skillRegistry=new SkillRegistry({globalRoot:options.globalSkillRoot,builtinRoot:options.builtinSkillRoot});this.skillSessions=new SkillSessions(store,this.skillRegistry);this.works=new WorkCoordinator(store,directory,()=>this.emit({type:'stateChanged'}));this.harnesses=new HarnessRegistry(store,{globalRoot:options.globalHarnessRoot});this.authoring=new ComponentAuthoring(directory);this.mcp=new McpManager(credentials,directory);this.holidays=new Holidays(directory);this.images=new ImageJobs(directory,{resolve:binding=>this.resolveImageBinding(binding)});}
+ constructor(public store:Store,public credentials:Credentials,private dialogs:NativeDialogs,public directory:string,private runChat:ModelTurnRunner=runModelTurn,options:{globalSkillRoot?:string|null;builtinSkillRoot?:string;globalHarnessRoot?:string|null}={}){this.comfy=new ComfyRuntime(directory);credentials.attachStore(store);this.skillRegistry=new SkillRegistry({globalRoot:options.globalSkillRoot,builtinRoot:options.builtinSkillRoot});this.skillSessions=new SkillSessions(store,this.skillRegistry);this.works=new WorkCoordinator(store,directory,()=>this.emit({type:'stateChanged'}));this.harnesses=new HarnessRegistry(store,{globalRoot:options.globalHarnessRoot});this.authoring=new ComponentAuthoring(directory);this.mcp=new McpManager(credentials,directory);this.holidays=new Holidays(directory);this.images=new ImageJobs(directory,{resolve:binding=>this.resolveImageBinding(binding)});}
  subscribe(listener:(event:AppEvent)=>void){this.listeners.add(listener);return ()=>this.listeners.delete(listener);}
  emit(event:AppEvent){for(const l of this.listeners)try{l(event);}catch{/* A closed UI must not turn a durable commit into a failed mutation. */}}
- private async change<T>(fn:()=>T|Promise<T>){requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'组件迁移正在进行','CONFLICT');const result=await this.store.transaction(()=>{requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'Component write lock changed','CONFLICT');this.credentials.recordBusinessCommit(this.store);return fn();});this.emit({type:'stateChanged'});return result;}
+ private async change<T>(fn:()=>T|Promise<T>,onCommit?:(result:T)=>AppEvent){requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'组件迁移正在进行','CONFLICT');const result=await this.store.transaction(()=>{requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'Component write lock changed','CONFLICT');this.credentials.recordBusinessCommit(this.store);return fn();});this.emit(onCommit?.(result)??{type:'stateChanged'});return result;}
+ private changeTasks(fn:()=>Task|Task[]){
+  return this.change(fn,rows=>({type:'stateChanged',tasks:Array.isArray(rows)?rows:[rows]}));
+ }
  private get<T>(table:Table,id:string):T {requireThat(!(table==='skills'&&(legacyComponentKind(id)||this.platformCopies.skills.has(id)))&&!(table==='plugins'&&this.platformCopies.plugins.has(id)),PLATFORM_COPY_NOTICE,'PERMISSION');const value=this.store.get<T>(table,id);requireThat(value,'记录不存在','NOT_FOUND');return value;}
  private putTask(task:Task,previous?:Task,today?:string){
   task.date=taskDate(task,today);
@@ -225,13 +236,39 @@ export class AppService {
  private previewAttachments(owner:ContextOwner,tokens:string[]){this.cleanAttachments();this.attachmentOwner(owner);const previews:Record<string,string>={};for(const token of tokens){const entry=this.attachments.get(token);requireThat(entry&&this.ownerKey(entry.owner)===this.ownerKey(owner),'附件已过期或不属于当前聊天，请重新添加','CONFLICT');if(entry.material.dataUrl&&(entry.material.mime==='image/png'||entry.material.mime==='image/jpeg'))previews[token]=entry.material.dataUrl;}return previews;}
 
  private transferAttachments(owner:ContextOwner,conversationId:string,tokens:string[]){requireThat(owner.conversationId===null,'只能转移新聊天草稿');this.attachmentOwner(owner);const c=this.get<Conversation>('conversations',conversationId),key=this.ownerKey(owner);requireThat(c.projectId===owner.projectId&&!c.archived&&!c.activeRequestId&&!this.store.conversationMessages(c.id).length,'新聊天归属已变化','CONFLICT');const old=this.draftTransfers.get(key);requireThat(!old||old.conversationId===c.id,'草稿已转移到其它聊天','CONFLICT');this.cleanAttachments();for(const token of tokens){const a=this.attachments.get(token);requireThat(a&&this.ownerKey(a.owner)===key&&Date.parse(c.createdAt)>=a.created,'附件草稿已变化','CONFLICT');}for(const token of tokens)this.attachments.get(token)!.owner={...owner,conversationId:c.id};this.draftTransfers.set(key,{conversationId:c.id,expires:Date.now()+15*60000});return true as const;}
- private conversationMaterial(id:string,currentId:string|null){const c=this.get<Conversation>('conversations',id);requireThat(c.id!==currentId&&!c.archived&&!c.activeRequestId,'引用聊天不可用，请重新选择','CONFLICT');const messages=this.store.conversationMessages(id);const pairs:Message[][]=[];for(const user of messages.filter(m=>m.role==='user'&&m.status==='complete')){const reply=messages.filter(m=>m.role==='assistant'&&m.status==='complete'&&(m.replyToMessageId?m.replyToMessageId===user.id:m.requestId===user.requestId)).at(-1);if(reply)pairs.push([user,reply]);}const selected=pairs.slice(-10).flat();requireThat(selected.length,'聊天尚无完整文本轮次');const preview=selected.map(m=>(m.role==='user'?'用户':'助手')+': '+m.content).join('\n\n');requireThat(preview.length<=CHAT_LIMITS.attachmentText,'引用聊天超过 30000 字，请减少引用或选择较短聊天','LIMIT');const projectName=c.projectId?this.get<Project>('projects',c.projectId).name:'不在项目中';return {id:c.id,version:c.version,digest:hash([c.projectId,c.title,selected.map(m=>[m.id,m.content])]),title:c.title,projectName,preview};}
+ private conversationMaterial(id:string,currentId:string|null){
+  const c=this.get<Conversation>('conversations',id);
+  requireThat(c.id!==currentId&&!c.archived&&!c.activeRequestId,'引用聊天不可用，请重新选择','CONFLICT');
+  const messages=this.store.conversationMessages(id);
+  // Read from the newest reply back. Legacy replies share a request ID with
+  // the user; retries carry the original user ID and a new request ID.
+  const replies=new Map<string,number>(),legacy=new Map<string,number>();
+  for(let i=messages.length-1;i>=0;i--){
+   const m=messages[i];
+   if(m.role!=='assistant'||m.status!=='complete')continue;
+   const index=m.replyToMessageId?replies:legacy,key=m.replyToMessageId||m.requestId;
+   if(!index.has(key))index.set(key,i);
+  }
+  const pairs:Message[][]=[];
+  for(let i=messages.length-1;i>=0&&pairs.length<10;i--){
+   const user=messages[i];
+   if(user.role!=='user'||user.status!=='complete')continue;
+   const index=Math.max(replies.get(user.id)??-1,legacy.get(user.requestId)??-1);
+   if(index>=0)pairs.push([user,messages[index]]);
+  }
+  const selected=pairs.reverse().flat();
+  requireThat(selected.length,'聊天尚无完整文本轮次');
+  const preview=selected.map(m=>(m.role==='user'?'用户':'助手')+': '+m.content).join('\n\n');
+  requireThat(preview.length<=CHAT_LIMITS.attachmentText,'引用聊天超过 30000 字，请减少引用或选择较短聊天','LIMIT');
+  const projectName=c.projectId?this.get<Project>('projects',c.projectId).name:'不在项目中';
+  return {id:c.id,version:c.version,digest:hash([c.projectId,c.title,selected.map(m=>[m.id,m.content])]),title:c.title,projectName,preview};
+ }
  private conversationReferences(selection:ContextSelection,currentId:string|null){const seen=new Set<string>();return (selection.conversationRefs??[]).map(ref=>{requireThat(!seen.has(ref.id),'引用聊天重复');seen.add(ref.id);const source=this.conversationMaterial(ref.id,currentId);requireThat(source.version===ref.version&&source.digest===ref.digest,'引用聊天已变化，请重新选择','CONFLICT');return source;});}
  private pluginSelection(selection:ContextSelection){for(const ref of selection.pluginRefs??[]){const plugin=this.get<Plugin>('plugins',ref.id);requireThat(plugin.enabled&&plugin.version===ref.version,'插件版本或启用状态已变化，请重新选择','CONFLICT');requireThat(ref.skillId||ref.mcpRefs.some(m=>m.capabilityNames.length),'请选择插件的具体组件');if(ref.skillId){const skill=this.get<Skill>('skills',ref.skillId);requireThat(plugin.skillIds.includes(skill.id)&&skill.ownerPluginId===plugin.id&&selection.skillRef?.id===skill.id,'插件 Skill 组件已变化');}for(const m of ref.mcpRefs){const server=this.get<McpServer>('mcpServers',m.id),selected=selection.mcpRefs.find(v=>v.id===m.id);requireThat(plugin.mcpIds.includes(server.id)&&server.ownerPluginId===plugin.id&&selected?.configVersion===m.configVersion&&m.capabilityNames.every(name=>selected.capabilityNames.includes(name)),'插件 MCP 组件已变化');}}}
  private persistentContext(selection:ContextSelection){return selection.attachmentRefs===undefined?{...selection}:{...selection,attachmentRefs:[]};}
  private pauseWhere(predicate:(s:Schedule)=>boolean,reason:string){for(const s of this.store.list<Schedule>('schedules'))if(predicate(s)&&s.enabled)this.store.put('schedules',bump(s,{enabled:false,status:'paused',pauseReason:reason}));}
  private autoMemoryEnabled(){return this.store.get<{enabled:boolean}>('settings','knowledge-memory')?.enabled!==false;}
- private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const distillations=visibleDistillations(this.store);return {distillations,handbook:handbookView(this.store),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:this.works.list(),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>({...m,credentialConfigured:this.credentials.configured('mcp:'+m.id)})),grants:read('grants'),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)),drafts:read('drafts'),schedules:read('schedules'),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion:'0.1.0',componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
+ private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),distillations=visibleDistillations(this.store,works);return {comfyWorkflows:this.comfy.flows.list(),distillations,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>this.works.public(work)),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>({...m,credentialConfigured:this.credentials.configured('mcp:'+m.id)})),grants:read('grants'),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)),drafts:read<Draft>('drafts').map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read('schedules'),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion:'0.1.0',componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
  async call<K extends keyof Operations>(operation:K,payload:unknown):Promise<Operations[K]['output']> {
   if(operation==='state.get'||/^(?:skills|plugins|components|schedules|conversations|chat|context)\./.test(operation)&&operation!=='chat.cancel')await this.refreshPlatformCopies();requireThat(schemas[operation],'操作不在白名单');requireThat(!this.componentMigrationBusy||operation==='state.get'||operation==='components.confirm'&&this.authoring.confirming.has((payload as any)?.draftId),'组件迁移正在进行，请稍候','CONFLICT');const p:any=parse(schemas[operation],payload);if(operation.startsWith('harness.')){this.project(p.projectId??null);await this.harnesses.refresh(this.skillScope(p.projectId??null));}if(operation==='components.confirm'&&this.authoring.confirming.has(p.draftId))return this.authoring.confirming.get(p.draftId)! as any;let result:any;this.callsInFlight++;try{
   switch(operation){
@@ -248,6 +285,26 @@ export class AppService {
    case 'work.stop':result=await this.stopWork(p.id);break;
    case 'work.artifact.read':result=await this.works.artifacts.read(p.workId,this.works.artifact(p.workId,p.artifactId));break;
    case 'work.artifact.open':{const file=await this.works.artifacts.path(p.workId,this.works.artifact(p.workId,p.artifactId));if(p.directory)await this.dialogs.openDirectory(path.dirname(file));else {requireThat(this.dialogs.openFile,'当前版本不支持打开产物');await this.dialogs.openFile(file);}result=true;break;}
+   case 'comfy.load':await this.comfy.load(p.ref);result=true;break;
+   case 'comfy.open':{
+    const canvas=this.comfy.canvas;requireThat(canvas,'请在 WorkDay 桌面版中打开画布');
+    await this.comfy.connect();await canvas.open();result=true;break;
+   }
+   case 'comfy.viewport':this.comfy.canvas?.viewport(p.bounds);result=true;break;
+   case 'comfy.save':{
+    let graph:unknown;
+    if(p.json===undefined){
+     requireThat(this.comfy.canvas,'请先打开 ComfyUI 画布');
+     graph=await this.comfy.canvas.exportGraph();
+    }else{
+     try{graph=JSON.parse(p.json);}catch{throw new AppError('INVALID','请导入有效的 ComfyUI API 格式 JSON');}
+    }
+    result=this.comfy.flows.add(p.name,graph);this.emit({type:'stateChanged'});break;
+   }
+   case 'comfy.remove':{
+    requireThat(!this.store.list<Schedule>('schedules').some(s=>isComfy(s.harness)&&s.harness.hash===p.ref.hash),'该工作流已绑定定时任务，请先更换任务的工作流');
+    this.comfy.flows.remove(p.ref);this.emit({type:'stateChanged'});result=true;break;
+   }
    case 'harness.list':result=this.harnesses.list(this.skillScope(p.projectId??null));break;
    case 'harness.get':result=this.harnesses.get(p.id,this.skillScope(p.projectId??null));break;
    case 'harness.saveDraft':result=await this.change(()=>this.harnesses.save(p,this.skillScope(p.projectId??null)));break;
@@ -278,8 +335,8 @@ export class AppService {
    case 'weather.query':result=await this.weather.query(p);break;
    case 'holidays.query':result=await this.holidays.query(p.year,p.refresh);break;
    case 'holidays.openSource':await this.dialogs.openExternal(await this.holidays.source(p.year));result=true;break;
-   case 'tasks.save':result=await this.change(()=>{const old=this.edited<Task>('tasks',p);this.project(p.projectId);requireThat(!old?.deletedAt,'待办已删除');const fields={priority:p.priority??old?.priority??'P2',title:p.title.trim(),notes:p.notes,date:p.date,dueDate:p.dueDate===undefined?old?.dueDate??null:p.dueDate,projectId:p.projectId,completed:p.completed,completedDate:taskCompletionDate(p.completed,old,p.completedDate)};requireThat(fields.title,'标题不能为空');const task=old?bump(old,fields):{...fresh(),...fields,deletedAt:null};return this.putTask(task,old);});break;
-   case 'tasks.reorder':result=await this.change(()=>{
+   case 'tasks.save':result=await this.changeTasks(()=>{const old=this.edited<Task>('tasks',p);this.project(p.projectId);requireThat(!old?.deletedAt,'待办已删除');const fields={priority:p.priority??old?.priority??'P2',title:p.title.trim(),notes:p.notes,date:p.date,dueDate:p.dueDate===undefined?old?.dueDate??null:p.dueDate,projectId:p.projectId,completed:p.completed,completedDate:taskCompletionDate(p.completed,old,p.completedDate)};requireThat(fields.title,'标题不能为空');const task=old?bump(old,fields):{...fresh(),...fields,deletedAt:null};return this.putTask(task,old);});break;
+   case 'tasks.reorder':result=await this.changeTasks(()=>{
     const current=dayTasks(this.store.list<Task>('tasks'),p.date),byId=new Map(current.map(task=>[task.id,task]));
     requireThat(current.length===p.items.length&&p.items.every((item:{id:string;expectedVersion:number})=>byId.get(item.id)?.version===item.expectedVersion),'当天待办已变化，请重新排序','CONFLICT');
     const openCount=current.filter(task=>!task.completed).length;
@@ -291,14 +348,24 @@ export class AppService {
      const updated=bump(task,{dayOrder:{date:p.date,position}});this.store.put('tasks',updated);return updated;
     });
    });break;
-   case 'tasks.delete':case 'tasks.restore':result=await this.change(()=>{const task=this.edited<Task>('tasks',p)!;requireThat(operation==='tasks.delete'?!task.deletedAt:!!task.deletedAt,'待办状态不适用');const updated=bump(task,{deletedAt:operation==='tasks.delete'?now():null});return this.putTask(updated,task);});break;
+   case 'tasks.delete':case 'tasks.restore':result=await this.changeTasks(()=>{const task=this.edited<Task>('tasks',p)!;requireThat(operation==='tasks.delete'?!task.deletedAt:!!task.deletedAt,'待办状态不适用');const updated=bump(task,{deletedAt:operation==='tasks.delete'?now():null});return this.putTask(updated,task);});break;
    case 'projects.pickDirectory':{const selected=await this.dialogs.openProject();if(!selected){result=null;break;}const directory=await this.projectFolder(selected);result={directory,name:path.basename(directory)||directory};break;}
    case 'projects.save':result=await this.saveProject(p);break;
    case 'projects.download':result=await this.downloadProject(p);break;
    case 'projects.archive':result=await this.change(()=>{const project=this.edited<Project>('projects',p)!;const updated=bump(project,{archived:p.archived});this.store.put('projects',updated);if(p.archived)this.pauseWhere(s=>s.projectId===p.id,'所属项目已归档');return updated;});break;
    case 'conversations.create':result=await this.change(()=>this.createConversation(p.projectId,p.date,p.model,p.title));break;
    case 'conversations.archive':result=await this.change(()=>{const c=this.edited<Conversation>('conversations',p)!;requireThat(!c.activeRequestId,'生成中不能归档，请先停止');if(p.archived)this.revokeComponent(c.id,'聊天已归档');const updated=bump(c,{archived:p.archived});this.store.put('conversations',updated);return updated;});break;
-   case 'conversations.history':{this.get<Conversation>('conversations',p.id);result=this.store.conversationMessages(p.id).map(m=>({...this.withStreamingText(m),...(m.snapshot===undefined?{}:{snapshot:this.publicSnapshot(m.snapshot)}),...(m.role==='assistant'&&m.status==='cancelled'?{continuable:this.continuable(m)}:{})}));break;}
+   case 'conversations.history':{
+    this.get<Conversation>('conversations',p.id);
+    const messages=this.store.conversationMessages(p.id);
+    const latest=messages.filter(m=>m.role==='user').at(-1);
+    const lastAttempt=latest&&messages.some(m=>m.role==='assistant'&&m.status==='cancelled'&&(!m.replyToMessageId||m.replyToMessageId===latest.id))
+     ?this.store.latestRequestId(p.id,latest.id):undefined;
+    result=messages.map(m=>({...this.withStreamingText(m),
+     ...(m.snapshot===undefined?{}:{snapshot:this.publicSnapshot(m.snapshot)}),
+     ...(m.role==='assistant'&&m.status==='cancelled'?{continuable:m.requestId===lastAttempt&&this.continuable(m,lastAttempt)}:{})}));
+    break;
+   }
    case 'conversations.rename':result=await this.change(()=>{const c=this.edited<Conversation>('conversations',p)!;requireThat(!c.archived,'聊天已归档，请先恢复');const update=bump(c,{title:p.title.trim()});requireThat(update.title,'标题不能为空');this.store.put('conversations',update);return update;});break;
    case 'conversations.move':result=await this.change(()=>{const c=this.edited<Conversation>('conversations',p)!;requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'生成中不能移动，请先停止');this.project(p.projectId);this.revokeComponent(c.id,'聊天已移动');const update=bump(c,{projectId:p.projectId,context:emptyContext(),codexThread:undefined});this.store.put('conversations',update);for(const d of this.store.list<Draft>('drafts'))if(d.conversationId===c.id&&(d.status==='pending'||d.status==='applying'))this.store.put('drafts',d.kind==='file'||d.kind==='component'?bump(d,{status:'unavailable',error:'聊天已移动，请重新生成文件提案'}):bump(d,{status:'needsConfirmation'}));return update;});break;
    case 'conversations.context':await this.refreshSkills(this.get<Conversation>('conversations',p.id).projectId);result=await this.change(()=>{const c=this.edited<Conversation>('conversations',p)!;requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'生成中不能改变上下文');this.selection(p.context,c.projectId);this.pluginSelection(p.context);this.conversationReferences(p.context,c.id);if(componentMode(c))requireThat(!p.context.skillRef&&!p.context.mcpRefs.length&&!p.context.pluginRefs?.length,'管理对话不能混合普通 Skill、MCP 或 Plugin；请新建普通聊天','PERMISSION');const update=bump(c,{context:this.persistentContext(p.context)});this.store.put('conversations',update);return update;});break;
@@ -324,7 +391,13 @@ export class AppService {
    case 'chat.continue':{const r=this.get<Request>('requests',p.requestId);requireThat(r.conversationId===p.conversationId,'请求不属于该聊天','PERMISSION');result=await this.retry({conversationId:p.conversationId,userMessageId:r.userMessageId},p.requestId);break;}
    case 'chat.cancel':{const old=this.store.get<Request>('requests',p.requestId);if(old?.workId){await this.pauseWork(old.workId);result=true;break;}const controller=this.active.get(p.requestId);if(controller){controller.abort();const r=this.store.get<Request>('requests',p.requestId);if(r?.component)await this.change(()=>this.revokeComponent(r.conversationId,'管理请求已停止'));}await this.generationDone.get(p.requestId);result=!!controller;break;}
    case 'drafts.save':result=await this.change(()=>{const d=this.edited<Draft>('drafts',p)!;requireThat(d.kind!=='file'&&d.kind!=='component','此提案内容不能通过此入口更改');requireThat(d.status==='pending'||d.status==='needsConfirmation','草案已关闭');const c=this.get<Conversation>('conversations',d.conversationId);requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'生成中不能编辑草案');requireThat(d.status!=='needsConfirmation'||p.confirmProject,'需要重新确认归属');const scope=p.confirmProject?{projectId:c.projectId,taskIds:[]}:d;this.validateActions(p.actions,scope.projectId,scope.taskIds);const update=bump(d,{actions:p.actions,projectId:scope.projectId,taskIds:scope.taskIds,status:'pending'});this.store.put('drafts',update);return update;});break;
-   case 'drafts.apply':requireThat(this.get<Draft>('drafts',p.id).kind!=='component','请使用组件提案确认入口');if(this.get<Draft>('drafts',p.id).kind==='file'){result=await this.applyFileDraft(p);break;}result=await this.change(()=>{const d=this.get<TaskDraft>('drafts',p.id);if(d.status==='applied')return d;requireThat(d.version===p.expectedVersion,'草案已更新','CONFLICT');requireThat(d.status==='pending','请重新确认或草案已关闭');const c=this.get<Conversation>('conversations',d.conversationId);requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(c.projectId===d.projectId,'聊天已移动，需要重新确认归属');this.validateActions(d.actions,d.projectId,d.taskIds);const taskIds:string[]=[];for(const a of d.actions){let task:Task;const old=a.type==='create'?undefined:this.get<Task>('tasks',a.taskId);if(a.type==='create'){task={...fresh(),title:a.title,notes:a.notes??'',date:a.date,dueDate:null,priority:'P2',projectId:a.projectId,completed:false,completedDate:null,deletedAt:null};}else{const previous=old!;const changes=a.type==='update'?{title:a.title??previous.title,notes:a.notes??previous.notes}:a.type==='complete'?{completed:a.completed,completedDate:taskCompletionDate(a.completed,previous)}:{date:a.date};task=bump(previous,changes);}this.putTask(task,old);taskIds.push(task.id);}const update=bump(d,{status:'applied',appliedTaskIds:taskIds});this.store.put('drafts',update);return update;});break;
+   case 'drafts.apply':{
+    const draft=this.get<Draft>('drafts',p.id);
+    requireThat(draft.kind!=='component','请使用组件提案确认入口');
+    result=draft.kind==='file'?await this.applyFileDraft(p):await this.applyTaskDraft(p);
+    break;
+   }
+   case 'drafts.undo':result=await this.undoTaskDraft(p);break;
    case 'drafts.discard':requireThat(this.get<Draft>('drafts',p.id).kind!=='component','请使用组件提案放弃入口');result=await this.change(()=>{const d=this.edited<Draft>('drafts',p)!;requireThat(!this.get<Conversation>('conversations',d.conversationId).archived,'聊天已归档，请先恢复');requireThat(d.status==='pending'||d.status==='needsConfirmation'||d.status==='applying','草案已关闭');const update=bump(d,{status:'discarded'} as any);this.store.put('drafts',update);return update;});break;
    case 'sources.usage':result=summarizeUsage(this.store.list<Source>('sources').map(s=>s.id),this.store.assistantMetrics());break;
    case 'sources.save':result=await this.secretChange(()=>this.saveSource(p));break;
@@ -410,12 +483,25 @@ export class AppService {
     result=await this.change(()=>{const s=this.edited<Schedule>('schedules',p)!;const update=bump(s,this.scheduleState(s,p.enabled));this.store.put('schedules',update);return update;});break;
    }
    case 'schedules.run':result=await this.runSchedule(p.id,p.triggerId);break;
-   case 'schedules.runs':this.get<Schedule>('schedules',p.id);result=this.store.list<ScheduleRun>('runs').filter(r=>r.scheduleId===p.id);break;
+   case 'schedules.runs':this.get<Schedule>('schedules',p.id);result=this.store.scheduleHistory(p.id);break;
    case 'context.attachments.pick':result=await this.pickAttachments(p.owner);break;
    case 'context.attachments.preview':result=this.previewAttachments(p.owner,p.tokens);break;
    case 'context.attachments.remove':for(const token of p.tokens){const a=this.attachments.get(token);if(a&&this.ownerKey(a.owner)===this.ownerKey(p.owner))this.attachments.delete(token);}result=true;break;
    case 'context.attachments.transfer':result=this.transferAttachments(p.owner,p.conversationId,p.tokens);break;
-   case 'context.conversations':{this.attachmentOwner(p.owner);result=[];for(const c of this.store.list<Conversation>('conversations').filter(c=>c.id!==p.owner.conversationId&&!c.archived&&!c.activeRequestId&&(!p.query||c.title.toLowerCase().includes(p.query.toLowerCase()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,50)){try{result.push(this.conversationMaterial(c.id,p.owner.conversationId));}catch{/* Incomplete or oversized conversations cannot be referenced. */}}break;}
+   case 'context.conversations':{
+    this.attachmentOwner(p.owner);
+    const selected=p.id?this.store.get<Conversation>('conversations',p.id):undefined;
+    const candidates=p.id?(selected?[selected]:[]):this.store.list<Conversation>('conversations').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    const query=p.query.toLowerCase();
+    result=[];
+    for(const c of candidates){
+     if(c.id===p.owner.conversationId||c.archived||c.activeRequestId||!c.title.toLowerCase().includes(query))continue;
+     try{result.push(this.conversationMaterial(c.id,p.owner.conversationId));}
+     catch(error){if(!(error instanceof AppError))throw error;continue;}
+     if(result.length===50)break;
+    }
+    break;
+   }
    case 'data.openDirectory':await this.dialogs.openDirectory(this.directory);result=true;break;
    case 'data.backup':{const file=await this.dialogs.saveBackup();if(!file){result=null;break;}const backup=await this.backup();await atomicWrite(file,JSON.stringify(backup,null,2));result={path:file};break;}
    case 'data.validate':{const file=await this.dialogs.openBackup();if(!file){result=null;break;}const stat=await fs.stat(file);requireThat(stat.isFile()&&stat.size<=BACKUP_BYTES,'备份超过384MiB');const bytes=await fs.readFile(file);requireThat(bytes.length<=BACKUP_BYTES,'备份超过384MiB');const backup=JSON.parse(strictUtf8Large(bytes));await this.validateBackup(backup);const token=randomUUID();this.backups.set(token,backup);result={token,summary:`${backup.rows.tasks.length} 项待办，${backup.rows.conversations.length} 个聊天；创建安全副本，源暂停、授权清空、计划暂停。`};break;}
@@ -501,6 +587,65 @@ export class AppService {
  private async importGit(token:string){const item=this.gitPreviews.get(token);requireThat(item&&item.expires>Date.now(),'仓库预览已失效，请重新读取');const result=await this.change(()=>{const {project,repository}=this.boundGit(item.projectId);requireThat(project.version===item.projectVersion&&hash(repository)===hash(item.repository),'项目或仓库已变化，请重新读取','CONFLICT');const knowledge:Knowledge={...fresh(),name:`${item.preview.repository} · ${item.preview.commit.slice(0,7)}`,content:item.preview.content,projectId:project.id,removed:false};this.store.put('knowledge',knowledge);return knowledge;});this.gitPreviews.delete(token);return result;}
  private async projectFolder(directory:string){parse(projectDirectory,directory);requireThat(path.isAbsolute(directory),'项目目录必须是本机绝对路径');try{const canonical=await fs.realpath(directory);parse(projectDirectory,canonical);requireThat((await fs.stat(canonical)).isDirectory(),'请选择文件夹');return canonical;}catch(error){if(error instanceof AppError)throw error;throw new AppError('INVALID','项目文件夹不可用，请重新选择');}}
  private createConversation(projectId:string|null,date:string|null,model:ModelRef|null,title?:string){this.project(projectId);if(model)this.resolveModel(model);const c=newConversation(projectId,date,model,title);this.store.put('conversations',c);return c;}
+ // Only keep recent before-images in this process. Backups and model requests
+ // must never contain an extra copy of a user's original task notes.
+ private taskUndos=new Map<string,{id:string;version:number;before?:Task}[]>();
+ private async applyTaskDraft(p:Operations['drafts.apply']['input']){
+  const undo:{id:string;version:number;before?:Task}[]=[];
+  return this.change(()=>{
+   const d=this.get<TaskDraft>('drafts',p.id);
+   if(d.status==='applied')return d;
+   requireThat(d.version===p.expectedVersion,'草案已更新','CONFLICT');
+   requireThat(d.status==='pending','请重新确认或草案已关闭');
+   const c=this.get<Conversation>('conversations',d.conversationId);
+   requireThat(!c.archived,'聊天已归档，请先恢复');
+   requireThat(c.projectId===d.projectId,'聊天已移动，需要重新确认归属');
+   this.validateActions(d.actions,d.projectId,d.taskIds);
+   for(const a of d.actions){
+    let task:Task, before:Task|undefined;
+    if(a.type==='create'){
+     task={...fresh(),title:a.title,notes:a.notes??'',date:a.date,dueDate:null,priority:a.priority??'P2',projectId:a.projectId,completed:false,completedDate:null,deletedAt:null};
+    }else{
+     before=this.get<Task>('tasks',a.taskId);
+     if(a.type==='complete')task=bump(before,{completed:a.completed,completedDate:taskCompletionDate(a.completed,before)});
+     else if(a.type==='reschedule')task=bump(before,{date:a.date});
+     else task=bump(before,{title:a.title??before.title,notes:a.notes??before.notes,date:a.date??before.date,priority:a.priority??before.priority});
+    }
+    this.putTask(task,before);
+    undo.push({id:task.id,version:task.version,before});
+   }
+   const update=bump(d,{status:'applied',appliedTaskIds:undo.map(item=>item.id)});
+   this.store.put('drafts',update);return update;
+  },saved=>{
+   if(undo.length){
+    this.taskUndos.set(saved.id,undo);
+    if(this.taskUndos.size>20)this.taskUndos.delete(this.taskUndos.keys().next().value!);
+   }
+   return {type:'stateChanged'};
+  });
+ }
+ private async undoTaskDraft(p:Operations['drafts.undo']['input']){
+  return this.change(()=>{
+   const draft=this.edited<Draft>('drafts',p)!;
+   const rows=this.taskUndos.get(draft.id);
+   requireThat(draft.kind!=='component'&&draft.kind!=='file'&&draft.status==='applied'&&rows,'此草案已经无法撤销','CONFLICT');
+   const chat=this.get<Conversation>('conversations',draft.conversationId);
+   requireThat(!chat.archived&&chat.projectId===draft.projectId,'聊天已移动或归档，无法撤销','CONFLICT');
+   this.project(chat.projectId);
+   const current=rows.map(row=>this.get<Task>('tasks',row.id));
+   const conflicts=current.filter((task,i)=>task.version!==rows[i].version||task.projectId!==chat.projectId);
+   requireThat(!conflicts.length,'待办已有新修改，未撤销本次操作。'+conflicts.map(t=>t.title).join('、').slice(0,150),'CONFLICT');
+   for(const [i,task] of current.entries()){
+    const before=rows[i].before;
+    const restored=before?{...before,version:task.version+1,updatedAt:now()}:bump(task,{deletedAt:now()});
+    restored.date=taskDate(restored);
+    if(before&&before.date!==restored.date)delete restored.dayOrder;
+    this.store.put('tasks',restored);
+   }
+   const undone=bump(draft,{status:'undone'});
+   this.store.put('drafts',undone);return undone;
+  },d=>{this.taskUndos.delete(d.id);return {type:'stateChanged'};});
+ }
  taskDraftComparison(id:string,version:number,conversationId:string,projectId:string|null){
   const d=this.get<Draft>('drafts',id);
   requireThat(d.kind!=='file'&&d.kind!=='component'&&d.status==='pending'&&d.version===version,'草案已更新，请重新打开','CONFLICT');
@@ -508,9 +653,9 @@ export class AppService {
   this.validateActions(d.actions,projectId,d.taskIds);
   const before:string[]=[],after:string[]=[];
   for(const a of d.actions){
-   if(a.type==='create'){before.push('尚无此待办');after.push([a.title,a.date,a.notes].filter(Boolean).join(' · '));continue;}
+   if(a.type==='create'){before.push('尚无此待办');after.push([a.title,a.date,a.priority,a.notes].filter(Boolean).join(' · '));continue;}
    const task=this.get<Task>('tasks',a.taskId);
-   if(a.type==='update'){before.push([task.title,task.notes].filter(Boolean).join(' · '));after.push([a.title??task.title,a.notes??task.notes].filter(Boolean).join(' · '));}
+   if(a.type==='update'){before.push([task.title,a.date&&task.date,a.priority&&task.priority,task.notes].filter(Boolean).join(' · '));after.push([a.title??task.title,a.date,a.priority,a.notes??task.notes].filter(Boolean).join(' · '));}
    else if(a.type==='reschedule'){before.push(task.title+' · '+task.date);after.push(task.title+' · '+a.date);}
    else {before.push(task.title+' · '+(task.completed?'已完成':'待办'));after.push(task.title+' · '+(a.completed?'已完成':'待办'));}
   }
@@ -739,7 +884,15 @@ export class AppService {
   const attempts=this.store.list<Request>('requests').filter(r=>r.conversationId===request.conversationId&&r.userMessageId===request.userMessageId);
   return attempts.at(-1)?.id===request.id&&!this.store.list<WorkRecord>('workSessions').some(w=>w.id!==work.id&&w.conversationId===request.conversationId&&['running','paused','waiting_user','interrupted'].includes(w.status));
  }
- private continuable(message:Message){const r=this.store.get<Request>('requests',message.requestId);if(!r?.workId||r.component||r.imageJobId||!this.latestAttempt(r))return false;const w=this.works.get(r.workId);return ['paused','interrupted','failed'].includes(w.status)&&!this.works.uncertain(w);}
+ private continuable(message:Message,latestId?:string){
+  const r=this.store.get<Request>('requests',message.requestId);
+  if(!r?.workId||r.component||r.imageJobId||r.conversationId!==message.conversationId)return false;
+  // A history projection already resolved the last attempt. Actions always
+  // revalidate against current persisted state before resuming.
+  if(latestId===undefined?!this.latestAttempt(r):r.id!==latestId)return false;
+  const w=this.works.get(r.workId);
+  return ['paused','interrupted','failed'].includes(w.status)&&!this.works.uncertain(w);
+ }
  private conversationAtSend(p:Operations['chat.send']['input']){
   if(p.conversationId!==null){
    const c=this.get<Conversation>('conversations',p.conversationId);
@@ -813,9 +966,70 @@ export class AppService {
    }
   }
  }
+ private saveFinalRequest(request:Request){
+  this.store.put('requests',request);
+  finishScheduledChat(this.store,request,now());
+ }
+ private async sendComfy(p:Operations['chat.send']['input'],c:Conversation,ref:HarnessRef,scopeType:Request['scopeType'],scopeId?:string){
+  checkComfyContext(p.context);
+  requireThat(p.text.trim()&&!p.model,'请使用 ComfyUI 工作流和纯文本提示词');
+  const workflow=this.comfy.flows.get(ref);
+  const requestId=randomUUID(),userMessageId=randomUUID(),assistantMessageId=randomUUID();
+  const input:ModelInputPart[]=[{type:'text',text:p.text}];
+  const request:Request={
+   id:requestId,conversationId:c.id,userMessageId,assistantMessageId,status:'running',model:COMFY_MODEL,sourceVersion:1,
+   input,inputHash:hash(input),snapshot:'',context:emptyContext(),scopeId:scopeId??c.id,scopeType,toolMap:{},toolCount:0,handbookCaptureAllowed:false
+  };
+  await this.change(()=>{
+   const current=this.conversationAtSend(p);
+   requireThat(!current.archived&&!current.activeRequestId&&current.version===c.version,'会话已变化','CONFLICT');
+   this.project(current.projectId);
+   const snapshot={model:COMFY_MODEL,sourceName:workflow.flow.name,sourceVersion:1,projectId:c.projectId,context:emptyContext(),comfy:ref};
+   const common={conversationId:c.id,requestId,snapshot};
+   this.store.put('requests',request);
+   this.store.put('messages',{...common,id:userMessageId,role:'user',status:'complete',content:p.text,createdAt:now()} as Message);
+   this.store.put('messages',{...common,id:assistantMessageId,role:'assistant',replyToMessageId:userMessageId,status:'running',content:'',createdAt:now()} as Message);
+   this.store.put('conversations',bump(current,{engine:'workday',harness:ref,activeRequestId:requestId,title:current.title==='新聊天'?p.text.slice(0,35):current.title}));
+  });
+  const controller=new AbortController();
+  this.active.set(requestId,controller);
+  this.emit({type:'chatStarted',conversationId:c.id,requestId});
+  const pending=this.generateComfy(request,workflow,p.text,controller.signal);
+  this.trackGeneration(requestId,pending);
+  return {conversationId:c.id,requestId,userMessageId};
+ }
+ private async generateComfy(request:Request,workflow:ReturnType<ComfyRuntime['flows']['get']>,text:string,signal:AbortSignal){
+  const {conversationId,id:requestId,assistantMessageId,userMessageId}=request;
+  let content='',job:ImageManifest|undefined;
+  try{
+   try{
+    const output=await this.comfy.execute(workflow,text,signal);
+    if(output.images.length)job=await this.images.saveComfy({conversationId,userMessageId},output.images,signal);
+    signal.throwIfAborted();
+    content=output.text||'工作流已完成';
+    request.status='complete';
+   }catch(error){
+    request.status=signal.aborted?'cancelled':'failed';
+    request.error=signal.aborted?'已停止工作流':error instanceof AppError?error.message:'ComfyUI 执行失败，请检查本地服务、节点和模型';
+   }
+   await this.change(()=>{
+    const message=this.get<Message>('messages',assistantMessageId),conversation=this.get<Conversation>('conversations',conversationId);
+    this.store.put('messages',{...message,status:request.status,content,error:request.error,...(job?{imageJobId:job.id,media:job.media}:{})});
+    this.saveFinalRequest(request);
+    if(conversation.activeRequestId===requestId)this.store.put('conversations',bump(conversation,{activeRequestId:null}));
+   });
+   this.emit({type:request.status==='complete'?'chatDone':request.status==='cancelled'?'chatCancelled':'chatFailed',conversationId,requestId,message:request.error});
+  }finally{this.active.delete(requestId);}
+ }
  private async send(p:Operations['chat.send']['input'],scopeType:'conversation'|'schedule'='conversation',scopeId?:string,queued?:QueuedMessage){
   const c=this.conversationAtSend(p);
-  requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'此聊天正在生成');this.project(c.projectId);const capturedModel=p.model?this.resolveModel(p.model):null;const skillSnapshot=await this.refreshSkills(c.projectId);await this.harnesses.refresh(this.skillScope(c.projectId));requireThat(!this.conversationAtSend(p).archived,'聊天已归档，请先恢复','CONFLICT');let selectedRef=p.harness===undefined?c.harness:p.harness??undefined;
+  requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'此聊天正在生成');this.project(c.projectId);
+  const flowRef=p.harness===undefined?c.harness:p.harness;
+  if(isComfy(flowRef)){
+   requireThat(!queued&&!componentMode(c)&&!p.invokedSkill&&!p.historyTransfer,'该会话或上下文不能用于 ComfyUI','PERMISSION');
+   return this.sendComfy(p,c,flowRef,scopeType,scopeId);
+  }
+  const capturedModel=p.model?this.resolveModel(p.model):null;const skillSnapshot=await this.refreshSkills(c.projectId);await this.harnesses.refresh(this.skillScope(c.projectId));requireThat(!this.conversationAtSend(p).archived,'聊天已归档，请先恢复','CONFLICT');let selectedRef=p.harness===undefined?c.harness:p.harness??undefined;
   if(componentMode(c)){const standard=this.harnesses.get(BUILTIN_HARNESS_IDS.standard);selectedRef={id:standard.id,version:1,hash:standard.versions[0].hash};}
   const harness=this.harnesses.bind(selectedRef,this.skillScope(c.projectId));
   if(p.historyTransfer){
@@ -870,7 +1084,7 @@ export class AppService {
  }
  private async retry(p:Operations['chat.retry']['input'],continueRequestId?:string){
   const attempts=this.store.list<Request>('requests').filter(r=>r.conversationId===p.conversationId&&r.userMessageId===p.userMessageId),request=attempts[attempts.length-1];
-  requireThat(request,'原请求不存在');if(continueRequestId)requireThat(request.id===continueRequestId&&this.continuable(this.get<Message>('messages',request.assistantMessageId)),'此回复不能继续，请发送新要求','CONFLICT');if(request.workId&&!request.imageJobId&&this.works.get(request.workId).status!=='completed'){await this.resumeWork(request.workId);return {requestId:request.id,userMessageId:request.userMessageId};}if(continueRequestId)requireThat(request.id===continueRequestId&&this.continuable(this.get<Message>('messages',request.assistantMessageId)),'此回复不能继续，请发送新要求','CONFLICT');requireThat(!request.component,'管理请求结束后请从插件页重新发起');requireThat(['complete','failed','cancelled'].includes(request.status),'此请求不可重试');requireThat(this.latestAttempt(request),'仅支持最新一轮，请发送新消息','CONFLICT');
+  requireThat(request,'原请求不存在');requireThat(request.model.sourceId!==COMFY_MODEL.sourceId,'请重新发送提示词来运行 ComfyUI 工作流');if(continueRequestId)requireThat(request.id===continueRequestId&&this.continuable(this.get<Message>('messages',request.assistantMessageId)),'此回复不能继续，请发送新要求','CONFLICT');if(request.workId&&!request.imageJobId&&this.works.get(request.workId).status!=='completed'){await this.resumeWork(request.workId);return {requestId:request.id,userMessageId:request.userMessageId};}if(continueRequestId)requireThat(request.id===continueRequestId&&this.continuable(this.get<Message>('messages',request.assistantMessageId)),'此回复不能继续，请发送新要求','CONFLICT');requireThat(!request.component,'管理请求结束后请从插件页重新发起');requireThat(['complete','failed','cancelled'].includes(request.status),'此请求不可重试');requireThat(this.latestAttempt(request),'仅支持最新一轮，请发送新消息','CONFLICT');
   const c=this.get<Conversation>('conversations',p.conversationId);requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'聊天正在生成');if(request.imageJobId)return this.retryImageRequest(request,c);const {source}=this.resolveModel(request.model);requireThat(source.configVersion===request.sourceVersion,'源配置已变化，请发送新请求');
   const original=this.get<Message>('messages',request.userMessageId);requireThat(original.role==='user'&&original.conversationId===c.id,'原消息不属于该聊天','PERMISSION');requireThat(c.projectId===(original.snapshot as any).projectId,'聊天已移动，请发送新请求');
   this.checkKnowledgeRefs(request.context,request.scopeType,request.workId?this.works.get(request.workId).harness.ref.id:undefined);
@@ -897,8 +1111,12 @@ export class AppService {
   const pending=this.generate(request,controller,new MessageMeter(messageActivity(request.model.sourceId,previous),previous?.resourceRounds)).then(async()=>{
    if(!this.disposed&&this.store.get<Request>('requests',request.id)?.status==='complete')await this.advanceQueue(request.conversationId);
   });
-  this.pending.add(pending);this.generationDone.set(request.id,pending);
-  void pending.finally(()=>{this.pending.delete(pending);this.generationDone.delete(request.id);});
+  this.trackGeneration(request.id,pending);
+ }
+ private trackGeneration(id:string,pending:Promise<void>){
+  this.pending.add(pending);this.generationDone.set(id,pending);
+  const clear=()=>{this.pending.delete(pending);this.generationDone.delete(id);};
+  void pending.then(clear,clear);
  }
  private async authorizeTurn(request:Request,signal:AbortSignal){
   await this.refreshPlatformCopies();
@@ -1285,7 +1503,7 @@ export class AppService {
    const content=final.content;
    if(result.work.status!=='completed'){
     meter.finish();
-    await this.change(()=>{const m=this.get<Message>('messages',request.assistantMessageId);this.store.put('messages',{...m,...final,status:'failed',metrics:meter.snapshot(),error:result.work.stopReason??'等待补充要求',snapshot:{...(m.snapshot as object),workId:request.workId}});request.status='failed';this.store.put('requests',request);if(request.component)this.revokeComponent(c.id,'管理工具未完成，请重新发起');const current=this.get<Conversation>('conversations',c.id);this.store.put('conversations',bump(current,{activeRequestId:null}));});this.emit({type:'chatFailed',conversationId:c.id,requestId:request.id,message:result.work.stopReason??'等待补充要求'});return;
+    await this.change(()=>{const m=this.get<Message>('messages',request.assistantMessageId);this.store.put('messages',{...m,...final,status:'failed',metrics:meter.snapshot(),error:result.work.stopReason??'等待补充要求',snapshot:{...(m.snapshot as object),workId:request.workId}});request.status='failed';request.error=result.work.stopReason??'等待补充要求';this.saveFinalRequest(request);if(request.component)this.revokeComponent(c.id,'管理工具未完成，请重新发起');const current=this.get<Conversation>('conversations',c.id);this.store.put('conversations',bump(current,{activeRequestId:null}));});this.emit({type:'chatFailed',conversationId:c.id,requestId:request.id,message:result.work.stopReason??'等待补充要求'});return;
    }
    await this.authorizeTurn(request,signal);
    requireThat(!request.pendingTool,'工具状态不确定，不能确认本轮完成','CONFLICT');
@@ -1294,7 +1512,7 @@ export class AppService {
     this.projectGuard(request);signal.throwIfAborted();
     const message=this.get<Message>('messages',request.assistantMessageId);
     this.store.put('messages',{...message,...final,status:'complete',metrics:meter.snapshot(),snapshot:{...(message.snapshot as object),userMessageId:request.userMessageId,workId:request.workId}});
-    request.status='complete';this.store.put('requests',request);
+    request.status='complete';delete request.error;this.saveFinalRequest(request);
     const current=this.get<Conversation>('conversations',c.id);
     this.store.put('conversations',bump(current,{activeRequestId:null}));
     if(request.componentDraftId){const d=this.get<ComponentDraft>('drafts',request.componentDraftId);this.store.put('drafts',bump(d,{status:'pending'}));}
@@ -1329,7 +1547,7 @@ export class AppService {
     const reply=this.get<Message>('messages',request.assistantMessageId);
     this.store.put('messages',{...reply,...endReplyActivities(stream),status:cancelled?'cancelled':'failed',error:cancelled?undefined:message,metrics:meter.snapshot()});
     if(request.component)this.revokeComponent(request.conversationId,'管理请求未完成，请重新发起');
-    request.status=cancelled?'cancelled':'failed';request.error=message;this.store.put('requests',request);
+    request.status=cancelled?'cancelled':'failed';request.error=message;this.saveFinalRequest(request);
     const c=this.get<Conversation>('conversations',request.conversationId);
     if(c.activeRequestId===request.id)this.store.put('conversations',bump(c,{activeRequestId:null}));
    });}catch{this.emit({type:'chatFailed',conversationId:request.conversationId,requestId:request.id,message:'保存失败，请重启后检查'});return;}
@@ -1387,12 +1605,21 @@ export class AppService {
   }catch(error){if(journalRoot&&!committed){let exists=true;try{await fs.access(path.join(journalRoot,'journal.json'));}catch{exists=false;}if(exists)await this.recoverInstalls();else await fs.rm(journalRoot,{recursive:true,force:true});}throw error;}finally{this.componentMigrationBusy=false;}
  }
  private async uninstallPlugin(p:any){requireThat(!this.active.size&&!this.store.list<Conversation>('conversations').some(c=>c.activeRequestId),'生成中不能卸载，请先停止');const plugin=this.edited<Plugin>('plugins',p)!;const original=path.join(this.directory,'plugins',plugin.id),trash=original+'.removing';let moved=false;try{await fs.rename(original,trash);moved=true;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}try{await this.change(()=>{this.edited<Plugin>('plugins',p);this.pauseWhere(s=>plugin.skillIds.includes(s.context.skillRef?.id??'')||s.context.mcpRefs.some(r=>plugin.mcpIds.includes(r.id)),'Plugin 已卸载');for(const s of this.store.list<Skill>('skills'))if(s.ownerPluginId===plugin.id)this.store.remove('skills',s.id);for(const m of this.store.list<McpServer>('mcpServers'))if(m.ownerPluginId===plugin.id){this.store.remove('mcpServers',m.id);for(const g of this.store.list<Grant>('grants'))if(g.mcpId===m.id)this.store.remove('grants',g.id);}this.store.remove('plugins',plugin.id);});}catch(e){if(moved)await fs.rename(trash,original);throw e;}for(const id of plugin.mcpIds){await this.mcp.close(id);await this.credentials.remove('mcp:'+id);}if(moved)await fs.rm(trash,{recursive:true,force:true});return true;}
- private scheduleState(s:Schedule,enabled:boolean):Pick<Schedule,'enabled'|'status'|'pauseReason'|'nextRunAt'|'nextSlot'>{
-  if(enabled){
-   this.checkKnowledgeRefs(s.context,'schedule',this.harnesses.bind(s.harness,this.skillScope(s.projectId)).ref.id);
-   this.project(s.projectId);requireThat(this.resolveModel(s.model).source.configVersion===s.sourceVersion,'源版本已变化，请编辑重新绑定');
-   parse(scheduleContext,s.context);this.selection(s.context,s.projectId);this.checkToolGrants(s.context,'schedule',s.id);
+ private checkSchedule(s:Schedule){
+  this.project(s.projectId);
+  parse(scheduleContext,s.context);
+  if(isComfy(s.harness)){
+   this.comfy.flows.get(s.harness);
+   requireThat(s.sourceVersion===1&&s.model.sourceId===COMFY_MODEL.sourceId&&s.model.modelId===COMFY_MODEL.modelId,'工作流绑定已变化，请编辑重新绑定');
+   checkComfyContext(s.context);
+   return;
   }
+  this.checkKnowledgeRefs(s.context,'schedule',this.harnesses.bind(s.harness,this.skillScope(s.projectId)).ref.id);
+  requireThat(this.resolveModel(s.model).source.configVersion===s.sourceVersion,'源版本已变化，请编辑重新绑定');
+  this.selection(s.context,s.projectId);this.checkToolGrants(s.context,'schedule',s.id);
+ }
+ private scheduleState(s:Schedule,enabled:boolean):Pick<Schedule,'enabled'|'status'|'pauseReason'|'nextRunAt'|'nextSlot'>{
+  if(enabled)this.checkSchedule(s);
   const slot=enabled?nextSlot(s.spec,now()):null;requireThat(!enabled||slot,'一次性时间已过，请编辑时间');
   return {enabled,status:enabled?'active':'paused',pauseReason:enabled?null:'用户暂停',nextRunAt:slot?.at??null,nextSlot:slot?.key??null};
  }
@@ -1414,65 +1641,129 @@ export class AppService {
     requireThat(!request.regenerateFrom||!previous.length,'本轮已保存定时任务。要安排不同的任务，请发送新消息。','CONFLICT');
    }
    const old=this.edited<Schedule>('schedules',p);
-   requireThat(!old||!this.store.list<ScheduleRun>('runs').some(r=>r.scheduleId===old.id&&r.status==='running'),'计划运行中不能编辑');
-   this.project(p.projectId);const source=this.resolveModel(p.model).source;
+   requireThat(!old||!this.store.runningSchedule(old.id),'计划运行中不能编辑');
+   if(old&&!chat&&p.enabled===undefined&&sameScheduleBinding(old,p)){
+    const renamed=bump(old,{name:p.name});this.store.put('schedules',renamed);return renamed;
+   }
+   this.project(p.projectId);
+   const selected=p.harness??old?.harness;
+   if(isComfy(selected)){
+    requireThat(!chat&&p.model.sourceId===COMFY_MODEL.sourceId&&p.model.modelId===COMFY_MODEL.modelId,'ComfyUI 任务需要选择本地工作流');
+    checkComfyContext(p.context);
+   }
+   const sourceVersion=isComfy(selected)?1:this.resolveModel(p.model).source.configVersion;
    parse(scheduleContext,p.context);requireThat(!legacyComponentKind(p.context.skillRef?.id),'管理 Skill 仅用于用户发起的管理对话');
-   const harness=this.harnesses.bind(p.harness??old?.harness,this.skillScope(p.projectId)).ref;
+   const harness=isComfy(selected)?this.comfy.flows.get(selected).flow.ref:this.harnesses.bind(selected,this.skillScope(p.projectId)).ref;
    this.checkKnowledgeRefs(p.context,'schedule',harness.id);this.selection(p.context,p.projectId);
    const slot=nextSlot(p.spec,now());requireThat(slot,'时间已过，请填写未来时间');
-   const fields={name:p.name,harness,prompt:p.prompt,projectId:p.projectId,model:p.model,context:p.context,spec:p.spec,sourceVersion:source.configVersion,enabled:false,status:'paused' as const,pauseReason:'请检查绑定并启用',nextRunAt:slot.at,nextSlot:slot.key};
+   const fields={name:p.name,harness,prompt:p.prompt,projectId:p.projectId,model:p.model,context:p.context,spec:p.spec,sourceVersion,enabled:false,status:'paused' as const,pauseReason:'请检查绑定并启用',nextRunAt:slot.at,nextSlot:slot.key};
    const schedule:Schedule=old?bump(old,fields):{...fresh(),...fields};
    if(chat)Object.assign(schedule,this.scheduleState(schedule,chat.enabled),{chatCreation});
+   else if(p.enabled!==undefined)Object.assign(schedule,this.scheduleState(schedule,p.enabled));
    this.store.put('schedules',schedule);return schedule;
   });
  }
- async runSchedule(id:string,triggerId:string|null=null,scheduledFor:string|null=null){const s=this.get<Schedule>('schedules',id);await this.harnesses.refresh(this.skillScope(s.projectId));await this.refreshSkills(s.projectId);this.checkKnowledgeRefs(s.context,'schedule',this.harnesses.bind(s.harness,this.skillScope(s.projectId)).ref.id);const duplicate=this.store.list<ScheduleRun>('runs').find(r=>r.scheduleId===id&&(triggerId?r.triggerId===triggerId:r.scheduledFor===scheduledFor));if(duplicate)return duplicate;let run:ScheduleRun;let conversation:Conversation|undefined;
-  const result=await this.change(()=>{const duplicate=this.store.list<ScheduleRun>('runs').find(r=>r.scheduleId===id&&(triggerId?r.triggerId===triggerId:r.scheduledFor===scheduledFor));if(duplicate)return duplicate;
-   if(this.store.list<ScheduleRun>('runs').some(r=>r.scheduleId===id&&r.status==='running')){
-    requireThat(scheduledFor&&!triggerId,'计划正在执行');
-    const at=now(),reason='已有计划执行中，已跳过本次';
-    const missed:ScheduleRun={id:randomUUID(),scheduleId:id,triggerId:null,triggerType:'auto',scheduledFor,startedAt:at,endedAt:at,status:'missed',conversationId:null,error:reason,model:s.model};
-    this.store.put('runs',missed);
-    if(s.spec.kind==='once')this.store.put('schedules',bump(this.get<Schedule>('schedules',id),{enabled:false,status:'missed',pauseReason:reason,nextSlot:null,nextRunAt:null}));
-    return missed;
+ private async prepareSchedule(s:Schedule){
+  if(isComfy(s.harness))return;
+  await this.harnesses.refresh(this.skillScope(s.projectId));
+  await this.refreshSkills(s.projectId);
+ }
+ private beginSchedule(s:Schedule,run:ScheduleRun){
+  this.checkSchedule(s);
+  const title=s.name+' · '+DateTime.local().toFormat('MM-dd HH:mm');
+  run.conversationId=this.createConversation(s.projectId,s.context.date,isComfy(s.harness)?null:s.model,title).id;
+  this.store.put('runs',run);
+  return run;
+ }
+ private async dispatchSchedule(s:Schedule,run:ScheduleRun){
+  try{
+   await this.send({
+    conversationId:run.conversationId!,text:s.prompt,model:isComfy(s.harness)?null:s.model,
+    context:s.context,harness:s.harness
+   },'schedule',s.id);
+  }catch(error){
+   const reason=error instanceof AppError?error.message:'计划请求失败';
+   await this.change(()=>finishRun(this.store,this.get<ScheduleRun>('runs',run.id),'failed',reason,now()));
+  }
+  return this.get<ScheduleRun>('runs',run.id);
+ }
+ async runSchedule(id:string,triggerId:string){
+  const s=this.get<Schedule>('schedules',id);
+  const trigger={triggerId};
+  const existing=this.store.scheduledRun(id,trigger);
+  if(existing)return existing;
+  await this.prepareSchedule(s);
+  const claimed=await this.change(()=>{
+   const duplicate=this.store.scheduledRun(id,trigger);
+   if(duplicate)return {run:duplicate,created:false};
+   requireThat(this.get<Schedule>('schedules',id).version===s.version,'计划已变化，请刷新后重试','CONFLICT');
+   requireThat(!this.store.runningSchedule(id),'计划正在执行');
+   return {run:this.beginSchedule(s,newRun(s,trigger,now())),created:true};
+  });
+  return claimed.created?this.dispatchSchedule(s,claimed.run):claimed.run;
+ }
+ private async advanceSchedule(schedule:Schedule,currentTime:string,recovery:boolean){
+  const {slots,nextRunAt,nextSlot,overflow}=dueScheduleSlots(schedule,currentTime,recovery);
+  let preparationError:string|undefined;
+  if(slots.some(slot=>!slot.missed)){
+   try{await this.prepareSchedule(schedule);}
+   catch(error){preparationError=error instanceof AppError?error.message:'无法读取计划绑定';}
+  }
+  // Slot consumption, run history and the destination chat are a single commit.
+  // On a crash before submission recovery can report the interruption, without replaying.
+  const pending=await this.change(()=>{
+   const current=this.get<Schedule>('schedules',schedule.id);
+   if(!current.enabled||current.version!==schedule.version||current.nextSlot!==schedule.nextSlot)return;
+   const updated=bump(current,{nextRunAt,nextSlot,enabled:!!nextRunAt});
+   if(overflow)Object.assign(updated,{enabled:false,status:'paused',pauseReason:'错过超过 3660 个执行点，请编辑后重新启用'});
+   this.store.put('schedules',updated);
+   let dispatch:ScheduleRun|undefined;
+   for(const slot of slots){
+    const trigger={scheduledFor:slot.at};
+    if(this.store.scheduledRun(current.id,trigger))continue;
+    const run=newRun(current,trigger,slot.missed?currentTime:now());
+    if(slot.missed||this.store.runningSchedule(current.id)){
+     finishRun(this.store,run,'missed',slot.missed??'已有计划执行中，已跳过本次',run.startedAt);
+     continue;
+    }
+    try{
+     if(preparationError)throw new AppError('SCHEDULE',preparationError);
+     dispatch=this.beginSchedule(current,run);
+    }catch(error){
+     if(!(error instanceof AppError))throw error;
+     finishRun(this.store,run,'failed',error.message,now());
+     if(updated.enabled)this.store.put('schedules',bump(updated,{enabled:false,status:'paused',pauseReason:error.message,nextRunAt:null,nextSlot:null}));
+    }
    }
-   this.project(s.projectId);requireThat(this.resolveModel(s.model).source.configVersion===s.sourceVersion,'源版本已变化，请编辑重新绑定');parse(scheduleContext,s.context);this.selection(s.context,s.projectId);this.checkToolGrants(s.context,'schedule',id);conversation=this.createConversation(s.projectId,s.context.date,s.model,s.name+' · '+DateTime.local().toFormat('MM-dd HH:mm'));run={id:randomUUID(),scheduleId:id,triggerType:triggerId?'manual':'auto',triggerId,scheduledFor,startedAt:now(),endedAt:null,status:'running',conversationId:conversation.id,error:null,model:s.model};this.store.put('runs',run);return run;});
-  if(!conversation)return result;
-  try{const sent=await this.send({conversationId:result.conversationId!,text:s.prompt,model:s.model,context:s.context,harness:s.harness},'schedule',id);const unsubscribe=this.subscribe(e=>{if(e.type==='stateChanged'||e.requestId!==sent.requestId)return;if(['chatDone','chatFailed','chatCancelled'].includes(e.type)){unsubscribe();void this.change(()=>{const r=this.get<ScheduleRun>('runs',result.id);this.store.put('runs',{...r,status:e.type==='chatDone'?'success':e.type==='chatCancelled'?'cancelled':'failed',endedAt:now(),error:e.message??null});const current=this.get<Schedule>('schedules',id);if(!triggerId&&current.spec.kind==='once')this.store.put('schedules',bump(current,{enabled:false,status:e.type==='chatDone'?'completed':'paused',pauseReason:e.message??null,nextRunAt:null,nextSlot:null}));});}});}catch(e){await this.change(()=>{const reason=e instanceof AppError?e.message:'计划请求失败';
-    this.store.put('runs',{...result,status:'failed',endedAt:now(),error:reason});
-    const current=this.get<Schedule>('schedules',id);
-    if(!triggerId&&current.spec.kind==='once')this.store.put('schedules',bump(current,{enabled:false,status:'paused',pauseReason:reason,nextRunAt:null,nextSlot:null}));});}return result;
+   return dispatch;
+  });
+  if(pending)await this.dispatchSchedule(schedule,pending);
  }
  async tick(recovery=false,currentTime=now()){
   if(this.ticking||this.componentMigrationBusy)return;this.ticking=true;
   try{
    const today=DateTime.fromISO(currentTime).toISODate()!;
-   if(this.store.list<Task>('tasks').some(task=>taskDate(task,today)!==task.date))await this.change(()=>{
-    for(const task of this.store.list<Task>('tasks')){const date=taskDate(task,today);if(date!==task.date)this.putTask(bump(task,{date}),task,today);}
-   });
-   for(const schedule of this.store.list<Schedule>('schedules')){
-   if(!schedule.enabled||!schedule.nextRunAt||schedule.nextRunAt>currentTime)continue;
-   const ready:{at:string;key:string}[]=[];
-   await this.change(()=>{
-    let s=this.get<Schedule>('schedules',schedule.id);if(!s.enabled||s.nextSlot!==schedule.nextSlot)return;
-    let count=0;
-    while(s.nextRunAt&&s.nextRunAt<=currentTime&&count++<3660){
-     const slot=slotFor(s.spec,s.nextSlot!.slice(0,10)),scheduledFor=s.nextRunAt;
-     const missed=recovery||slot.gap||DateTime.fromISO(currentTime).toMillis()-DateTime.fromISO(scheduledFor).toMillis()>60000;
-     if(missed&&!this.store.list<ScheduleRun>('runs').some(r=>r.scheduleId===s.id&&r.scheduledFor===scheduledFor))this.store.put('runs',{id:randomUUID(),scheduleId:s.id,triggerType:'auto',triggerId:null,scheduledFor,startedAt:currentTime,endedAt:currentTime,status:'missed',conversationId:null,error:slot.gap?'夏令时造成该当地时间不存在':'应用退出或休眠期间已错过',model:s.model} as ScheduleRun);
-     if(!missed)ready.push({at:scheduledFor,key:s.nextSlot!});
-     const next=nextSlot(s.spec,scheduledFor);s=bump(s,{nextRunAt:next?.at??null,nextSlot:next?.key??null,...(!next?{enabled:false,status:missed?'missed' as const:'active' as const}:{})});
+   const taskRevision=this.store.revision('tasks');
+   if(recovery||this.rolloverChecked?.day!==today||this.rolloverChecked.revision!==taskRevision){
+    if(this.store.list<Task>('tasks').some(task=>taskDate(task,today)!==task.date))await this.change(()=>{
+     for(const task of this.store.list<Task>('tasks')){const date=taskDate(task,today);if(date!==task.date)this.putTask(bump(task,{date}),task,today);}
+    });
+    this.rolloverChecked={day:today,revision:taskRevision};
+   }
+   // Keep the one-second clock, but wait for a deadline or a committed
+   // schedule change before reading full prompts and bindings again.
+   const revision=this.store.revision('schedules');
+   if(!recovery&&this.scheduleCheck?.revision===revision&&(!this.scheduleCheck.next||Date.parse(this.scheduleCheck.next)>Date.parse(currentTime)))return;
+   const schedules=this.store.list<Schedule>('schedules');
+   let next:string|null=null;
+   for(const s of schedules)if(s.enabled&&s.nextRunAt&&(!next||s.nextRunAt<next))next=s.nextRunAt;
+   this.scheduleCheck={revision,next};
+   for(const schedule of schedules){
+    if(schedule.enabled&&schedule.nextRunAt&&Date.parse(schedule.nextRunAt)<=Date.parse(currentTime)){
+     await this.advanceSchedule(schedule,currentTime,recovery);
     }
-    if(s.nextRunAt&&s.nextRunAt<=currentTime)s=bump(s,{enabled:false,status:'paused',pauseReason:'错过超过 3660 个执行点，请编辑后重新启用'});
-    this.store.put('schedules',s);
-   });
-   for(const slot of ready)try{await this.runSchedule(schedule.id,null,slot.at);}catch(e){await this.change(()=>{const s=this.get<Schedule>('schedules',schedule.id);const reason=e instanceof AppError?e.message:'计划绑定无效';
-    if(!this.store.list<ScheduleRun>('runs').some(r=>r.scheduleId===s.id&&r.scheduledFor===slot.at)){
-     const at=now();
-     this.store.put('runs',{id:randomUUID(),scheduleId:s.id,triggerType:'auto',triggerId:null,scheduledFor:slot.at,startedAt:at,endedAt:at,status:'failed',conversationId:null,error:reason,model:s.model} satisfies ScheduleRun);
-    }
-    this.store.put('schedules',bump(s,{enabled:false,status:'paused',pauseReason:reason,nextRunAt:null,nextSlot:null}));});}
-  }}finally{this.ticking=false;}
+   }
+  }finally{this.ticking=false;}
  }
  private async maintainDescriptions(){
   const result={skills:0,plugins:0,unmatched:[] as string[]};
@@ -1497,7 +1788,7 @@ export class AppService {
   this.store.put('messages',{...m,status:'waiting_user',error:undefined});
   return true;
  }
- async recover(){await this.works.resultPages.prune(id=>!this.store.get('workSessions',id));await fs.rm(path.join(this.directory,'.component-proposals'),{recursive:true,force:true});await this.recoverInstalls();await this.recoverMigrations();await clearLegacyChats(this.store,this.directory);await this.images.recover();await this.change(()=>{for(const schedule of this.store.list<Schedule>('schedules'))if(!schedule.harness){const standard=this.harnesses.list().find(h=>h.builtin)!;this.store.put('schedules',{...schedule,harness:{id:standard.id,version:1,hash:standard.versions[0].hash}});}for(const w of this.store.list<WorkRecord>('workSessions')){if(this.recoverQuestion(w))continue;if(!w.runtime)this.store.put('workSessions',{...w,status:w.status==='completed'?'completed':'stopped',stopReason:w.status==='completed'?w.stopReason:'备份工作仅供查看，请发送新消息',runtime:{deadline:Date.parse(w.createdAt)+w.harness.graph.budget.maxDurationMs,agents:{},routes:{},attempt:1,restored:true}});else if(w.status==='running')this.store.put('workSessions',{...w,status:'interrupted',stopReason:'应用退出造成中断，可继续已保存的工作',epoch:w.epoch+1});}for(const d of this.store.list<Draft>('drafts'))if(d.kind==='component'&&['preparing','pending','applying'].includes(d.status))this.store.put('drafts',bump(d,{status:'unavailable',error:'应用已重启，请重新生成组件提案'}));for(const t of this.store.list<Task>('tasks'))if(t.dueDate===undefined||t.priority===undefined||t.completedDate===undefined)this.store.put('tasks',{...t,dueDate:t.dueDate??null,priority:t.priority??'P2',completedDate:t.completed?taskCalendarDate(t):null});for(const p of this.store.list<Project>('projects'))if(p.directory===undefined||p.repository===undefined)this.store.put('projects',{...p,directory:p.directory??null,repository:p.repository??null});for(const c of this.store.list<Conversation>('conversations'))if(c.archived===undefined)this.store.put('conversations',{...c,archived:false});for(const msg of this.store.list<Message>('messages'))if(msg.role==='tool'&&msg.status==='running')this.store.put('messages',this.interruptedReceipt(msg));for(const r of this.store.list<Request>('requests'))if(r.status==='running'){this.store.put('requests',{...r,status:'failed',error:'应用退出造成中断'});const m=this.store.get<Message>('messages',r.assistantMessageId);if(m){this.store.put('messages',{...m,status:'failed',error:'应用退出造成中断',...(m.metrics?{metrics:interruptedMetrics(m.metrics)}:{})});}}for(const c of this.store.list<Conversation>('conversations'))if(c.activeRequestId)this.store.put('conversations',bump(c,{activeRequestId:null}));for(const r of this.store.list<ScheduleRun>('runs'))if(r.status==='running')this.store.put('runs',{...r,status:'interrupted',endedAt:now(),error:'应用退出造成中断'});});await this.maintainDescriptions();await this.refreshPlatformCopies();await this.change(()=>this.pauseWhere(s=>this.platformRef(s.context),PLATFORM_COPY_NOTICE));await this.tick(true);
+ async recover(){await this.works.resultPages.prune(id=>!this.store.get('workSessions',id));await fs.rm(path.join(this.directory,'.component-proposals'),{recursive:true,force:true});await this.recoverInstalls();await this.recoverMigrations();await clearLegacyChats(this.store,this.directory);await this.images.recover();await this.change(()=>{for(const schedule of this.store.list<Schedule>('schedules'))if(!schedule.harness){const standard=this.harnesses.list().find(h=>h.builtin)!;this.store.put('schedules',{...schedule,harness:{id:standard.id,version:1,hash:standard.versions[0].hash}});}for(const w of this.store.list<WorkRecord>('workSessions')){if(this.recoverQuestion(w))continue;if(!w.runtime)this.store.put('workSessions',{...w,status:w.status==='completed'?'completed':'stopped',stopReason:w.status==='completed'?w.stopReason:'备份工作仅供查看，请发送新消息',runtime:{deadline:Date.parse(w.createdAt)+w.harness.graph.budget.maxDurationMs,agents:{},routes:{},attempt:1,restored:true}});else if(w.status==='running')this.store.put('workSessions',{...w,status:'interrupted',stopReason:'应用退出造成中断，可继续已保存的工作',epoch:w.epoch+1});}for(const d of this.store.list<Draft>('drafts'))if(d.kind==='component'&&['preparing','pending','applying'].includes(d.status))this.store.put('drafts',bump(d,{status:'unavailable',error:'应用已重启，请重新生成组件提案'}));for(const t of this.store.list<Task>('tasks'))if(t.dueDate===undefined||t.priority===undefined||t.completedDate===undefined)this.store.put('tasks',{...t,dueDate:t.dueDate??null,priority:t.priority??'P2',completedDate:t.completed?taskCalendarDate(t):null});for(const p of this.store.list<Project>('projects'))if(p.directory===undefined||p.repository===undefined)this.store.put('projects',{...p,directory:p.directory??null,repository:p.repository??null});for(const c of this.store.list<Conversation>('conversations'))if(c.archived===undefined)this.store.put('conversations',{...c,archived:false});for(const msg of this.store.list<Message>('messages'))if(msg.role==='tool'&&msg.status==='running')this.store.put('messages',this.interruptedReceipt(msg));for(const r of this.store.list<Request>('requests'))if(r.status==='running'){this.store.put('requests',{...r,status:'failed',error:'应用退出造成中断'});const m=this.store.get<Message>('messages',r.assistantMessageId);if(m){this.store.put('messages',{...m,status:'failed',error:'应用退出造成中断',...(m.metrics?{metrics:interruptedMetrics(m.metrics)}:{})});}}for(const c of this.store.list<Conversation>('conversations'))if(c.activeRequestId)this.store.put('conversations',bump(c,{activeRequestId:null}));for(const r of this.store.list<ScheduleRun>('runs'))if(r.status==='running')finishRun(this.store,r,'interrupted','应用退出造成中断',now());});await this.maintainDescriptions();await this.refreshPlatformCopies();await this.change(()=>this.pauseWhere(s=>this.platformRef(s.context),PLATFORM_COPY_NOTICE));await this.tick(true);
   for(const c of this.store.list<Conversation>('conversations')){
    if(!c.queuedMessages?.length)continue;
    const last=this.store.list<Request>('requests').filter(r=>r.conversationId===c.id).at(-1);
@@ -1566,6 +1857,6 @@ export class AppService {
   if(backup.version>=3)await validateImages(backup.rows.messages,backup.images);else requireThat(!backup.rows.messages.some((m:Message)=>m.media?.length),'旧版备份不接受媒体引用');
   backup.sha256=hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})});
  }
- async dispose(){this.disposed=true;this.memoryShutdown.abort();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await this.store.settled();}
+ async dispose(){this.disposed=true;this.memoryShutdown.abort();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);this.comfy.dispose();await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await this.store.settled();}
 }
 function strictUtf8Large(bytes:Uint8Array){let value:string;try{value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('INVALID','备份编码无效');}requireThat(!value.includes('\0'),'备份包含二进制');return value;}

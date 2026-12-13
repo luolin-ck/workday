@@ -41,20 +41,20 @@ export function HarnessPage() {
   const model = current && (current.type === 'agent' || current.type === 'review') ? current.model : null;
   const modelSource = model && state.sources.find(source => source.id === model.sourceId);
   const modelLabel = model ? `${modelSource?.models.find(item => item.id === model.modelId)?.name ?? model.modelId} · ${modelSource?.name ?? '模型源不可用'}` : '继承工作模型';
-  return <section className="page harness-page">
-    <div className="section-heading"><div><h1>Harness</h1><p className="muted">查看 Agent 的协作流程</p></div></div>
+  return <section className="harness-page">
+
     <div className="harness-layout">
-      <aside className="harness-catalog" aria-label="Harness 目录">
+      <aside className="harness-catalog" aria-label="对话流程目录">
         <ProjectPicker value={projectId} onChange={setProjectId} />
         {loading && <p className="muted" role="status">正在读取…</p>}
         <div className="harness-catalog-items">{definitions.map(item => <button type="button" className={`harness-catalog-item ${selected?.id === item.id ? 'selected' : ''}`} key={item.id} onClick={() => { setSelection({ id: item.id, view: 'current' }); setNodeId(null); }}>
           <Icon name="brain" /><span><strong>{item.name}</strong><small>{sourceLabel(item)}{item.archived ? ' · 已归档' : ''}{item.versions.length ? item.source === 'global' || item.source === 'project' ? ' · 当前文件版本' : ` · v${item.versions.at(-1)!.version}` : ' · 草稿'}{state.defaultHarness?.id === item.id ? ' · 默认' : ''}</small></span>
         </button>)}</div>
-        {!loading && !definitions.length && <p className="muted">暂无 Harness</p>}
+        {!loading && !definitions.length && <p className="muted">暂无对话流程</p>}
       </aside>
       {selected && graph && <div className="harness-detail">
         <div className="section-heading harness-detail-heading"><div><h2>{selected.name}</h2><span className="muted">{versionLabel}{selected.archived ? ' · 已归档' : ''}</span>{selected.description && <p className="muted">{selected.description}</p>}</div></div>
-        {selected.versions.length + Number(!!selected.draft) > 1 && <div className="harness-version-row"><Dropdown aria-label="Harness 版本" value={selection!.view} allowDeselect={false}
+        {selected.versions.length + Number(!!selected.draft) > 1 && <div className="harness-version-row"><Dropdown aria-label="对话流程版本" value={selection!.view} allowDeselect={false}
           data={[{ value: 'current', label: selected.draft ? '当前草稿' : `最新版本 · v${selected.versions.at(-1)!.version}` }, ...selected.versions.filter((_, index) => !!selected.draft || index < selected.versions.length - 1).map(item => ({ value: String(item.version), label: `已发布 v${item.version}` }))]}
           onChange={value => { if (value) { setSelection({ id: selected.id, view: value }); setNodeId(null); } }} /></div>}
         <div className="harness-editor">

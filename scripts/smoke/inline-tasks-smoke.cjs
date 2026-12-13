@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
@@ -29,6 +29,11 @@ async function main() {
   const mode = value => app.evaluate((_, value) => { globalThis.__inlineFixture.mode = value; }, value);
   const release = value => app.evaluate((_, value) => { const f = globalThis.__inlineFixture; f.mode = value; f.release(); }, value);
   const draft = () => page.getByRole('textbox', { name: '新增待办内容', exact: true });
+  async function finishEntry() {
+    await until(() => draft().evaluate(el => el === document.activeElement && !el.readOnly && el.value === ''), 'Enter leaves a fresh focused row');
+    await draft().press('Escape');
+    await draft().waitFor({ state: 'hidden' });
+  }
   const emptyArt = () => page.getByRole('img', { name: '暂无待办', exact: true });
   const add = () => page.getByRole('button', { name: '新增待办', exact: true });
   const row = id => page.locator(`.task-row[data-task-id="${id}"]`);
@@ -39,11 +44,17 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: process.env.WORKDAY_ELECTRON_EXECUTABLE ? [] : [root], env, timeout: 30000
     }, { mockHolidays: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(10000);
+    page = await getMainFixturePage(app); page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0]; window.webContents.setBackgroundThrottling(false); window.hide();
-    });
+    const mainWindow = await app.browserWindow(page);
+    await mainWindow.evaluate(window => window.webContents.setBackgroundThrottling(false));
+    async function resize(width, height) {
+      await mainWindow.evaluate((window, [width, height]) => {
+        window.setContentSize(width, height);
+        window.showInactive();
+      }, [width, height]);
+      await page.waitForFunction(width => innerWidth === width, width);
+    }
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     await app.evaluate(({ ipcMain }) => {
       const original = ipcMain._invokeHandlers.get('workday:call');
@@ -66,18 +77,15 @@ async function main() {
       await emptyArt().evaluate(image => image.decode());
       assert.equal(await page.locator('.day-empty').textContent(), '');
       for (const width of [1500, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 900), width);
-        await page.waitForFunction(width => innerWidth === width, width);
+        await resize(width, 900);
         await emptyArt().scrollIntoViewIfNeeded();
         const bounds = await emptyArt().evaluate(image => { const r = image.getBoundingClientRect(), p = image.closest('.task-list').getBoundingClientRect(); return { loaded: image.complete && image.naturalWidth > 0, width: r.width, inside: r.left >= p.left && r.right <= p.right, overflow: document.documentElement.scrollWidth > innerWidth }; });
         assert.ok(bounds.loaded && bounds.width <= 160 && bounds.inside && !bounds.overflow, JSON.stringify(bounds));
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
         await page.locator('.day-panel').screenshot({ path: path.join(output, `empty-${theme}-${width}.png`) });
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
       }
     }
     await setFixtureTheme(page, 'mono'); await emptyArt().waitFor();
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1500, 980));
+    await resize(1500, 980);
     record('Empty tasks use a loaded local illustration without visible copy in three themes and two widths, with no overflow');
     assert.equal(await page.locator('.calendar').getByRole('button', { name: '新增待办' }).count(), 0);
     assert.equal(await page.locator('.day-panel .task-add').getByRole('button', { name: '新增待办' }).count(), 1);
@@ -87,7 +95,7 @@ async function main() {
     assert.equal(await emptyArt().count(), 0);
     assert.equal(await page.getByRole('dialog').count(), 0);
     await draft().fill('   '); await draft().press('Enter');
-    await draft().waitFor({ state: 'hidden' }); assert.equal(await count(), 0); assert.equal((await all()).length, 0);
+    await draft().press('Escape'); await draft().waitFor({ state: 'hidden' }); assert.equal(await count(), 0); assert.equal((await all()).length, 0);
     await emptyArt().waitFor();
     await newDraft('取消的新行'); await draft().press('Escape');
     await draft().waitFor({ state: 'hidden' }); assert.equal(await count(), 0);
@@ -98,7 +106,7 @@ async function main() {
     await until(async () => await count() === 1, 'new save held');
     await draft().focus(); await draft().press('Enter');
     assert.equal(await count(), 1); assert.equal(await add().isDisabled(), true);
-    await release('normal'); await draft().waitFor({ state: 'hidden' });
+    await release('normal'); await finishEntry();
     let tasks = await all(); assert.equal(tasks.length, 1); assert.equal(tasks[0].title, 'Enter 新增');
     assert.equal(await emptyArt().count(), 0);
     const created = tasks[0], today = created.date;
@@ -113,7 +121,7 @@ async function main() {
     await page.locator('.task-new-row').getByText('隔离保存失败，请重试', { exact: false }).waitFor();
     assert.equal(await draft().inputValue(), '中文输入');
     await mode('normal'); await draft().focus(); await draft().press('Enter');
-    await draft().waitFor({ state: 'hidden' }); assert.equal((await all()).filter(t => t.title === '中文输入').length, 1);
+    await finishEntry(); assert.equal((await all()).filter(t => t.title === '中文输入').length, 1);
     record('IME confirmation does not submit; failed creation retains its input and retries without duplication');
 
     await newDraft('连续新增');
@@ -189,7 +197,7 @@ async function main() {
     await page.locator(`.day[aria-label^="${today}"]`).click();
     await draft().waitFor(); assert.equal(await draft().inputValue(), '日期切换草稿');
     await page.locator('.task-new-row').getByText('隔离保存失败，请重试', { exact: false }).waitFor();
-    await mode('normal'); await draft().press('Enter'); await draft().waitFor({ state: 'hidden' });
+    await mode('normal'); await draft().press('Enter'); await finishEntry();
     assert.equal((await all()).find(t => t.title === '日期切换草稿').date, today);
     record('A failed draft stays with its original selected date and saves to that date after retry');
 
@@ -197,9 +205,7 @@ async function main() {
     assert.equal((await all()).length, 5); assert.equal(await page.locator('.task-row[data-task-id]').count(), 5);
     assert.equal(await draft().count(), 0); assert.deepEqual(errors, []);
     assert.deepEqual(await app.evaluate(() => globalThis.__inlineFixture.blocked), []);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
     await page.locator('.conversation-column').screenshot({ path: path.join(output, 'inline-tasks.png') });
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
     record('Saved rows survive reload without leftover drafts or renderer errors');
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checks, dataDirectory: data, executable: await app.evaluate(() => process.execPath), personalData: false, modelRequests: 0 }, null, 2));
     console.log(JSON.stringify({ passed: true, checks: checks.length, output }));

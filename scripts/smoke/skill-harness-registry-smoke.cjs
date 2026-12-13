@@ -1,6 +1,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright');
 const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cjs');
+const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
 const {selectDropdown}=require('../fixtures/model-picker-fixture.cjs');
 const {setFixtureTheme}=require('../fixtures/appearance-fixture.cjs');
 
@@ -22,14 +23,14 @@ function prepare(root){
  const env={...process.env,WORKDAY_DATA_DIR:data};for(const key of Object.keys(env))if(/TOKEN|SECRET|API_KEY|PASSWORD/.test(key)||key==='ELECTRON_RUN_AS_NODE')delete env[key];
  const result={passed:false,checks:[]};let app,page;
  try{
-  app=await launchWithWeatherFixture(_electron,{executablePath:require('electron'),args:[root],env,timeout:30000},{mockHolidays:true,credentials:true},'('+prepare.toString()+')('+JSON.stringify(root)+')');
+  app=await launchWithWeatherFixture(_electron,{executablePath:require('electron'),args:[root],env,timeout:30000},{mockHolidays:true,credentials:true},offlineCanvas('('+prepare.toString()+')('+JSON.stringify(root)+')'));
   for(let n=0;n<100&&!page;n++){for(const candidate of app.windows())if(await candidate.evaluate(()=>!!window.workday&&!window.workdayMenubar).catch(()=>false)){page=candidate;break;}if(!page)await new Promise(r=>setTimeout(r,50));}
   assert.ok(page);page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.getByRole('button',{name:'Home',exact:true}).waitFor();
   const call=async(op,input)=>page.evaluate(async({op,input})=>{const r=await window.workday.call(op,input);if(!r.ok)throw Error(JSON.stringify(r));return r.value;},{op,input});
   const project=await call('projects.save',{name:'Registry UI 项目',description:'隔离验收数据',directory:projectRoot});
   const source=await call('sources.save',{name:'UI model fixture',baseUrl:'https://model.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]});
-  await page.getByRole('button',{name:'Harness',exact:true}).click();
-  const catalog=page.getByRole('complementary',{name:'Harness 目录'});await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),project.id);await catalog.getByRole('button',{name:/项目评审流程/}).click();
+  await openConversationFlows(page);
+  const catalog=page.getByRole('complementary',{name:'对话流程目录'});await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),project.id);await catalog.getByRole('button',{name:/项目评审流程/}).click();
   await page.getByRole('heading',{name:'项目评审流程',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'编辑为草稿',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'停用',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'保存草稿',exact:true}).count(),0);assert.ok(await catalog.getByText(/项目文件/).count());assert.equal(await page.getByText(/v\d{10,}/).count(),0);
   for(const name of ['新建 Harness','复制新建','设为默认','发布版本','校验结构','结构试运行'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),0,'Viewer must not offer '+name);
   assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-properties select,.harness-budget input').count(),0,'Properties and budget must be static text');
@@ -47,11 +48,11 @@ function prepare(root){
   await catalog.getByRole('button',{name:/对话创建的流程/}).click();await page.getByRole('heading',{name:'对话创建的流程',exact:true}).waitFor();
   graph.nodes[0].label='更新后的作者';custom=await publish({id:custom.id,expectedVersion:custom.version,name:custom.name,description:custom.description,graph});
   await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
-  await selectDropdown(page.getByRole('combobox',{name:'Harness 版本'}),'1');await page.getByRole('button',{name:'Agent 节点 作者',exact:true}).waitFor();
-  await selectDropdown(page.getByRole('combobox',{name:'Harness 版本'}),'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
+  await selectDropdown(page.getByRole('combobox',{name:'对话流程版本'}),'1');await page.getByRole('button',{name:'Agent 节点 作者',exact:true}).waitFor();
+  await selectDropdown(page.getByRole('combobox',{name:'对话流程版本'}),'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
   result.checks.push('Real Registry changes refresh the viewer while immutable historical versions remain browsable');
 
-  await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-project').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.getByRole('combobox',{name:'选择 Harness',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-project').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.getByRole('combobox',{name:'选择工作流',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
   await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:true});await page.waitForTimeout(100);await picker.click();assert.equal(await page.getByRole('option',{name:/对话创建的流程/}).count(),0);await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:false});await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');result.checks.push('Composer Harness picker refreshes after create, archive and restore');
@@ -71,7 +72,7 @@ function prepare(root){
     await page.evaluate(()=>new Promise((resolve,reject)=>{const request=indexedDB.open('workday-appearance',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction('appearance','readwrite');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('appearance').put({schemaVersion:1,theme:'custom',custom:{canvas:'#111318',surface:'#20242c',text:'#f2f4f8',muted:'#b4becd',accent:'#7aabff',border:'#434b59',card:'#292f39'},background:null},'current');};}));
     await page.reload();await page.getByRole('navigation',{name:'全局导航'}).waitFor();await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--color-scheme').trim()==='dark');
    }
-   await page.getByRole('button',{name:'Harness',exact:true}).click();await page.getByRole('button',{name:/对抗评审 内置模板/}).click();
+   await openConversationFlows(page);await page.getByRole('button',{name:/对抗评审 内置模板/}).click();
    await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 3 轮',{exact:true}).waitFor();await page.getByText('工作预算',{exact:true}).click();
    assert.equal(await page.locator('.harness-properties input,.harness-properties textarea,.harness-properties select,.harness-budget input').count(),0);
    await page.screenshot({path:path.join(output,'viewer-'+theme+'.png')});

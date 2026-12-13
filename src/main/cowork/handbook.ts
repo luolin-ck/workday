@@ -29,7 +29,7 @@ export function withdrawnMessages(store: Pick<Store,'list'>) {
   return new Set(store.list<SourceRecord>('handbookSources').filter(s => s.withdrawn).map(s => s.messageId));
 }
 
-export function original(store: Pick<Store,'list'|'get'>, conversationId: string, messageId: string, projectId: string | null) {
+export function original(store: Pick<Store,'list'|'get'>, conversationId: string, messageId: string, projectId: string | null, works?:readonly WorkSession[]) {
   const chat = store.get<Conversation>('conversations', conversationId);
   if (!chat || chat.archived || chat.projectId !== projectId || (projectId && store.get<Project>('projects', projectId)?.archived !== false)) return;
   const [id, supplement] = messageId.split(':input:');
@@ -37,14 +37,14 @@ export function original(store: Pick<Store,'list'|'get'>, conversationId: string
   if (!msg || msg.conversationId !== chat.id || msg.status !== 'complete' || msg.role === 'tool') return;
   if (!supplement) return {role: msg.role, text: msg.content};
   if (msg.role !== 'assistant') return;
-  const work = store.list<WorkSession>('workSessions').find(w => w.assistantMessageId === msg.id && w.conversationId === chat.id && w.projectId === projectId);
+  const work = (works??store.list<WorkSession>('workSessions')).find(w => w.assistantMessageId === msg.id && w.conversationId === chat.id && w.projectId === projectId);
   const item = work?.inbox.find(i => i.id === supplement && i.applied);
   if (item) return {role: 'user' as const, text: item.text};
 }
 
-function validSource(store: Store, s: SourceRecord) {
+function validSource(store: Store, s: SourceRecord, works?:readonly WorkSession[]) {
   if (s.withdrawn) return false;
-  const current = original(store, s.conversationId, s.messageId, s.projectId);
+  const current = original(store, s.conversationId, s.messageId, s.projectId, works);
   return !!current && current.role === s.role && digest(current.text) === s.digest &&
     Array.from(current.text).slice(...s.span).join('') === s.quote;
 }
@@ -56,8 +56,8 @@ function readableClaim(row: ClaimRecord, allowed: Set<string>): HandbookClaim | 
   return {...claim, sourceIds: unique(supports.flatMap(s => s.sourceIds)), caseIds: unique(supports.map(s => s.caseId))};
 }
 
-export function handbookView(store: Store): HandbookView {
-  const evidence = store.list<SourceRecord>('handbookSources').filter(s => validSource(store, s));
+export function handbookView(store: Store, works?:readonly WorkSession[]): HandbookView {
+  const evidence = store.list<SourceRecord>('handbookSources').filter(s => validSource(store, s, works));
   const allowed = new Set(evidence.map(s => s.id));
   const records = store.list<ClaimRecord>('handbookClaims');
   const claims = records.flatMap(row => readableClaim(row, allowed) ?? []);

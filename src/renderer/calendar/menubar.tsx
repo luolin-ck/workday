@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {Menu,UnstyledButton} from '@mantine/core';
-import type { MenubarBridge, MenubarSnapshot, MenubarTask, MenubarTaskUpdate } from '../../shared/menubar';
+import type { MenubarBridge, MenubarLocal, MenubarSnapshot, MenubarTask, MenubarTaskUpdate } from '../../shared/menubar';
 import type { HolidayMark, WeatherLocation, WeatherResult } from '../../shared/types';
 import { WorkDayProvider } from '../shared/component-theme';
 import { applyAppearance, defaultAppearance, parseAppearance } from '../shared/appearance';
@@ -108,10 +108,10 @@ export function watchMenuWeather(date:string,query:MenubarBridge['getWeather'],r
 function WeatherLine({date,weather}:{date:string;weather?:MenuWeather|null}) {
   const active=weather?.date===date?weather:null;
   const loading=!active||active.loading;
-  const {city,condition,temperature,summary}=describeWeather(date,active?.location??null,active?.result,active?.error??'',loading);
+  const {cityName,condition,temperature,summary}=describeWeather(date,active?.location??null,active?.result,active?.error??'',loading);
   return <span className="menubar-weather" data-weather-date={date} data-weather-state={loading?'loading':active?.error?'error':active?.result?.status}
     role="group" title={summary} aria-label={summary}>
-    {city&&<span className="menubar-weather-city">{city.name}</span>}
+    {cityName&&<span className="menubar-weather-city">{cityName}</span>}
     <span className="menubar-weather-condition">{condition}</span>
     {temperature&&<span className="menubar-weather-temperature">{temperature}</span>}
   </span>;
@@ -243,6 +243,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
       {error && <div className="menubar-error" role="alert"><p>{error}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
       {!snapshot && loading && <div className="menubar-loading" role="status"><Icon name="loader-circle" size="md" /><span>正在读取安排…</span></div>}
       {snapshot && <>
+        {loading&&meetings?.status==='pending'&&<div className="menubar-loading" role="status"><Icon name="loader-circle" size="md" /><span>正在读取会议…</span></div>}
         {!error&&meetings?.status==='error'&&<div className="menubar-error" role="alert"><p>{meetings.message||'会议读取失败'}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
         {meetings?.status==='ready'&&meetings.items.length>0&&<section className="menubar-section" aria-labelledby="menubar-meetings-title">
           <div className="menubar-section-heading"><h2 id="menubar-meetings-title"><Icon name="calendar-clock" size="md" />会议</h2><span>{`${meetings.items.length} 场会议`}</span></div>
@@ -289,9 +290,22 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
 export function MenubarApp() {
   // A null selection follows the system date through midnight and timezone changes.
   const [selection,setSelection]=useState<string|null>(null);
-  const [snapshot, setSnapshot] = useState<MenubarSnapshot | null>(null);
+  const [local,setLocal] = useState<MenubarLocal|null>(null);
+  const [agenda,setAgenda] = useState<MenubarSnapshot|null>(null);
+  const localRevision=useRef(0);
   const [now, setNow] = useState(() => new Date());
   const selectedDate=selection??localDate(now);
+  const selected=useRef(selectedDate);
+  selected.current=selectedDate;
+  // The native reply only fills in meetings. Never replace fresher task rows
+  // (or their calendar markers) with the snapshot from an older request.
+  const snapshot=useMemo<MenubarSnapshot|null>(()=>{
+    const current=agenda?.date===selectedDate?agenda:null;
+    if(local?.date!==selectedDate)return current;
+    const meetings=current?.timezone===local.timezone?current:null;
+    return {...local,markerDates:[...new Set([...local.markerDates,...(meetings?.meetingDates??[])])],
+      meetings:meetings?.meetings??{status:'pending',message:null,items:[]}};
+  },[local,agenda,selectedDate]);
   const [weather,setWeather]=useState<MenuWeather|null>(null);
   useEffect(()=>watchMenuWeather(selectedDate,window.workdayMenubar!.getWeather,setWeather),[selectedDate]);
   const visibleMonth=selectedDate.slice(0,7);
@@ -317,7 +331,7 @@ export function MenubarApp() {
   useEffect(() => {
     const bridge = window.workdayMenubar!;
     const calendarKey = () => `${localDate()}:${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
-    let active = true, running = false, pending = false, revision = 0, appearanceRevision = 0;
+    let active = true, revision = 0, appearanceRevision = 0;
     let currentDay = calendarKey(), lastRequest = 0;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let clockTimer: ReturnType<typeof setInterval> | undefined;
@@ -327,7 +341,7 @@ export function MenubarApp() {
       const next = calendarKey();
       setNow(new Date());
       if (next === currentDay) return false;
-      currentDay = next; setSnapshot(null); setError('');
+      currentDay = next; setLocal(null); setAgenda(null); setError('');
       return true;
     }
     async function readTheme() {
@@ -340,35 +354,50 @@ export function MenubarApp() {
         setAppearance(restored ? { ...restored, background: null } : defaultAppearance());
       } catch { /* A preview keeps its current theme when storage is unavailable. */ }
     }
-    function schedule() {
-      if (!running && !refreshTimer && visible()) refreshTimer = setTimeout(() => { refreshTimer = undefined; void refresh(); }, 100);
+    async function readTasks(){
+      const ticket=++localRevision.current,date=selection??localDate();
+      try{
+        const result=await bridge.getTasks(date);
+        if(!visible()||ticket!==localRevision.current)return;
+        if(result.ok&&result.value.date===date)setLocal(result.value);
+        else if(!result.ok)setError(result.error.message);
+      }catch{if(visible()&&ticket===localRevision.current)setError('无法读取事项，请重试');}
     }
     function requestRefresh() {
       if (!visible()) return;
-      checkDay(); revision++; pending = true; schedule();
+      checkDay();
+      clearTimeout(refreshTimer);refreshTimer=undefined;
+      setError('');
+      void readTasks();
+      void refresh();
     }
     async function refresh() {
-      if (!visible() || running) return;
-      const request = revision, requestedDay = calendarKey();
-      running = true; pending = false; lastRequest = Date.now(); setLoading(true); setError('');
+      const request = ++revision, requestedDay = calendarKey();
+      lastRequest = Date.now(); setLoading(true);
       try {
         const result = selection===null?await bridge.getToday():await bridge.getDay(selection);
         if (!visible() || request !== revision) return;
         // A slow native calendar read may finish after midnight or a timezone change.
-        if (requestedDay !== calendarKey() || (result.ok && result.value.date !== (selection??localDate()))) { requestRefresh(); return; }
-        if (result.ok) { setSnapshot(result.value); setNow(new Date()); }
+        if (requestedDay !== calendarKey() || (result.ok && result.value.date !== (selection??localDate()))) {
+          refreshTimer=setTimeout(requestRefresh,100);return;
+        }
+        if (result.ok) { setAgenda(result.value); setNow(new Date()); }
         else setError(result.error.message);
       } catch { if (visible() && request === revision) setError('无法读取安排，请重试'); }
       finally {
-        running = false;
         if (visible() && request === revision) setLoading(false);
-        if (pending) schedule();
       }
     }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); void bridge.hide().catch(() => {}); } };
-    const invalidate = () => { void readTheme(); requestRefresh(); };
+    const invalidate = (tasksOnly=false) => {
+      if(tasksOnly&&!checkDay()){
+        if(!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=undefined;void readTasks();},16);
+        return;
+      }
+      void readTheme();requestRefresh();
+    };
     function stopVisible() {
-      revision++; appearanceRevision++; pending = false;
+      revision++; appearanceRevision++; localRevision.current++;
       clearTimeout(refreshTimer); refreshTimer = undefined;
       clearInterval(clockTimer); clockTimer = undefined;
       unsubscribe?.(); unsubscribe = undefined;
@@ -389,7 +418,7 @@ export function MenubarApp() {
   }, [storage,selection]);
   function selectDate(date:string|null){
     if(date===selection)return;
-    setSnapshot(null);setError('');setLoading(true);setNow(new Date());setSelection(date);
+    setLocal(null);setAgenda(null);setError('');setLoading(true);setNow(new Date());setSelection(date);
   }
   async function openToday() {
     try { const result = await window.workdayMenubar!.openToday(); if (!result.ok) setError(result.error.message); }
@@ -397,15 +426,12 @@ export function MenubarApp() {
   }
   async function addTask(title:string) {
     const result=selection===null?await window.workdayMenubar!.addTask(title):await window.workdayMenubar!.addTask(title,selection);
-    if(result.ok)retry.current();
+    if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
     return result;
   }
   async function updateTask(request:MenubarTaskUpdate){
     const result=await window.workdayMenubar!.updateTask(request);
-    if(result.ok){
-      setSnapshot(previous=>previous?.date===result.value.date?{...previous,tasks:result.value.tasks}:previous);
-      retry.current();
-    }
+    if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
     return result;
   }
   return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><MenubarView snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;

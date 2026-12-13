@@ -1,3 +1,4 @@
+import {verifyConversation} from './context-selection';
 import {useSkillCatalog} from './useSkillCatalog';
 import {useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
@@ -101,9 +102,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
     const valid=()=>alive.current&&current.current.scope===origin&&!current.current.disabled&&current.current.input===sourceInput&&intentRevision.current===revision&&caretMatches();
     try {
       if(item.kind==='conversation'){
-        const available=await call('context.conversations',{owner,query:chosenTrigger.query});
-        if(!valid())return;
-        if(!available.some(c=>c.id===item.id&&c.version===item.version&&c.digest===item.digest))throw Error('对话内容已变化，请重新选择。');
+        await verifyConversation(call,owner,{id:item.id,version:item.version,digest:item.digest!});
       }
       if(!valid()||!currentCandidates.current.some(c=>c.key===item.key&&c.version===item.version&&c.digest===item.digest))return;
       const consumed=consumeComposerTrigger(current.current.input,chosenTrigger);if(!consumed)return;
@@ -124,11 +123,17 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
     if(composing.current||event.nativeEvent.isComposing||event.keyCode===229)return true;
     if(!opened)return false;
     if(event.key==='Escape'){event.preventDefault();close();return true;}
+    // The popup owns Enter, including the debounce window and failed or empty lookups.
+    if(event.key==='Enter'){
+      event.preventDefault();
+      if(!event.repeat&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&candidates[activeIndex])void select(candidates[activeIndex]);
+      return true;
+    }
     if(event.metaKey||event.ctrlKey||event.altKey)return false;
     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
       event.preventDefault();if(candidates.length)setActive(index=>(index+(event.key==='ArrowDown'?1:-1)+candidates.length)%candidates.length);return true;
     }
-    if((event.key==='Enter'||event.key==='Tab')&&candidates[activeIndex]){event.preventDefault();void select(candidates[activeIndex]);return true;}
+    if(event.key==='Tab'&&candidates[activeIndex]){event.preventDefault();void select(candidates[activeIndex]);return true;}
     return false;
   }
   return {
@@ -145,9 +150,9 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
           <Icon name={item.icon} size="sm"/><span className="composer-suggestion-copy"><strong>{item.title}</strong><span>{item.description}</span></span>
           {item.kind==='command'?<code>/{item.id}</code>:item.selected?<Icon name="check" size="sm"/>:item.kind==='plugin'?<Icon name="chevron-right" size="sm"/>:null}
         </button>)}
-        {trigger?.kind==='@'&&remote.key===requestKey&&remote.loading&&<p role="status">正在搜索对话…</p>}
-        {trigger?.kind==='@'&&remote.key===requestKey&&remote.error&&<p role="status">对话暂时无法加载，请重新输入以重试。</p>}
-        {!candidates.length&&!(remote.key===requestKey&&remote.loading)&&<p role="status">没有匹配的上下文</p>}
+        {trigger?.kind==='@'&&(remote.key!==requestKey||remote.loading)&&<p role="status">正在搜索对话…</p>}
+        {trigger?.kind==='@'&&remote.key===requestKey&&remote.error&&<p role="status">对话暂时无法加载。重新输入以重试，或按 Esc 关闭后发送原文。</p>}
+        {!candidates.length&&remote.key===requestKey&&!remote.loading&&!remote.error&&<p role="status">没有匹配的上下文。按 Esc 关闭后可发送原文。</p>}
       </div>
     </div>,document.body):null
   };

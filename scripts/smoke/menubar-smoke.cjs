@@ -229,7 +229,7 @@ async function main(){
   await page.getByRole('navigation',{name:'全局导航'}).waitFor();
   const icon=await app.evaluate(({app,nativeImage})=>{const image=nativeImage.createFromPath(app.getAppPath()+'/dist/renderer/workday-menubarTemplate.png');return {size:image.getSize(),scales:image.getScaleFactors(),template:image.isTemplateImage()};});
   assert.deepEqual(icon.size,{width:18,height:18});assert.ok(icon.scales.includes(2)&&icon.template);checks.push('bundled 18px template icon includes retina representation');
-  assert.equal(await popup.evaluate(()=>typeof window.workday),'undefined');assert.deepEqual((await popup.evaluate(()=>Object.keys(window.workdayMenubar))).sort(),['addTask','getDay','getHolidays','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
+  assert.equal(await popup.evaluate(()=>typeof window.workday),'undefined');assert.deepEqual((await popup.evaluate(()=>Object.keys(window.workdayMenubar))).sort(),['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
   const initialVisibility=await popupWindow.evaluate(p=>({native:p.isVisible()}));
   assert.equal(await popup.evaluate(()=>document.visibilityState),'hidden',JSON.stringify(initialVisibility));checks.push('dedicated sandbox bridge; initially hidden');
   if(process.argv.includes('--ime-only')){
@@ -257,11 +257,13 @@ async function main(){
   async function expectWeather(date,city,range){
     await popup.waitForFunction(({date,city,range})=>{
       const forecast=document.querySelector('.menubar-weather[data-weather-state="ready"]');
-      return forecast?.dataset.weatherDate===date && forecast.textContent.includes(city) && forecast.textContent.includes(range);
+      return forecast?.dataset.weatherDate===date && (forecast.querySelector('.menubar-weather-city')?.textContent ?? null)===city && forecast.textContent.includes(range);
     },{date,city,range});
     assert.ok((await weather.textContent()).includes('阴'));
   }
-  await expectWeather(today,'出口城市','16–25℃');
+  await expectWeather(today,null,'16–25℃');
+  assert.doesNotMatch(await weather.textContent(),/出口城市/);
+  for(const attribute of ['title','aria-label'])assert.doesNotMatch(await weather.getAttribute(attribute),/出口城市|上海市/);
   const brandBox=await popup.locator('.menubar-brand').boundingBox(),weatherBox=await weather.boundingBox();
   assert.ok(weatherBox.x>=brandBox.x+brandBox.width && weatherBox.y<brandBox.y+brandBox.height && brandBox.y<weatherBox.y+weatherBox.height,'forecast shares the row to the right of WorkDay');
   // Match the city's real persisted format in the separate main window.
@@ -476,7 +478,7 @@ async function main(){
   const currentFirst=await current(first.id);assert.equal((await update({...request(currentFirst),date:day.minus({days:1}).toISODate(),priority:'P0'})).error.code,'CONFLICT');
   checks.push('stale version, deleted target and mismatched task dates cannot mutate authoritative tasks');
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),Meetings=require('./dist/main/calendar/meetings.js').Meetings;globalThis.__actionMeetings=Meetings.prototype.query;Meetings.prototype.query=async()=>{throw Error('synthetic calendar read failure');};});
-  await firstRow.getByRole('button',{name:/优先级/}).click();await popup.getByRole('menuitem',{name:'P0',exact:true}).click();await firstRow.getByRole('button',{name:`优先级 ${currentFirst.title}：P0`,exact:true}).waitFor();assert.equal((await current(first.id)).priority,'P0');assert.equal(await firstRow.getByRole('alert').count(),0);await popup.locator('.menubar-error').waitFor();
+  await firstRow.getByRole('button',{name:/优先级/}).click();await popup.getByRole('menuitem',{name:'P0',exact:true}).click();await firstRow.getByRole('button',{name:`优先级 ${currentFirst.title}：P0`,exact:true}).waitFor();assert.equal((await current(first.id)).priority,'P0');assert.equal(await firstRow.getByRole('alert').count(),0);await invalidate();await popup.locator('.menubar-error').waitFor();
   checks.push('committed write and authoritative task projection succeed even when subsequent meeting refresh fails');
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');require('./dist/main/calendar/meetings.js').Meetings.prototype.query=globalThis.__actionMeetings;delete globalThis.__actionMeetings;});await invalidate();
   // Keep the final changed record for a database reopen assertion, while the original smoke exercises its empty state.
@@ -522,7 +524,12 @@ async function main(){
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),Meetings=require('./dist/main/calendar/meetings.js').Meetings;globalThis.__savedMeetingQuery=Meetings.prototype.query;Meetings.prototype.query=async()=>{throw Error('synthetic private failure');};});await invalidate();await popup.getByRole('alert').waitFor();await snapshot('request-error');
   await titleInput.fill('保存成功不因刷新失败重试');await titleInput.press('Enter');await popup.waitForFunction(()=>document.querySelector('input[aria-label="事项标题"]').value==='');assert.equal(await popup.locator('#menubar-save-error').count(),0);const readFailed=(await call('state.get',{})).tasks.filter(t=>t.title==='保存成功不因刷新失败重试');assert.equal(readFailed.length,1);tasks.push(readFailed[0]);checks.push('successful save stays successful when calendar refresh fails');
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');require('./dist/main/calendar/meetings.js').Meetings.prototype.query=globalThis.__savedMeetingQuery;delete globalThis.__savedMeetingQuery;});
-  await setFixture({status:'ready',meetings:[],delayMs:600});await popup.reload();await popup.locator('.menubar-content').getByRole('status').waitFor();await snapshot('loading');
+  await setFixture({status:'ready',meetings:[],delayMs:1500});
+  const reloadStart=Date.now();await popup.reload();await popup.locator('.menubar-content').getByRole('status').waitFor();await popup.locator('.menubar-task-state').first().waitFor();
+  assert.ok(await popup.locator('.menubar-task-state').first().isEnabled());
+  console.log('Local tasks visible and enabled after reload (ms), simulated meeting delay 1500 ms:',Date.now()-reloadStart);
+  assert.ok(await popup.getByText('正在读取会议…',{exact:true}).isVisible(),'local tasks must be usable during a delayed calendar read');
+  checks.push('local tasks remain interactive while native meetings are loading');await snapshot('loading');
   for(const task of (await call('state.get',{})).tasks)if(!task.deletedAt)await call('tasks.delete',{id:task.id,expectedVersion:task.version});
   await popup.locator('.menubar-content[aria-busy="false"]').waitFor({state:'attached'});
   await popup.locator('#menubar-tasks-title').waitFor({state:'detached'});await popup.locator('#menubar-meetings-title').waitFor({state:'detached'});

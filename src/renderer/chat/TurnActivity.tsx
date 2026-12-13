@@ -1,5 +1,7 @@
 import { memo, useState } from 'react';
 import type { WorkSession } from '../../shared/cowork';
+import { COMFY_MODEL } from '../../shared/comfy';
+import { messageModel } from '../../shared/chat-history';
 import type { Message, MessageActivity, ToolCall } from '../../shared/types';
 import { Icon, type IconName } from '../shared/icons';
 import { MessageBody } from './ChatMessageContent';
@@ -142,10 +144,12 @@ export function replyStatus(message: Message, work?: WorkSession) {
     if (work.status !== 'running' && work.status !== 'completed')
       return {label:labels[work.status], reason:work.stopReason ?? message.error, status:work.status};
   }
-  if (message.status === 'failed') return {label:'回复失败',reason:message.error,status:message.status};
+  const comfy=messageModel(message)?.sourceId===COMFY_MODEL.sourceId;
+  if (message.status === 'failed') return {label:comfy?'ComfyUI 运行失败':'回复失败',reason:message.error,status:message.status};
   if (message.status === 'waiting_user') return {label:'等待回答',status:message.status};
   if (message.status === 'cancelled') return {label:'已停止',reason:message.error,status:message.status};
   if (message.status === 'running' || work?.status === 'running') {
+    if (comfy) return {label:'正在运行 ComfyUI 工作流',status:'running',phase:'waiting'};
     if (message.toolCalls?.some(tool => tool.status === 'running')) return;
     const snapshot = message.snapshot as {mediaTool?: boolean; continuationPrefix?: string} | undefined;
     if (message.status === 'running' && message.imageJobId && !snapshot?.mediaTool && !message.toolCalls?.some(isMediaTool)) {

@@ -1,0 +1,10 @@
+.project-shortcuts,.project-undo,.archive-item {display:flex;align-items:center;gap:var(--space-6)}
+.project-shortcuts .project-new-chat {min-width:0;flex:1}
+.project-undo {font-size:var(--text-sm);color:var(--muted);justify-content:space-between;flex-wrap:wrap;padding:var(--space-6) var(--space-8)}
+.archive-item {padding-block:var(--space-10);justify-content:space-between;overflow-wrap:anywhere}
+.archive-item+.archive-item {border-top:var(--border-width-thin) solid var(--border-subtle)}
+.archive-item small {display:block;color:var(--muted);font-size:var(--text-sm)}
+.archive-item button,.project-group-heading .project-compose {flex:none}
+.project-group-heading .project-compose {color:var(--muted)}
+.project-page .project-compose:focus-visible,.project-shortcuts button:focus-visible {background:var(--button-hover);outline:var(--border-width-thin) solid var(--border-strong)}
+.archive-plans {margin:0;padding-inline-start:var(--space-20);overflow-wrap:anywhere;line-height:var(--line-relaxed)}

@@ -44,13 +44,13 @@ async function main() {
     await page.getByRole('button',{name:'创建计划',exact:true}).click();
     let dialog=page.getByRole('dialog');await dialog.getByLabel('计划名称',{exact:true}).fill('双周报');await dialog.getByLabel('执行频率',{exact:true}).selectOption('biweekly');
     await dialog.getByLabel('首次执行日期',{exact:true}).fill('2026-12-25');await dialog.getByLabel('当地执行时间',{exact:true}).fill('09:00');await dialog.getByLabel('IANA 时区',{exact:true}).fill('Asia/Shanghai');await dialog.getByLabel('提示词',{exact:true}).fill('isolated fixture, never execute');
-    await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    await dialog.getByRole('button',{name:'保存为暂停',exact:true}).click();await dialog.waitFor({state:'hidden'});
     const card=page.getByRole('listitem').filter({has:page.getByRole('button',{name:'查看 双周报',exact:true})});
     const action=name=>card.getByRole('button',{name,exact:true}).click();
     const stateIcon=name=>card.getByRole('img',{name,exact:true});
     assert.match(await card.textContent(),/每两周 · 自 2026-12-25/);await stateIcon('已暂停').waitFor();
     await action('编辑绑定');dialog=page.getByRole('dialog');assert.equal(await dialog.getByLabel('首次执行日期',{exact:true}).inputValue(),'2026-12-25');assert.equal(await dialog.getByLabel('执行频率',{exact:true}).inputValue(),'biweekly');
-    await dialog.getByLabel('当地执行时间',{exact:true}).fill('09:30');await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    await dialog.getByLabel('当地执行时间',{exact:true}).fill('09:30');await dialog.getByRole('button',{name:'保存为暂停',exact:true}).click();await dialog.waitFor({state:'hidden'});
     await nav('Home').click();await month(2026,12);assert.equal(await page.locator('.schedule-count').count(),0,'saved schedules stay paused');
     await nav('定时任务').click();await action('启用');await stateIcon('已启用').waitFor();await nav('Home').click();await month(2026,12);
     assert.equal(await cell('2026-12-25').locator('.schedule-count').textContent(),'1');assert.equal(await cell('2027-01-08').locator('.schedule-count').textContent(),'1');assert.equal(await cell('2027-01-01').locator('.schedule-count').count(),0);
@@ -58,7 +58,7 @@ async function main() {
     await cell('2026-12-25').locator('.schedule-count').hover();await page.getByRole('tooltip').filter({hasText:'双周报 09:30 · 待执行'}).waitFor();assert.equal(await page.getByRole('tooltip').count(),1);
     await page.mouse.move(0,0);await cell('2026-12-25').focus();await page.getByRole('tooltip').filter({hasText:'双周报 09:30 · 待执行'}).waitFor();await cell('2026-12-25').evaluate(el=>el.blur());
     await nav('定时任务').click();await action('暂停');await stateIcon('已暂停').waitFor();await nav('Home').click();await month(2026,12);assert.equal(await page.locator('.schedule-count').count(),0);
-    await nav('定时任务').click();await action('编辑绑定');dialog=page.getByRole('dialog');await dialog.getByLabel('首次执行日期',{exact:true}).fill('2027-01-01');await dialog.getByRole('button',{name:'保存',exact:true}).click();await dialog.waitFor({state:'hidden'});await action('启用');await stateIcon('已启用').waitFor();await page.reload();await nav('Home').click();await month(2027,1);
+    await nav('定时任务').click();await action('编辑绑定');dialog=page.getByRole('dialog');await dialog.getByLabel('首次执行日期',{exact:true}).fill('2027-01-01');await dialog.getByRole('button',{name:'保存为暂停',exact:true}).click();await dialog.waitFor({state:'hidden'});await action('启用');await stateIcon('已启用').waitFor();await page.reload();await nav('Home').click();await month(2027,1);
     for(const date of ['2027-01-01','2027-01-15','2027-01-29'])assert.equal(await cell(date).locator('.schedule-count').textContent(),'1');
     assert.equal(await cell('2026-12-25').count(),0);assert.equal(await cell('2027-01-08').locator('.schedule-count').count(),0);
     checks.push('real editor creates/edits anchored biweekly schedules; save stays paused, enable/pause updates markers, cross-year cadence and edited anchor persist across reload, hover/keyboard tooltip is singular');

@@ -25,7 +25,7 @@ async function main() {
   }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const base = `http://127.0.0.1:${server.address().port}`;
-  let app, page;
+  let app, page, mainWindow;
   const input = () => page.getByRole('textbox', { name: '消息输入', exact: true });
   const list = name => page.getByRole('listbox', { name, exact: true });
   const call = async (op, payload = {}) => {
@@ -38,17 +38,21 @@ async function main() {
     throw Error('Timed out: ' + label);
   }
   async function frame(name) {
-    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
+    const png = await mainWindow.evaluate(async window => (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
     assert.ok(png.length > 1000); await fs.writeFile(path.join(output, name), Buffer.from(png, 'base64')); frames.push(name);
   }
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'source' ? [root] : [], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
-    page = await getMainFixturePage(app); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
+    page = await getMainFixturePage(app); mainWindow = await app.browserWindow(page); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
     await page.route(/^https?:\/\//, route => route.abort());
-    await app.evaluate(({ app, BrowserWindow, dialog, ipcMain, net }, { data, base }) => {
+    await mainWindow.evaluate(window => {
+      window.webContents.setBackgroundThrottling(false);
+      window.setSize(1320, 900);
+      window.showInactive();
+    });
+    await app.evaluate(({ app, dialog, ipcMain, net }, { data, base }) => {
       if (app.getPath('userData') !== data) throw Error('Fixture data directory mismatch');
-      const window = BrowserWindow.getAllWindows()[0]; window.webContents.setBackgroundThrottling(false); window.setSize(1320, 900); window.showInactive();
       globalThis.__composerFixture = { files: [], cancel: false, delay: 0, package: '', calls: [], blocked: [] };
       dialog.showOpenDialog = async options => {
         const fixture = globalThis.__composerFixture;
@@ -83,6 +87,8 @@ async function main() {
       checks.push('/model without configured models opens actual model source settings instead of a no-op');
     }
     const source = await call('sources.save', { name: 'Composer synthetic source', baseUrl: base + '/v1', models: [{ id: 'plain', name: '模拟模型 A', supportsTools: true }, { id: 'alternate', name: '模拟模型 B', supportsTools: true }] });
+    await call('sources.chatModels', { id: source.id, expectedVersion: source.version, chatModelIds: ['plain', 'alternate'] });
+    await call('knowledge.setAutoMemory', { enabled: false });
     const model = { sourceId: source.id, modelId: 'plain' }; await call('settings.defaultModel', { model });
     await input().fill('@');
     try { await list('上下文建议').waitFor({ timeout: 2000 }); }
@@ -146,7 +152,7 @@ async function main() {
       return { body: requests.at(-1), payload: captured.payload };
     }
 
-    const picker=page.getByRole('combobox',{name:'选择 Harness',exact:true});
+    const picker=page.getByRole('combobox',{name:'选择工作流',exact:true});
     const reader=(await call('harness.list')).find(h=>h.builtin&&h.name==='读知识库');
     const readerValue=JSON.stringify([reader.id,reader.versions[0].version,reader.versions[0].hash]);
     await mention('全局资料');
@@ -182,7 +188,9 @@ async function main() {
     await frame('home-selected-context.png');
     const homeSend = await sent('HOME_COMPOSER_CONTEXT_SEND');
     assert.ok(JSON.stringify(homeSend.body).includes('SELECTED_CONVERSATION_SENTINEL'));
-    assert.ok(JSON.stringify(homeSend.body).includes('SELECTED_SKILL_SENTINEL'));
+    assert.deepEqual(homeSend.payload.invokedSkill, { id: skill.id, version: skill.version });
+    assert.ok(JSON.stringify(homeSend.body).includes(skill.id));
+    assert.ok(!JSON.stringify(homeSend.body).includes('SELECTED_SKILL_SENTINEL'));
     assert.ok(!JSON.stringify(homeSend.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
     assert.doesNotMatch(JSON.stringify(homeSend.body), /UNSELECTED_KNOWLEDGE_SENTINEL|WRONG_PROJECT_KNOWLEDGE_SENTINEL|SELECTED_PLUGIN_SKILL_SENTINEL/);
     assert.deepEqual(homeSend.payload.context.skillRef, { id: skill.id, version: skill.version });
@@ -204,7 +212,9 @@ async function main() {
     await pluginDialog.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '移除上下文 上下文插件', exact: true }).waitFor();
     const pluginSend = await sent('PROJECT_PLUGIN_CONTEXT_SEND');
-    assert.ok(JSON.stringify(pluginSend.body).includes('SELECTED_PLUGIN_SKILL_SENTINEL'));
+    assert.deepEqual(pluginSend.payload.invokedSkill, { id: packageSkill.id, version: packageSkill.version });
+    assert.ok(JSON.stringify(pluginSend.body).includes(packageSkill.id));
+    assert.ok(!JSON.stringify(pluginSend.body).includes('SELECTED_PLUGIN_SKILL_SENTINEL'));
     assert.deepEqual(pluginSend.payload.context.skillRef, { id: packageSkill.id, version: packageSkill.version });
     assert.equal(pluginSend.payload.context.pluginRefs.length, 1); assert.equal(pluginSend.payload.context.pluginRefs[0].id, plugin.id);
     assert.deepEqual(pluginSend.payload.context.pluginRefs[0].mcpRefs, []);
@@ -266,7 +276,7 @@ async function main() {
 
     await page.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','Skill','插件']);
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();
     await input().fill('/'); await list('快捷命令').waitFor();
     await until(async()=>await list('快捷命令').getByRole('option').count()===5,'five command options rendered');
@@ -278,12 +288,12 @@ async function main() {
     await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','Skill','插件']);
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();
     await input().fill('/'); await list('快捷命令').waitFor();
     await until(async()=>await list('快捷命令').getByRole('option').count()===5,'five command options rendered');
     await frame('home-slash-wide.png');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(660, 900));
+    await mainWindow.evaluate(window => window.setSize(660, 900));
     await until(async () => await page.evaluate(() => innerWidth === 660), 'narrow viewport');
     await input().scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

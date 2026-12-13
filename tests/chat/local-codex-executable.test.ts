@@ -1,12 +1,31 @@
+import {execFile} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {promisify} from 'node:util';
+import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {executablePath,localCodexExecutablePath} from '../../src/main/chat/codex-process';
 
-let root:string;
+let suite:string,root:string;
+beforeAll(async()=>{
+ suite=await fs.mkdtemp(path.join(os.tmpdir(),'workday-cli-versions-'));
+ const fixture=path.join(suite,'codex');
+ await fs.writeFile(fixture,`#!${process.execPath}
+if(process.argv[2]==='--fixture-ready')process.exit(0);
+if(process.argv[2]!=='--version')process.exit(9);
+const fs=require('node:fs'),file=fs.realpathSync(process.argv[1]);
+fs.appendFileSync(file+'.probes','v');
+const version=fs.readFileSync(file+'.version','utf8');
+if(version==='hang')setInterval(()=>{},5000);
+else console.log(version);
+`,{mode:0o700});
+ // macOS can serialize first launches of newly written executables. Prepare
+ // one shared script before timing the independent --version processes.
+ if(process.platform==='darwin')await promisify(execFile)(fixture,['--fixture-ready']);
+});
+afterAll(async()=>{if(suite)await fs.rm(suite,{recursive:true,force:true});});
 beforeEach(async()=>{
- root=await fs.mkdtemp(path.join(os.tmpdir(),'workday-cli-versions-'));
+ root=await fs.mkdtemp(path.join(suite,'home-'));
  vi.stubEnv('HOME',root);vi.stubEnv('WORKDAY_CODEX_CLI','');
 });
 afterEach(async()=>{vi.unstubAllEnvs();await fs.rm(root,{recursive:true,force:true});});
@@ -14,9 +33,8 @@ afterEach(async()=>{vi.unstubAllEnvs();await fs.rm(root,{recursive:true,force:tr
 async function binary(dir:string,version:string|'hang'){
  const cwd=path.join(root,dir),file=path.join(cwd,'codex');
  await fs.mkdir(cwd,{recursive:true});
- const body=version==='hang'?'setInterval(()=>{},5000)':"console.log("+JSON.stringify(version)+")";
- await fs.writeFile(file,['#!'+process.execPath,"if(process.argv[2]!=='--version')process.exit(9);",
-  "require('node:fs').appendFileSync("+JSON.stringify(file+'.probes')+",'v');",body].join('\n'),{mode:0o700});
+ await fs.link(path.join(suite,'codex'),file);
+ await fs.writeFile(file+'.version',version);
  return file;
 }
 it.each([

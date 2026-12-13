@@ -22,7 +22,12 @@ async function main() {
   }
   async function ready(city, date = today, temperature) {
     await page.locator(`.weather-block[data-weather-date="${date}"][data-weather-state="ready"]`).waitFor();
-    assert.equal(await page.locator('.weather-city').textContent(), city);
+    assert.deepEqual(await page.locator('.weather-city').allTextContents(), city ? [city] : []);
+    if (!city) {
+      const copy = page.locator('.weather-copy');
+      assert.doesNotMatch(await copy.textContent(), /出口城市|自动定位/);
+      assert.doesNotMatch(await copy.getAttribute('aria-label'), /出口城市|上海市|自动定位/);
+    }
     if (temperature) assert.equal(await page.locator('.weather-temperature').textContent(), temperature);
   }
   async function control(value) { await app.evaluate((_, value) => Object.assign(globalThis.__weatherFixture, value), value); }
@@ -77,8 +82,9 @@ async function main() {
   }
   try {
     await launch(); versions = await app.evaluate(() => ({ ...process.versions })); executable = await app.evaluate(() => process.execPath);
-    await ready('出口城市', today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '阴');
+    await ready(null, today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '阴');
     await artwork('overcast');
+    await page.locator('.day-panel .day-heading').screenshot({ path: path.join(output, 'automatic-compact.png'), animations: 'disabled' });
     assert.ok(await app.evaluate(() => globalThis.__weatherFixture.ipCalls >= 1));
     assert.equal(await page.locator('.day-panel progress,.day-panel .progress-label').count(), 0);
     assert.equal(await page.locator('.day-panel').getByRole('button', { name: '新增待办', exact: true }).count(), 1);
@@ -86,10 +92,10 @@ async function main() {
     assert.doesNotMatch(await page.locator('.day-panel').textContent(), /已完成\d+\/\d+/);
     assert.equal(await page.getByRole('button', { name: '新增待办', exact: true }).count(), 1);
     assert.equal(await page.locator('.weather-block button').count(), 0);
-    checks.push('automatic location and selected-date Celsius range; weather action buttons, counts and progress absent; one inline-create action remains below the task list');
+    checks.push('inferred location is hidden, selected-date Celsius range is visible; weather action buttons, counts and progress absent; one inline-create action remains below the task list');
 
-    await page.locator(`.day[aria-label^="${add(1)}"]`).click(); await ready('出口城市', add(1), '17–26℃');
-    await page.locator(`.day[aria-label^="${today}"]`).click(); await ready('出口城市', today, '16–25℃');
+    await page.locator(`.day[aria-label^="${add(1)}"]`).click(); await ready(null, add(1), '17–26℃');
+    await page.locator(`.day[aria-label^="${today}"]`).click(); await ready(null, today, '16–25℃');
     checks.push('calendar selection displays weather for the selected date');
 
     await settings(); await select('北京', '北京市'); await home(); await ready('北京', today, '2–11℃');
@@ -115,8 +121,10 @@ async function main() {
     await app.close(); app = null; await launch({ forecastQueue: [{ delay: 1000 }] });
     await noWeather();
     await ready('杭州', today, '16–25℃');
-    await app.close(); app = null; await launch({ forecastQueue: [{ error: true }] });
+    // Keep the failure active across startup reads from the banner, day panel and menu bar.
+    await app.close(); app = null; await launch({ forecastQueue: Array.from({ length: 8 }, () => ({ error: true })) });
     await todayUnavailable();
+    await control({ forecastQueue: [] });
     await page.reload(); await ready('杭州', today, '16–25℃');
     await seedForecast({ nullOffset: 0 }); await todayUnavailable();
     await seedForecast({ code: 4 }); await ready('杭州', today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '未知天气');
@@ -128,18 +136,20 @@ async function main() {
     await page.getByRole('button', { name: '今天', exact: true }).click(); await ready('杭州', today, '16–25℃');
     checks.push('loading, failed, null and out-of-range forecasts leave the day-panel corner empty; valid data returns after reload; unknown conditions hide artwork and WMO 97 shows thunderstorm');
 
-    await settings(); await page.getByRole('button', { name: '恢复 IP 自动定位', exact: true }).click(); await home(); await ready('出口城市', today, '16–25℃');
+    await settings(); await page.getByRole('button', { name: '恢复 IP 自动定位', exact: true }).click(); await home(); await ready(null, today, '16–25℃');
     await app.close(); app = null; await launch({ ipFail: true });
     await todayUnavailable();
     await settings(); await select('北京', '北京市'); await home(); await ready('北京', today, '2–11℃');
-    await control({ ipFail: false }); await settings(); await page.getByRole('button', { name: '恢复 IP 自动定位', exact: true }).click(); await home(); await ready('出口城市', today, '16–25℃');
+    await control({ ipFail: false }); await settings(); await page.getByRole('button', { name: '恢复 IP 自动定位', exact: true }).click(); await home(); await ready(null, today, '16–25℃');
     checks.push('failed startup IP location can use global settings for manual fallback and restore automatic location');
 
     await page.getByRole('button', { name: '新增待办', exact: true }).click();
     const draft = page.getByRole('textbox', { name: '新增待办内容', exact: true });
     await draft.fill('天气回归待办');
     assert.equal(await page.getByRole('dialog').count(), 0);
-    await draft.press('Enter'); await draft.waitFor({ state: 'detached' });
+    await draft.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.task-new-row input[aria-label="新增待办内容"]')?.value === '');
+    await draft.press('Escape'); await draft.waitFor({ state: 'detached' });
     await page.getByRole('checkbox', { name: '完成 天气回归待办', exact: true }).click(); await page.waitForFunction(() => document.querySelector('input[aria-label="完成 天气回归待办"]').checked);
     await page.getByRole('checkbox', { name: '完成 天气回归待办', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('input[aria-label="完成 天气回归待办"]').checked);
@@ -147,22 +157,23 @@ async function main() {
     await dialog.getByLabel('内容', { exact: true }).fill('编辑天气待办'); await dialog.getByRole('button', { name: '保存', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '删除 编辑天气待办', exact: true }).focus(); await page.keyboard.press('Enter');
     await page.getByRole('checkbox', { name: '完成 编辑天气待办', exact: true }).waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.day-panel .undo').count(), 0);
-    assert.equal(await page.locator('.day-panel').getByRole('button', { name: '撤销', exact: true }).count(), 0);
+    await page.locator('.day-panel').getByRole('button', { name: '撤销删除', exact: true }).waitFor();
+    await page.getByRole('button',{name:'关闭事项提示',exact:true}).click();
+    await page.locator('.day-panel .agenda-receipt').waitFor({state:'detached'});
     assert.doesNotMatch(await page.locator('.day-panel').textContent(), /待办已更新/);
-    checks.push('retained task create, complete, reopen, edit and delete controls; deleted task and update/undo bar are absent');
+    checks.push('retained task create, complete, reopen, edit and delete controls; undo receipt can be dismissed');
 
     // The fixed artwork edge measurements below use the standard layout's panel padding.
     await settings();
     await page.getByRole('group',{name:'界面密度'}).getByRole('button',{name:'标准',exact:true}).click();
     await page.getByRole('button',{name:'标准',exact:true,pressed:true}).waitFor();
-    await home();await ready('出口城市',today);
+    await home();await ready(null,today);
     const mainWindow=await app.browserWindow(page);
     await mainWindow.evaluate(window=>window.setSize(1500,980));
     await page.waitForFunction(() => innerWidth === 1500);
     const artSources = new Set();
     for (const [code, illustration] of [[0, 'clear'], [2, 'partly-cloudy'], [3, 'overcast'], [45, 'fog'], [53, 'drizzle'], [63, 'rain'], [73, 'snow'], [67, 'sleet'], [95, 'thunderstorm']]) {
-      await seedForecast({ code }); await ready('出口城市', today, '16–25℃');
+      await seedForecast({ code }); await ready(null, today, '16–25℃');
       artSources.add(await artwork(illustration));
       const screenshot = `art-${illustration}.png`;
       await page.locator('.day-panel').screenshot({ path: path.join(output, screenshot), animations: 'disabled' });
@@ -170,12 +181,12 @@ async function main() {
     }
     assert.equal(artSources.size, 9, 'each weather family must load its own illustration');
     checks.push('all nine weather families load distinct SVG resources, decode to visible images, and have day-panel screenshots');
-    await seedForecast({ code: 3, minBase: -16.9 }); await ready('出口城市', today, '-16.9–-7.9℃');
+    await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
     await artwork('overcast');
 
     for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
       await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label });
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme); await home(); await ready('出口城市');
+      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme); await home(); await ready(null);
       for (const width of [1500, 760, 660]) {
         await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);
         await page.waitForFunction(width => innerWidth === width, width); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -191,18 +202,18 @@ async function main() {
           const image = getComputedStyle(el.querySelector('.weather-art')), copy = getComputedStyle(el.querySelector('.weather-copy'));
           const text = [...el.querySelectorAll('.weather-city,.weather-condition,.weather-temperature')];
           return {
-            complete: text.length === 3 && text.every(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().height > 0),
+            complete: text.length === 2 && text.every(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().height > 0),
             foreground: Number(copy.zIndex) > Number(image.zIndex),
             unobstructed: text.every(node => { const rect = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)); }),
             decorative: image.position === 'absolute' && image.pointerEvents === 'none' && Number(image.opacity) > 0 && Number(image.opacity) < 1,
           };
         });
-        assert.deepEqual(textPlacement, { complete: true, foreground: true, unobstructed: true, decorative: true }, `${theme}/${width} city, condition and negative decimal temperature must remain complete above the decorative weather backdrop`);
+        assert.deepEqual(textPlacement, { complete: true, foreground: true, unobstructed: true, decorative: true }, `${theme}/${width} condition and negative decimal temperature must remain complete above the decorative weather backdrop`);
         await page.mouse.move(0, 0); await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), fullPage: true, animations: 'disabled' });
         await page.locator('.day-panel').screenshot({ path: path.join(output, `art-theme-${theme}-${width}.png`), animations: 'disabled' });
-        await seedForecast({ code: 0, minBase: -16.9 }); await ready('出口城市', today, '-16.9–-7.9℃'); await artwork('clear');
+        await seedForecast({ code: 0, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃'); await artwork('clear');
         await page.locator('.day-panel').screenshot({ path: path.join(output, `art-theme-${theme}-${width}-clear.png`), animations: 'disabled' });
-        await seedForecast({ code: 3, minBase: -16.9 }); await ready('出口城市', today, '-16.9–-7.9℃');
+        await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
       }
     }
     const titlebar = await page.locator('.titlebar').evaluate(el => ({ height: el.getBoundingClientRect().height, left: getComputedStyle(el).paddingLeft }));

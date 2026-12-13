@@ -6,6 +6,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
@@ -108,22 +109,23 @@ async function main() {
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' };
     delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
+    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas());
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) { if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } } return false; }, 'main application bridge');
     page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
-    assert.equal(await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: 'Harness', exact: true }).count(), 1, 'Main WorkDay navigation must expose the Harness brain entry after Plugins');
-    record('Harness entry is present in the real main application window');
+    assert.equal(await nav('ComfyUI').count(), 1);
+    assert.equal(await nav('Harness').count(), 0);
+    record('ComfyUI replaces Harness in the main navigation');
     if (process.env.WORKDAY_COWORK_UI_RED) { result = { passed: true, mode: 'navigation', checks, errors }; return; }
     const names = await page.getByRole('navigation', { name: '全局导航' }).getByRole('button').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
-    assert.equal(names.indexOf('Harness'), names.indexOf('插件') + 1);
+    assert.equal(names.indexOf('ComfyUI'), names.indexOf('插件') + 1);
     await installControlledIPC(app);
     await page.route(/^https?:/, route => { browserRequests.push(route.request().url()); return route.abort(); });
     const source = await call('sources.save', { name: 'Cowork UI 模型源', baseUrl: 'https://cowork-ui.invalid/v1', protocol: 'responses', models: [{ id: 'ui-model', name: 'UI 模型', supportsTools: true }] });
     const model = { sourceId: source.id, modelId: 'ui-model' };
-    await call('settings.defaultModel', { model }); await page.reload(); await nav('Harness').click();
+    await call('settings.defaultModel', { model }); await page.reload(); await openConversationFlows(page);
     const template = (await call('harness.list'))[0], graph = structuredClone(template.versions[0].graph);
     graph.nodes.splice(1, 0, { id: 'loop', type: 'loop', label: '迭代循环', mode: 'exact', iterations: 2, body: [
       { id: 'evidence', type: 'agent', label: '补充证据', instructions: '核对交付物中的数据。', model },
@@ -153,7 +155,7 @@ async function main() {
     await nav('定时任务').click(); await page.getByRole('button', { name: '创建计划', exact: true }).click();
     await page.getByRole('textbox', { name: '计划名称', exact: true }).fill('合成固定版本计划');
     await page.getByRole('textbox', { name: '提示词', exact: true }).fill('生成每日摘要');
-    await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '保存为暂停', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const scheduled = await app.evaluate(() => globalThis.__coworkUI.schedules[0]);
     assert.deepEqual(scheduled.harness, { id: published.id, version: 1, hash: published.versions[0].hash });
@@ -212,7 +214,7 @@ async function main() {
       for (const width of [1400, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__coworkUI.windowId).setSize(width, width === 660 ? 620 : 960), width);
         await page.waitForFunction(width => innerWidth === width, width);
-        await nav('Harness').click();
+        await openConversationFlows(page);
         await page.getByRole('button', { name: /报告协作 自定义/ }).click();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'Harness viewport overflow');
         await screenshot(`${theme}-harness-${width}.png`);

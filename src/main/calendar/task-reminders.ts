@@ -5,6 +5,7 @@ import {priorityReminderTasks} from '../../shared/dates';
 import type {Task} from '../../shared/types';
 export interface ReminderOptions {
   tasks:()=>Task[];
+  revision?:()=>number;
   notify:(tasks:Task[])=>Promise<boolean>;
   now?:()=>DateTime;
   persist?:(file:string,data:string)=>Promise<void>;
@@ -13,6 +14,7 @@ export class TaskReminders {
   private queue:Promise<void>=Promise.resolve();
   private dirty=false;
   private retryAfter=0;
+  private checked?:{day:string;revision:number};
   private constructor(private file:string,private options:ReminderOptions,private sent:Record<string,string>){}
   static async open(file:string,options:ReminderOptions){
     let sent:Record<string,string>={};
@@ -38,11 +40,14 @@ export class TaskReminders {
     await this.flush();
     const now=(this.options.now??(()=>DateTime.local()))(),day=now.toISODate();
     if(!day||now.toMillis()<this.retryAfter)return;
+    const revision=this.options.revision?.();
+    if(revision!==undefined&&this.checked?.day===day&&this.checked.revision===revision)return;
     const tasks=priorityReminderTasks(this.options.tasks(),day).filter(task=>this.sent[task.id]!==day);
+    this.checked=revision===undefined?undefined:{day,revision};
     if(!tasks.length)return;
     let shown=false;
     try{shown=await this.options.notify(tasks);}catch{/* Retry native failures without consuming today's reminder. */}
-    if(!shown){this.retryAfter=now.toMillis()+5*60*1000;return;}
+    if(!shown){this.checked=undefined;this.retryAfter=now.toMillis()+5*60*1000;return;}
     this.retryAfter=0;
     for(const task of tasks)this.sent[task.id]=day;
     this.dirty=true;await this.flush();

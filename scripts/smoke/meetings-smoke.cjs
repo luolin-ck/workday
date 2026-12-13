@@ -3,7 +3,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const {_electron}=require(process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright');
-const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cjs');
+const {launchWithWeatherFixture,getMainFixturePage}=require('../fixtures/electron-fixture-launch.cjs');
 
 async function main(){
  const root=path.resolve(__dirname,'../..'),kind=process.env.WORKDAY_ELECTRON_EXECUTABLE?'packaged':'source';
@@ -23,7 +23,7 @@ async function main(){
  async function month(year,number){const current=(await page.locator('.calendar h1').textContent()).match(/(\d+)年(\d+)月/),offset=(year-Number(current[1]))*12+number-Number(current[2]);for(let i=0;i<Math.abs(offset);i++)await page.getByRole('button',{name:offset>0?'下个月':'上个月',exact:true}).click();}
  try{
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:kind==='source'?[root]:[],env},{mockHolidays:true});
-  page=await app.firstWindow();page.on('pageerror',error=>errors.push(error.message));await nav('Home').waitFor();
+  page=await getMainFixturePage(app);const mainWindow=await app.browserWindow(page);page.on('pageerror',error=>errors.push(error.message));await nav('Home').waitFor();
   await page.getByRole('button',{name:'连接钉钉日历',exact:true}).waitFor();
   assert.equal(await page.locator('.calendar-title').getByRole('button',{name:'连接钉钉日历',exact:true}).count(),1);
   assert.equal(await page.locator('.day-meetings').count(),0,'unconnected calendar must not show a meeting category');
@@ -69,16 +69,16 @@ async function main(){
   await control({status:'ready',meetings:fixtures});await nav('项目').click();await nav('Home').click();await cell('2026-10-15').locator('.meeting-count').waitFor();
   checks.push('stale response ignored after month changes; fresh deletion/error clears; focus and return Home refresh; denied retry never requests access');
 
-  const source=await call('sources.save',{name:'合成模型',baseUrl:'https://fixture.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]});const model={sourceId:source.id,modelId:'fixture'};await call('settings.defaultModel',{model});
+  const source=await call('sources.save',{name:'合成模型',baseUrl:'https://fixture.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]});await call('sources.chatModels',{id:source.id,expectedVersion:source.version,chatModelIds:['fixture']});const model={sourceId:source.id,modelId:'fixture'};await call('settings.defaultModel',{model});
   for(let i=0;i<10;i++)await call('tasks.save',{title:'合成待办 '+i,notes:'',date:'2027-05-01',dueDate:i===0?'2026-01-01':i===1?'2027-05-01':null,projectId:null,completed:false});
-  await call('tasks.save',{title:'合成完成',notes:'',date:'2027-05-01',dueDate:null,projectId:null,completed:true});
-  await call('tasks.save',{title:'合成间距样例',notes:'',date:'2027-05-02',dueDate:null,projectId:null,completed:true});
+  await call('tasks.save',{title:'合成完成',notes:'',date:'2027-05-01',dueDate:null,projectId:null,completed:true,completedDate:'2027-05-01'});
+  await call('tasks.save',{title:'合成间距样例',notes:'',date:'2027-05-02',dueDate:null,projectId:null,completed:true,completedDate:'2027-05-02'});
   const schedule=await call('schedules.save',{name:'合成远期计划',prompt:'Synthetic fixture, never execute',projectId:null,model,context:{date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]},spec:{kind:'once',date:'2027-05-01',time:'09:00',timezone:'Asia/Shanghai'}});await call('schedules.toggle',{id:schedule.id,expectedVersion:schedule.version,enabled:true});
   await control({meetings:[meeting('layout','2027-05-01T09:00:00+08:00','2027-05-01T10:00:00+08:00',{title}),meeting('spacing','2027-05-02T09:00:00+08:00','2027-05-02T10:00:00+08:00')]});
   const before=await call('state.get',{});assert.ok(!JSON.stringify(before).includes(title));
   await setFixtureTheme(page, 'mono');await nav('Home').waitFor();await month(2027,5);await cell('2027-05-01').click();await cell('2027-05-01').locator('.meeting-count').waitFor();
   for(const [width,height] of [[1500,980],[1100,620],[971,700],[660,620]]){
-   await app.evaluate(({BrowserWindow},{width,height})=>BrowserWindow.getAllWindows()[0].setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);await cell('2027-05-01').scrollIntoViewIfNeeded();
+   await mainWindow.evaluate((window,{width,height})=>window.setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);await cell('2027-05-01').scrollIntoViewIfNeeded();
    await page.locator('.calendar').screenshot({path:path.join(output,`spacing-${width}.png`)});
    const refreshBounds=await page.getByRole('button',{name:'刷新日历',exact:true}).boundingBox(),syncBounds=await page.locator('.calendar-meetings-control').boundingBox();
    assert.ok(syncBounds.x>=refreshBounds.x+refreshBounds.width,`${width}: meeting sync sits right of refresh`);assert.equal(syncBounds.height,refreshBounds.height);assert.equal(syncBounds.y,refreshBounds.y);
@@ -93,22 +93,23 @@ async function main(){
    const details=await page.locator('.day-meetings').evaluate(el=>[...el.querySelectorAll('.meeting-title')].map(node=>({whiteSpace:getComputedStyle(node).whiteSpace,textOverflow:getComputedStyle(node).textOverflow})));
    assert.ok(details.every(d=>d.whiteSpace==='nowrap'&&d.textOverflow==='ellipsis'));
    const list=page.locator('.day-panel .task-list');await list.evaluate(el=>{el.scrollTop=0;});
-   assert.deepEqual(await list.locator('.day-group-heading').allTextContents(),['会议1','事项11']);
+   assert.deepEqual(await list.locator('.day-group-heading').allTextContents(),['会议1','计划1','事项11']);
    const groups=await list.evaluate(el=>{
     const headings=[...el.querySelectorAll('.day-group-heading')].map(node=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node);return{left:r.left,height:r.height,font:s.fontSize,padding:s.padding};});
-    const rows=[el.querySelector('.meeting-row'),el.querySelector('.task-row')].map(node=>node.getBoundingClientRect().height);
+    const rows=[el.querySelector('.day-meetings .meeting-row'),el.querySelector('.agenda-plan'),el.querySelector('.task-row')].map(node=>node.getBoundingClientRect().height);
     const fonts=[el.querySelector('.meeting-title'),el.querySelector('.task-title input')].map(node=>getComputedStyle(node).fontSize);
     return{headings,rows,fonts};
    });
-   assert.deepEqual(groups.headings[0],groups.headings[1],`${width}: category heading alignment and typography`);
-   assert.equal(groups.rows[0],groups.rows[1],`${width}: common meeting and item row height`);assert.equal(groups.fonts[0],groups.fonts[1]);
+   for (const heading of groups.headings.slice(1)) assert.deepEqual(groups.headings[0],heading,`${width}: category heading alignment and typography`);
+   for (const height of groups.rows.slice(1)) assert.equal(groups.rows[0],height,`${width}: common meeting, schedule and item row height`);
+   assert.equal(groups.fonts[0],groups.fonts[1]);
    const fixed=()=>page.locator('.conversation-column').evaluate(el=>['.day-panel>.day-heading','.task-add','.composer'].map(selector=>{const r=el.querySelector(selector).getBoundingClientRect();return{top:r.top,bottom:r.bottom};}));
    const beforeScroll=await fixed();await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});assert.deepEqual(await fixed(),beforeScroll,`${width}: only grouped list scrolls`);
    await list.evaluate(el=>{el.scrollTop=0;});await page.locator('.day-panel').screenshot({path:path.join(output,`groups-${width}.png`)});
    measurements.push({width,height,...geometry,groups});
   }
   checks.push('four viewport widths preserve date/deadline, meeting row and bottom task counts without horizontal overflow; details ellipsize');
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1500,980));await page.waitForFunction(()=>innerWidth===1500);
+  await mainWindow.evaluate(window=>window.setSize(1500,980));await page.waitForFunction(()=>innerWidth===1500);
   await page.getByRole('button',{name:'新增待办',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'新增待办内容',exact:true});await draft.waitFor();assert.equal(await draft.evaluate(el=>el===document.activeElement),true);
   const newBounds=await draft.boundingBox(),listBounds=await page.locator('.task-list').boundingBox();assert.ok(newBounds.y>=listBounds.y&&newBounds.y+newBounds.height<=listBounds.y+listBounds.height);
@@ -121,8 +122,8 @@ async function main(){
   await app.evaluate(({app})=>{const load=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),{AppService}=load('./dist/main/service.js'),original=AppService.prototype.call;globalThis.__meetingChatPayload=null;AppService.prototype.call=function(op,input){if(op==='chat.send'){globalThis.__meetingChatPayload=JSON.parse(JSON.stringify(input));throw new Error('Synthetic send stopped before model request');}return original.call(this,op,input);};});
   await page.locator('.composer textarea').fill('合成问题');await page.getByRole('button',{name:'发送消息',exact:true}).click();
   await page.getByRole('alert').waitFor();
-  const captured=await app.evaluate(()=>globalThis.__meetingChatPayload);assert.ok(captured);assert.ok(!JSON.stringify(captured).includes(title));assert.equal(captured.context.date,'2026-10-15');assert.equal(captured.context.calendarTasks,true);assert.ok(!('meetings'in captured.context));assert.ok(!JSON.stringify((await call('state.get',{})).conversations).includes(title));
-  checks.push('actual Home send payload and saved conversation contain selected-day task context only, with no meeting data; model send blocked by fixture');
+  const captured=await app.evaluate(()=>globalThis.__meetingChatPayload);assert.ok(captured);assert.ok(!JSON.stringify(captured).includes(title));assert.equal(captured.context.date,'2026-10-15');assert.equal(captured.context.calendarTasks,false);assert.deepEqual(captured.context.taskIds,[]);assert.ok(!('meetings'in captured.context));assert.ok(!JSON.stringify((await call('state.get',{})).conversations).includes(title));
+  checks.push('initial Home payload retains only the selected date, with no meeting or task data; model send blocked by fixture');
   assert.deepEqual(errors,[]);await page.screenshot({path:path.join(output,'verified.png'),fullPage:true});await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,checks,measurements,personalData:false,nativeCalendarQueries:0,modelRequests:0},null,2));console.log(JSON.stringify({passed:true,kind,checks:checks.length,output}));
  }catch(error){if(page&&!page.isClosed())await page.screenshot({path:path.join(output,'failure.png'),fullPage:true}).catch(()=>{});throw error;}finally{if(app)await app.close();}
 }

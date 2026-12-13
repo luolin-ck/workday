@@ -9,13 +9,33 @@ WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI c
 ## What is being built
 
 - **Calendar and tasks:** daily tasks, notes, deadlines, completion and undo, lunar dates, solar terms, holidays, and city weather. Holiday names and official rest/workday arrangements are displayed separately.
-- **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay owns the Cowork runtime and configurable Harness graphs.
+- **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay manages conversation workflows through Cowork.
 - **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
 - **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
-- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules use their bound model, context, and tool permissions while WorkDay is running.
+- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can also run a saved ComfyUI workflow while WorkDay is running.
 - **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus configurable themes and background images.
 
 These features are still evolving. Their presence in the source does not imply that the first version has passed a complete acceptance review.
+
+## Everyday shortcuts
+
+- Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
+- On Home, click **+** once to add tasks. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
+- New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
+- Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
+- Import Markdown or TXT files in **知识库 → 我的资料**. Add a reference to the current chat in the same project or open a new chat in the corresponding project. You can review the message before sending it.
+
+## Local ComfyUI workflows
+
+**ComfyUI** replaces Harness in the sidebar. Open **对话流程** to inspect existing conversation workflows. The default **画布** tab connects to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **工作流**.
+
+In chat or a scheduled task, open **选择工作流** and choose **ComfyUI → 文字色卡**. Enter any text to generate a matching color swatch without a model. Custom workflows can use `{{prompt}}` and `{{seed}}`. WorkDay saves text and up to six PNGs per run. Backups include saved results. Keep workflow files, models and the runtime separately. See the [setup and usage guide (Chinese)](docs/comfyui.md) and [ComfyUI’s own license](https://github.com/Comfy-Org/ComfyUI/blob/v0.48.0/LICENSE).
+
+## Screenshots and scrolling capture
+
+On macOS, press **⌘⇧A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌘⇧L** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. The **截图** menu also captures the WorkDay window, an embedded web page or a chat.
+
+Only desktop selections need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
 
 ## Browser and file previews in project chats
 
@@ -47,7 +67,7 @@ WORKDAY_DATA_DIR="$PWD/test-data/development" npm start
 
 The last command uses an isolated development data directory. To use the normal application data directory instead, run `npm start` without `WORKDAY_DATA_DIR`. Rebuild after changing the source.
 
-Chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
+Ordinary chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
 
 ### Use a local Codex CLI
 
@@ -56,6 +76,8 @@ Check that `codex --version` works in a terminal and complete the CLI's login or
 This integration uses the Codex `app-server` protocol. When both a standalone CLI and a desktop-bundled CLI are installed, WorkDay prefers the newer version. Set `WORKDAY_CODEX_CLI` to pin a specific executable. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
 
 When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select the checkbox before sending a follow-up that refers to earlier work. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
+
+When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Test the connection in the model source settings. Eligible subscriptions may also include [API credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions). Check [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) in the linked API organization to confirm receipt.
 
 ### Try the local mock model
 
@@ -96,7 +118,7 @@ npm run build
 
 Tests use synthetic fixtures; some integration tests need local loopback listeners, and native helper tests need the macOS development tools. Test and application data, generated builds, and verification output are excluded from Git.
 
-Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](tests/fixtures/platform-copies/README.md). The direct API / Cowork migration and its full regression results are recorded in the [iteration log](docs/iterations/2026-11-12-1559-cowork-api.md).
+Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](tests/fixtures/platform-copies/README.md). See [Cowork execution paths](docs/cowork.md) for how HTTP and local Codex calls run.
 
 The optional desktop smoke check uses Playwright's Electron API:
 
@@ -111,14 +133,15 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 ## Data and service boundaries
 
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
-- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Daily use and restart never call OS storage. Existing Keychain-encrypted records are retained and imported only through Settings → Model Sources → Import existing keys; cancellation or failure never automatically retries. Credentials, encryption keys, and authorizations are excluded from business backups.
+- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Existing Keychain-encrypted records are retained and imported only through Settings → Model Sources → Import existing keys; cancellation or failure never automatically retries. Credentials, encryption keys, and authorizations are excluded from business backups.
 - Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
 - Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. File selection filters and size limits reduce exposure but are not a complete secret detector.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
 - Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
 - Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
-- A recurring schedule keeps its next time slot when the previous run is still active. A one-time schedule shows a failed start in its history.
+- A recurring schedule keeps its next time slot when the previous run is still active. One-time schedules pause after a failed start or an interruption. Run history updates live, with the newest entries first and timestamps in the schedule’s time zone.
 - Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
+- **Unsent chat text.** WorkDay uses Electron's asynchronous system encryption for the private `composer-private/drafts.bin` cache. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each and is excluded from business backups. If the app warns that secure saving is unavailable, copy the draft before quitting.
 - Restored queued messages appear as editable drafts in their original conversation. Select a model and send each draft when ready.
 - Before upgrading a v1 database, WorkDay saves a verified SQLite copy under `migration-backups/` in the data directory. Open its `knowledge` table to read old handwritten or imported notes. When restoring an older JSON backup, the restore result gives the path to the archived notes.
 - After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Model Sources for recovery instructions.

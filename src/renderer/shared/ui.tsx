@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, cloneElement, isValidElement, use
 import { reportFailure, type Call } from './feedback';
 export { InputError } from './feedback';
 export type { Call } from './feedback';
-import type { AppState, ModelRef, ContextSelection } from '../../shared/types';
+import type { AppState, ModelRef, ContextSelection, Task } from '../../shared/types';
 import type { BrowserTarget } from '../../shared/browser';
 import pluginsArt from '../plugin/assets/empty.png';
 import knowledgeArt from '../../../assets/illustrations/empty-states/knowledge.png';
@@ -17,7 +17,7 @@ import runHistoryArt from '../../../assets/illustrations/empty-states/run-histor
 import chatArt from '../chat/assets/empty.png';
 import { RepositorySnapshot } from '../settings/git-links';
 const emptyArt = { plugins: pluginsArt, knowledge: knowledgeArt, schedules: schedulesArt, skills: skillsArt, mcp: mcpArt, models: modelsArt, runHistory: runHistoryArt, chat: chatArt };
-export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | 'Harness' | '设置';
+export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | 'ComfyUI' | '设置';
 export type Runtime = {
   state: AppState;
   call: Call;
@@ -28,6 +28,8 @@ export type Runtime = {
   go: (page: Page, tab?: 'models' | 'system' | 'weather' | 'links') => void;
   openChat: (id: string, projectId?: string | null, messageId?: string) => void;
   browseProject: (id: string | null) => void;
+  openDay?: (date: string, taskId?: string) => void;
+  askTask?: (task: Task) => void;
 };
 export const RuntimeContext = createContext<Runtime | null>(null);
 export function useApp() {
@@ -169,7 +171,7 @@ export function Empty({ title, children, art, compact = false }: {
     </p>}
   </div>;
 }
-export function Modal({ title, onClose, onSubmit, children, submit = '保存', wide = false, confirmation = false }: {
+export function Modal({ title, onClose, onSubmit, children, submit = '保存', wide = false, confirmation = false, alternate, pending = false }: {
   title: string;
   onClose: () => void;
   onSubmit?: () => Promise<void>;
@@ -177,6 +179,8 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
   submit?: string;
   wide?: boolean;
   confirmation?: boolean;
+  alternate?: { label: string; onSubmit: () => Promise<void> };
+  pending?: boolean;
 }) {
   const { report, chatScope } = useApp();
   const mounted = useRef(true);
@@ -188,13 +192,14 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
   async function save(e: FormEvent) {
     e.preventDefault();
     e.stopPropagation();
-    if (!opened || lock.current || !onSubmit)
+    if (!opened || pending || lock.current || !onSubmit)
       return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
-      await onSubmit();
+      const alternateClicked = (e.nativeEvent as SubmitEvent).submitter?.hasAttribute('data-alternate');
+      await (alternateClicked && alternate ? alternate.onSubmit : onSubmit)();
       setOpened(false);
     }
     catch (e) {
@@ -205,9 +210,9 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
       setBusy(false);
     }
   }
-  return <MantineModal opened={opened} onClose={() => { if (!lock.current) setOpened(false); }} onExitTransitionEnd={onClose} title={title}
-    size={wide ? 'var(--size-modalWide)' : 'var(--size-modal)'} centered closeOnClickOutside={!busy} closeOnEscape={!busy}
-    closeButtonProps={{ disabled: busy, 'aria-label': '关闭对话框' }}
+  return <MantineModal opened={opened} onClose={() => { if (!pending && !lock.current) setOpened(false); }} onExitTransitionEnd={onClose} title={title}
+    size={wide ? 'var(--size-modalWide)' : 'var(--size-modal)'} centered closeOnClickOutside={!busy && !pending} closeOnEscape={!busy && !pending}
+    closeButtonProps={{ disabled: busy || pending, 'aria-label': '关闭对话框' }}
     classNames={{ content: `modal${wide ? ' wide' : ''}`, header: 'modal-header', body: 'modal-container' }}>
     <form onSubmit={save}>
       <div className="modal-body">
@@ -215,8 +220,9 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
         {error && <p className="error" role="alert">{error}</p>}
       </div>
       <div className="modal-footer">
-        <Button type="button" data-autofocus={confirmation || undefined} onClick={() => setOpened(false)} disabled={busy || !opened}>{onSubmit ? '取消' : '关闭'}</Button>
-        {onSubmit && <Button type="submit" className="primary" loading={busy} disabled={busy || !opened} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{busy ? '处理中…' : submit}</Button>}
+        <Button type="button" data-autofocus={confirmation || undefined} onClick={() => setOpened(false)} disabled={busy || pending || !opened}>{onSubmit ? '取消' : '关闭'}</Button>
+        {onSubmit && <Button type="submit" className={alternate ? undefined : 'primary'} loading={busy} disabled={busy || pending || !opened} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{busy ? '处理中…' : submit}</Button>}
+        {alternate && <Button type="submit" data-alternate className="primary" disabled={busy || pending || !opened}>{alternate.label}</Button>}
       </div>
     </form>
   </MantineModal>;
@@ -232,13 +238,14 @@ export function Confirm({ title, children, onClose, onConfirm, submit = '确认'
     {children}
   </Modal>;
 }
-export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, onNavigate, dateReadOnly = false, initialSection, businessComponentsDisabled=false,knowledgeEnabled=false }: {
+export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, onNavigate, onManageSchedule, dateReadOnly = false, initialSection, businessComponentsDisabled=false,knowledgeEnabled=false }: {
   value: ContextSelection;
   onChange: (v: ContextSelection) => void;
   projectId: string | null;
   scopeType: 'conversation' | 'schedule';
   scopeId: string | null;
   onNavigate?: () => void;
+  onManageSchedule?: () => void;
   dateReadOnly?: boolean;
   initialSection?: 'mcp';
   businessComponentsDisabled?:boolean;
@@ -338,11 +345,13 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         资源在插件页按此范围授权、读取后，可保存为对话参考并主动选择。只展示此
         {scopeType === 'conversation' ? '聊天' : '计划'}
         的有效只读授权。
-        {!scopeId ? '保存后可在插件 → MCP 中授权。' : ''}
+        {!scopeId && scopeType === 'conversation' ? '保存后可在插件 → MCP 中授权。' : ''}
       </p>
-      <Button type="button" onClick={() => { onNavigate?.(); go('插件'); }}>
+      {scopeType === 'schedule' ? <Button type="button" disabled={!onManageSchedule} onClick={onManageSchedule}>
+        {scopeId ? '管理 MCP 授权' : '保存为暂停草稿并授权'}
+      </Button> : <Button type="button" onClick={() => { onNavigate?.(); go('插件'); }}>
         管理 MCP 授权
-      </Button>
+      </Button>}
     </details>
     {knowledgeEnabled && snapshotOpen && validRepository && projectId && <RepositorySnapshot key={currentScope} projectId={projectId} onClose={() => setSnapshotOpen(false)} onImported={knowledge => {
       const current = latest.current;

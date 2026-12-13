@@ -1,0 +1,135 @@
+import type {DraftBridge} from '../../shared/composer-drafts';
+import {emptyContext} from '../../shared/types';
+import type {ContextSelection,ModelRef} from '../../shared/types';
+import type {HarnessRef} from '../../shared/cowork';
+
+interface SavedDraft {
+  owner: string;
+  text: string;
+  recovered?: boolean;
+  context?: ContextSelection;
+  model?: ModelRef | null;
+  harness?: HarnessRef | null;
+}
+
+function hasReferences(value?:ContextSelection) {
+  return !!value && Boolean(value.taskIds.length || value.knowledgeRefs.length || value.skillRef ||
+    value.mcpRefs.length || value.conversationRefs?.length || value.attachmentRefs?.length || value.pluginRefs?.length);
+}
+
+// A saved draft keeps its own attachment tokens and project-scoped references.
+// Only text can leave the renderer for recovery. Restore requires an explicit
+// choice so a stale prompt never replaces current work or silently gets sent.
+export function createComposerDrafts(bridge?:DraftBridge) {
+  const inputDrafts=new Map<string,string>();
+  const pendingContexts=new Map<string,ContextSelection>();
+  const pendingModels=new Map<string,ModelRef|null>();
+  const pendingHarnesses=new Map<string,HarnessRef|null>();
+  const draftOwners=new Map<string,string>();
+  const alternatives=new Map<string,SavedDraft[]>();
+  const saved=(key:string)=>alternatives.get(key)??[];
+  const listeners=new Set<()=>void>();
+  const failed=new Set<string>();
+  let revision=0,recovery:Promise<void>|undefined;
+  const subscribe=(notify:()=>void)=>{listeners.add(notify);return ()=>{listeners.delete(notify);};};
+  const version=()=>revision;
+  const emit=()=>{revision++;listeners.forEach(notify=>notify());};
+  const unavailable=(scope:string)=>failed.has('*')||failed.has(scope);
+  function status(scope:string,ok:boolean){
+    if(ok===!failed.has(scope))return;
+    if(ok)failed.delete(scope);else failed.add(scope);
+    emit();
+  }
+  function recover(){
+    return recovery??=(async()=>{
+      if(!bridge)return;
+      try{
+        const result=await bridge({kind:'list'});
+        if(!result.ok){status('*',false);return;}
+        for(const {scope,owner,text} of result.entries??[]){
+          if(draftOwners.get(scope)===owner||saved(scope).some(item=>item.owner===owner))continue;
+          alternatives.set(scope,[...saved(scope),{owner,text,recovered:true,context:emptyContext()}]);
+        }
+        if(result.entries?.length)emit();
+      }catch{status('*',false);}
+    })();
+  }
+  function write(scope:string,owner:string,text:string){
+    if(!bridge)return;
+    void bridge({kind:'write',scope,owner,text}).then(result=>status(scope,result.ok),()=>status(scope,false));
+  }
+  function edit(key:string,text:string,persist=true){
+    inputDrafts.set(key,text);
+    if(persist)write(key,draftKey(key),text);
+  }
+  function discardRecovered(key:string,owner:string){
+    if(!saved(key).some(d=>d.owner===owner&&d.recovered))return;
+    alternatives.set(key,saved(key).filter(d=>d.owner!==owner));
+    write(key,owner,'');
+    emit();
+  }
+  function draftKey(key:string) {
+    if(!draftOwners.has(key))draftOwners.set(key,crypto.randomUUID());
+    return draftOwners.get(key)!;
+  }
+  function occupied(key:string) {
+    return !!inputDrafts.get(key)||hasReferences(pendingContexts.get(key));
+  }
+  function clear(key:string) {
+    inputDrafts.delete(key);
+    pendingContexts.delete(key);
+    pendingModels.delete(key);
+    pendingHarnesses.delete(key);
+    draftOwners.delete(key);
+  }
+  function store(key:string) {
+    if(occupied(key)){
+      const draft={owner:draftKey(key),text:inputDrafts.get(key)??'',context:pendingContexts.get(key),
+        model:pendingModels.get(key),harness:pendingHarnesses.get(key)};
+      alternatives.set(key,[draft,...saved(key)]);
+    }
+    clear(key);
+  }
+  function restore(key:string,owner:string) {
+    const draft=saved(key).find(item=>item.owner===owner);
+    if(!draft)return;
+    store(key);
+    const remaining=saved(key).filter(item=>item.owner!==owner);
+    if(remaining.length)alternatives.set(key,remaining);else alternatives.delete(key);
+    draftOwners.set(key,owner);
+    inputDrafts.set(key,draft.text);
+    if(draft.context)pendingContexts.set(key,draft.context);
+    if(draft.model!==undefined)pendingModels.set(key,draft.model);
+    if(draft.harness!==undefined)pendingHarnesses.set(key,draft.harness);
+  }
+  function clearAfterSend(key:string,owner:string,sentText?:string) {
+    if(draftOwners.get(key)!==owner)return;
+    const current=inputDrafts.get(key)??'';
+    write(key,owner,'');
+    // A newly created conversation now owns this UUID. If a user continued
+    // typing while the request was in flight, use a fresh owner for the edit.
+    if(sentText!==undefined&&current!==sentText&&current){
+      draftOwners.delete(key);
+      write(key,draftKey(key),current);
+      return;
+    }
+    clear(key);
+    const next=saved(key).find(item=>!item.recovered);
+    if(next)restore(key,next.owner);
+  }
+  function change(from:string,to:string,text:string,model:ModelRef|null,harness:HarnessRef|null,saveCopy=false) {
+    if(from===to||!text)return 'open';
+    const conflict=occupied(to);
+    if(conflict&&!saveCopy)return 'conflict';
+    const copy=conflict||hasReferences(pendingContexts.get(from));
+    if(!copy)clearAfterSend(from,draftKey(from));
+    store(to);
+    edit(to,text);
+    pendingModels.set(to,model);
+    pendingHarnesses.set(to,harness);
+    return copy?'copy':'move';
+  }
+  return {edit,recover,subscribe,version,unavailable,discardRecovered,inputDrafts,pendingContexts,pendingModels,pendingHarnesses,draftKey,change,restore,saved,clearAfterSend};
+}
+
+export const composerDrafts=createComposerDrafts(typeof window!=='undefined'?window.workday?.draft:undefined);

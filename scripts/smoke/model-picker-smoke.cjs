@@ -274,7 +274,7 @@ async function main() {
     const dialog = page.getByRole('dialog', { name: '创建定时任务' }); await dialog.waitFor();
     await dialog.getByLabel('计划名称', { exact: true }).fill('模型选择测试');
     await dialog.getByLabel('提示词', { exact: true }).fill('仅测试，不运行');
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await dialog.getByRole('button', { name: '保存为暂停', exact: true }).click();
     await dialog.getByText('请选择固定的模型源与模型。', { exact: true }).waitFor();
     assert.equal((await call('state.get', {})).schedules.length, 0);
     await select(first); assert.equal(await valueOf(), first);

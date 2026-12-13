@@ -1,3 +1,4 @@
+import {ProjectArchive,type ArchivedItem} from './ProjectArchive';
 import { ActionIcon, Button, Collapse, Menu, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { useEffect, useState } from 'react';
@@ -86,7 +87,26 @@ export function Projects({ selected, onSelect, activeChat }: {
     chat: Conversation;
     kind: 'rename' | 'move';
   } | null>(null);
+  const [archiveOpen,setArchiveOpen]=useState(false);
+  const [undo,setUndo]=useState<ArchivedItem|null>(null);
+  useEffect(()=>{
+    if(!undo)return;
+    const timer=setTimeout(()=>setUndo(null),10000);
+    return ()=>clearTimeout(timer);
+  },[undo]);
+  async function restore(item:ArchivedItem){
+    const input={id:item.row.id,expectedVersion:item.row.version,archived:false};
+    if(item.kind==='project'){
+      await call('projects.archive',input);
+      onSelect(item.row.id);
+    }else{
+      const restored=await call('conversations.archive',input);
+      openChat(restored.id,restored.projectId);
+    }
+    setUndo(null);
+  }
   const [archiving, setArchiving] = useState<Project | null>(null);
+  const affectedPlans = archiving ? state.schedules.filter(s => s.enabled && s.projectId === archiving.id) : [];
   const [downloading,setDownloading]=useState(false);
   const { busy, run } = useAction();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -116,7 +136,8 @@ export function Projects({ selected, onSelect, activeChat }: {
             <Menu.Item leftSection={<Icon name="pencil" size="sm" />} onClick={() => setChatEdit({chat,kind:'rename'})}>改名</Menu.Item>
             <Menu.Item leftSection={<Icon name="folder-input" size="sm" />} disabled={!!chat.activeRequestId} onClick={() => setChatEdit({chat,kind:'move'})}>移动</Menu.Item>
             <Menu.Item leftSection={<Icon name="inbox" size="sm" />} disabled={busy || !!chat.activeRequestId} onClick={() => void run(async () => {
-              await call('conversations.archive', {id:chat.id,expectedVersion:chat.version,archived:true});
+              const row=await call('conversations.archive', {id:chat.id,expectedVersion:chat.version,archived:true});
+              setUndo({kind:'chat',row});
               if (activeChat === chat.id) onSelect(chat.projectId);
             })}>归档</Menu.Item>
           </Menu.Dropdown>
@@ -125,9 +146,16 @@ export function Projects({ selected, onSelect, activeChat }: {
     </div>;
   }
   return <section className="project-page" aria-label="项目与聊天">
+    <div className="project-shortcuts">
     <UnstyledButton type="button" className="project-new-chat" disabled={busy} onClick={() => onSelect(selected)}>
       <Icon name="square-pen" size="sidebar" />新建聊天
     </UnstyledButton>
+    <Hint label="查看归档"><ActionIcon type="button" aria-label="查看归档" onClick={()=>setArchiveOpen(true)}><Icon name="inbox" size="sidebar"/></ActionIcon></Hint>
+    </div>
+    {undo&&<div className="project-undo" role="status">{undo.kind==='project'?'已归档项目':'已归档聊天'}
+      <Button type="button" size="compact-xs" variant="subtle" disabled={busy} onClick={()=>void run(()=>restore(undo))}>撤销归档</Button>
+    </div>}
+    {archiveOpen&&<ProjectArchive onClose={()=>setArchiveOpen(false)} onRestored={restore}/>}
     <section className="projects-section" aria-label="项目">
       <div className="project-sidebar-heading">
         <h2>项目</h2>{downloading&&<span role="status" className="muted">正在下载仓库…</span>}
@@ -144,6 +172,7 @@ export function Projects({ selected, onSelect, activeChat }: {
               <Hint label={project.directory ? `${name} · ${project.directory}` : name}>
                 <UnstyledButton type="button" className="project-select" aria-label={name} aria-expanded={open} aria-controls={`project-chats-${key}`} onClick={() => toggleGroup(key)}><span className="project-toggle" aria-hidden="true"><Icon name="chevron-right" size="xs" className={open ? 'is-open' : ''} /></span><Icon name="folder" size="sidebar" /><span className="project-label">{name}</span></UnstyledButton>
               </Hint>
+              <Hint label="新建聊天"><ActionIcon type="button" className="project-compose" size="var(--size-actionSmall)" aria-label={`在${name}中新建聊天`} onClick={()=>onSelect(id)} disabled={busy}><Icon name="square-pen" size="sidebar"/></ActionIcon></Hint>
               <Menu position="bottom-start" width="var(--size-projectMenu)" withinPortal>
                 <Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" className="project-more" aria-label={`项目操作 ${name}`}><Icon name="ellipsis" size="sidebar" /></ActionIcon></Menu.Target>
                 <Menu.Dropdown>
@@ -169,8 +198,13 @@ export function Projects({ selected, onSelect, activeChat }: {
       if (activeChat === chat.id) openChat(chat.id, chat.projectId);
     }} />}
     {archiving && <Confirm title="归档项目" onClose={() => setArchiving(null)} onConfirm={async () => {
-      await call('projects.archive', {id:archiving.id,expectedVersion:archiving.version,archived:true});
+      const row=await call('projects.archive', {id:archiving.id,expectedVersion:archiving.version,archived:true});
+      setUndo({kind:'project',row});
       if (selected === archiving.id) onSelect(null);
-    }}><p>“{archiving.name}”将从侧栏隐藏，聊天、待办与资料会保留。</p></Confirm>}
+    }}><p>“{archiving.name}”将从侧栏隐藏，聊天、待办与资料会保留。</p>
+      {affectedPlans.length>0&&<>
+        <p>以下 {affectedPlans.length} 个定时任务将暂停。恢复项目后，需手动重新启用。</p>
+        <ul className="archive-plans">{affectedPlans.map(plan=><li key={plan.id}>{plan.name}</li>)}</ul>
+      </>}</Confirm>}
   </section>;
 }

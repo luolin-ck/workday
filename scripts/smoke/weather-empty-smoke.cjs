@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path'), assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source';
@@ -9,7 +9,7 @@ async function main() {
   const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
   const add = offset => new Date(Date.parse(today + 'T12:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
-  let app, page; const checks = [], errors = [];
+  let app, page, mainWindow; const checks = [], errors = [];
   const record = message => { checks.push(message); console.log(JSON.stringify({ check: checks.length, message })); };
   async function until(check, label) {
     for (let index = 0; index < 160; index++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -17,7 +17,7 @@ async function main() {
   }
   async function ready(date, temperature) {
     await page.locator(`.weather-block[data-weather-date="${date}"][data-weather-state="ready"]`).waitFor();
-    assert.equal(await page.locator('.weather-city').textContent(), '出口城市');
+    assert.equal(await page.locator('.weather-city').count(), 0);
     assert.equal(await page.locator('.weather-temperature').textContent(), temperature);
   }
   async function settled(date, expected) {
@@ -32,12 +32,15 @@ async function main() {
   async function control(value) { await app.evaluate((_, value) => { Object.assign(globalThis.__weatherEmptyControl, value); globalThis.__weatherEmptyCalls = []; }, value); }
   try {
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'stage' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
+    page = await getMainFixturePage(app); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     await ready(today, '16–25℃');
-    await app.evaluate(({ BrowserWindow, ipcMain }) => {
-      BrowserWindow.getAllWindows()[0].setSize(1500, 980); BrowserWindow.getAllWindows()[0].hide();
-      BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false);
+    mainWindow = await app.browserWindow(page);
+    await mainWindow.evaluate(win => {
+      win.setSize(1500, 980); win.hide();
+      win.webContents.setBackgroundThrottling(false);
+    });
+    await app.evaluate(({ ipcMain }) => {
       globalThis.__weatherEmptyCalls = []; globalThis.__weatherEmptyControl = { delay: 0, force: false };
       const original = ipcMain._invokeHandlers.get('workday:call');
       ipcMain.removeHandler('workday:call'); ipcMain.handle('workday:call', async (event, operation, input) => {
@@ -51,7 +54,7 @@ async function main() {
         return result;
       });
     });
-    record('Successful synthetic weather displays its city and complete temperature range');
+    record('Successful synthetic weather displays the full temperature range without an inferred city');
 
     await page.getByRole('button', { name: '上个月', exact: true }).click();
     const outside = page.locator('.month-grid .day:not(.outside)').first();
@@ -75,14 +78,14 @@ async function main() {
     await page.getByRole('button', { name: '今天', exact: true }).click(); await ready(today, '16–25℃');
     record('Returning to today restores valid cached weather after a failed refresh');
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
+    await mainWindow?.evaluate(win => win.showInactive());
     await page.locator('.day-panel .day-heading').screenshot({ path: path.join(output, 'ready.png'), animations: 'disabled' });
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, checks, personalData: false, network: 'synthetic providers installed before entry', executable: await app.evaluate(() => process.execPath), dataDirectory: data }, null, 2));
     console.log(JSON.stringify({ passed: true, output, checks: checks.length }));
   } catch (error) {
     if (page && !page.isClosed()) {
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive()).catch(() => {});
+      await mainWindow?.evaluate(win => win.showInactive()).catch(() => {});
       await page.screenshot({ path: path.join(output, 'failure.png'), animations: 'disabled' }).catch(() => {});
     }
     throw error;

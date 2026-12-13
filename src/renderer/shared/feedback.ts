@@ -1,3 +1,4 @@
+import type { Task } from '../../shared/types';
 import type { Operations, WorkDayBridge } from '../../shared/api';
 import { systemFeedbackMessages, type SystemFeedbackMessage } from '../../shared/feedback';
 export type Reporter = (text: string) => void;
@@ -8,12 +9,14 @@ export function reportFailure(error: unknown, report: Reporter, local?: Reporter
   if (local && (chat || field)) local(text); else report(text);
 }
 export type Call = <K extends keyof Operations>(operation: K, input: Operations[K]['input'], report?: Reporter) => Promise<Operations[K]['output']>;
-const reads = new Set(['settings.executionDefaults','settings.executionPolicies','sources.usage','harness.list','harness.get','work.list','work.get','media.read','work.artifact.read','work.artifact.open','credentials.status','state.get','weather.search','weather.query','meetings.query','holidays.query','holidays.openSource','conversations.history','components.session','components.readDraftFile','schedules.runs','mcp.call','mcp.readResource','data.backup','data.validate']);
-export function createRuntimeCall(bridge: Pick<WorkDayBridge,'call'>, refresh: () => Promise<void>, report: Reporter): Call {
+const reads = new Set(['comfy.open','comfy.viewport','context.conversations','skills.catalog','context.attachments.preview','context.attachments.pick','context.attachments.remove','context.attachments.transfer','projects.pickDirectory','settings.executionDefaults','settings.executionPolicies','sources.usage','harness.list','harness.get','work.list','work.get','media.read','work.artifact.read','work.artifact.open','credentials.status','state.get','weather.search','weather.query','meetings.query','holidays.query','holidays.openSource','conversations.history','components.session','components.readDraftFile','schedules.runs','mcp.call','mcp.readResource','data.backup','data.validate']);
+export function createRuntimeCall(bridge: Pick<WorkDayBridge,'call'>, refresh: () => Promise<void>, report: Reporter, updateTasks?: (tasks:Task[])=>void): Call {
   return async (operation, payload, originReport = report) => {
     const result = await bridge.call(operation, payload);
     if (!result.ok) throw Object.assign(new Error(`${result.error.message}（${result.error.code}）`), {code: result.error.code});
-    if (!reads.has(operation)) await refresh().catch(() => originReport('操作已提交，但界面刷新失败。请刷新页面，勿重复提交。'));
+    if (updateTasks && (operation === 'tasks.save' || operation === 'tasks.delete' || operation === 'tasks.restore' || operation === 'tasks.reorder')) {
+      updateTasks(operation === 'tasks.reorder' ? result.value as Task[] : [result.value as Task]);
+    } else if (!reads.has(operation)) await refresh().catch(() => originReport('操作已提交，但界面刷新失败。请刷新页面，勿重复提交。'));
     return result.value;
   };
 }

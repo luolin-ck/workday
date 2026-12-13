@@ -27,3 +27,11 @@
   .knowledge-collection, .knowledge-collection + .knowledge-collection {padding-inline: 0}
   .knowledge-collection + .knowledge-collection {border-inline-start: 0; border-top: var(--border-width-thin) solid var(--border-subtle)}
 }
+.references {padding:var(--space-12) 0; border-bottom:var(--border-width-thin) solid var(--border-subtle)}
+.reference-toolbar,.reference-row {display:flex;align-items:flex-start;flex-wrap:wrap;gap:var(--space-8);padding-block:var(--space-10)}
+.reference-toolbar > div {flex:1;min-width:var(--size-projectSidebar)}
+.reference-row+.reference-row {border-top:var(--border-width-thin) solid var(--border-subtle)}
+.reference-row details {flex:1;min-width:min(100%,var(--size-projectSidebar));overflow-wrap:anywhere}
+.reference-row summary {cursor:pointer;line-height:var(--line-relaxed)}
+.reference-row summary small {margin-inline-start:var(--space-6);color:var(--muted)}
+.reference-body {white-space:pre-wrap;max-height:var(--size-modelMenuMaxHeight);overflow:auto;padding-block:var(--space-10)}

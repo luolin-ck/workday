@@ -1,11 +1,16 @@
+import {registerRegionShortcut} from './screenshots/global-shortcut';
+import {trustedCapture} from './screenshots/geometry';
+import {createScreenshots} from './screenshots/controller';
+import {WorkflowCanvas} from './comfy/canvas';
 import {ProjectBrowser} from './browser/project-browser';
 import {scheme} from './browser/resources';
 import {pruneOriginals} from './browser/attachments';
-import {app,protocol,BrowserWindow,ipcMain,dialog,safeStorage,powerMonitor,shell,Notification,Menu} from 'electron';
+import {app,protocol,BrowserWindow,globalShortcut,ipcMain,dialog,safeStorage,powerMonitor,shell,Notification,Menu} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {Store} from './storage/store';
+import {ComposerVault} from './storage/composer-vault';
 import {Credentials} from './storage/credentials';
 import {AppService,type NativeDialogs} from './service';
 import {AppError,requireThat} from './validation';
@@ -20,9 +25,11 @@ app.setName('WorkDay');
 if(process.env.WORKDAY_DATA_DIR)app.setPath('userData',path.resolve(process.env.WORKDAY_DATA_DIR));
 if(!app.requestSingleInstanceLock()){app.quit();}else{
  let browser:ProjectBrowser|undefined;
+ let composer:ComposerVault|undefined;
  let window:BrowserWindow|null=null,service:AppService|undefined,timer:NodeJS.Timeout|undefined;
  let reminders:TaskReminders|undefined,notifications:DesktopTaskNotifications|undefined;
  let menubar:ReturnType<typeof createMenubar>|undefined,navigationReady=false,pendingToday=false;
+ let screenshots:ReturnType<typeof createScreenshots>|undefined;
  let createMainWindow:()=>void=()=>{};
  const showMain=(today=false)=>{if(quitting)return;if(!window)createMainWindow();if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();if(today)pendingToday=true;if(pendingToday&&navigationReady){pendingToday=false;window.webContents.send('workday:navigate-today');}};
  let reminderErrorReported=false;
@@ -58,6 +65,11 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   };
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
+  composer=new ComposerVault(directory,safeStorage);
+  ipcMain.handle('workday:composer-draft',async(event,command)=>{
+   if(!composer||!window||window.isDestroyed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return {ok:false};
+   return composer.invoke(command);
+  });
   void pruneOriginals(directory,id=>!!service?.store.get('messages',id));
   ipcMain.handle('workday:browser',async(event,scope,command)=>{
    try{
@@ -71,21 +83,44 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   ipcMain.handle('workday:paste',async(event,owner,files)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');return {ok:true,value:await service!.pasteAttachments(owner,files)};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'无法准备附件，请重新粘贴'}};}});
   ipcMain.on('workday:navigation-ready',event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;navigationReady=true;if(pendingToday){pendingToday=false;window.webContents.send('workday:navigate-today');}});
   ipcMain.handle('workday:feedback',(event,input)=>deliverFeedback(window?.webContents,event,allowedUrl,input,notifications));
-  service.subscribe(event=>{if(window&&!window.isDestroyed())window.webContents.send('workday:event',event);if(event.type==='stateChanged'){browser?.validate();menubar?.invalidate();void checkReminders();}});
+  let tasksRevision=store.revision('tasks');
+  service.subscribe(event=>{
+   if(window&&!window.isDestroyed())window.webContents.send('workday:event',event);
+   if(event.type==='stateChanged'){
+    browser?.validate();
+    if(tasksRevision!==store.revision('tasks')){
+     tasksRevision=store.revision('tasks');
+     menubar?.invalidateTasks();
+     void checkReminders();
+    }
+   }
+  });
   function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:17}}:{}),backgroundColor:'#141b17',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
+   const canvas=new WorkflowCanvas(window);service!.comfy.canvas=canvas;
+   window.webContents.on('did-start-loading',()=>canvas.viewport(null));
+   window.webContents.on('render-process-gone',()=>canvas.viewport(null));
+   window.on('closed',()=>{canvas.dispose();if(service?.comfy.canvas===canvas)service.comfy.canvas=undefined;});
    browser=new ProjectBrowser(window,service!);service!.browserHost=browser;
    window.on('hide',()=>browser?.suspend());window.on('minimize',()=>browser?.suspend());
    window.webContents.on('did-start-loading',()=>browser?.clear());
    window.webContents.on('render-process-gone',()=>browser?.clear());
    window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
+  screenshots=createScreenshots({renderer,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
+   page:async()=>{if(!browser)throw Error('请先打开项目中的网页。');return browser.captureFullPage();}});
+  const shotKey=registerRegionShortcut(globalShortcut,()=>screenshots?.desktop('region'),process.platform,process.env.WORKDAY_DATA_DIR);
+  ipcMain.handle('workday:shot:shortcut',event=>{
+   if(!window||window.isDestroyed()||!trustedCapture(window.webContents,event,allowedUrl))return 'local';
+   return shotKey.ensure();
+  });
+  app.once('before-quit',()=>{ipcMain.removeHandler('workday:shot:shortcut');shotKey.dispose();});
   createMainWindow=createWindow;createWindow();
-if(process.platform==='darwin')menubar=createMenubar({renderer,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
+if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot:kind=>screenshots?.desktop(kind),preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
   notifications=new DesktopTaskNotifications(Notification,()=>showMain());
-  try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>service!.store.list<Task>('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
+  try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>store.list<Task>('tasks'),revision:()=>store.revision('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
   void checkReminders();
   timer=setInterval(()=>void service!.tick().then(checkReminders).catch(()=>undefined),1000);powerMonitor.on('resume',()=>void service!.tick(true).then(checkReminders).catch(()=>undefined));
   app.on('activate',()=>showMain());
  }).catch(error=>{const message=error instanceof AppError?error.message:'本地数据无法读取，请检查数据目录；原文件保留。';console.error('WorkDay startup failed:',message);dialog.showErrorBox('WorkDay 启动失败',message);app.quit();});
  app.on('window-all-closed',()=>{if(!menubar)app.quit();});
- let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;menubar?.dispose();menubar=undefined;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([service.dispose(),reminders?.settled()]).finally(()=>app.quit());});
+ let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;screenshots?.dispose();menubar?.dispose();menubar=undefined;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([service.dispose(),reminders?.settled(),composer?.shutdown()]).finally(()=>app.quit());});
 }

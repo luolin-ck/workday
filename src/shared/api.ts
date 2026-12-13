@@ -4,6 +4,11 @@ import type {AttachmentRef,ContextOwner,ConversationReference} from './chat-cont
 import type {ComponentKind,ComponentIntent,ComponentMaterial,ComponentSession,ComponentDraft,AppState,GitAccount,RepositoryRef,RepoSummary,GitPreview,Task,TaskPriority,Project,Conversation,Message,Source,Knowledge,Skill,McpServer,Grant,Plugin,PluginPreview,SkillImportPreview,ComponentMigrationPreview,Schedule,ScheduleRun,Draft,TaskAction,ModelRef,ContextSelection,ScheduleSpec,Result,AppEvent,Model,HolidayResult,WeatherLocation,WeatherResult,MeetingsQuery,MeetingsResult} from './types';
 type Edit<T> = {id?:string;expectedVersion?:number}&T;
 export interface Operations {
+ 'comfy.open':{input:{};output:boolean};
+ 'comfy.load':{input:{ref:HarnessRef};output:boolean};
+ 'comfy.viewport':{input:{bounds:import('./comfy').ComfyViewport|null};output:boolean};
+ 'comfy.save':{input:{name:string;json?:string};output:import('./comfy').ComfyFlow};
+ 'comfy.remove':{input:{ref:HarnessRef};output:boolean};
  'settings.executionPolicies':{input:{};output:ExecutionRule[]};
  'settings.executionDefaults':{input:{};output:ExecutionPolicy};
  'settings.setExecutionDefaults':{input:{policy:ExecutionPolicy};output:ExecutionPolicy};
@@ -66,7 +71,7 @@ export interface Operations {
  'context.attachments.pick':{input:{owner:ContextOwner};output:AttachmentRef[]};
  'context.attachments.remove':{input:{owner:ContextOwner;tokens:string[]};output:true};
  'context.attachments.transfer':{input:{owner:ContextOwner;conversationId:string;tokens:string[]};output:true};
- 'context.conversations':{input:{owner:ContextOwner;query:string};output:ConversationReference[]};
+ 'context.conversations':{input:{owner:ContextOwner;query:string;id?:string};output:ConversationReference[]};
  'messages.attachments.preview':{input:{conversationId:string;messageId:string};output:Record<string,string>};
  'media.read':{input:{messageId:string;artifactId:string};output:{dataUrl:string}};
  'media.open':{input:{messageId:string;artifactId:string;directory?:boolean};output:boolean};
@@ -79,6 +84,7 @@ export interface Operations {
  'chat.continue':{input:{conversationId:string;requestId:string};output:{requestId:string;userMessageId:string;continuationPrefix:string}};
  'chat.cancel':{input:{requestId:string};output:boolean};
  'drafts.save':{input:{id:string;expectedVersion:number;actions:TaskAction[];confirmProject?:boolean};output:Draft};
+ 'drafts.undo':{input:{id:string;expectedVersion:number};output:Draft};
  'drafts.apply':{input:{id:string;expectedVersion:number};output:Draft};
  'drafts.discard':{input:{id:string;expectedVersion:number};output:Draft};
  'sources.save':{input:Edit<{name:string;baseUrl:string;protocol?:ModelProtocol;models:Model[];secret?:string}>;output:Source};
@@ -125,7 +131,7 @@ export interface Operations {
  'plugins.install':{input:{token:string};output:Plugin};
  'plugins.toggle':{input:{id:string;expectedVersion:number;enabled:boolean};output:Plugin};
  'plugins.uninstall':{input:{id:string;expectedVersion:number};output:boolean};
- 'schedules.save':{input:Edit<{name:string;prompt:string;projectId:string|null;model:ModelRef;context:ContextSelection;spec:ScheduleSpec;harness?:HarnessRef}>;output:Schedule};
+ 'schedules.save':{input:Edit<{name:string;prompt:string;projectId:string|null;model:ModelRef;context:ContextSelection;spec:ScheduleSpec;harness?:HarnessRef;enabled?:boolean}>;output:Schedule};
  'schedules.toggle':{input:{id:string;expectedVersion:number;enabled:boolean};output:Schedule};
  'schedules.run':{input:{id:string;triggerId:string};output:ScheduleRun};
  'schedules.runs':{input:{id:string};output:ScheduleRun[]};
@@ -134,9 +140,12 @@ export interface Operations {
  'data.validate':{input:Record<string,never>;output:{token:string;summary:string}|null};
  'data.restoreCopy':{input:{token:string};output:{path:string;summary:string}};
 }
-export const OPERATIONS:readonly (keyof Operations)[]=['settings.executionDefaults','settings.setExecutionDefaults','settings.executionPolicies','settings.executionPolicy','knowledge.rebuild','knowledge.endTrial','knowledge.evalReference','knowledge.trial','knowledge.organizeCase','knowledge.reviseClaim','knowledge.withdrawSource','knowledge.setAutoMemory','harness.list','harness.get','harness.saveDraft','harness.validate','harness.tryRun','harness.publish','harness.archive','harness.setDefault','work.list','work.get','work.pause','work.resume','work.answer','work.stop','work.steer','work.artifact.read','work.artifact.open','messages.attachments.preview','media.read','media.open','credentials.status','credentials.importLegacy','components.start','components.end','components.session','components.chooseMaterial','components.removeMaterial','components.confirm','components.discard','components.readDraftFile','skills.previewImport','skills.runtime','skills.approveRun','components.previewLegacy','components.migrate','components.restoreMigration','context.attachments.preview','context.attachments.pick','context.attachments.remove','context.attachments.transfer','context.conversations','git.connect','git.disconnect','git.repositories','git.preview','git.import','git.openSettings','meetings.query','state.get','weather.search','weather.query','holidays.query','holidays.openSource','tasks.save','tasks.delete','tasks.restore','tasks.reorder','projects.pickDirectory','projects.save','projects.download','projects.archive','conversations.create','conversations.rename','conversations.move','conversations.archive','conversations.history','conversations.context','chat.enqueue','chat.dequeue','chat.editRestoredDraft','chat.sendQueued','chat.send','chat.retry','chat.continue','chat.cancel','drafts.save','drafts.apply','drafts.discard','sources.save','sources.delete','sources.toggle','sources.models','sources.usage','sources.test','settings.defaultModel','sources.chatModels','sources.imageModels','sources.videoModels','sources.audioModels','settings.imageGeneration','knowledge.save','knowledge.import','knowledge.remove','skills.catalog','skills.save','skills.import','skills.toggle','mcp.save','mcp.toggle','mcp.discover','mcp.call','mcp.readResource','grants.save','grants.revoke','plugins.preview','plugins.install','plugins.toggle','plugins.uninstall','schedules.save','schedules.toggle','schedules.run','schedules.runs','data.openDirectory','data.backup','data.validate','data.restoreCopy'];
+export const OPERATIONS:readonly (keyof Operations)[]=['comfy.open','comfy.load','comfy.viewport','comfy.save','comfy.remove','settings.executionDefaults','settings.setExecutionDefaults','settings.executionPolicies','settings.executionPolicy','knowledge.rebuild','knowledge.endTrial','knowledge.evalReference','knowledge.trial','knowledge.organizeCase','knowledge.reviseClaim','knowledge.withdrawSource','knowledge.setAutoMemory','harness.list','harness.get','harness.saveDraft','harness.validate','harness.tryRun','harness.publish','harness.archive','harness.setDefault','work.list','work.get','work.pause','work.resume','work.answer','work.stop','work.steer','work.artifact.read','work.artifact.open','messages.attachments.preview','media.read','media.open','credentials.status','credentials.importLegacy','components.start','components.end','components.session','components.chooseMaterial','components.removeMaterial','components.confirm','components.discard','components.readDraftFile','skills.previewImport','skills.runtime','skills.approveRun','components.previewLegacy','components.migrate','components.restoreMigration','context.attachments.preview','context.attachments.pick','context.attachments.remove','context.attachments.transfer','context.conversations','git.connect','git.disconnect','git.repositories','git.preview','git.import','git.openSettings','meetings.query','state.get','weather.search','weather.query','holidays.query','holidays.openSource','tasks.save','tasks.delete','tasks.restore','tasks.reorder','projects.pickDirectory','projects.save','projects.download','projects.archive','conversations.create','conversations.rename','conversations.move','conversations.archive','conversations.history','conversations.context','chat.enqueue','chat.dequeue','chat.editRestoredDraft','chat.sendQueued','chat.send','chat.retry','chat.continue','chat.cancel','drafts.save','drafts.apply','drafts.undo','drafts.discard','sources.save','sources.delete','sources.toggle','sources.models','sources.usage','sources.test','settings.defaultModel','sources.chatModels','sources.imageModels','sources.videoModels','sources.audioModels','settings.imageGeneration','knowledge.save','knowledge.import','knowledge.remove','skills.catalog','skills.save','skills.import','skills.toggle','mcp.save','mcp.toggle','mcp.discover','mcp.call','mcp.readResource','grants.save','grants.revoke','plugins.preview','plugins.install','plugins.toggle','plugins.uninstall','schedules.save','schedules.toggle','schedules.run','schedules.runs','data.openDirectory','data.backup','data.validate','data.restoreCopy'];
 import type {BrowserCommand,BrowserScope,BrowserState} from './browser';
 export interface WorkDayBridge {
+ draft?:import('./composer-drafts').DraftBridge;
+ screenshotShortcut?():Promise<'local'|'global'|'unavailable'>;
+ screenshot?(request:import('./screenshots').ShotRequest):Promise<string|undefined>;
  browser?(scope:BrowserScope,command:BrowserCommand):Promise<Result<BrowserState>>;
  onBrowser?(listener:(state:BrowserState)=>void):()=>void;
  notify(input:{message:SystemFeedbackMessage}):Promise<boolean>;onNavigateToday(listener:()=>void):()=>void;pasteAttachments(owner:ContextOwner):Promise<Result<AttachmentRef[]>>;call<K extends keyof Operations>(operation:K,payload:Operations[K]['input']):Promise<Result<Operations[K]['output']>>;subscribe(listener:(event:AppEvent)=>void):()=>void}

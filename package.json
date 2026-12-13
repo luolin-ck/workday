@@ -27,6 +27,7 @@
     "@mantine/hooks": "9.7.2",
     "@modelcontextprotocol/sdk": "1.32.1",
     "ajv": "8.20.0",
+    "html-to-image": "1.11.13",
     "lunar-typescript": "1.8.6",
     "luxon": "3.7.2",
     "micromark": "4.0.3",

@@ -4,6 +4,8 @@ import type { ThemeTokens } from './theme';
 // Official Lucide SVG geometry (except the custom alarm-clock/presentation/brain below): https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
 const iconNodes = {
+  "camera": [["path",{"d":"M3 6h3l2-3h8l2 3h3a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"}],["circle",{"cx":"12","cy":"13","r":"4"}]],
+  "search": [["circle",{"cx":"11","cy":"11","r":"8"}],["path",{"d":"m21 21-4.35-4.35"}]],
   // A fixed meter symbol. The arc is decorative, not a balance percentage.
   "quote": [["path",{"d":"M3 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3H4a1 1 0 0 1-1-1zM14 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3h-3a1 1 0 0 1-1-1z"}]],
   "globe": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M2 12h20M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20"}]],

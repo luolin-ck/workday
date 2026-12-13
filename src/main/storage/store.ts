@@ -3,7 +3,7 @@ import {preserveNativeV1,preserveV1Database} from './migration-archive';
 import {AppError} from '../validation';
 import type {DatabaseSync} from 'node:sqlite';
 import {constants} from 'node:fs';
-import type {Message,MessageMetrics} from '../../shared/types';
+import type {Message,MessageMetrics,ScheduleRun} from '../../shared/types';
 import initSqlJs, {type Database} from 'sql.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -22,8 +22,19 @@ type Persist = (file:string,data:Uint8Array)=>Promise<void>;
 type Row = Record<string,unknown>;
 const messageIndex = "CREATE INDEX IF NOT EXISTS messages_conversation ON messages(json_extract(payload,'$.conversationId'))";
 
+const scheduleIndexes = {
+ runs_by_trigger: "CREATE INDEX IF NOT EXISTS runs_by_trigger ON runs(json_extract(payload,'$.scheduleId'),json_extract(payload,'$.triggerId'),json_extract(payload,'$.scheduledFor'))",
+ runs_by_status: "CREATE INDEX IF NOT EXISTS runs_by_status ON runs(json_extract(payload,'$.scheduleId'),json_extract(payload,'$.status'))"
+};
+
 export abstract class Store {
- private readonly transactionContext=new AsyncLocalStorage<{active:boolean}>();
+ private readonly transactionContext=new AsyncLocalStorage<{active:boolean;changed:Set<Table>}>();
+ private readonly revisions=new Map<Table,number>();
+ // In-process read caches must observe committed changes only, including restore.
+ revision(table:Table){return this.revisions.get(table)??0;}
+ protected invalidate(tables:Iterable<Table>){
+  for(const table of tables)this.revisions.set(table,this.revision(table)+1);
+ }
  protected inTransaction(){return this.transactionContext.getStore()?.active===true;}
  private queue:Promise<unknown>=Promise.resolve();
  protected constructor(public readonly file:string){}
@@ -41,8 +52,23 @@ export abstract class Store {
   return Array.from(this.rows(sql,params),row=>JSON.parse(row.payload as string) as T);
  }
  list<T>(table:Table):T[]{return this.payloads<T>(`SELECT payload FROM ${table} ORDER BY rowid`);}
+ scheduleHistory(id:string){
+  return this.payloads<ScheduleRun>("SELECT payload FROM runs WHERE json_extract(payload,'$.scheduleId')=? ORDER BY rowid",[id]);
+ }
+ runningSchedule(id:string){
+  return this.payloads<ScheduleRun>("SELECT payload FROM runs WHERE json_extract(payload,'$.scheduleId')=? AND json_extract(payload,'$.status')='running' LIMIT 1",[id])[0];
+ }
+ scheduledRun(id:string,trigger:{triggerId:string}|{scheduledFor:string}){
+  const query="SELECT payload FROM runs WHERE json_extract(payload,'$.scheduleId')=? AND json_extract(payload,'$.triggerId')";
+  return 'triggerId' in trigger
+   ?this.payloads<ScheduleRun>(query+"=? LIMIT 1",[id,trigger.triggerId])[0]
+   :this.payloads<ScheduleRun>(query+" IS NULL AND json_extract(payload,'$.scheduledFor')=? LIMIT 1",[id,trigger.scheduledFor])[0];
+ }
  conversationMessages(id:string):Message[]{
   return this.payloads<Message>("SELECT payload FROM messages WHERE json_extract(payload,'$.conversationId')=? ORDER BY rowid",[id]);
+ }
+ latestRequestId(conversationId:string,userMessageId:string){
+  for(const row of this.rows("SELECT id FROM requests WHERE json_extract(payload,'$.conversationId')=? AND json_extract(payload,'$.userMessageId')=? ORDER BY rowid DESC LIMIT 1",[conversationId,userMessageId]))return row.id as string;
  }
  hasUnfinishedWork(id:string){
   for(const _ of this.rows("SELECT 1 FROM workSessions WHERE json_extract(payload,'$.conversationId')=? AND json_extract(payload,'$.status') IN ('running','paused','waiting_user','interrupted') LIMIT 1",[id]))return true;
@@ -60,10 +86,12 @@ export abstract class Store {
  put<T extends {id:string}>(table:Table,item:T){
   if(!this.inTransaction())throw new Error('数据库写入需要有效事务');
   this.write(`INSERT INTO ${table}(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`,[item.id,JSON.stringify(item)]);
+  this.transactionContext.getStore()!.changed.add(table);
  }
  remove(table:Table,id:string){
   if(!this.inTransaction())throw new Error('数据库写入需要有效事务');
   this.write(`DELETE FROM ${table} WHERE id=?`,[id]);
+  this.transactionContext.getStore()!.changed.add(table);
  }
  protected enqueue<T>(fn:()=>Promise<T>):Promise<T>{
   const run=this.queue.then(fn);
@@ -71,10 +99,14 @@ export abstract class Store {
   return run;
  }
  transaction<T>(fn:()=>T|Promise<T>,options:{compact?:boolean}={}):Promise<T>{
-  return this.enqueue(()=>this.commitTransaction(async()=>{
-   const scope={active:true};
-   try{return await this.transactionContext.run(scope,fn);}finally{scope.active=false;}
-  },!!options.compact));
+  return this.enqueue(async()=>{
+   const scope={active:true,changed:new Set<Table>()};
+   const result=await this.commitTransaction(async()=>{
+    try{return await this.transactionContext.run(scope,fn);}finally{scope.active=false;}
+   },!!options.compact);
+   this.invalidate(scope.changed);
+   return result;
+  });
  }
  async settled(){await this.queue;}
  exportRows(){return Object.fromEntries(TABLES.map(t=>[t,this.list(t)])) as Record<Table,any[]>;}
@@ -86,6 +118,7 @@ function initializeSchema(exec:(sql:string)=>void,version:unknown){
  if(version===undefined)exec('INSERT INTO schema_version VALUES (2)');
  for(const table of TABLES)exec(`CREATE TABLE IF NOT EXISTS ${table}(id TEXT PRIMARY KEY NOT NULL,payload TEXT NOT NULL)`);
  exec(messageIndex);
+ for(const sql of Object.values(scheduleIndexes))exec(sql);
 }
 
 // The disk reader sees the last commit while an async writer is still inside its transaction.
@@ -102,7 +135,7 @@ class FileStore extends Store {
    db.exec('PRAGMA synchronous=FULL; PRAGMA secure_delete=ON');
    const store=new FileStore(file,db,db);
    const objects=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row=>row.name));
-   const initialized=objects.has('schema_version')&&objects.has('messages_conversation')&&TABLES.every(t=>objects.has(t))&&
+   const initialized=objects.has('schema_version')&&objects.has('messages_conversation')&&Object.keys(scheduleIndexes).every(k=>objects.has(k))&&TABLES.every(t=>objects.has(t))&&
       db.prepare('SELECT version FROM schema_version').get()?.version===2;
    if(!initialized)await store.transaction(async()=>{
     const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").get();
@@ -148,7 +181,8 @@ class FileStore extends Store {
        this.db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table}(id,payload) SELECT id,payload FROM saved.${table} ORDER BY rowid`);
       }
       this.db.exec('DELETE FROM main.schema_version; INSERT INTO main.schema_version SELECT version FROM saved.schema_version');
-     },false);
+    },false);
+    this.invalidate(TABLES);
     }finally{this.db.exec('DETACH DATABASE saved');}
    }finally{await fs.rm(dir,{recursive:true,force:true});}
   });
@@ -207,9 +241,11 @@ class SnapshotStore extends Store {
    try{
     for(const table of TABLES)next.exec('SELECT id,payload FROM '+table+' LIMIT 0');
     next.run(messageIndex);
+    for(const sql of Object.values(scheduleIndexes))next.run(sql);
     const indexed=next.export();const reader=new this.SQL.Database(indexed);
     try{await this.persist(this.file,indexed);}catch(error){reader.close();throw error;}
     this.db.close();this.committed.close();this.db=next;this.committed=reader;
+    this.invalidate(TABLES);
    }catch(error){next.close();throw error;}
   });
  }

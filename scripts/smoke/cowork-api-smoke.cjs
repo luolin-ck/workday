@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 const { readPreview } = require('../fixtures/chat-artifact-preview.cjs');
@@ -153,7 +154,7 @@ async function main() {
     const previousId = (await readWork(conversation.id))?.id;
     await openConversation(conversation);
     if (model) await selectDropdown(page.getByRole('combobox', { name: '选择模型与模型源', exact: true }), JSON.stringify([model.sourceId, model.modelId]));
-    if (ref) await selectDropdown(page.getByRole('combobox', { name: '选择 Harness', exact: true }), JSON.stringify([ref.id, ref.version, ref.hash]));
+    if (ref) await selectDropdown(page.getByRole('combobox', { name: '选择工作流', exact: true }), JSON.stringify([ref.id, ref.version, ref.hash]));
     await page.getByRole('textbox', { name: '消息输入', exact: true }).fill(text);
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await until(async () => { const work = await readWork(conversation.id); return work && work.id !== previousId; }, 'UI send created a new persisted work');
@@ -168,7 +169,7 @@ async function main() {
     buildBefore = await builtSnapshot(); await fs.writeFile(path.join(evidence, 'build-manifest.json'), JSON.stringify(buildBefore, null, 2));
     mock = await createModelServer();
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, `require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`);
+    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas(`require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`));
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } return false; }, 'main application bridge');
     page.setDefaultTimeout(10000); page.on('pageerror', error => pageErrors.push(error.message));
@@ -204,7 +205,7 @@ async function main() {
     graph.nodes[0].body[0].instructions = '完成实际交付，使用本地工具读取证据。E2E_AUTHOR_PRIVATE_INSTRUCTION';
     graph.nodes[0].body[1].model = reviewModel;
     const custom = await publishDraft({ name: 'API 双轮独立评审', description: 'API fixture', graph }), version1 = custom.versions[0], ref1 = { id: custom.id, version: version1.version, hash: version1.hash };
-    await nav('Harness').click(); await page.getByRole('button', { name: /API 双轮独立评审 自定义/ }).click();
+    await openConversationFlows(page); await page.getByRole('button', { name: /API 双轮独立评审 自定义/ }).click();
     assert.equal(await page.getByRole('button', { name: '复制新建', exact: true }).count(), 0);
     assert.equal(version1.graph.nodes[0].iterations, 2); assert.deepEqual(version1.graph.nodes[0].body[1].model, reviewModel);
     const drawn = await page.locator('.harness-detail [data-node-id]').evaluateAll(elements => elements.map(element => element.dataset.nodeId));
@@ -298,7 +299,7 @@ async function main() {
     const schedule = await call('schedules.save', { name: 'API 固定 v1 计划', prompt: '执行固定版本的工作 [E2E_SCHEDULE]', projectId: null, model: authorModel, context: emptyContext(), spec: { kind: 'once', date: '2099-01-01', time: '09:00', timezone: 'Asia/Shanghai' }, harness: ref1 });
     const editedGraph = structuredClone(version1.graph); editedGraph.nodes[0].iterations = 1;
     await publishDraft({ id: custom.id, expectedVersion: custom.version, name: custom.name, description: custom.description, graph: editedGraph });
-    await nav('Harness').click(); await page.getByRole('button', { name: /API 双轮独立评审 自定义/ }).click();
+    await openConversationFlows(page); await page.getByRole('button', { name: /API 双轮独立评审 自定义/ }).click();
     const latest = await call('harness.get', { id: custom.id }); assert.equal(latest.versions.at(-1).version, 2); assert.equal(latest.versions.at(-1).graph.nodes[0].iterations, 1); assert.deepEqual((await call('work.get', { id: reportWork.id })).harness.ref, ref1);
     const run = await call('schedules.run', { id: schedule.id, triggerId: randomUUID() }); let scheduleRun;
     await until(async () => { scheduleRun = (await call('schedules.runs', { id: schedule.id })).find(item => item.id === run.id); return scheduleRun.status !== 'running'; }, 'schedule run completed'); assert.equal(scheduleRun.status, 'success', JSON.stringify(scheduleRun));

@@ -21,8 +21,8 @@ export const context=z.object({date:date.nullable(),calendarTasks:z.boolean().op
 export const edit={id:id.optional(),expectedVersion:z.number().int().positive().optional()};
 export const expected=z.object({id,expectedVersion:z.number().int().positive()}).strict();
 export const action=z.union([
- z.object({type:z.literal('create'),title:text(300).min(1),notes:text().optional(),date,projectId}).strict(),
- z.object({type:z.literal('update'),taskId:id,expectedVersion:z.number().int().positive(),title:text(300).min(1).optional(),notes:text().optional()}).strict().refine(a=>a.title!==undefined||a.notes!==undefined),
+ z.object({type:z.literal('create'),title:text(300).min(1),notes:text().optional(),date,projectId,priority:taskPriority.optional()}).strict(),
+ z.object({type:z.literal('update'),taskId:id,expectedVersion:z.number().int().positive(),title:text(300).min(1).optional(),notes:text().optional(),priority:taskPriority.optional(),date:date.optional()}).strict().refine(a=>a.title!==undefined||a.notes!==undefined||a.priority!==undefined||a.date!==undefined),
  z.object({type:z.literal('complete'),taskId:id,expectedVersion:z.number().int().positive(),completed:z.boolean()}).strict(),
  z.object({type:z.literal('reschedule'),taskId:id,expectedVersion:z.number().int().positive(),date}).strict()
 ]);

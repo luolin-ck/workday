@@ -100,7 +100,7 @@ async function main() {
       const ids = async () => (await call('state.get', {})).conversations.map(chat => chat.id).sort();
       const baseline = await ids(), newChat = page.getByRole('button', {name: '新建聊天', exact: true});
       const picker = page.getByRole('combobox', {name: '所属项目', exact: true});
-      const harness = page.getByRole('combobox', {name: '选择 Harness', exact: true});
+      const harness = page.getByRole('combobox', {name: '选择工作流', exact: true});
       const send = page.getByRole('button', {name: '发送消息', exact: true});
       await input().fill('保留已有聊天的输入');
       for (let click = 0; click < 2; click++) {

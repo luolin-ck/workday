@@ -14,14 +14,20 @@ function prepare(root) {
   globalThis.fetch = deny('network');
   for (const protocol of ['node:http', 'node:https']) for (const method of ['request', 'get']) require(protocol)[method] = deny('network');
   const Service = require(root + '/dist/main/service.js').AppService, call = Service.prototype.call;
+  const named = (h, i) => i === 1 ? { ...h, name: '用于验证动态宽度的很长工作流名称'.repeat(5) } : h;
   Service.prototype.call = async function (op, input) {
     if (/^(chat\.(send|retry|continue)|work\.start|sources\.(models|test)|schedules\.run)$/.test(op)) return deny('model')();
     const result = await call.call(this, op, input);
+    if (op === 'harness.list') return result.map(named);
     if (op !== 'state.get') return result;
-    const now = new Date().toISOString();
-    const projects = ['甲', '用于验证动态宽度的很长项目名称'.repeat(5)].map((name, i) => ({ id: '00000000-0000-4000-8000-00000000000' + (i + 1), name, folder: null, archived: false, version: 1, createdAt: now, updatedAt: now }));
-    const harnesses = result.harnesses.map((h, i) => i === 1 ? { ...h, name: '用于验证动态宽度的很长 Harness 名称'.repeat(5) } : h);
-    return { ...result, projects, harnesses };
+    const projects = result.projects.slice().sort((a,b)=>a.name.length-b.name.length);
+    const harnesses = result.harnesses.map(named);
+    const demo = result.comfyWorkflows.find(flow => flow.builtin);
+    const variants = Array.from({length:14}, (_, i) => ({
+      ...demo, builtin:false, name:i ? '图像创作 ' + i : '用于验证换行和截断的图像工作流'.repeat(5),
+      ref:{...demo.ref, hash:i.toString(16).padStart(64, '0')}
+    }));
+    return { ...result, projects, harnesses, comfyWorkflows:[demo,...variants] };
   };
 }
 
@@ -47,10 +53,42 @@ function prepare(root) {
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('button', { name: 'Home', exact: true }).waitFor();
     const project = () => page.locator('.composer-project').getByRole('combobox', { name: '所属项目', exact: true });
-    const harness = () => page.getByRole('combobox', { name: '选择 Harness', exact: true });
+    const harness = () => page.getByRole('combobox', { name: '选择工作流', exact: true });
+    for (const name of ['甲','用于验证动态宽度的很长项目名称'.repeat(5)]) {
+      const directory = await fs.mkdtemp(path.join(data,'project-'));
+      const saved = await page.evaluate(input=>window.workday.call('projects.save',input),{name,description:'',directory});
+      assert.equal(saved.ok,true,JSON.stringify(saved.error));
+    }
     const state = await page.evaluate(async () => (await window.workday.call('state.get', {})).value);
     const longHarness = state.harnesses[1], version = longHarness.versions[0];
     const longRef = JSON.stringify([longHarness.id, version.version, version.hash]);
+    const {ref:flowRef,name:flowName} = state.comfyWorkflows[1];
+    const longFlow = JSON.stringify([flowRef.id,flowRef.version,flowRef.hash]);
+    async function checkWorkflowMenu() {
+      await harness().click();
+      const menu = page.locator('.dropdown-menu:visible');
+      await menu.getByRole('option',{name:flowName,exact:true}).waitFor();
+      const measure = () => menu.evaluate(el => {
+        const left = node => {
+          const range = document.createRange(); range.selectNodeContents(node);
+          return range.getBoundingClientRect().left;
+        };
+        return [...el.querySelectorAll('.mantine-Select-groupLabel')].map(label => {
+          const option = label.parentElement.querySelector('[role=option]');
+          return {group:label.textContent,delta:Math.abs(left(label)-left(option.querySelector('span')||option))};
+        });
+      });
+      const start = await measure();
+      assert.deepEqual(start.map(row=>row.group),['ComfyUI','对话工作流']);
+      await menu.getByRole('option').last().scrollIntoViewIfNeeded();
+      const end = await measure();
+      assert.ok([...start,...end].every(row=>row.delta<=1), JSON.stringify({start,end}));
+      const box = await menu.boundingBox();
+      const viewport = await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+      assert.ok(box.x>=0 && box.x+box.width<=viewport.width+1 && box.y>=0 && box.y+box.height<=viewport.height+1);
+      assert.ok(box.width<=420,'Very long workflow names must wrap in a compact menu');
+      await page.keyboard.press('Escape');
+    }
     async function geometry() {
       return page.evaluate(() => {
         const p = document.querySelector('.composer-project .project-picker input[role=combobox]'), h = document.querySelector('.composer-harness input[role=combobox]');
@@ -60,14 +98,36 @@ function prepare(root) {
     }
     for (const theme of ['blue', 'mono']) {
       await setFixtureTheme(page, theme);
+      if (theme==='blue') {
+        await page.getByRole('button',{name:'设置',exact:true}).click();
+        await page.getByRole('tab',{name:'系统',exact:true}).click();
+        const density = page.getByRole('group',{name:'界面密度',exact:true});
+        await density.getByRole('button',{name:'标准',exact:true}).click();
+        await density.getByRole('button',{name:'标准',exact:true,pressed:true,disabled:false}).waitFor();
+      }
       for (const width of [1500, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => { for (const w of BrowserWindow.getAllWindows()) if (w.getSize()[0] > 400) w.setSize(width, 980); }, width);
+        await app.evaluate(({ BrowserWindow }, width) => { for (const w of BrowserWindow.getAllWindows()) if (w.getSize()[0] > 400) w.setSize(width, width===660 ? 620 : 980); }, width);
         for (const surface of ['Home', '项目']) {
           await page.getByRole('button', { name: surface, exact: true }).click();
           await project().scrollIntoViewIfNeeded();
           await selectDropdown(project(), state.projects[0].id);
           await selectDropdown(harness(), '');
           const short = await geometry();
+          await checkWorkflowMenu();
+          await selectDropdown(harness(),longFlow);
+          assert.equal(await harness().inputValue(),flowName);
+          const flow = await geometry();
+          assert.ok(!flow.overflow && flow.harness.right<=flow.input.right+1 && !flow.calendar);
+          assert.ok(flow.project.width>=short.project.width-1,'A long ComfyUI label must not hide a short project name');
+          assert.equal(await page.getByRole('button',{name:'添加上下文',exact:true}).count(),0);
+          assert.equal(await page.getByRole('combobox',{name:'选择模型与模型源'}).count(),0);
+          const field = page.getByRole('textbox',{name:'消息输入',exact:true});
+          await field.fill('生成图片');
+          assert.ok(await page.getByRole('button',{name:'发送消息',exact:true}).isEnabled());
+          await page.screenshot({path:path.join(output,[theme,width,surface,'comfy.png'].join('-')),animations:'disabled'});
+          await field.fill('');
+          await selectDropdown(harness(),'');
+          assert.ok(await page.getByRole('button',{name:'添加上下文',exact:true}).isVisible());
           assert.ok(Math.abs(short.project.y - short.harness.y) < 1, 'Project and Harness share one row: ' + JSON.stringify(short));
           assert.equal(short.sharedContentWidth, true); assert.deepEqual(short.inputStyles[0], short.inputStyles[1]);
           await selectDropdown(project(), state.projects[1].id); await selectDropdown(harness(), longRef);
@@ -80,7 +140,7 @@ function prepare(root) {
           await page.keyboard.press('Escape');
           await selectDropdown(project(), state.projects[0].id); await selectDropdown(harness(), '');
           assert.ok(Math.abs((await geometry()).harness.width - short.harness.width) < 1, 'Harness shrinks back');
-          result.geometry.push({ theme, width, surface, short, long });
+          result.geometry.push({ theme, width, surface, short, long, flow });
           await page.screenshot({ path: path.join(output, theme + '-' + width + '-' + (surface === 'Home' ? 'home' : 'chat') + '.png') });
         }
       }
@@ -90,6 +150,7 @@ function prepare(root) {
     result.guard = await app.evaluate(() => ({ ...globalThis.__pickerGuard, credential: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(result.guard, { child: 0, network: 0, model: 0, credential: 0 });
     result.checks.push('Home and chat: single row, shared sizing/styles, expands and shrinks, long labels truncate, calendar preserved, menu bounded at 1500/660px in blue/mono', 'keyboard dropdown opens and closes');
+    result.checks.push('ComfyUI: group labels align with options before and after scrolling, text-only mode enables send, switching back restores context controls');
     result.passed = true;
   } catch (error) {
     result.error = error.stack;

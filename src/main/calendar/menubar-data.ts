@@ -1,7 +1,7 @@
 import {DateTime} from 'luxon';
 import {calendarMeetings,meetingRange,taskCalendarDate} from '../../shared/dates';
 import type {MeetingsQuery,MeetingsResult,Task} from '../../shared/types';
-import type {MenubarSnapshot,MenubarTaskResult} from '../../shared/menubar';
+import type {MenubarLocal,MenubarSnapshot,MenubarTaskResult} from '../../shared/menubar';
 type Rect={x:number;y:number;width:number;height:number};
 export function todayTasks(tasks:Task[],date:string):MenubarTaskResult {
  return {date,tasks:tasks.filter(task=>!task.deletedAt&&taskCalendarDate(task)===date).sort((a,b)=>Number(a.completed)-Number(b.completed)||a.priority.localeCompare(b.priority)).map(({id,version,title,priority,completed})=>({id,version,title,priority,completed}))};
@@ -21,17 +21,23 @@ export function menubarCalendar(tasks:()=>Task[],query:(input:MeetingsQuery)=>Pr
   void result.then(value=>{if(value.status!=='ready')clear();},clear);
   return result;
  }
+ function local(date:string,now:DateTime=DateTime.local()):MenubarLocal{
+  const timezone=now.zoneName!,range=meetingRange(date,timezone);
+  const allTasks=tasks(),marked=new Set<string>();
+  for(const task of allTasks){
+   const day=taskCalendarDate(task);
+   if(!task.deletedAt&&day>=range.startDate&&day<range.endDate)marked.add(day);
+  }
+  return {...todayTasks(allTasks,date),timezone,now:now.toISO()!,markerDates:[...marked].sort()};
+ }
  return {
+  local,
   invalidate(){cached=undefined;},
   async snapshot(now:DateTime=DateTime.local(),date=now.toISODate()!):Promise<MenubarSnapshot>{
    const timezone=now.zoneName!,range=meetingRange(date,timezone);
    const {status,message,byDate}=await month(range);
-   const allTasks=tasks(),marked=new Set(byDate.keys());
-   for(const task of allTasks){
-    const day=taskCalendarDate(task);
-    if(!task.deletedAt&&day>=range.startDate&&day<range.endDate)marked.add(day);
-   }
-   return {date,timezone,now:now.toISO()!,markerDates:[...marked].sort(),tasks:todayTasks(allTasks,date).tasks,
+   const own=local(date,now),meetingDates=[...byDate.keys()];
+   return {...own,meetingDates,markerDates:[...new Set([...own.markerDates,...meetingDates])].sort(),
     meetings:{status,message,items:(byDate.get(date)??[]).map(({id,title,start,end,allDay})=>({id,title,start,end,allDay}))}
    };
   }

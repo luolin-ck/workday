@@ -10,6 +10,11 @@ const modelEntry=object({id:text(200).min(1),name:text(200).min(1),resources:mod
 const weatherText=z.string().max(120).refine(v=>v.trim().length>0&&!/[\u0000-\u001f\u007f]/.test(v)).transform(v=>v.trim());
 export const weatherLocation=z.object({name:weatherText,country:weatherText,region:weatherText.optional(),latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),timezone:z.string().max(100).refine(v=>{if(!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(v))return false;try{new Intl.DateTimeFormat('en',{timeZone:v});return true;}catch{return false;}})}).strict();
 export const schemas:Record<string,z.ZodTypeAny>={
+ 'comfy.open':object({}),
+ 'comfy.load':object({ref:harnessRefSchema}),
+ 'comfy.viewport':object({bounds:object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive()}).nullable()}),
+ 'comfy.save':object({name:text(100).min(1),json:z.string().max(2*1024*1024).optional()}),
+ 'comfy.remove':object({ref:harnessRefSchema}),
  'settings.executionPolicies':object({}),
  'settings.executionDefaults':object({}),
  'settings.setExecutionDefaults':object({policy:executionPolicy}),
@@ -46,7 +51,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'conversations.rename':expected.extend({title:text(200).min(1)}),'conversations.move':expected.extend({projectId}),
  'conversations.archive':expected.extend({archived:z.boolean()}),
  'conversations.history':object({id}),'conversations.context':expected.extend({context}),
- 'context.attachments.preview':object({owner:contextOwner,tokens:z.array(id).max(6)}),'context.attachments.pick':object({owner:contextOwner}),'context.attachments.remove':object({owner:contextOwner,tokens:z.array(id).max(6)}),'context.attachments.transfer':object({owner:contextOwner,conversationId:id,tokens:z.array(id).min(1).max(6)}),'context.conversations':object({owner:contextOwner,query:text(200)}),
+ 'context.attachments.preview':object({owner:contextOwner,tokens:z.array(id).max(6)}),'context.attachments.pick':object({owner:contextOwner}),'context.attachments.remove':object({owner:contextOwner,tokens:z.array(id).max(6)}),'context.attachments.transfer':object({owner:contextOwner,conversationId:id,tokens:z.array(id).min(1).max(6)}),'context.conversations':object({owner:contextOwner,id:id.optional(),query:text(200)}),
  'messages.attachments.preview':object({conversationId:id,messageId:id}),
  'media.read':object({messageId:id,artifactId:id}),'media.open':object({messageId:id,artifactId:id,directory:z.boolean().optional()}),
  'chat.enqueue':object({workId:id,inputId:id,text:text(30000).trim().min(1)}),
@@ -57,7 +62,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
   .refine(p=>p.conversationId!==null||p.owner?.conversationId===null,'新聊天需要有效的草稿归属')
   .refine(p=>p.text.trim().length>0||!!p.context.attachmentRefs?.length,'请输入消息或添加附件'),
  'chat.retry':object({conversationId:id,userMessageId:id}),'chat.continue':object({conversationId:id,requestId:id}),'chat.cancel':object({requestId:id}),
- 'drafts.save':expected.extend({actions:z.array(action).min(1).max(50),confirmProject:z.boolean().optional()}),'drafts.apply':expected,'drafts.discard':expected,
+ 'drafts.save':expected.extend({actions:z.array(action).min(1).max(50),confirmProject:z.boolean().optional()}),'drafts.undo':expected,'drafts.apply':expected,'drafts.discard':expected,
  'sources.save':object({...edit,name:text(100).min(1),baseUrl:text(1000),protocol:modelProtocolSchema.optional(),models:z.array(modelEntry).max(100),secret:text(4096).optional()}),
  'sources.delete':expected,
  'sources.usage':object({}),
@@ -83,6 +88,6 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'mcp.toggle':toggle,'mcp.discover':object({id}),'mcp.call':object({id,...scope,name:text(300).min(1),arguments:z.record(z.unknown())}),'mcp.readResource':object({id,...scope,uri:text(2000).min(1)}),
  'grants.save':object({...scope,mcpId:id,configVersion:z.number().int().positive(),capabilityType:z.enum(['tool','resource']),capabilityName:text(2000).min(1),readOnly:z.literal(true),allowedSchema:z.record(z.unknown())}),'grants.revoke':expected,
  'plugins.preview':object({}),'plugins.install':object({token:id}),'plugins.toggle':toggle,'plugins.uninstall':expected,
- 'schedules.save':object({...edit,name:text(100).min(1),prompt:text(30000).min(1),projectId,model,context:scheduleContext,spec,harness:harnessRefSchema.optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id}),'schedules.runs':object({id}),
+ 'schedules.save':object({...edit,name:text(100).min(1),prompt:text(30000).min(1),projectId,model,context:scheduleContext,spec,harness:harnessRefSchema.optional(),enabled:z.boolean().optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id}),'schedules.runs':object({id}),
  'data.openDirectory':object({}),'data.backup':object({}),'data.validate':object({}),'data.restoreCopy':object({token:id})
 };

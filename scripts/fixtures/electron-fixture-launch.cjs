@@ -3,7 +3,7 @@ const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const { installWeatherFixture } = require('./weather-fixture.cjs');
 const { installMeetingsFixture } = require('./meetings-fixture.cjs');
-const { installCredentialFixture } = require('./credentials-fixture.cjs');
+const { installCredentialFixture, installDraftCipherFixture } = require('./credentials-fixture.cjs');
 
 // Install at the app entry breakpoint: Electron's initial inspect-brk pause is
 // before Node bootstrap, when requiring Electron is not available yet.
@@ -59,7 +59,10 @@ async function launchWithWeatherFixture(electron, options, fixture = {}, beforeE
     }
     const notificationResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(() => { const Notifications=require(${JSON.stringify(path.join(path.dirname(entry),'calendar/task-notifications.js'))}).DesktopTaskNotifications; globalThis.__priorityNotifications={calls:[]}; globalThis.__feedbackNotifications={calls:[]}; Notifications.prototype.show=async function(tasks){globalThis.__priorityNotifications.calls.push(JSON.parse(JSON.stringify(tasks)));return true;}; Notifications.prototype.showMessage=async function(message){globalThis.__feedbackNotifications.calls.push(message);return true;}; })()`});
     if(notificationResult.error||notificationResult.result?.exceptionDetails)throw new Error('Priority notification fixture installation failed');
-    const result = await call('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: `(${installWeatherFixture.toString()})(${JSON.stringify(fixture)}, require('electron').net)` });
+    const draftCipher=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(${installDraftCipherFixture.toString()})(require('electron').safeStorage,require('node:crypto'),${JSON.stringify(fixture.draftTestKey??null)})`});
+    if(draftCipher.error||draftCipher.result?.exceptionDetails)throw new Error('Draft encryption fixture installation failed');
+    const {draftTestKey:_,...weatherFixture}=fixture;
+    const result = await call('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: `(${installWeatherFixture.toString()})(${JSON.stringify(weatherFixture)}, require('electron').net)` });
     if (result.error || result.result?.exceptionDetails) throw new Error('Fixture installation failed: ' + JSON.stringify(result));
     const meetingResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(${installMeetingsFixture.toString()})(${JSON.stringify(fixture.meetings??{})},require(${JSON.stringify(path.join(path.dirname(entry),'calendar/meetings.js'))}).Meetings)`});
     if(meetingResult.error||meetingResult.result?.exceptionDetails)throw new Error('Meeting fixture installation failed');

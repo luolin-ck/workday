@@ -1,0 +1,70 @@
+import {useEffect,useRef,useState} from 'react';
+import {Button,Menu,Modal,UnstyledButton} from '@mantine/core';
+import {Icon} from '../shared/icons';
+import type {ShotKind} from '../../shared/screenshots';
+import {canCaptureChat,captureChat} from './chat';
+import {shotShortcut} from './shortcut';
+import './menu.css';
+
+export function ShotMenu(){
+ const [opened,setOpened]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [shortcutUnavailable,setShortcutUnavailable]=useState(false);
+ const lock=useRef(false);
+ async function begin(kind:ShotKind){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setOpened(false);
+  try{
+   // Let the menu unmount and the native website view become visible again.
+   await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   if(!window.workday.screenshot)throw Error('此版本暂不支持截图。');
+   const result=await window.workday.screenshot(kind==='chat'?{kind,png:await captureChat()}:{kind});
+   if(result)setError(result);
+  }catch(e){setError(e instanceof Error?e.message:'截图失败，请重试。');}
+  finally{lock.current=false;setBusy(false);}
+ }
+ useEffect(()=>{
+  const onKey=(e:KeyboardEvent)=>{
+   const kind=shotShortcut(e);
+   if(!kind||document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
+   e.preventDefault();void begin(kind);
+  };
+  window.addEventListener('keydown',onKey);
+  return ()=>window.removeEventListener('keydown',onKey);
+ },[]);
+ useEffect(()=>{
+  if(!opened||!window.workday.screenshotShortcut)return;
+  let current=true;
+  void window.workday.screenshotShortcut().then(status=>{
+   if(current)setShortcutUnavailable(status==='unavailable');
+  }).catch(()=>{if(current)setShortcutUnavailable(true);});
+  return ()=>{current=false;};
+ },[opened]);
+ const chat=opened&&canCaptureChat();
+ return <>
+  <Menu opened={opened} onChange={setOpened} position="bottom-end" transitionProps={{duration:0}} width="var(--size-modelMenu)" withinPortal>
+   <Menu.Target>
+    <UnstyledButton className="shot-launch" aria-label="截图" title="截图 (⌘⇧A)" disabled={busy}>
+     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="5.5" cy="5.5" r="3.2"/><circle cx="5.5" cy="18.5" r="3.2"/>
+      <path d="M8 8l12 12M8 16 20 4"/>
+     </svg>{busy?'处理中…':'截图'}
+    </UnstyledButton>
+   </Menu.Target>
+   <Menu.Dropdown className="shot-menu">
+    {shortcutUnavailable&&<Menu.Label>⌘⇧A 已被占用或无法注册，可点击截图</Menu.Label>}
+    <Menu.Item aria-label="区域截图" leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>⌘⇧A</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
+    <Menu.Item aria-label="滚动截图" leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>⌘⇧L</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>
+    <Menu.Divider/>
+    <Menu.Label>应用内截图</Menu.Label>
+    <Menu.Item onClick={()=>void begin('window')} leftSection={<Icon name="panel-right" size="sm"/>}>WorkDay 窗口</Menu.Item>
+    <Menu.Item onClick={()=>void begin('page')} leftSection={<Icon name="globe" size="sm"/>}>网页长截图</Menu.Item>
+    <Menu.Item disabled={!chat} title={chat?'截取本对话的消息记录':'请先打开有消息的聊天'} onClick={()=>void begin('chat')} leftSection={<Icon name="messages-square" size="sm"/>}>对话长截图</Menu.Item>
+   </Menu.Dropdown>
+  </Menu>
+  <Modal opened={!!error} title="截图未完成" onClose={()=>setError('')} centered closeButtonProps={{'aria-label':'关闭'}}>
+   <p>{error}</p><Button onClick={()=>setError('')}>知道了</Button>
+  </Modal>
+ </>;
+}

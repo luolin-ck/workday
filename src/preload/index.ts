@@ -12,6 +12,9 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ draft:command=>ipcRenderer.invoke('workday:composer-draft',command),
+ screenshotShortcut:()=>ipcRenderer.invoke('workday:shot:shortcut'),
+ screenshot:request=>ipcRenderer.invoke('workday:shot:start',request),
  browser:(scope,command)=>ipcRenderer.invoke('workday:browser',scope,command),
  onBrowser(listener){const callback=(_event:unknown,state:import('../shared/browser').BrowserState)=>listener(state);ipcRenderer.on('workday:browser-state',callback);return ()=>ipcRenderer.removeListener('workday:browser-state',callback);},
  notify:input=>ipcRenderer.invoke('workday:feedback',input),

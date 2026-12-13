@@ -59,7 +59,7 @@ async function main() {
     await call('settings.defaultModel', { model });
     await nav.getByRole('button', { name: '项目', exact: true }).click();
     await page.getByRole('button', { name: '新建聊天', exact: true }).click();
-    const picker = page.getByRole('combobox', { name: '选择 Harness', exact: true });
+    const picker = page.getByRole('combobox', { name: '选择工作流', exact: true });
     assert.equal(await picker.inputValue() || await picker.getAttribute('placeholder'), '普通聊天');
     assert.equal((await call('state.get')).schedules.length, 0);
     await page.getByRole('textbox', { name: '消息输入', exact: true }).fill(text);

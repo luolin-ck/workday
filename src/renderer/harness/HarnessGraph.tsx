@@ -19,7 +19,7 @@ export function HarnessGraph({ graph, selectedId, onSelect, currentNodeId, itera
       {item.type === 'loop' && <ol className="harness-loop-body" aria-label={`${item.label}循环体`}>{item.body.map(node)}</ol>}
     </li>;
   }
-  return <div className={`harness-graph ${compact ? 'compact' : ''}`} aria-label="Harness 节点图">
+  return <div className={`harness-graph ${compact ? 'compact' : ''}`} aria-label="对话流程节点图">
     <div className="harness-input"><Icon name="messages-square" size="sm" />工作输入</div>
     <ol className="harness-sequence">{graph.nodes.map(node)}</ol>
   </div>;

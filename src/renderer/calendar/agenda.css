@@ -1,0 +1,64 @@
+.task-row .task-quick-action {
+  opacity: 0;
+  pointer-events: none;
+}
+.task-row:is(:hover, :focus-within) .task-quick-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .task-row .task-quick-action { opacity: 1; pointer-events: auto }
+}
+
+.agenda-plan-copy {
+  flex: 1;
+  min-width: 0;
+}
+.agenda-plan-copy .meeting-title { display: block }
+.agenda-plan-copy small, .agenda-error {
+  display: block;
+  color: var(--danger);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  max-height: var(--size-settingsModelCardHeight);
+  overflow-y: auto;
+}
+.agenda-plan-state {
+  color: var(--soft-text);
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+.agenda-receipt {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  color: var(--soft-text);
+  font-size: var(--text-sm);
+  padding-block: var(--space-6);
+  min-width: 0;
+  flex: none;
+}
+.agenda-receipt > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page .agenda-receipt > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.agenda-receipt button, .agenda-plan button {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  border-radius: var(--radius-small);
+  padding: var(--space-4);
+}
+.agenda-receipt button:hover, .agenda-plan button:hover { background: var(--surface) }
+.agenda-receipt button:focus-visible, .agenda-plan button:focus-visible {
+  outline: var(--border-width-focus) solid var(--mint);
+}

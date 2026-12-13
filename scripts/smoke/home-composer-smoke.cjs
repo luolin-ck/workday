@@ -3,7 +3,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { createMockServer } = require('../fixtures/mock-model.cjs');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { selectDropdown, selectModel, storedModelValue } = require('../fixtures/model-picker-fixture.cjs');
 
 async function main() {
@@ -95,18 +95,26 @@ async function main() {
       return !conversation.activeRequestId && (await call('conversations.history', { id })).some(m => m.role === 'assistant' && m.status === 'complete');
     }, 'assistant committed for ' + id);
   }
-  const systemText = () => require('../fixtures/mock-responses.cjs').workdayContext(mock.requests.at(-1).body);
+  const prompts = () => mock.requests.filter(({ body }) => body.tools?.some(tool => tool.name !== 'workday_skill_read'));
+  const systemText = () => require('../fixtures/mock-responses.cjs').workdayContext(prompts().at(-1).body);
   const calendarTasks = (text = systemText()) => JSON.parse(text.match(/Calendar tasks for [^\n]+\n(\[[^\n]*\])/)[1]);
   async function day(date, count) {
     await page.locator(`.day[aria-label^="${date}"]`).click();
-    await until(async () => (await page.locator('.composer-calendar').getAttribute('aria-label'))?.startsWith(`${date} · 自动携带当天全部 ${count} 项待办`), 'selected date and task count shown');
+    await until(async () => (await page.locator('.composer-calendar').getAttribute('aria-label'))?.startsWith(`${date} · 当天全部 ${count} 项待办`), 'selected date and task count shown');
+  }
+  async function enableSummary(){
+    const summary=page.getByRole('button',{name:'总结全天',exact:true});
+    await summary.click();
+    await page.getByRole('button',{name:'取消全天',exact:true}).waitFor();
+    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/已引用全天待办/);
   }
   async function sendExisting(text, id) {
-    const before = mock.requests.length;
+    const before = prompts().length;
     await input().fill(text); await page.getByRole('button', { name: '发送消息', exact: true }).click();
-    await until(async () => mock.requests.length === before + 1, 'new request sent'); await completed(id);
+    await until(async () => prompts().length === before + 1, 'new request sent'); await completed(id);
   }
   async function sendNew(text, projectId, expectedDate = today) {
+    await enableSummary();
     const before = new Set((await call('state.get', {})).conversations.map(c => c.id));
     await input().fill(text); await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await page.locator('.workspace.projects').waitFor();
@@ -116,7 +124,7 @@ async function main() {
   }
   try {
     app = await launchWithWeatherFixture(_electron, { executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args: kind === 'packaged' ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
-    page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
+    page = await getMainFixturePage(app); const mainWindow = await app.browserWindow(page); page.on('pageerror', error => errors.push(error.message));
     await page.route(/^https?:\/\//, route => { errors.push('Unexpected renderer network'); return route.abort(); });
     await app.evaluate(({ app, net, ipcMain }, { data, localBase }) => {
       if (app.getPath('userData') !== data) throw Error('Fixture isolation mismatch');
@@ -167,7 +175,9 @@ async function main() {
     assert.equal(await page.locator('.day-panel').getByRole('checkbox', { name: '完成 前一天的待办', exact: true }).count(), 0);
     checks.push('past pending tasks move to today while yesterday retains only completed records; selected-day filtering and completion/reopening work without an update/undo bar');
 
-    const source = await call('sources.save', { name: '本地模拟', baseUrl: localBase, models: [{ id: 'workday-mock', name: '模拟模型', supportsTools: false }, { id: 'selection-only', name: '模型 B（仅选择）', supportsTools: false }] });
+    const source = await call('sources.save', { name: '本地模拟', baseUrl: localBase, models: [{ id: 'workday-mock', name: '模拟模型', supportsTools: true }, { id: 'selection-only', name: '模型 B（仅选择）', supportsTools: false }] });
+    await call('sources.chatModels', { id: source.id, expectedVersion: source.version, chatModelIds: ['workday-mock', 'selection-only'] });
+    await call('knowledge.setAutoMemory', { enabled: false });
     await call('settings.defaultModel', { model: { sourceId: source.id, modelId: 'workday-mock' } });
     const mockModel = JSON.stringify([source.id, 'workday-mock']), modelB = JSON.stringify([source.id, 'selection-only']);
     await composerGeometry(); await composerAutosize();
@@ -185,8 +195,13 @@ async function main() {
     const knowledge = await call('knowledge.save', { name: '手动参考资料', content: '手动资料保留哨兵', projectId: null });
     const skill = await call('skills.save', { name: '手动能力', description: '本地测试', content: '手动 Skill 保留哨兵' });
     await day(today, 4); assert.equal(await input().inputValue(), draft);
+    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/未引用待办/);
+    await enableSummary();
     await mention(knowledge.name); await mention(skill.name);
     await selectModel(model(), modelB); await day(yesterday, 1);
+    await page.getByRole('button',{name:'总结全天',exact:true}).waitFor();
+    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/未引用待办/);
+    checks.push('All-day task context is opt-in and is cleared on date changes');
     assert.equal(await input().inputValue(), draft); assert.equal(await storedModelValue(model()), modelB);
     assert.equal(await selected(knowledge.name).count(), 1); assert.equal(await selected(skill.name).count(), 1);
     await day(today, 4); await selectModel(model(), mockModel);
@@ -207,7 +222,9 @@ async function main() {
     assert.equal(calendarTasks().find(task => task.id === taskA.id).notes, '初始备注 A');
     assert.deepEqual(new Set(calendarTasks().map(task => task.projectId)), new Set([null, a.id, b.id]));
     assert.doesNotMatch(systemText(), /已删除的任务哨兵|其他日期任务哨兵|前一天的完成记录/);
-    assert.match(systemText(), /手动资料保留哨兵/); assert.match(systemText(), /手动 Skill 保留哨兵/);
+    assert.ok(systemText().includes(knowledge.id));
+    assert.equal((await storedContext(unassigned.id)).skillRef.id, skill.id);
+    assert.doesNotMatch(systemText(), /手动资料保留哨兵|手动 Skill 保留哨兵/);
     assert.match(systemText(), /Current projectId: null\./);
     const oldDraft = '只属于旧会话的未发送草稿';
     await input().fill(oldDraft); await selectModel(model(), modelB); await home(); await day(yesterday, 1);
@@ -223,7 +240,9 @@ async function main() {
     assert.equal(savedContext.knowledgeRefs[0].id, knowledge.id); assert.equal(savedContext.skillRef.id, skill.id);
     await sendExisting('清除日期后只讨论手动资料', unassigned.id);
     assert.doesNotMatch(systemText(), /Selected date:|Calendar tasks for/);
-    assert.match(systemText(), /手动资料保留哨兵/); assert.match(systemText(), /手动 Skill 保留哨兵/);
+    assert.ok(systemText().includes(knowledge.id));
+    assert.equal((await storedContext(unassigned.id)).skillRef.id, skill.id);
+    assert.doesNotMatch(systemText(), /手动资料保留哨兵|手动 Skill 保留哨兵/);
     assert.equal((await call('state.get', {})).conversations.find(c => c.id === unassigned.id).context.calendarTasks, false);
     await home(); await day(today, 4);
     checks.push('actual request includes all selected-day projects/completed tasks and manual references, excludes deleted/other-day tasks; existing chat keeps its day, and real context IPC persists date clearing while retaining knowledge/Skill');
@@ -246,6 +265,8 @@ async function main() {
     assert.equal(calendarTasks().find(task => task.id === taskA.id).completed, true);
     assert.ok(calendarTasks().some(task => task.id === added.id)); assert.ok(!calendarTasks().some(task => task.id === rolled.id));
     assert.doesNotMatch(systemText(), /手动资料保留哨兵|手动 Skill 保留哨兵/);
+    assert.ok(!systemText().includes(knowledge.id));
+    assert.equal((await storedContext(assigned.id)).skillRef, null);
     checks.push('project switches clear manual scope but retain automatic date and draft; newly edited/completed/added/deleted tasks reach the next real request');
 
     await setDate(assigned.id, tomorrow);
@@ -264,6 +285,7 @@ async function main() {
 
 
     await home(); await day(yesterday, 1); assert.equal(await input().inputValue(), ''); await selectDropdown(project(), '');
+    await enableSummary();
     // Reject only one test-process IPC call; the production bridge and handler are restored before retry.
     await app.evaluate(({ ipcMain }) => {
       const original = ipcMain._invokeHandlers.get('workday:call');
@@ -300,7 +322,7 @@ async function main() {
       await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label }); await home();
       await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       for (const width of [1500, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);
+        await mainWindow.evaluate((window, width) => window.setSize(width, 980), width);
         await page.waitForFunction(width => innerWidth === width, width);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         const composer = await page.locator('.new-chat').boundingBox();
@@ -312,10 +334,10 @@ async function main() {
       }
     }
     checks.push('three themes at 1500 and 660 pixels keep the compact composer within the window');
-    assert.deepEqual(errors, []); assert.equal(mock.requests.length, 6);
+    assert.deepEqual(errors, []); assert.equal(prompts().length, 6);
     const keychain = await app.evaluate(() => globalThis.__credentialFixture); assert.equal(keychain.nativeCalls, 0); assert.equal(keychain.credentialCalls, 0); assert.ok(mock.requests.every(r => !r.authorization));
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls }));
-    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, realElectron: true, executable, versions, checks, fixture, dataDirectory: data, modelRequests: mock.requests.length, requestEvidence: mock.requests.map(request => ({ system: require('../fixtures/mock-responses.cjs').workdayContext(request.body), user: request.body.input.filter(message => message.role === 'user').at(-1).content })), modelNetwork: '127.0.0.1 controlled HTTP fixture', weatherAndHolidays: 'fixtures installed before main entry', actualPublicModelNetwork: false, personalData: false, personalCredentials: false }, null, 2));
+    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, realElectron: true, executable, versions, checks, fixture, dataDirectory: data, modelRequests: prompts().length, requestEvidence: prompts().map(request => ({ system: require('../fixtures/mock-responses.cjs').workdayContext(request.body), user: request.body.input.filter(message => message.role === 'user').at(-1).content })), modelNetwork: '127.0.0.1 controlled HTTP fixture', weatherAndHolidays: 'fixtures installed before main entry', actualPublicModelNetwork: false, personalData: false, personalCredentials: false }, null, 2));
     console.log(JSON.stringify({ passed: true, kind, checks: checks.length, output }));
   } catch (error) {
     if (page && !page.isClosed()) {

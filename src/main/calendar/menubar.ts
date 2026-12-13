@@ -1,14 +1,14 @@
 import {BrowserWindow,ipcMain,Menu,nativeImage,powerMonitor,screen,Tray,type IpcMainInvokeEvent} from 'electron';
 import {pathToFileURL} from 'node:url';
 import type {HolidayResult,MeetingsQuery,MeetingsResult,Task,WeatherResult} from '../../shared/types';
-import {menubarCalendar,menubarWidth,popoverBounds,todayTasks,trustedMenubarSender} from './menubar-data';
+import {menubarCalendar,menubarWidth,popoverBounds,trustedMenubarSender} from './menubar-data';
 import {AppError,date,holidayMark,holidayYear,requireThat} from '../validation';
 import {schemas} from '../schemas';
 import {DateTime} from 'luxon';
 import type {Operations} from '../../shared/api';
 import {menubarTaskSave,parseMenubarTaskUpdate} from './menubar-actions';
 
-export function createMenubar(options:{renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;quit:()=>void}){
+export function createMenubar(options:{screenshot?:(kind:'region'|'scroll')=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;quit:()=>void}){
  const image=nativeImage.createFromPath(options.icon);image.setTemplateImage(true);
  const tray=new Tray(image);tray.setToolTip('WorkDay · 今天');
  let contentHeight=400;
@@ -24,10 +24,12 @@ export function createMenubar(options:{renderer:string;preload:string;icon:strin
  let disposed=false,blurOnTray=0,saving=false;
  const updating=new Set<string>();
  const calendar=menubarCalendar(options.tasks,options.query);
- const invalidate=()=>{calendar.invalidate();if(!disposed&&popup.isVisible())popup.webContents.send('workday:menubar:invalidate');};
+ const notify=(scope:'all'|'tasks')=>{if(!disposed&&popup.isVisible())popup.webContents.send('workday:menubar:invalidate',scope);};
+ const invalidate=()=>{calendar.invalidate();notify('all');};
+ const invalidateTasks=()=>notify('tasks');
  const hide=()=>{if(!disposed)popup.hide();};
  const place=()=>{if(disposed)return;const bounds=tray.getBounds();popup.setBounds(popoverBounds(bounds,screen.getDisplayMatching(bounds).workArea,contentHeight));};
- const show=()=>{place();popup.show();popup.focus();invalidate();};
+ const show=()=>{place();popup.show();popup.focus();notify('all');};
  popup.on('close',event=>{if(!disposed){event.preventDefault();hide();}});
  popup.on('blur',()=>{
   if(disposed)return;
@@ -38,7 +40,14 @@ export function createMenubar(options:{renderer:string;preload:string;icon:strin
  });
  // Escape is handled by the renderer: close its priority menu before hiding this panel.
  tray.on('click',()=>{if(popup.isVisible()||Date.now()-blurOnTray<350)hide();else show();blurOnTray=0;});
- tray.on('right-click',()=>{hide();tray.popUpContextMenu(Menu.buildFromTemplate([{label:'打开 WorkDay',click:options.openToday},{type:'separator'},{label:'退出 WorkDay',click:options.quit}]));});
+ tray.on('right-click',()=>{hide();tray.popUpContextMenu(Menu.buildFromTemplate([
+  {label:'打开 WorkDay',click:options.openToday},
+  {type:'separator'},
+  {label:'区域截图',click:()=>options.screenshot?.('region')},
+  {label:'滚动截图',click:()=>options.screenshot?.('scroll')},
+  {type:'separator'},
+  {label:'退出 WorkDay',click:options.quit}
+ ]));});
  const onDisplay=()=>{if(popup.isVisible())place();};
  screen.on('display-metrics-changed',onDisplay);screen.on('display-removed',onDisplay);powerMonitor.on('resume',invalidate);
  const channels:string[]=[];
@@ -57,6 +66,7 @@ export function createMenubar(options:{renderer:string;preload:string;icon:strin
  }
  handle('today',0,'无法读取今日安排，请重试',()=>calendar.snapshot());
  handle('day',1,'无法读取所选日安排，请重试',value=>calendar.snapshot(DateTime.local(),selectedDay(value)));
+ handle('tasks',1,'无法读取所选日事项，请重试',value=>calendar.local(selectedDay(value)));
  handle('weather',2,'暂时无法读取所选日期的天气，请稍后重试',(date,location)=>{
   const input=schemas['weather.query'].safeParse({date,location});
   requireThat(input.success,'天气日期或城市无效');return options.weather(input.data);
@@ -85,7 +95,7 @@ export function createMenubar(options:{renderer:string;preload:string;icon:strin
   requireThat(title.trim().length>0,'事项标题不能为空');requireThat(title.length<=300,'事项标题最多 300 字');
   const day=args.length===2?selectedDay(args[1]):DateTime.local().toISODate()!;
   requireThat(!saving,'事项正在保存，请稍候','BUSY');saving=true;
-  try{await options.addTask(title.trim(),day);return true;}
+  try{await options.addTask(title.trim(),day);return calendar.local(day);}
   finally{saving=false;}
  });
  handle('update-task',1,saveError,async value=>{
@@ -95,9 +105,9 @@ export function createMenubar(options:{renderer:string;preload:string;icon:strin
    const input=menubarTaskSave(options.tasks(),request);
    if(input)await options.saveTask(input);
    // A committed task write never depends on a subsequent native calendar read.
-   return todayTasks(options.tasks(),request.date);
+   return calendar.local(request.date);
   }finally{updating.delete(request.id);}
  });
  void popup.loadFile(options.renderer);
- return {invalidate,dispose(){if(disposed)return;disposed=true;for(const channel of channels)ipcMain.removeHandler(channel);screen.removeListener('display-metrics-changed',onDisplay);screen.removeListener('display-removed',onDisplay);powerMonitor.removeListener('resume',invalidate);tray.destroy();popup.destroy();}};
+ return {invalidate,invalidateTasks,dispose(){if(disposed)return;disposed=true;for(const channel of channels)ipcMain.removeHandler(channel);screen.removeListener('display-metrics-changed',onDisplay);screen.removeListener('display-removed',onDisplay);powerMonitor.removeListener('resume',invalidate);tray.destroy();popup.destroy();}};
 }
