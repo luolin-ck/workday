@@ -19,7 +19,7 @@ export type BrowserState = { scope: BrowserScope; tabs: BrowserTab[]; activeId: 
 export type BrowserTarget =
   | { kind: 'link'; url: string }
   | { kind: 'attachment' | 'media'; messageId: string; index: number }
-  | { kind: 'artifact'; workId: string; artifactId: string }
+  | { kind: 'artifact'; workId: string; artifactId: string; fragment?: string }
   | { kind: 'fileDraft'; draftId: string; version: number }
   | { kind: 'taskDraft'; draftId: string; version: number };
 export type BrowserCommand =

@@ -6,7 +6,7 @@ const path = require('node:path');
 const {setTimeout:sleep} = require('node:timers/promises');
 const {_electron} = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const {launchWithWeatherFixture,getMainFixturePage} = require('../fixtures/electron-fixture-launch.cjs');
-const {respondBody} = require('../fixtures/mock-responses.cjs');
+const {respondBody,toolOutput} = require('../fixtures/mock-responses.cjs');
 const {sheet,readPreview,readInlineImage} = require('../fixtures/chat-artifact-preview.cjs');
 
 const root = path.resolve(__dirname,'../..');
@@ -15,6 +15,28 @@ const reportHeading = '合成产物预览';
 const previewPrompt = '请展开当前预览中的报告详情，核对结论。';
 const report = '<!doctype html><html lang="zh"><head><title>会话报告</title></head><body><h1>'+reportHeading+
   '</h1><details><summary>报告详情</summary><p>核对结果为 42</p></details></body></html>';
+const linkedReport = {name:'清单.html',content:'<!doctype html><html><body><h1 id="summary">合成清单</h1></body></html>'};
+const linkedSource = {name:'示例源码.txt',content:'print("fixture 42")'};
+
+function linkedReply(input) {
+  // Build real links from this turn's write receipts, never from guessed paths.
+  const turn=input.slice(input.findLastIndex(item=>item.role==='user')+1);
+  const writes=new Set(turn.filter(item=>item.type==='function_call' && item.name==='workday_artifact_write').map(item=>item.call_id));
+  const files=turn.filter(item=>item.type==='function_call_output' && writes.has(item.call_id))
+    .map(item=>JSON.parse(toolOutput(item)).artifact);
+  for(const file of [linkedReport,linkedSource]){
+    if(!files.some(saved=>saved.name===file.name)) return {tool:{name:'workday_artifact_write',args:file}};
+  }
+  const href=file=>files.find(saved=>saved.name===file.name).relativePath;
+  assert.match(href(linkedReport),/^work-artifacts\/[^/]+\/[^/]+\/content\.html$/);
+  assert.match(href(linkedSource),/^work-artifacts\/[^/]+\/[^/]+\/content\.txt$/);
+  return {text:[
+    '| 交付物 | 类型 |','| --- | --- |',
+    '| [查看清单]('+href(linkedReport)+'#summary) | HTML |',
+    '| [查看源码]('+href(linkedSource)+') | 文本 |',
+    '', '[打开源码文件]('+href(linkedSource)+')',
+  ].join('\n')};
+}
 
 async function main() {
   const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
@@ -58,6 +80,7 @@ async function main() {
           assert.match(result.text,/核对结果为 42/);
           return {text:'已展开详情，核对结果为 42。'};
         }
+        if (user.includes(linkedSource.name)) return linkedReply(body.input);
         if (!user.includes(reportName)) return {text:'这是一条纯文本回复。'};
         const written = body.input.some(item => item.type==='function_call' && item.name==='workday_artifact_write');
         if (written) return {text:'会话报告已保存。'};
@@ -190,26 +213,39 @@ async function main() {
       }
       assert.deepEqual(await app.evaluate(()=>globalThis.__previewDialogs),[]);
     }
-    async function openArtifact(message,label,file,expected,{keyboard=false,screenshot,verify=false}={}){
-      const control=card(message,label);
+    async function openArtifact(message,label,file,expected,{keyboard=false,screenshot,verify=false,link}={}){
+      const control=link||card(message,label);
       if(keyboard){
         await control.focus();
         await control.press('Enter');
+      } else if (link) {
+        await control.click();
       } else if (expected.width) {
         await control.locator('img').click();
       } else {
         await control.getByText(file,{exact:true}).click();
       }
       const pane=page.getByRole('region',{name:'浏览器与文件预览'});
+      if(link){
+        const warning=page.locator('.browser-warning');
+        await pane.locator('[role="tab"][aria-selected="true"][title="'+file+'"]').or(warning).first().waitFor();
+        assert.deepEqual(await warning.allTextContents(),[],'A reply link must open its own generated file');
+      }
       await pane.waitFor();
       const guest=await readPreview(app,page,file,expected);
+      if(file===linkedReport.name) assert.equal(new URL(guest.url).hash,'#summary');
+      if(file===linkedSource.name) assert.equal(await app.evaluate(({webContents},id)=>
+        webContents.fromId(id).executeJavaScript("document.querySelector('pre')?.textContent"),guest.id),linkedSource.content);
       await button(pane,'打开文件').waitFor();
       await button(pane,'打开所在目录').waitFor();
       assert.equal(await button(pane,'允许 AI 操作此页').count(),0,'WorkDay 产物预览不应显示星光授权按钮');
       assert.equal(await button(pane,'接管浏览器').count(),0,'未操作预览时应保持工具栏简洁');
       if(verify) await verifyPreview(pane,guest);
       if(screenshot){
-        const bytes=await win.evaluate(async w=>(await w.capturePage()).toPNG().toString('base64'));
+        // BrowserWindow.capturePage omits native WebContentsView pixels on macOS.
+        const bytes=link ? await app.evaluate(async({webContents},id)=>
+          (await webContents.fromId(id).capturePage()).toPNG().toString('base64'),guest.id)
+          : await win.evaluate(async w=>(await w.capturePage()).toPNG().toString('base64'));
         await fs.writeFile(path.join(output,screenshot+'.png'),Buffer.from(bytes,'base64'));
       }
       await button(pane,'收起浏览器').click();
@@ -264,6 +300,14 @@ async function main() {
     await card(file,reportName).getByText(reportName,{exact:true}).waitFor({state:'visible'});
     await reply(file).screenshot({path:path.join(output,'visible-work-file.png'),animations:'disabled'});
     await openArtifact(file,reportName,reportName,html,{screenshot:'work-file-preview',verify:true});
+    const linked=await send('请生成 HTML 清单和 '+linkedSource.name+'，列出交付物。');
+    await assertOutputLayout(linked,2);
+    const table=reply(linked).getByRole('table');
+    const standalone=button(reply(linked).locator('.message-markdown'),'打开源码文件');
+    const openTable=screenshot=>openArtifact(linked,'查看清单',linkedReport.name,{heading:'合成清单',mime:'text/html'},
+      {link:button(table,'查看清单'),screenshot});
+    await openTable('table-link-preview');
+    await openArtifact(linked,'查看源码',linkedSource.name,{mime:'text/html'},{link:button(table,'查看源码')});
     await page.reload();
     await openHistory();
     await win.evaluate(w=>w.setSize(660,620));
@@ -275,12 +319,15 @@ async function main() {
     await openArtifact(animation,'帧表 source.png','source.png',atlas,{keyboard:true});
     await openArtifact(animation,'动图 animation.gif','animation.gif',animated);
     await openArtifact(file,reportName,reportName,html,{keyboard:true});
+    await assertOutputLayout(linked,2);
+    await openTable();
+    await openArtifact(linked,'打开源码文件',linkedSource.name,{mime:'text/html'},{link:standalone,keyboard:true});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     assert.deepEqual(errors,[]);
     assert.equal(imageRequests,2);
     const receipt={executable:executable||require('electron'),isolated:true,externalModelRequests:0,imageFixtureRequests:imageRequests,
       inlinePng:true,inlineSheet:true,inlineGif:true,gifAnimating:true,gifFrames:animation.media[1].frameCount,
-      previewActions,previewDialogs:0,hideAndSwitchRevoke:true,
+      previewActions,previewDialogs:0,hideAndSwitchRevoke:true,tableLinks:true,standaloneLink:true,reopenedLinks:true,
       fileNameVisible:true,aboveActions:true,directClick:true,keyboardOpen:true,noDuplicateActions:true,plainReply:true,
       historyReopen:true,narrowWindow:true,previewFileActions:true,sizes:{single:singleSize,sheet:sheetSize,gif:gifSize},output};
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify(receipt,null,2)+'\n');

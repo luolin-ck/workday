@@ -62,7 +62,10 @@ export async function resource(service: AppService, scope: BrowserScope, target:
       '产物不属于当前对话',
     );
     const data = await service.call('work.artifact.read', { workId: work.id, artifactId: artifact.id });
-    return { name: artifact.name, bytes: Buffer.from(data.text), output: { workId: work.id, artifactId: artifact.id } };
+    return {
+      name: artifact.name, bytes: Buffer.from(data.text), fragment: target.fragment,
+      output: { workId: work.id, artifactId: artifact.id },
+    };
   }
   const message = service.store.get<Message>('messages', target.messageId);
   requireThat(message && message.conversationId === scope.conversationId, '消息不属于当前对话');

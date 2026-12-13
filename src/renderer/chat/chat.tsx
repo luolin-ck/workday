@@ -66,7 +66,7 @@ const MessageRow=memo(function MessageRow({m,model,showContinue,continueDisabled
     {m.role==='user'&&<SentAttachments message={m}/>}
     {m.role === 'user' ? <MessageBody message={m}/> : m.role === 'tool' && !m.toolCalls?.length
       ? <details className="turn-activity"><summary>工具记录</summary><pre className="activity-detail">{m.content}</pre></details>
-      : status?.phase !== 'image' && <ReplyFlow message={m.role === 'tool' ? {...m,content:''} : m} streaming={status?.phase === 'streaming'}
+      : status?.phase !== 'image' && <ReplyFlow message={m.role === 'tool' ? {...m,content:''} : m} artifacts={artifacts} archived={archived} streaming={status?.phase === 'streaming'}
           running={m.status === 'running' && (!work || work.status === 'running')} waitingApproval={waitingApproval}/>}
     {work && <WorkPlan work={work}/>}
     {question&&work&&<WorkQuestion key={question.id} workId={work.id} question={question}/>}

@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from 'react';
-import type { WorkSession } from '../../shared/cowork';
+import type { WorkArtifact, WorkSession } from '../../shared/cowork';
 import { COMFY_MODEL } from '../../shared/comfy';
 import { messageModel } from '../../shared/chat-history';
 import type { Message, MessageActivity, ToolCall } from '../../shared/types';
@@ -87,8 +87,11 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
   </details>;
 });
 
-const ReplyText = memo(function ReplyText({ text, streaming, media }: { text: string; streaming: boolean; media?:Message['media'] }) {
-  return <MessageBody message={{ role: 'assistant', content: text, media }} streaming={streaming} />;
+type ReplyFiles = { artifacts?: WorkArtifact[]; archived?: boolean };
+const ReplyText = memo(function ReplyText({ text, streaming, media, artifacts, archived }: ReplyFiles & {
+  text: string; streaming: boolean; media?:Message['media'];
+}) {
+  return <MessageBody message={{ role: 'assistant', content: text, media }} streaming={streaming} artifacts={artifacts} archived={archived} />;
 });
 
 function PublicActivity({ activity, running }: { activity:MessageActivity; running:boolean }) {
@@ -104,7 +107,7 @@ function PublicActivity({ activity, running }: { activity:MessageActivity; runni
   </div>;
 }
 
-export function ReplyFlow({ message, streaming = false, running = message.status === 'running', waitingApproval = false }: {
+export function ReplyFlow({ message, artifacts, archived, streaming = false, running = message.status === 'running', waitingApproval = false }: ReplyFiles & {
   message: Message; streaming?: boolean; running?: boolean; waitingApproval?:boolean;
 }) {
   const calls = new Map(message.toolCalls?.map(tool => [tool.id, tool]));
@@ -161,7 +164,7 @@ export function ReplyFlow({ message, streaming = false, running = message.status
       <div className="activity-log">{before}</div>
     </details>}
     {live}
-    {answer && <ReplyText text={answer} media={message.media} streaming={streaming} />}
+    {answer && <ReplyText text={answer} media={message.media} artifacts={artifacts} archived={archived} streaming={streaming} />}
   </div>;
 }
 

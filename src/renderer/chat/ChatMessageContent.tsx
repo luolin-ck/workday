@@ -1,5 +1,5 @@
 import {ActionIcon,Modal,Tooltip,UnstyledButton} from '@mantine/core';
-import {Fragment,useContext,useEffect,useState} from 'react';
+import {Fragment,useEffect,useState} from 'react';
 import Markdown,{defaultUrlTransform} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type {MediaArtifact,Message,TokenUsage} from '../../shared/types';
@@ -7,8 +7,8 @@ import {COMFY_MODEL} from '../../shared/comfy';
 import {messageModel} from '../../shared/chat-history';
 import type {WorkArtifact} from '../../shared/cowork';
 import {Icon} from '../shared/icons';
-import {Hint,RuntimeContext,stamp,useApp} from '../shared/ui';
-import {MessageArtifacts} from './MessageArtifacts';
+import {Hint,stamp,useApp} from '../shared/ui';
+import {MessageArtifacts,useOutputPreview} from './MessageArtifacts';
 
 export function messageRole(message:Message){return message.role==='user'?'你':message.role==='tool'?(message.toolCalls?.length&&message.toolCalls.every(t=>t.kind==='project')?'项目查询':'MCP 工具'):'WorkDay AI';}
 
@@ -77,28 +77,53 @@ function matchesDeliveredImage(src: unknown, media?: MediaArtifact[]) {
  const path=src.replace(/^file:\/\//i,'').replace(/^\.\//,'').split(/[?#]/,1)[0];
  return media.some(item=>path===item.name || path===item.relativePath || path.startsWith('/') && path.endsWith('/'+item.relativePath));
 }
-export function MessageBody({message,streaming=false}:{message:Pick<Message,'role'|'content'|'media'>;streaming?:boolean}){
- const open=useContext(RuntimeContext)?.openBrowser;
+// Resolve IDs from this reply's own metadata. Never guess a revision from a duplicate name.
+export function replyFileForLink(href:string,files?:readonly WorkArtifact[]) {
+ if(!files?.length || /^(?:\/|[a-z][a-z\d+.-]*:)/i.test(href))return;
+ let path:string;
+ try {path=decodeURIComponent(href.split(/[?#]/,1)[0]).replace(/^\.\//,'');}
+ catch {return;}
+ const exact=files.find(file=>file.relativePath===path);
+ if(exact || path.includes('/'))return exact;
+ const named=files.filter(file=>file.name===path);
+ return named.length===1 ? named[0] : undefined;
+}
+export function MessageBody({message,streaming=false,artifacts,archived}:{
+ message:Pick<Message,'role'|'content'|'media'>;streaming?:boolean;artifacts?:WorkArtifact[];archived?:boolean;
+}){
+ const {openBrowser:open,openFile,preview}=useOutputPreview(archived);
  if(!message.content)return null;
+ function destination(href:string) {
+  const file=message.role==='assistant' ? replyFileForLink(href,artifacts) : undefined;
+  if(!file)return open ? {title:href,onClick:()=>open({kind:'link',url:href})} : undefined;
+  const hash=href.indexOf('#');
+  const fragment=hash<0 ? undefined : href.slice(hash);
+  return {title:file.name,file,onClick:()=>openFile(file,{fragment})};
+ }
  function link(href:string,children:React.ReactNode){
-  return <Hint label={href}><button type="button" className="message-markdown-link" onClick={()=>open?.({kind:'link',url:href})}>{children}</button></Hint>;
+  const target=browserLink(href) ? destination(href) : undefined;
+  return target
+   ? <Hint label={target.title}><button type="button" className="message-markdown-link" onClick={target.onClick}>{children}</button></Hint>
+   : <Hint label={href||'链接地址不可用'}><span className="message-markdown-link" tabIndex={0}>{children}</span></Hint>;
  }
  return message.role==='assistant'?<div className="message-content message-markdown" data-streaming={streaming || undefined}><Markdown remarkPlugins={[remarkGfm]} skipHtml
  urlTransform={(url,key)=>key==='href'&&browserLink(url)||key==='src'&&matchesDeliveredImage(url,message.media)?url:defaultUrlTransform(url)} components={{
-  a:({children,href})=>open&&browserLink(href)?link(href,children):<Hint label={href||'链接地址不可用'}><span className="message-markdown-link" tabIndex={0}>{children}</span></Hint>,
+  a:({children,href})=>link(href??'',children),
   p:({node,children})=>{
    const only=node?.children.length===1?node.children[0]:undefined;
    if(only?.type==='element'&&only.tagName==='img'&&matchesDeliveredImage(only.properties.src,message.media))return null;
    const url=only?.type==='element'&&only.tagName==='a'?only.properties.href:null;
-   if(!open||typeof url!=='string'||!browserLink(url)||only?.type!=='element'||only.children[0]?.type!=='text'||only.children.length!==1)return <p>{children}</p>;
+   if(typeof url!=='string'||!browserLink(url)||only?.type!=='element'||only.children[0]?.type!=='text'||only.children.length!==1)return <p>{children}</p>;
+   const target=destination(url);
+   if(!target)return <p>{children}</p>;
    const web=/^https?:|\.html?(?:[#?]|$)/i.test(url);
-   return <button type="button" className="message-resource-card" aria-label={only.children[0].value} title={url} onClick={()=>open({kind:'link',url})}>
-    <Icon name={web?'globe':'file'}/><span><strong>{only.children[0].value}</strong><small>{web?'网站':'文件'}</small></span>打开<Icon name="chevron-right" size="sm"/>
+   return <button type="button" className="message-resource-card" aria-label={only.children[0].value} title={target.title} onClick={target.onClick}>
+    <Icon name={web?'globe':'file'}/><span><strong>{only.children[0].value}</strong><small>{target.file?.name??(web?'网站':'文件')}</small></span>打开<Icon name="chevron-right" size="sm"/>
    </button>;
   },
   img:({alt,src})=>matchesDeliveredImage(src,message.media)?null:<span className="message-image-reference">[图片{alt?`：${alt}`:''}]</span>,
   table:({children})=><div className="message-table-scroll" tabIndex={0} role="region" aria-label="表格"><table>{children}</table></div>,
- }}>{message.content}</Markdown></div>:<div className="message-content">{open?message.content.split(/((?:https?:\/\/|file:\/\/\/)[^\s<>"，。！？、）]+[^\s<>"，。！？、）.,;!?)])/gi).map((part,i)=><Fragment key={i}>{i%2&&browserLink(part)?link(part,part):part}</Fragment>):message.content}</div>;
+ }}>{message.content}</Markdown>{preview}</div>:<div className="message-content">{open?message.content.split(/((?:https?:\/\/|file:\/\/\/)[^\s<>"，。！？、）]+[^\s<>"，。！？、）.,;!?)])/gi).map((part,i)=><Fragment key={i}>{i%2&&browserLink(part)?link(part,part):part}</Fragment>):message.content}</div>;
 }
 
 export type MessageRetryAction={onRetry:()=>void;label:string;disabledReason?:string};

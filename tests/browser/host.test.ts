@@ -107,6 +107,23 @@ it('用户接管后，仍在等待确认的导航不能继续执行', async () =
   host.dispose();
 });
 
+it('preserves report anchors only on verified artifacts in the selected conversation',async()=>{
+ const {resource}=await import('../../src/main/browser/resources');
+ const {commandSchema}=await import('../../src/main/browser/policy');
+ const workId=randomUUID(),artifactId=randomUUID(),conversationId=randomUUID();
+ const work={id:workId,projectId:null,conversationId,artifacts:[{id:artifactId,name:'report.html'}]};
+ const call=vi.fn(async(op:string)=>op==='work.get'?work:{text:'<h1 id="summary">Report</h1>'});
+ const service={store:{get:()=>({projectId:null})},call} as unknown as AppService;
+ const scope={conversationId,projectId:null,draftKey:conversationId};
+ const target={kind:'artifact' as const,workId,artifactId,fragment:'#summary'};
+ const file=await resource(service,scope,target);
+ expect(file).toMatchObject({fragment:'#summary',output:{workId,artifactId},name:'report.html'});
+ expect(commandSchema.safeParse({type:'open',target}).success).toBe(true);
+ expect(commandSchema.safeParse({type:'open',target:{...target,fragment:'/other'}}).success).toBe(false);
+ await expect(resource(service,{...scope,conversationId:randomUUID()},target)).rejects.toThrow(/不属于当前对话/);
+ expect(call.mock.calls.filter(([op])=>op==='work.artifact.read')).toHaveLength(1);
+});
+
 it('opens a scoped file draft as an escaped read-only before/after preview',async()=>{
  const {resource}=await import('../../src/main/browser/resources');
  const projectId=randomUUID(),conversationId=randomUUID(),draftId=randomUUID();

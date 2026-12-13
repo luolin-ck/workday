@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { WorkArtifact } from '../../src/shared/cowork';
 import type { MediaArtifact, Message } from '../../src/shared/types';
-import { MessageActions } from '../../src/renderer/chat/ChatMessageContent';
+import { MessageActions, replyFileForLink } from '../../src/renderer/chat/ChatMessageContent';
 import { ReplyFlow } from '../../src/renderer/chat/TurnActivity';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
@@ -12,6 +12,33 @@ const source: MediaArtifact = {id:'source',jobId:'job',name:'source.png',relativ
 const gif: MediaArtifact = {...source,id:'gif',name:'animation.gif',relativePath:'image-jobs/job/animation.gif',mime:'image/gif',frameCount:24};
 const message: Message = {id:'message',conversationId:'c',requestId:'r',role:'assistant',status:'complete',content:'动图已生成。',createdAt:'2026-12-07T09:00:00Z',imageJobId:'job',media:[source,gif]};
 const document: WorkArtifact = {id:'report',workId:'work',name:'报告.html',revision:2,mime:'text/html',relativePath:'report.html',bytes:100,sha256:'a'.repeat(64),createdAt:message.createdAt,validation:{status:'valid',checks:[],errors:[]}};
+
+const report={...document,relativePath:'work-artifacts/work/report/content.html'};
+const earlier={...report,id:'first',revision:1,relativePath:'work-artifacts/work/first/content.html'};
+
+it('binds saved paths to the exact reply revision, including encoded links and anchors',()=>{
+  const files=[earlier,report];
+  expect(replyFileForLink(report.relativePath,files)).toBe(report);
+  expect(replyFileForLink('./'+earlier.relativePath+'#summary',files)).toBe(earlier);
+  expect(replyFileForLink(encodeURIComponent(report.name),[report])).toBe(report);
+  expect(replyFileForLink(report.name,files)).toBeUndefined();
+  expect(replyFileForLink(report.relativePath,[earlier])).toBeUndefined();
+});
+
+it('leaves websites, project subdirectories, other work and malformed paths out of internal previews',()=>{
+  for(const href of ['https://example.org/'+report.relativePath,'file:///tmp/'+report.name,'../'+report.relativePath,
+    'work-artifacts/other/report/content.html','stuff/'+report.name,'/%2e%2e/'+report.name,'bad%zz','//'+report.relativePath]){
+    expect(replyFileForLink(href,[report])).toBeUndefined();
+  }
+});
+
+it('shows the real filename on a standalone link without exposing a storage path or reading the file on render',()=>{
+  const content='[打开报告]('+report.relativePath+')';
+  const html=render(createElement(ReplyFlow,{message:{...message,content},artifacts:[report]}));
+  expect(html).toContain('aria-label="打开报告"');
+  expect(html).toContain('报告.html');
+  expect(html).not.toContain(report.relativePath);
+});
 
 it('names each revision when a reply has two files with the same name', () => {
   const first = {...document,id:'first',revision:1};

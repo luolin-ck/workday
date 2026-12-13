@@ -13,7 +13,10 @@ const target = z.union([
     .object({ kind: z.enum(['attachment', 'media']), messageId: id, index: z.number().int().min(0).max(99) })
     .strict(),
   z.object({ kind: z.enum(['fileDraft','taskDraft']), draftId: id, version: z.number().int().positive() }).strict(),
-  z.object({ kind: z.literal('artifact'), workId: id, artifactId: id }).strict(),
+  z.object({
+    kind: z.literal('artifact'), workId: id, artifactId: id,
+    fragment: z.string().startsWith('#').max(8192).optional(),
+  }).strict(),
 ]);
 export const commandSchema = z.union([
   z.object({ type: z.enum(['state', 'new', 'pick', 'hide', 'obscure', 'leave']) }).strict(),

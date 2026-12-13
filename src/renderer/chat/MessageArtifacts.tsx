@@ -1,10 +1,10 @@
 import { Button, UnstyledButton } from '@mantine/core';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BrowserTarget } from '../../shared/browser';
 import type { WorkArtifact } from '../../shared/cowork';
 import type { MediaArtifact, Message } from '../../shared/types';
 import { Icon } from '../shared/icons';
-import { Hint, Modal, useAction, useApp } from '../shared/ui';
+import { Hint, Modal, RuntimeContext, useAction, useApp } from '../shared/ui';
 import { WorkFileContents } from './cowork';
 
 type Output = {
@@ -83,16 +83,25 @@ function MediaTile({messageId,media,label,description,onOpen}:{
   </UnstyledButton>;
 }
 
+export function useOutputPreview(archived?:boolean) {
+  const openBrowser=useContext(RuntimeContext)?.openBrowser;
+  const [local,setLocal]=useState<Output|null>(null);
+  function open(output:Output) {
+    if (openBrowser && !archived) openBrowser(output.target);
+    else setLocal(output);
+  }
+  function openFile(file:WorkArtifact,{label=file.name,fragment}:{label?:string;fragment?:string}={}) {
+    open({id:file.id,label,target:{kind:'artifact',workId:file.workId,artifactId:file.id,fragment}});
+  }
+  const preview=local && <LocalPreview key={local.id} output={local} onClose={()=>setLocal(null)}/>;
+  return {open,openFile,openBrowser,preview};
+}
+
 export function MessageArtifacts({message,artifacts=[],archived}:{message?:Message;artifacts?:WorkArtifact[];archived?:boolean}) {
-  const {openBrowser}=useApp();
-  const [preview,setPreview]=useState<Output|null>(null);
+  const {open,openFile,preview}=useOutputPreview(archived);
   const hasAnimation=message?.media?.some(item=>item.mime==='image/gif');
   const nameCounts=new Map<string,number>();
   for (const file of artifacts) nameCounts.set(file.name,(nameCounts.get(file.name)??0)+1);
-  function open(output:Output) {
-    if (openBrowser && !archived) openBrowser(output.target);
-    else setPreview(output);
-  }
   if (!message?.media?.length && !artifacts.length) return null;
   return <div className="message-artifacts" role="group" aria-label={message?'回复产物':'工作文件'}>
   {message?.media?.map((media,index)=>{
@@ -110,12 +119,12 @@ export function MessageArtifacts({message,artifacts=[],archived}:{message?:Messa
     const description=[...(duplicate?[]:[version]),status,Math.ceil(file.bytes/1024)+' KB',...file.validation.errors].join(' · ');
     return <Hint key={file.workId+':'+file.id} label={label+' · '+description}>
       <UnstyledButton type="button" className="message-artifact message-artifact-file" aria-label={'预览 '+label}
-        onClick={()=>open({id:file.id,label,target:{kind:'artifact',workId:file.workId,artifactId:file.id}})}>
+        onClick={()=>openFile(file,{label})}>
         <Icon name={file.mime==='text/html'?'globe':'file'} size="sm"/><span>{label}</span>
       </UnstyledButton>
     </Hint>;
   })}
-  {preview && <LocalPreview key={preview.id} output={preview} onClose={()=>setPreview(null)}/>}
+  {preview}
   </div>;
 }
 
