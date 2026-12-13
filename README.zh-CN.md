@@ -67,6 +67,8 @@ WORKDAY_DATA_DIR="$PWD/test-data/development" npm start
 
 最后一条命令使用隔离的开发数据目录。如需使用默认应用数据目录，可去掉 `WORKDAY_DATA_DIR`，直接运行 `npm start`。修改源码后需要重新构建。
 
+构建时请安装完整依赖。Vite 会将仅供界面使用的库打进渲染器，并生成 `dist/renderer/THIRD-PARTY-LICENSES.md`。这些库归入 `devDependencies`。macOS 打包脚本只额外复制主进程和预加载脚本运行时需要的 `dependencies` 及其依赖。
+
 普通聊天使用所选模型源。WorkDay 管理工具执行、持久检查点、有界 Agent/Review 循环、步骤进度、暂停/补充/继续和文件交付。实现见 [Cowork 与 Harness](docs/cowork.md)。
 
 ### 使用本地 Codex CLI

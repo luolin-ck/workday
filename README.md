@@ -67,6 +67,8 @@ WORKDAY_DATA_DIR="$PWD/test-data/development" npm start
 
 The last command uses an isolated development data directory. To use the normal application data directory instead, run `npm start` without `WORKDAY_DATA_DIR`. Rebuild after changing the source.
 
+Install development dependencies for builds. Vite bundles renderer-only libraries from `devDependencies` and generates `dist/renderer/THIRD-PARTY-LICENSES.md`. The macOS packager copies the runtime `dependencies` for the main process and preload scripts, including their transitive dependencies.
+
 Ordinary chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
 
 ### Use a local Codex CLI
