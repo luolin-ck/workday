@@ -13,7 +13,11 @@ const load = () => createRequire(import.meta.url)('../../scripts/release/package
 
 it('publishes from version tags only after both macOS architectures have passed their checks', () => {
   const release = existsSync(workflow) ? parse(readFileSync(workflow,'utf8')) : {};
-  expect(release.on?.push?.tags).toEqual(['v[0-9]+.[0-9]+.[0-9]+']);
+  expect(release.on?.push?.tags).toEqual(['v*.*.*']);
+  expect(release.on?.push?.branches).toEqual(['main']);
+  expect(release.jobs.build.if).toContain('Publish existing tag ');
+  expect(release.jobs.build.steps.find((step:{uses?:string})=>step.uses?.startsWith('actions/checkout@')).with.ref).toContain('steps.target.outputs.tag');
+  expect(release.jobs.publish.steps.find((step:{uses?:string})=>step.uses?.startsWith('actions/checkout@')).with.ref).toContain('needs.build.outputs.tag');
   expect(release.permissions.contents).toBe('read');
   const {build,publish}=release.jobs;
   expect(build.strategy.matrix.include.map((item:{arch:string})=>item.arch).sort()).toEqual(['arm64','x64']);

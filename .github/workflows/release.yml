@@ -2,7 +2,14 @@ name: WorkDay macOS release
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v*.*.*']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (vX.Y.Z)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,7 +20,12 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !github.event.deleted }}
+    if: >-
+      github.event.deleted != true &&
+      (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' ||
+       startsWith(github.event.head_commit.message, 'Publish existing tag '))
+    outputs:
+      tag: ${{ steps.target.outputs.tag }}
     strategy:
       matrix:
         include:
@@ -24,9 +36,27 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
+      - id: target
+        name: Resolve an existing release tag
+        shell: bash
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF_TYPE" in
+            workflow_dispatch:*) tag="$INPUT_TAG" ;;
+            push:tag) tag="$GITHUB_REF_NAME" ;;
+            push:branch) tag="$(printf '%s' "$MESSAGE" | sed -n '1s/^Publish existing tag //p')" ;;
+            *) exit 1 ;;
+          esac
+          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "VERSION_TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: refs/tags/${{ steps.target.outputs.tag }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
@@ -34,7 +64,7 @@ jobs:
       - name: Verify version and runner
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          node -e 'require("./scripts/release/package-update.cjs").assetName(process.env.GITHUB_REF_NAME, require("./package.json").version, process.arch)'
+          node -e 'require("./scripts/release/package-update.cjs").assetName(process.env.VERSION_TAG, require("./package.json").version, process.arch)'
       - name: Install dependencies and Electron
         run: |
           npm ci --legacy-peer-deps --no-audit --no-fund
@@ -50,7 +80,7 @@ jobs:
         run: |
           export stage="$PWD/release/WorkDay-update-stage.app"
           npm exec --offline -c 'node scripts/release/package-mac.cjs "$stage"'
-          node scripts/release/package-update.cjs "$GITHUB_REF_NAME" "$stage"
+          node scripts/release/package-update.cjs "$VERSION_TAG" "$stage"
           node scripts/smoke/update-package-smoke.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -72,6 +102,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: refs/tags/${{ needs.build.outputs.tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release
@@ -79,17 +110,18 @@ jobs:
           merge-multiple: true
       - name: Publish checked packages to the existing tag
         env:
+          VERSION_TAG: ${{ needs.build.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${VERSION_TAG#v}"
           assets=(
             "release/WorkDay-$version-mac-arm64.zip" "release/WorkDay-$version-mac-x64.zip"
             release/WorkDay-mac-arm64.json release/WorkDay-mac-x64.json
           )
           for asset in "${assets[@]}"; do test -s "$asset"; done
-          notes=(--generate-notes --title "WorkDay $GITHUB_REF_NAME")
+          notes=(--generate-notes --title "WorkDay $VERSION_TAG")
           file="docs/releases/$version.md"
           if [[ -s "$file" ]]; then notes+=(--notes "$(cat "$file")"); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${notes[@]}" "${assets[@]}"
+          gh release create "$VERSION_TAG" --verify-tag "${notes[@]}" "${assets[@]}"

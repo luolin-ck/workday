@@ -11,7 +11,7 @@
 ## 维护者发版
 
 1. 在 main 上通过 `npm version X.Y.Z --no-git-tag-version` 更新两个包文件，在 `docs/releases/X.Y.Z.md` 写面向用户的说明。更新卡片展示前 1000 个字符的纯文本。
-2. 运行类型检查、测试和构建，提交代码和说明。给同一提交打 `vX.Y.Z` 标签，推送 main 与该标签。日常提交不会触发发布。
+2. 运行类型检查、测试和构建，提交代码和说明。给同一提交打 `vX.Y.Z` 标签，推送 main 与该标签。日常提交跳过发布。若已有标签未触发构建，可用 Actions 的 Run workflow 输入原标签，或向 main 推送首行严格为 `Publish existing tag vX.Y.Z` 的提交。两个入口都会检出该标签的代码。
 3. [发布流程](../.github/workflows/release.yml) 在两台不同架构的 macOS 运行器上构建，校验版本、解包及签名。两份 ZIP 和两份清单齐备才发布。检查 [Actions](https://github.com/luolin-ck/workday/actions) 与 Release 资产。请勿挪动已发布的标签，修复时递增版本。
 4. 客户端按 [GitHub 最新版本固定链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) 读取 `WorkDay-mac-<arch>.json`。下载地址由版本及架构在本地拼出，文件名为 `WorkDay-X.Y.Z-mac-<arch>.zip`。开发机可在打包后用 `node scripts/smoke/update-package-smoke.cjs` 验证客户端完整解包路径。
 
