@@ -1,19 +1,20 @@
 :root[data-menubar],:root[data-menubar] body,:root[data-menubar] #root {height:100%;overflow:hidden;background:transparent}
 .menubar-shell {height:100%;display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);grid-template-rows:minmax(0,1fr);overflow:hidden;border:var(--border-width-thin) solid color-mix(in srgb,var(--border-subtle) var(--material-popup),transparent);border-radius:var(--radius-panel);background:color-mix(in srgb,var(--surface) var(--material-popup),transparent);backdrop-filter:blur(var(--material-blur)) saturate(var(--material-saturation));color:var(--text);font-size:var(--text-md);line-height:var(--line-compact)}
 .menubar-agenda {min-width:0;min-height:0;display:flex;flex-direction:column}
-.menubar-content {min-height:0;flex:1;display:grid;grid-auto-rows:minmax(0,max-content);align-content:start;overflow:hidden}
+/* Only scroll the outer pane if the display cannot fit both sections at their minimum. */
+.menubar-content {min-height:0;flex:1;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain}
 .menubar-header {flex:none;padding-block-start:calc(var(--space-14) - var(--space-8))}
 .menubar-calendar-pane {min-width:0;overflow:auto;overscroll-behavior:contain;border-left:var(--border-width-thin) solid var(--border-subtle)}
 .menubar-month {padding:var(--space-14) var(--space-12) var(--space-12)}
 /* Rows share an icon column and leave the native scrollbar's hit area at the pane edge. */
-.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting,.menubar-quickadd-line {
+.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting,.menubar-quickadd-line,.menubar-shell .menubar-add {
   padding-inline:var(--space-8) max(16px,var(--space-20))
 }
 .menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting {padding-block:var(--space-8)}
 .menubar-brand-line,.menubar-section-heading {display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);overflow:hidden;scrollbar-width:thin;scrollbar-gutter:stable}
-.menubar-shell .menubar-brand,.menubar-section-heading h2,.menubar-meeting,.menubar-task {display:grid;grid-template-columns:var(--size-action) minmax(0,1fr);column-gap:var(--space-8)}
+.menubar-shell .menubar-brand,.menubar-section-heading h2,.menubar-meeting,.menubar-task,.menubar-shell .menubar-add {display:grid;grid-template-columns:var(--size-action) minmax(0,1fr);column-gap:var(--space-8)}
 .menubar-shell .menubar-brand,.menubar-section-heading h2 {align-items:center;min-height:var(--size-actionSmall)}
-.menubar-brand-mark,.menubar-section-heading h2>.icon {justify-self:center}
+.menubar-brand-mark,.menubar-section-heading h2>.icon,.menubar-add>.icon {justify-self:center}
 .menubar-brand-line {color:var(--muted);font-size:var(--text-xs)}
 .menubar-shell .menubar-brand {
   flex:none;min-height:var(--size-action);font-weight:var(--weight-medium);font-size:var(--text-sm);
@@ -35,24 +36,35 @@
 .menubar-shell .menubar-month-toolbar .menubar-today {justify-self:end;font-size:var(--text-sm);padding-inline:var(--space-7)}
 .menubar-month-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-2)}
 .menubar-weekday {padding:var(--space-4) 0;text-align:center;color:var(--muted);font-size:var(--text-xs);line-height:var(--line-compact)}
-.menubar-weekday[data-weekend],.menubar-date[data-weekend] .menubar-date-number,.menubar-date small[data-annotation] {color:var(--priority-p0-text)}
+.menubar-date[data-weekend] .menubar-date-number {color:var(--muted)}
+.menubar-date small[data-annotation] {color:var(--soft-text)}
 .menubar-shell .menubar-date {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-1);min-width:0;padding:var(--space-4) var(--space-1) var(--space-5);overflow:hidden;border:var(--border-width-thin) solid transparent;border-radius:var(--radius-control);box-shadow:none;background:transparent;color:var(--text);font-size:var(--text-lg);font-variant-numeric:tabular-nums;line-height:var(--line-title)}
 .menubar-shell .menubar-date:hover {background:var(--day-hover)}
 .menubar-date small {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--text-tiny);line-height:var(--line-title)}
-.menubar-shell .menubar-date[data-outside] {opacity:var(--opacity-completed)}
-.menubar-shell .menubar-date[data-outside][data-holiday] {opacity:1}
-.menubar-date[data-outside][data-holiday]:not([aria-current="date"]) :is(.menubar-date-number,small) {opacity:var(--opacity-completed)}
-.menubar-holiday {position:absolute;inset-block-start:var(--space-1);inset-inline-start:var(--space-1);padding:var(--space-1);border-radius:var(--radius-xs);font-size:var(--text-micro);font-weight:var(--weight-semibold);line-height:var(--line-single);pointer-events:none}
+.menubar-shell .menubar-date[data-outside] {opacity:.45}
+.menubar-date[data-holiday] .menubar-date-number {margin-inline-start:var(--space-8)}
+.menubar-holiday {position:absolute;inset-block-start:var(--space-1);inset-inline-start:var(--space-1);border-radius:var(--radius-xs);font-size:var(--text-micro);font-weight:var(--weight-semibold);line-height:var(--line-single);pointer-events:none}
 .menubar-date[data-holiday="rest"] .menubar-holiday {color:var(--rest-text);background:var(--rest-background)}
 .menubar-date[data-holiday="work"] .menubar-holiday {color:var(--work-text);background:var(--work-background)}
-.menubar-shell .menubar-date[aria-pressed="true"] {border-color:var(--mint)}
-.menubar-shell .menubar-date[aria-current="date"] {background:var(--mint);color:var(--accent-ink)}
+.menubar-shell .menubar-date[aria-pressed="true"]:not([aria-current="date"]) {border-color:var(--border-strong)}
+.menubar-shell .menubar-date[aria-current="date"] {background:var(--accent);color:var(--accent-ink)}
 .menubar-date[aria-current="date"] .menubar-date-number,.menubar-date[aria-current="date"] small {color:var(--accent-ink)}
 .menubar-date[data-marked]::after {content:"";position:absolute;bottom:var(--space-1);width:var(--space-3);height:var(--space-3);border-radius:50%;background:currentColor}
-.menubar-section {min-height:0;display:flex;flex-direction:column;overflow:hidden;border-top:var(--border-width-thin) solid var(--border-subtle)}
-.menubar-section-heading {flex:none;font-size:var(--text-xs);color:var(--faint-text)}
+.menubar-section {
+  flex:1 1 0;display:flex;flex-direction:column;
+  min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--space-8) + 2 * (var(--size-action) + 2 * var(--space-8)));
+  border-top:var(--border-width-thin) solid var(--border-subtle)
+}
+.menubar-section-heading {flex:none;font-size:var(--text-xs);color:var(--muted)}
 .menubar-section-heading h2 {font-size:var(--text-sm);font-weight:var(--weight-semibold);color:var(--soft-text)}
-.menubar-meetings,.menubar-tasks {min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;list-style:none;padding:0;margin:0;outline-offset:calc(-1 * var(--border-width-focusOffset))}
+.menubar-meetings,.menubar-tasks {
+  min-height:0;flex:1;overflow-y:auto;overflow-anchor:none;scroll-padding-block:var(--space-6);
+  overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;
+  list-style:none;padding:0;margin:0;outline-offset:calc(-1 * var(--border-width-focusOffset))
+}
+.menubar-section ul[data-fade="bottom"] {mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 22px),transparent 100%)}
+.menubar-section ul[data-fade="both"] {mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 22px),transparent 100%)}
+.menubar-section ul[data-fade="top"] {mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 100%)}
 .menubar-meeting {align-items:baseline;row-gap:var(--space-3)}
 .menubar-time {justify-self:center;white-space:nowrap;font-size:var(--text-xs);font-variant-numeric:tabular-nums;font-weight:var(--weight-medium);color:var(--soft-text)}
 /* Fit four digits in the same leading column as the md icons. */
@@ -61,9 +73,9 @@ time.menubar-time {font-family:'Avenir Next Condensed',var(--font-body);font-siz
 .menubar-end-time {color:var(--faint-text)}
 .menubar-item-title {min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:var(--text-md);line-height:var(--line-compact)}
 .menubar-meeting-status {font-size:var(--text-tiny);color:var(--faint-text)}
-.menubar-meeting.is-ongoing .menubar-time:first-child,.menubar-meeting.is-ongoing .menubar-meeting-status {color:var(--accent-text)}
-.menubar-meeting.is-ongoing .menubar-meeting-status {font-weight:var(--weight-semibold)}
-.menubar-meeting.is-ended .menubar-item-title {color:var(--muted)}
+.menubar-meeting.is-ongoing .menubar-time:first-child {color:var(--text)}
+.menubar-meeting.is-ongoing .menubar-meeting-status {color:var(--accent-text);font-weight:var(--weight-semibold)}
+.menubar-meeting.is-ended .menubar-time,.menubar-meeting.is-ended .menubar-item-title {color:var(--faint-text)}
 .menubar-task {align-items:start;row-gap:var(--space-4)}
 .menubar-shell .menubar-task-state,.menubar-shell .menubar-priority {
   display:flex;align-items:center;justify-content:center;
@@ -91,7 +103,7 @@ time.menubar-time {font-family:'Avenir Next Condensed',var(--font-body);font-siz
 .menubar-error p {min-width:0;flex:1;font-size:var(--text-sm);line-height:var(--line-compact)}
 .menubar-shell .menubar-error button {flex:none;padding:var(--space-4) var(--space-8);font-size:var(--text-xs);border-radius:var(--radius-sm);background:transparent}
 .menubar-footer {flex:none;border-top:var(--border-width-thin) solid var(--border-subtle)}
-.menubar-shell .menubar-add {width:100%;min-height:calc(1lh + var(--space-4));display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);box-shadow:none}
+.menubar-shell .menubar-add {width:100%;min-height:var(--size-action);align-items:center;text-align:left;padding-block:var(--space-4);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);box-shadow:none}
 .menubar-add:focus-visible {outline-offset:calc(-1 * var(--border-width-focus))}
 .menubar-shell .menubar-add:hover,.menubar-shell .menubar-quickadd button:hover {background:var(--button-hover)}
 .menubar-quickadd {padding-block:var(--space-6)}

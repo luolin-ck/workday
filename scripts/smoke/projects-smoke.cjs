@@ -222,6 +222,7 @@ async function main() {
     assert.equal((await call('state.get', {})).conversations.length, 2); assert.equal(prompts().length, 2);
     checks.push('Project menu opens an unsaved draft; two first sends create two project chats and switching them preserves each input and model independently');
     await page.getByRole('button', {name: 'Home', exact: true}).click();
+    await input().focus();
     const picker = page.getByRole('combobox', {name: '所属项目', exact: true});
     assert.equal(await picker.inputValue(), '不在项目中'); await selectDropdown(picker, project.id);
     await input().fill('请生成草案'); await page.getByRole('button', {name: '发送消息', exact: true}).click();
@@ -282,7 +283,7 @@ async function main() {
     assert.deepEqual(await savedHistory(chat.id), messages);
     checks.push('archived chat disappears without an archive panel; history and unsent draft remain intact and restoration returns the same conversation');
 
-    await page.getByRole('button', {name: 'Home', exact: true}).click(); await selectDropdown(picker, '');
+    await page.getByRole('button', {name: 'Home', exact: true}).click(); await input().focus(); await selectDropdown(picker, '');
     await input().fill('慢回复测试'); await page.getByRole('button', {name: '发送消息', exact: true}).click();
     await page.locator('.workspace.projects').waitFor();
     const unassigned = (await call('state.get', {})).conversations.find(c => c.title === '慢回复测试');

@@ -98,7 +98,7 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
     const owner = (await latestPaste()).owner, imageRef = (await latestPaste()).result.value[0];
     const noGesture = await page.evaluate(owner => window.workday.pasteAttachments(owner), owner); assert.equal(noGesture.ok, false);
     probes.push(await paste([{ name: 'untrusted.png', type: 'image/png', bytes: png() }], '', false));
-    await until(() => page.locator('.composer-attachment-error').count().then(n => n === 1), 'untrusted event error');
+    await until(() => page.locator('.composer > .composer-attachment-error').count().then(n => n === 1), 'untrusted event error');
     assert.equal(await page.locator('.composer-attachment').count(), 1); assert.equal((await latestPaste()).result.value[0].token, imageRef.token);
     const crossOwner = await page.evaluate(({ owner, token }) => window.workday.call('context.attachments.preview', { owner: { ...owner, draftKey: 'another-draft' }, tokens: [token] }), { owner, token: imageRef.token }); assert.equal(crossOwner.ok, false);
     const fakePath = await page.evaluate(owner => window.workday.call('context.attachments.paste', { owner, path: '/not-authorized.txt' }), owner); assert.equal(fakePath.ok, false);
@@ -118,7 +118,7 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
     const skill = await call('skills.save', { name: '粘贴写作规范', description: 'Synthetic paste Skill', content: 'PASTE_SELECTED_SKILL_SENTINEL' });
     await input().fill('@粘贴写作规范'); await page.getByRole('listbox', { name: '上下文建议', exact: true }).getByRole('option').filter({ hasText: '粘贴写作规范' }).click();
     await page.getByRole('button', { name: '移除上下文 粘贴写作规范', exact: true }).waitFor();
-    await input().fill('/'); await page.getByRole('listbox', { name: '快捷命令', exact: true }).waitFor(); assert.equal(await page.getByRole('listbox', { name: '快捷命令', exact: true }).getByRole('option').count(), 7); await input().press('Escape');
+    await input().fill('/'); await page.getByRole('listbox', { name: '快捷命令', exact: true }).waitFor(); assert.equal(await page.getByRole('listbox', { name: '快捷命令', exact: true }).getByRole('option').count(), 5); await input().press('Escape');
     await frame('home-mixed-attachments-wide.png');
     async function sent(text, key) {
       const before = requests.length; await input().fill(text);
@@ -140,17 +140,17 @@ EventTarget.prototype.addEventListener = function(type, listener, options) {
     const textProbe = await paste([], 'ordinary/path.txt', false); assert.equal(textProbe.prevented, false); assert.equal(await page.locator('.composer-attachment').count(), 0); probes.push(textProbe);
     await input().fill('错误后保留正文');
     await paste([{ name: 'atomic-valid.txt', type: 'text/plain', bytes: Buffer.from('DO_NOT_COMMIT_PARTIAL') }, { name: 'invalid.png', type: 'image/png', bytes: Buffer.from('not an image') }]);
-    await until(() => page.locator('.composer-attachment-error').count().then(n => n === 1), 'invalid format error'); assert.equal(await page.locator('.composer-attachment').count(), 0); assert.equal(await input().inputValue(), '错误后保留正文');
+    await until(() => page.locator('.composer > .composer-attachment-error').count().then(n => n === 1), 'invalid format error'); assert.equal(await page.locator('.composer-attachment').count(), 0); assert.equal(await input().inputValue(), '错误后保留正文');
     await paste([{ name: 'too-large.txt', type: 'text/plain', bytes: Buffer.alloc(10 * 1024 * 1024 + 1, 120) }]);
-    await until(() => page.locator('.composer-attachment-error').textContent().then(text => /10 MiB/.test(text)), 'oversized file rejected before IPC'); assert.equal(await page.locator('.composer-attachment').count(), 0);
+    await until(() => page.locator('.composer > .composer-attachment-error').textContent().then(text => /10 MiB/.test(text)), 'oversized file rejected before IPC'); assert.equal(await page.locator('.composer-attachment').count(), 0);
     const six = Array.from({ length: 6 }, (_, i) => ({ name: `batch-${i}.txt`, type: 'text/plain', bytes: Buffer.from('PASTE_BATCH_' + i) }));
-    await paste([...six, { name: 'seventh.txt', type: 'text/plain', bytes: Buffer.from('SEVENTH') }]); await until(() => page.locator('.composer-attachment-error').textContent().then(text => /6/.test(text)), 'seven rejected before transfer'); assert.equal(await page.locator('.composer-attachment').count(), 0);
+    await paste([...six, { name: 'seventh.txt', type: 'text/plain', bytes: Buffer.from('SEVENTH') }]); await until(() => page.locator('.composer > .composer-attachment-error').textContent().then(text => /6/.test(text)), 'seven rejected before transfer'); assert.equal(await page.locator('.composer-attachment').count(), 0);
     await paste(six); await until(() => page.locator('.composer-attachment').count().then(n => n === 6), 'six committed');
-    await paste([{ name: 'seventh.txt', type: 'text/plain', bytes: Buffer.from('SEVENTH') }]); await until(() => page.locator('.composer-attachment-error').textContent().then(text => /6/.test(text)), 'cumulative limit'); assert.equal(await page.locator('.composer-attachment').count(), 6);
+    await paste([{ name: 'seventh.txt', type: 'text/plain', bytes: Buffer.from('SEVENTH') }]); await until(() => page.locator('.composer > .composer-attachment-error').textContent().then(text => /6/.test(text)), 'cumulative limit'); assert.equal(await page.locator('.composer-attachment').count(), 6);
     await frame('chat-six-files-wide.png');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(660, 900)); await until(async () => await page.evaluate(() => innerWidth === 660), 'narrow viewport'); await input().scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const bounds = await page.locator('.composer-input').boundingBox(), sendBounds = await page.getByRole('button', { name: '发送消息', exact: true }).boundingBox();
+    const bounds = await page.locator('.composer-input').boundingBox(), sendBounds = await page.locator('.composer-footer').getByRole('button', { name: '发送消息', exact: true }).boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 661); assert.ok(sendBounds && sendBounds.x >= 0 && sendBounds.x + sendBounds.width <= 661);
     const cardHeights = await page.locator('.composer-attachment').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height)); assert.ok(cardHeights.every(height => height <= 90));
     await frame('chat-six-files-narrow.png');

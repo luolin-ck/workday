@@ -185,8 +185,9 @@ export function BrowserToolbar({ tabs, tab, full, narrow, canGrant, toggleFull, 
 
 
 
-export function ProjectBrowser({ scope, visible, title, canGrant, onQuote, children }: {
-  scope: BrowserScope; visible: boolean; title: string; canGrant: boolean; onQuote: (text: string) => boolean; children: ReactNode;
+export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, onQuote, children }: {
+  scope: BrowserScope; visible: boolean; title: string; hasMessages: boolean;
+  canGrant: boolean; onQuote: (text: string) => boolean; children: ReactNode;
 }) {
   const app = useApp();
   const key = browserKey(scope);
@@ -276,7 +277,7 @@ export function ProjectBrowser({ scope, visible, title, canGrant, onQuote, child
     <div className="project-browser" ref={root} data-full={full} data-stacked={shown && narrow && !full} data-dragging={dragging}>
       <div className="browser-chat" inert={full}>
         <div className="browser-header">
-          <strong title={title}>{title}</strong>
+          {(shown || hasMessages) && <strong title={title}>{title}</strong>}
           <Control icon="globe" label={shown ? '隐藏右侧浏览器' : '打开浏览器'} active={shown} onClick={toggle} />
         </div>
         {!shown && warning}

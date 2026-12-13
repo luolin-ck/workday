@@ -48,17 +48,17 @@ async function main() {
     const state = await page.evaluate(() => window.workday.call('state.get', {}));
     assert.equal(state.ok, true); assert.equal(state.value.dataDirectory, data);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('tab', { name: '数据与备份', exact: true }).click();
+    await page.getByRole('tab', { name: '数据与连接', exact: true }).click();
     const card = page.locator('.data-settings article').filter({ has: page.getByRole('heading', { name: '本地业务数据', exact: true }) });
     const open = card.getByRole('button', { name: '打开', exact: true });
     await open.waitFor(); assert.equal(await card.count(), 1);
     assert.ok((await card.innerText()).includes(data));
-    const alert = page.locator('.notification[role="alert"]');
-    assert.equal(await alert.count(), 0);
+    const feedback = () => app.evaluate(() => globalThis.__feedbackNotifications.calls);
+    const initial = await feedback();
     await open.click();
     await until(async () => (await app.evaluate(() => globalThis.__openDataFixture.paths)).length === 1 && !await open.isDisabled(), 'successful open completes');
     assert.deepEqual(await app.evaluate(() => globalThis.__openDataFixture.paths), [data]);
-    assert.equal(await alert.count(), 0, 'Successful opening should not add a message toast');
+    assert.deepEqual(await feedback(), initial, 'Successful opening should not add a notification');
     record('The local business-data card opens the actual isolated dataDirectory through shell.openPath, without a success toast');
 
     const rejected = await page.evaluate(() => window.workday.call('data.openDirectory', { path: '/tmp/unrequested-directory' }));
@@ -67,20 +67,21 @@ async function main() {
     record('The no-argument operation rejects an injected path before invoking the native opener');
 
     await app.evaluate(() => { globalThis.__openDataFixture.result = 'fixture native failure detail'; });
-    await open.click(); await alert.waitFor();
-    assert.match(await alert.innerText(), /无法打开数据文件夹/);
-    assert.doesNotMatch(await alert.innerText(), /fixture native failure detail/);
+    await open.click();
+    await until(async () => (await feedback()).length > initial.length, 'system error notification');
+    const failed = await feedback();
+    assert.match(failed.at(-1), /操作失败/);
+    assert.doesNotMatch(failed.at(-1), /fixture native failure detail/);
     await until(async () => !await open.isDisabled(), 'failed open releases button');
     assert.deepEqual(await app.evaluate(() => globalThis.__openDataFixture.paths), [data, data]);
     record('A native error string becomes a friendly error message and the open control becomes available again');
 
-    await page.getByRole('button', { name: '关闭提示', exact: true }).click();
     await app.evaluate(() => { globalThis.__openDataFixture.result = ''; });
     await open.click();
     await until(async () => (await app.evaluate(() => globalThis.__openDataFixture.paths)).length === 3 && !await open.isDisabled(), 'retry completes');
     assert.deepEqual(await app.evaluate(() => globalThis.__openDataFixture.paths), [data, data, data]);
-    assert.equal(await alert.count(), 0);
-    record('Retry opens the same data directory successfully without a new toast');
+    assert.deepEqual(await feedback(), failed);
+    record('Retry opens the same data directory successfully without a new notification');
 
     assert.deepEqual(await app.evaluate(() => globalThis.__openDataFixture.externalOperations), []);
     assert.deepEqual(errors, []);

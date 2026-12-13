@@ -4,6 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../../fixtures/electron-fixture-launch.cjs');
+const { checkCatalogLayout } = require('../../fixtures/catalog-list-fixture.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../../..');
@@ -121,7 +122,6 @@ async function main() {
       await page.getByRole('menu').waitFor();
       return more;
     };
-    // First assertion is deliberately the requested renderer contract, so the old card UI is a real Red.
     await tab('Skill').click();
     await panel().locator('.plugin-list').waitFor();
     for (const width of [1500, 660]) {
@@ -131,7 +131,9 @@ async function main() {
         await tab(name).click();
         const items = panel().locator('.plugin-list-item');
         assert.equal(await items.count(), fixtures.length, `${name}: owned components must not duplicate in independent lists`);
-        const layout = await panel().locator('.plugin-list').evaluate(list => {
+        const list = panel().locator('.plugin-list');
+        const geometry = await checkCatalogLayout(list);
+        const layout = await list.evaluate(list => {
           const rows = [...list.querySelectorAll('.plugin-list-item')].map(item => {
             const title = item.querySelector('.plugin-item-title'), description = item.querySelector('.plugin-item-description');
             const main = item.querySelector('.plugin-item-main'), end = item.querySelector('.plugin-item-end');
@@ -143,14 +145,12 @@ async function main() {
             return { height: r.height, top: r.top, left: r.left, right: r.right, mainRight: m.right,
               endLeft: e.left, endRight: e.right, endWidth: e.width, title: text(title), description: text(description) };
           });
-          return { rows, columns: new Set(rows.map(r => Math.round(r.left))).size,
+          return { rows, actionWidth: parseFloat(getComputedStyle(list).getPropertyValue('--size-pluginListAction')),
             overflow: document.documentElement.scrollWidth > innerWidth + 1 || list.closest('.page').scrollWidth > list.closest('.page').clientWidth + 1 };
         });
-        assert.equal(layout.columns, width === 1500 ? 2 : 1, `${name}: responsive list columns`);
         assert.equal(layout.overflow, false, `${name}: page must not overflow horizontally`);
         for (const item of layout.rows) {
-          assert.equal(item.height, 64, `${name}: fixed row height`);
-          assert.equal(item.endWidth, 32, `${name}: one fixed action slot`);
+          assert.equal(item.endWidth, layout.actionWidth, `${name}: one fixed action slot`);
           assert.ok(item.mainRight <= item.endLeft + 1 && item.endRight <= item.right + 1, `${name}: text cannot squeeze actions`);
           for (const text of [item.title, item.description]) {
             assert.equal(text.whiteSpace, 'nowrap'); assert.equal(text.overflow, 'hidden'); assert.equal(text.textOverflow, 'ellipsis');
@@ -159,7 +159,7 @@ async function main() {
           }
         }
         await frame(`${name.toLowerCase()}-${width}.png`);
-        checks.push({ kind: 'layout', tab: name, width, ...layout });
+        checks.push({ kind: 'layout', tab: name, width, geometry, ...layout });
       }
     }
     await tab('Skill').click();
@@ -174,8 +174,10 @@ async function main() {
       return result;
     });
     await page.mouse.move(0, 0); await tab('Skill').focus();
-    assert.equal(await opacity(more), 0, 'More actions stay quiet until hover/focus');
-    await skillRow.hover();
+    const touch = await page.evaluate(() => matchMedia('(hover:none)').matches);
+    assert.equal(await opacity(more), touch ? 1 : 0, 'More actions stay visible on touch');
+    await skillRow.locator('.plugin-item-main').hover();
+    await checkCatalogLayout(panel().locator('.plugin-list'));
     await page.waitForFunction(name => {
       const button = [...document.querySelectorAll('button')].find(e => e.getAttribute('aria-label') === `更多操作 ${name}`);
       return button && Number(getComputedStyle(button).opacity) > 0;
@@ -187,11 +189,10 @@ async function main() {
     const assertOpenSlot = async () => {
       await page.waitForFunction(name => {
         const button = [...document.querySelectorAll('button')].find(e => e.getAttribute('aria-label') === `更多操作 ${name}`);
-        const status = button?.closest('.plugin-list-item')?.querySelector('.plugin-item-status');
-        return button && status && Number(getComputedStyle(button).opacity) === 1 && Number(getComputedStyle(status).opacity) === 0;
+        return button && Number(getComputedStyle(button).opacity) === 1;
       }, skills[0].name);
       assert.equal(await opacity(more), 1, 'An open menu keeps its trigger visible');
-      assert.equal(await opacity(skillRow.locator('.plugin-item-status')), 0, 'Open-menu actions replace the status in the same slot');
+      assert.equal(await opacity(skillRow.locator('.plugin-item-summary-status')), 1, 'The state remains visible next to the description');
     };
     await page.getByRole('menuitem').first().focus();
     await assertOpenSlot();
@@ -210,8 +211,10 @@ async function main() {
     await page.mouse.move(0, 0);
     await openMenu(skills[0].name); await page.getByRole('menuitem', { name: '停用', exact: true }).click();
     await waitSkillEnabled(skills[0].id, false);
+    await skillRow.getByRole('img', { name: '已停用' }).waitFor();
     await openMenu(skills[0].name); await page.getByRole('menuitem', { name: '启用', exact: true }).click();
     await waitSkillEnabled(skills[0].id, true);
+    await skillRow.getByRole('img', { name: '已启用' }).waitFor();
     const skillToggleResponses = await app.evaluate(() => globalThis.__pluginList.skillToggles);
     assert.deepEqual(skillToggleResponses.map(result => result.ok), [true, true], 'Both toggle IPC responses complete successfully');
     assert.deepEqual(skillToggleResponses.map(result => result.enabled), [false, true], 'Completed toggle responses match the requested states');
@@ -223,15 +226,15 @@ async function main() {
 
     await tab('Plugin').click();
     await openMenu(plugins[0].name); await page.getByRole('menuitem', { name: '组件 · 2', exact: true }).click();
-    await page.getByRole('heading', { name: `${plugins[0].name} · 组件`, exact: true }).waitFor();
-    const components = page.getByRole('dialog').last();
+    const components = page.locator('.plugin-detail-page');
+    await components.getByRole('heading', { name: plugins[0].name, exact: true }).waitFor();
     assert.ok((await components.innerText()).includes('owned-list-fixture-1'));
     assert.ok((await components.innerText()).includes('owned-list-mcp-1'));
-    await components.getByRole('button', { name: '查看', exact: true }).click();
+    await components.getByRole('button', { name: '查看 Skill owned-list-fixture-1', exact: true }).click();
     await page.locator('.skill-detail').getByRole('heading', { name: 'owned-list-fixture-1', exact: true }).waitFor();
     await page.getByRole('button', { name: '关闭详情', exact: true }).click();
     await page.locator('.skill-detail').waitFor({ state: 'hidden' });
-    await closeDialog();
+    await components.getByRole('button', { name: '返回插件', exact: true }).click();
     await openMenu(plugins[0].name); await page.getByRole('menuitem', { name: '卸载', exact: true }).click();
     await page.getByRole('heading', { name: '卸载 Plugin', exact: true }).waitFor();
     await page.getByRole('dialog').last().getByRole('button', { name: '取消', exact: true }).click();

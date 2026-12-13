@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Checkbox, createTheme, Input, MantineProvider, Tooltip, type CSSVariablesResolver } from '@mantine/core';
-import type { ReactNode } from 'react';
-import type { Appearance } from './appearance';
-import { getTheme } from './theme';
+import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { applyAppearance, resolveThemeId, watchSystemScheme, type Appearance } from './appearance';
+import { themeConfig, type ThemeId } from './theme';
 
 export const componentTheme = createTheme({
   fontFamily: 'var(--font-body)',
@@ -15,7 +15,7 @@ export const componentTheme = createTheme({
     Button: Button.extend({ defaultProps: { size: 'sm', variant: 'default' } }),
     ActionIcon: ActionIcon.extend({ defaultProps: { size: 'var(--size-action)', variant: 'subtle', color: 'var(--soft-text)' } }),
     Input: Input.extend({ defaultProps: { size: 'sm' } }),
-    Checkbox: Checkbox.extend({ defaultProps: { size: 'sm', color: 'var(--mint)', iconColor: 'var(--accent-ink)' } }),
+    Checkbox: Checkbox.extend({ defaultProps: { size: 'sm', color: 'var(--accent)', iconColor: 'var(--accent-ink)' } }),
     Tooltip: Tooltip.extend({ defaultProps: { color: 'var(--text)' } })
   }
 });
@@ -24,10 +24,20 @@ const palette = {
     '--mantine-color-placeholder': 'var(--faint-text)', '--mantine-color-dimmed': 'var(--muted)',
     '--mantine-color-default': 'var(--button)', '--mantine-color-default-hover': 'var(--button-hover)',
     '--mantine-color-default-color': 'var(--text)', '--mantine-color-default-border': 'var(--border)',
-    '--mantine-primary-color-filled': 'var(--mint)', '--mantine-primary-color-filled-hover': 'var(--accent-hover)',
+    '--mantine-primary-color-filled': 'var(--accent)', '--mantine-primary-color-filled-hover': 'var(--accent-hover)',
     '--mantine-primary-color-light': 'var(--surface-selected)', '--mantine-primary-color-light-color': 'var(--accent-text)'
 };
 const cssVariablesResolver: CSSVariablesResolver = () => ({ variables: palette, light: palette, dark: palette });
-export function WorkDayProvider({ appearance, custom, children }: { appearance: Appearance['theme']; custom?: Appearance['custom']; children: ReactNode }) {
-  return <MantineProvider theme={componentTheme} forceColorScheme={getTheme(appearance, custom).colorScheme} cssVariablesResolver={cssVariablesResolver}>{children}</MantineProvider>;
+
+// Use one snapshot for the window, native controls and Mantine portals.
+export function useWindowAppearance(value: Appearance): ThemeId {
+  const resolved = useSyncExternalStore(watchSystemScheme, () => resolveThemeId(value.theme));
+  useLayoutEffect(() => {
+    applyAppearance(document.documentElement, value, resolved === 'dark');
+  }, [value, resolved]);
+  return resolved;
+}
+
+export function WorkDayProvider({ appearance, children }: { appearance: ThemeId; children: ReactNode }) {
+  return <MantineProvider theme={componentTheme} forceColorScheme={themeConfig.themes[appearance].colorScheme} cssVariablesResolver={cssVariablesResolver}>{children}</MantineProvider>;
 }

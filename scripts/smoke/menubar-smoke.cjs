@@ -1,3 +1,4 @@
+const { writeFixtureAppearance, waitForAppearance, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 // WorkDay creates the native menu bar window only on macOS.
 if (process.platform !== 'darwin') {
  console.log('Skipping the macOS menu bar window checks on '+process.platform);
@@ -98,8 +99,9 @@ function measureAgenda({longTaskId,longMeetingTitle}) {
  });
  return {
   meetingRows,clockReference,
-  collapsedAdd:{height:footer.height,lineHeight,buttonHeight:rect(add).height,
-   centerOffset:[centerX(plus)-centerX(footer),centerY(plus)-centerY(footer)],
+  collapsedAdd:{height:footer.height,buttonHeight:rect(add).height,minHeight:rect(long.querySelector('.menubar-task-state')).height,
+   text:add.textContent.trim(),textOffset:firstTextX(add)-taskTextLeft,
+   centerOffset:[centerX(plus)-leadingCenter,centerY(plus)-centerY(footer)],
    hitsButton:[.25,.5,.75].every(fraction=>add.contains(document.elementFromPoint(footer.left+footer.width*fraction,centerY(footer))))},
   headerCenters:[brand,weather,document.querySelector('.menubar-month-stepper strong')].map(element=>centerY(rect(element))),
   iconCenters:[...headings.map(el=>centerX(rect(el.querySelector('svg')))),...tasks.map(row=>centerX(rect(row.querySelector('.menubar-task-state svg'))))],
@@ -107,7 +109,14 @@ function measureAgenda({longTaskId,longMeetingTitle}) {
   textEnds:[lastTextX(weather),lastTextX(taskTitle.closest('.menubar-section-heading').lastElementChild),lastTextX(meetingTitle.closest('.menubar-section-heading').lastElementChild),...tasks.map(row=>lastTextX(row.querySelector('.menubar-priority')))],
   wrapped:{hasSecondLine,text:centerY(firstLine),icon:centerY(rect(long.querySelector('.menubar-task-state svg'))),priority:centerY(textRects(long.querySelector('.menubar-priority'))[0])},
   rowPadding:paddedRows.flatMap(row=>{const style=getComputedStyle(row);return [parseFloat(style.paddingTop),parseFloat(style.paddingBottom)];}),
-  listOverflow:[...document.querySelectorAll('.menubar-meetings,.menubar-tasks')].map(list=>list.scrollHeight-list.clientHeight),
+  lists:[...document.querySelectorAll('.menubar-meetings,.menubar-tasks')].map(list=>{
+   const viewport=rect(list),content=rect(list.closest('.menubar-content')),style=getComputedStyle(list);
+   return {overflow:list.scrollHeight-list.clientHeight,top:list.scrollTop,fade:list.dataset.fade,mask:style.maskImage,
+    padding:parseFloat(style.scrollPaddingBlockStart),height:viewport.height,
+    inside:viewport.top>=content.top-.5&&viewport.bottom<=content.bottom+.5,
+    firstRows:[...list.children].slice(0,2).map(row=>rect(row).top>=viewport.top-.5&&rect(row).bottom<=viewport.bottom+.5)};
+  }),
+  pendingFirst:tasks.findIndex(row=>row.classList.contains('is-completed'))===tasks.filter(row=>!row.classList.contains('is-completed')).length,
   taskHeights:tasks.map(row=>rect(row).height)
  };
 }
@@ -216,10 +225,10 @@ async function main(){
  async function invalidate(){await app.evaluate(({powerMonitor})=>powerMonitor.emit('resume'));}
  async function call(operation,payload){return page.evaluate(async({operation,payload})=>{const r=await window.workday.call(operation,payload);if(!r.ok)throw Error(r.error.message);return r.value;},{operation,payload});}
  async function snapshot(name){await popup.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});}
- async function appearance(theme,custom={},density='compact'){
-  await page.evaluate(({theme,custom,density})=>new Promise((resolve,reject)=>{const request=indexedDB.open('workday-appearance',1);request.onsuccess=()=>{const db=request.result,tx=db.transaction('appearance','readwrite');tx.objectStore('appearance').put({schemaVersion:1,theme,custom,density,background:null},'current');tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};request.onerror=()=>reject(request.error);}),{theme,custom,density});
+ async function appearance(theme,density='compact'){
+  await writeFixtureAppearance(page,theme,density);
   await popup.evaluate(()=>window.workdayMenubar.hide());await show();
-  await popup.waitForFunction(({theme,density})=>document.documentElement.dataset.theme===theme&&getComputedStyle(document.documentElement).getPropertyValue('--space-16').trim()===(density==='compact'?'12px':'16px'),{theme,density});
+  await waitForAppearance(popup,theme,density);
  }
  try{
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:kind==='stage'?[]:[root],env,timeout:30000},{mockHolidays:true,meetings:{status:'ready',meetings}});
@@ -234,7 +243,7 @@ async function main(){
   assert.equal(await popup.evaluate(()=>document.visibilityState),'hidden',JSON.stringify(initialVisibility));checks.push('dedicated sandbox bridge; initially hidden');
   if(process.argv.includes('--ime-only')){
    await show();
-   await popup.getByRole('button',{name:'新增事项',exact:true}).click();
+   await popup.getByRole('button',{name:'添加今日事项…',exact:true}).click();
    const input=popup.getByRole('textbox',{name:'事项标题',exact:true});
    await checkQuickAddComposition(popup,popupWindow,input,snapshot);
    await input.press('Enter');
@@ -282,13 +291,14 @@ async function main(){
   checks.push('forecast is beside WorkDay, follows the selected date and shared city, and clears temperatures outside the forecast range');
   const agendaMeasurements={};
   for(const density of ['standard','compact']){
-    await appearance('mono',{},density);
+    await appearance('mono',density);
     await expectWeather(today,'杭州','16–25℃');
     const taskList=popup.getByRole('list',{name:'事项列表'}),meetingList=popup.getByRole('list',{name:'会议列表'});
     await taskList.waitFor();await meetingList.waitFor();
-    await taskList.evaluate(list=>{list.scrollTop=0;});
-    await meetingList.evaluate(list=>{list.scrollTop=0;});
-    await popup.locator(`.menubar-task[data-task-id="${tasks[1].id}"]`).scrollIntoViewIfNeeded();
+    await popup.waitForFunction(()=>{
+      const shell=getComputedStyle(document.querySelector('.menubar-shell'));
+      return innerHeight===Math.ceil(document.querySelector('.menubar-month').getBoundingClientRect().height+parseFloat(shell.borderTopWidth)+parseFloat(shell.borderBottomWidth));
+    });
     agendaMeasurements[density]=await popup.evaluate(measureAgenda,{longTaskId:tasks[1].id,longMeetingTitle:meetings.find(m=>m.id==='long').title});
     await snapshot('agenda-alignment-'+density);
     const brand=popup.getByRole('button',{name:'打开 WorkDay',exact:true});
@@ -366,8 +376,9 @@ async function main(){
     }
     assert.ok(Math.max(...reference.iconSizes)-Math.min(...reference.iconSizes)<=0.5,density+' group icons must match the task icon size: '+JSON.stringify(reference));
     const add=geometry.collapsedAdd;
-    assert.ok(add.height>=add.lineHeight&&add.height<=add.lineHeight+6,density+' collapsed add footer must fit a line plus 0–6 CSS px: '+JSON.stringify(add));
-    assert.ok(add.centerOffset.every(offset=>Math.abs(offset)<=1)&&add.hitsButton,density+' centered plus and clickable footer: '+JSON.stringify(add));
+    assert.ok(add.buttonHeight>=add.minHeight&&add.height-add.buttonHeight<=1.5&&add.hitsButton,density+' full-width add button: '+JSON.stringify(add));
+    assert.ok(add.text==='添加今日事项…'&&Math.abs(add.textOffset)<=1.5&&add.centerOffset.every(offset=>Math.abs(offset)<=1),
+      density+' add icon and label share the agenda columns: '+JSON.stringify(add));
     const {hover,focus,idleBackground}=geometry.brand;
     assert.ok(hover.hovered&&hover.background!==idleBackground,density+' brand has a visible hover state');
     for(const state of [hover,focus]){
@@ -390,7 +401,14 @@ async function main(){
     assert.ok(geometry.wrapped.hasSecondLine,density+' fixture shows two visible task title lines');
     for(const key of ['icon','priority'])assert.ok(Math.abs(geometry.wrapped[key]-geometry.wrapped.text)<=2.5,
       density+' '+key+' must align to the wrapped task’s first line: '+JSON.stringify(geometry.wrapped));
-    assert.ok(geometry.listOverflow.every(delta=>delta>0),density+' meeting and task lists overflow independently');
+    assert.ok(geometry.pendingFirst,density+' pending tasks come first');
+    assert.equal(geometry.lists.length,2);
+    for(const list of geometry.lists){
+      const evidence=density+' '+JSON.stringify(list);
+      assert.ok(list.overflow>0&&list.mask.includes('linear-gradient')&&list.padding>0,evidence+' independently scrollable with edge fades');
+      assert.equal(list.fade,'bottom',evidence+' first row remains crisp at the top');
+      assert.ok(list.inside&&list.top===0&&list.firstRows.length===2&&list.firstRows.every(Boolean),evidence+' first two fixture rows fully visible on open');
+    }
   }
   checks.push('brand hover/focus have balanced painted gaps in both densities, aligned text, a clickable trailing inset and an unclipped keyboard outline');
   checks.push('compact and standard agenda icon centers, text starts, actual rightmost label glyphs and wrapped first lines align; bottom priorities remain clickable');
@@ -414,14 +432,26 @@ async function main(){
   assert.equal((await popupWindow.evaluate(win=>win.getContentBounds())).height,populatedGeometry.desired);
   assert.equal(await popup.locator('.menubar-date').count(),42);
   async function scrollList(name){
-    return popup.getByRole('list',{name}).evaluate(list=>{list.scrollTop=list.scrollHeight;return list.scrollTop;});
+    const list=popup.getByRole('list',{name});
+    await list.evaluate(el=>{el.scrollTop=(el.scrollHeight-el.clientHeight)/2;});
+    await list.and(popup.locator('[data-fade="both"]')).waitFor();
+    await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    await list.and(popup.locator('[data-fade="top"]')).waitFor();
+    return list.evaluate(el=>el.scrollTop);
   }
   assert.ok(await scrollList('事项列表')>0);
   assert.equal(await popup.getByRole('list',{name:'会议列表'}).evaluate(el=>el.scrollTop),0);
   assert.ok(await scrollList('会议列表')>0);
   assert.deepEqual(await calendarGeometry(),populatedGeometry);
   await snapshot('populated-scrolled');
-  for(const name of ['会议列表','事项列表'])await popup.getByRole('list',{name}).evaluate(list=>{list.scrollTop=0;});
+  await popup.evaluate(()=>window.workdayMenubar.hide());
+  await popup.waitForFunction(()=>document.hidden,null,{polling:50});
+  await show();
+  for(const name of ['会议列表','事项列表']){
+    const list=popup.getByRole('list',{name});
+    await list.and(popup.locator('[data-fade="bottom"]')).waitFor();
+    assert.equal(await list.evaluate(el=>el.scrollTop),0,name+' returns to the first row on reopen');
+  }
   checks.push('both independently scrolling lists leave the header, group titles, footer and month fixed');
   const row=id=>popup.locator(`.menubar-task[data-task-id="${id}"]`);
   const current=async id=>(await call('state.get',{})).tasks.find(t=>t.id===id);
@@ -484,11 +514,17 @@ async function main(){
   // Keep the final changed record for a database reopen assertion, while the original smoke exercises its empty state.
   const finalFirst=await current(first.id);globalThis.actionExpected={id:finalFirst.id,completed:true,priority:'P0',title:finalFirst.title,notes:finalFirst.notes};
   assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  assert.equal(await popup.locator('.menubar-footer').getByRole('button',{name:'打开 WorkDay',exact:true}).count(),0);const footer=popup.getByRole('button',{name:'新增事项',exact:true});assert.ok(await footer.isVisible());await snapshot('populated-light');
-  await appearance('blue');await snapshot('populated-blue');
-  await appearance('custom',{canvas:'#101820',surface:'#18222d',text:'#f4f7fa',muted:'#b5c3cf',border:'#435361',accent:'#b2dfdb',card:'#23313e'});await snapshot('populated-dark-custom');
-  await appearance('mono');checks.push('light, blue and dark custom themes; long list keeps footer reachable');
-  await popup.getByRole('button',{name:'新增事项',exact:true}).click();
+  assert.equal(await popup.locator('.menubar-footer').getByRole('button',{name:'打开 WorkDay',exact:true}).count(),0);const footer=popup.getByRole('button',{name:'添加今日事项…',exact:true});assert.ok(await footer.isVisible());await snapshot('populated-light');
+  await appearance('system');
+  for (const colorScheme of ['dark','light']) {
+    await popup.emulateMedia({colorScheme});
+    await waitForAppearance(popup,'system','compact');
+    await assertBackground(popup.locator('.menubar-date[aria-current="date"]'),'var(--accent)');
+    await snapshot('populated-system-'+colorScheme);
+  }
+  await appearance('dark');await snapshot('populated-dark');
+  await appearance('mono');checks.push('light, system and dark modes keep the long-list footer reachable');
+  await popup.getByRole('button',{name:'添加今日事项…',exact:true}).click();
   const titleInput=popup.getByRole('textbox',{name:'事项标题',exact:true});
   await titleInput.waitFor();assert.equal(await titleInput.evaluate(el=>el===document.activeElement),true);
   await titleInput.fill('   ');assert.equal(await popup.getByRole('button',{name:'保存事项',exact:true}).isDisabled(),true);
@@ -499,7 +535,7 @@ async function main(){
   await page.getByRole('textbox',{name:'待办内容 快捷录入：准备明日方案',exact:true}).waitFor();
   const saved=(await call('state.get',{})).tasks.find(t=>t.title==='快捷录入：准备明日方案');
   assert.ok(saved);assert.equal(saved.date,today);assert.equal(saved.priority,'P2');assert.equal(saved.completed,false);assert.equal(saved.projectId,null);assert.equal(saved.dueDate,null);assert.equal(saved.notes,'');tasks.push(saved);
-  checks.push('header opens app; footer plus focuses inline entry; blank and IME Enter cannot submit; real task saved with default fields and both views refresh');
+  checks.push('header opens app; footer add row focuses inline entry; blank and IME Enter cannot submit; real task saved with default fields and both views refresh');
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),Service=require('./dist/main/service.js').AppService;globalThis.__quickaddOriginal=Service.prototype.call;globalThis.__quickaddFixture={mode:'fail',calls:0};Service.prototype.call=async function(operation,payload){if(operation==='tasks.save'){globalThis.__quickaddFixture.calls++;if(globalThis.__quickaddFixture.mode==='fail')throw new (require('./dist/main/validation.js').AppError)('DISK','合成错误：磁盘空间不足');if(globalThis.__quickaddFixture.mode==='delay')await new Promise(resolve=>setTimeout(resolve,250));}return globalThis.__quickaddOriginal.call(this,operation,payload);};});
   await titleInput.fill('保留草稿后重新保存');await popup.getByRole('button',{name:'保存事项',exact:true}).click();
   await popup.getByText('合成错误：磁盘空间不足',{exact:true}).waitFor();assert.equal(await titleInput.inputValue(),'保留草稿后重新保存');
@@ -517,7 +553,7 @@ async function main(){
   await titleInput.fill('点击图标保存事项');await popup.getByRole('button',{name:'保存事项',exact:true}).click();await popup.waitForFunction(()=>document.querySelector('input[aria-label="事项标题"]').value==='');
   const clicked=(await call('state.get',{})).tasks.find(t=>t.title==='点击图标保存事项');assert.ok(clicked);tasks.push(clicked);
   await titleInput.fill('下一个待办');await snapshot('quickadd-light');
-  await appearance('blue');await snapshot('quickadd-blue');await appearance('custom',{surface:'#18222d',text:'#f4f7fa',muted:'#b5c3cf',accent:'#b2dfdb'});await snapshot('quickadd-dark');await appearance('mono');await titleInput.fill('');
+  await appearance('system');await snapshot('quickadd-system');await appearance('dark');await snapshot('quickadd-dark');await appearance('mono');await titleInput.fill('');
   assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);checks.push('failed save retains draft across hide; retry and button submit succeed; duplicate submits create one task; pending completion stays hidden; inline entry themes fit');
   await setFixture({status:'denied'});await invalidate();await popup.locator('#menubar-meetings-title').waitFor({state:'detached'});assert.equal(await popup.getByText('合成日历状态：denied',{exact:true}).count(),0);await snapshot('calendar-denied');
   await setFixture({status:'error'});await invalidate();await popup.getByText('合成日历状态：error',{exact:true}).waitFor();await snapshot('calendar-error');checks.push('calendar denied/error remain passive');
@@ -531,6 +567,7 @@ async function main(){
   assert.ok(await popup.getByText('正在读取会议…',{exact:true}).isVisible(),'local tasks must be usable during a delayed calendar read');
   checks.push('local tasks remain interactive while native meetings are loading');await snapshot('loading');
   for(const task of (await call('state.get',{})).tasks)if(!task.deletedAt)await call('tasks.delete',{id:task.id,expectedVersion:task.version});
+  if(!(await popupWindow.evaluate(p=>p.isVisible())))await show();
   await popup.locator('.menubar-content[aria-busy="false"]').waitFor({state:'attached'});
   await popup.locator('#menubar-tasks-title').waitFor({state:'detached'});await popup.locator('#menubar-meetings-title').waitFor({state:'detached'});
   assert.equal((await popupWindow.evaluate(win=>win.getContentBounds())).height,populatedGeometry.height);
@@ -539,7 +576,7 @@ async function main(){
   const future=day.plus({months:1}).toISODate();
   await popup.getByRole('button',{name:'下个月',exact:true}).click();
   await popup.locator(`.menubar-date[data-date="${future}"][aria-pressed="true"]`).waitFor();
-  await popup.getByRole('button',{name:'新增事项',exact:true}).click();
+  await popup.getByRole('button',{name:'添加所选日期的事项…',exact:true}).click();
   await popup.getByRole('textbox',{name:'事项标题',exact:true}).fill('选定日期新增的合成事项');
   await popup.getByRole('button',{name:'保存事项',exact:true}).click();
   const futureTask=popup.getByRole('button',{name:'完成事项 选定日期新增的合成事项',exact:true});
@@ -552,7 +589,9 @@ async function main(){
   await popup.getByRole('button',{name:'回到今天',exact:true}).click();
   await popup.locator(`.menubar-date[data-date="${today}"][aria-pressed="true"]`).waitFor();
   await popup.getByRole('button',{name:'恢复事项 选定日期新增的合成事项',exact:true}).waitFor();
-  await popup.reload();await popup.getByRole('button',{name:'新增事项',exact:true}).waitFor();
+  assert.equal(await popup.locator('.menubar-tasks').getAttribute('data-fade'),null);
+  assert.equal(await popup.locator('.menubar-tasks').evaluate(list=>getComputedStyle(list).maskImage),'none','a short list has no edge fades');
+  await popup.reload();await popup.getByRole('button',{name:'添加今日事项…',exact:true}).waitFor();
   checks.push('month and year switch, selected-date add and complete, return to today');
   await popup.keyboard.press('Escape');assert.equal(await popupWindow.evaluate(p=>p.isVisible()),false);await show();
   await mainWindow.evaluate(w=>w.focus());
@@ -561,9 +600,9 @@ async function main(){
   checks.push('Escape dismisses native popup');
   await mainWindow.evaluate(w=>w.close());
   assert.equal(await mainWindow.evaluate(w=>w.isVisible()),false);
-  await show();await popup.getByRole('button',{name:'打开 WorkDay',exact:true}).click();await page.locator(`.day[aria-label^="${today}"][aria-pressed="true"]`).waitFor();
+  await show();await popup.getByRole('button',{name:'打开 WorkDay',exact:true}).click();await page.locator(`.calendar :is(.day,.week-day)[aria-label^="${today}"][aria-pressed="true"]`).waitFor();
   assert.equal(await mainWindow.evaluate(w=>w.isVisible()),true);checks.push('close main keeps app resident; open today restores and selects today');
-  await show();const reloading=page.reload();await popup.evaluate(()=>window.workdayMenubar.openToday());await reloading;await page.locator(`.day[aria-label^="${today}"][aria-pressed="true"]`).waitFor();checks.push('navigation survives main renderer reload/readiness handshake');
+  await show();const reloading=page.reload();await popup.evaluate(()=>window.workdayMenubar.openToday());await reloading;await page.locator(`.calendar :is(.day,.week-day)[aria-label^="${today}"][aria-pressed="true"]`).waitFor();checks.push('navigation survives main renderer reload/readiness handshake');
   await setFixture({status:'ready',meetings:[],delayMs:0});
   // The navigation/reload check above may still be finishing its native focus
   // transition. Keep the main window out of the subsequent clock-only check.
@@ -571,7 +610,7 @@ async function main(){
   await call('tasks.save',{title:'OLD_DAY_MARKER',notes:'',date:today,projectId:null,completed:true,completedDate:today,priority:'P2'});
   await call('tasks.save',{title:'NEW_DAY_MARKER',notes:'',date:tomorrow,projectId:null,completed:false,priority:'P2'});
   await show();await popup.getByText('OLD_DAY_MARKER',{exact:true}).waitFor();
-  await popup.getByRole('button',{name:'新增事项',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).fill('跨午夜录入事项');
+  await popup.getByRole('button',{name:'添加今日事项…',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).fill('跨午夜录入事项');
   await setFixture({delayMs:800});const beforeRollover=await app.evaluate(()=>globalThis.__meetingsFixture.calls.length);await invalidate();
   for(let i=0;i<100&&await app.evaluate(()=>globalThis.__meetingsFixture.calls.length)===beforeRollover;i++)await new Promise(r=>setTimeout(r,20));
   const nextTime=day.plus({days:1,hours:12}).toMillis();

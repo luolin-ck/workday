@@ -1,7 +1,7 @@
 import {References,InsertReference,type ReferenceProps} from './References';
-import { Button } from '@mantine/core';
+import { Button, Tabs } from '@mantine/core';
 import type { KnowledgeDistillation } from '../../shared/handbook';
-import { useApp } from '../shared/ui';
+import { Empty, useApp } from '../shared/ui';
 import './knowledge.css';
 
 function Entry({ entry, ...props }: { entry: KnowledgeDistillation } & ReferenceProps) {
@@ -27,26 +27,33 @@ function Entry({ entry, ...props }: { entry: KnowledgeDistillation } & Reference
 }
 
 const collections = [
-  { kind: 'projectExperience', title: '项目经验', empty: '对话中有依据的项目结论、做法和适用条件会整理在这里。' },
-  { kind: 'workflow', title: '我的工作链路', empty: '你在对话中采用的步骤、判断和例外会整理在这里。' }
+  { kind: 'projectExperience', title: '项目经验', emptyTitle: '暂无项目经验', empty: '对话中有依据的项目结论、做法和适用条件会整理在这里。' },
+  { kind: 'workflow', title: '我的工作链路', emptyTitle: '暂无工作链路', empty: '你在对话中采用的步骤、判断和例外会整理在这里。' }
 ] as const;
 
 export function KnowledgePage(props:ReferenceProps) {
   const { state } = useApp();
+  const automated = new Set(state.distillations?.map(entry => entry.id));
+  const docs = state.knowledge.filter(doc => !doc.removed && !automated.has(doc.id));
+  const groups = collections.map(collection => ({
+    ...collection,
+    items: (state.distillations ?? []).filter(entry => entry.kind === collection.kind)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }));
   return <section className="page knowledge-page">
     <h1>知识库</h1>
-    <References {...props}/>
-    <div className="knowledge-collections">
-      {collections.map(({ kind, title, empty }) => {
-        const items = (state.distillations ?? [])
-          .filter(entry => entry.kind === kind)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        return <section key={kind} className="knowledge-collection" aria-labelledby={'collection-' + kind}>
-          <h2 id={'collection-' + kind}>{title}</h2>
-          {items.length ? items.map(entry => <Entry key={entry.id} entry={entry} {...props} />) :
-            <p className="muted">{empty}</p>}
-        </section>;
-      })}
-    </div>
+    <Tabs defaultValue="references">
+      <Tabs.List className="tabs" aria-label="知识库分类">
+        <Tabs.Tab value="references">我的资料<span className="muted">{docs.length}</span></Tabs.Tab>
+        {groups.map(({ kind, title, items }) => <Tabs.Tab key={kind} value={kind}>
+          {title}<span className="muted">{items.length}</span>
+        </Tabs.Tab>)}
+      </Tabs.List>
+      <Tabs.Panel value="references"><References {...props} docs={docs}/></Tabs.Panel>
+      {groups.map(({ kind, emptyTitle, empty, items }) => <Tabs.Panel key={kind} value={kind} className="knowledge-collection">
+        {items.length ? items.map(entry => <Entry key={entry.id} entry={entry} {...props} />) :
+          <Empty art="knowledge" compact title={emptyTitle}>{empty}</Empty>}
+      </Tabs.Panel>)}
+    </Tabs>
   </section>;
 }

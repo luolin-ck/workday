@@ -74,7 +74,8 @@ async function until(read){
   await page.locator('.conversation-open[aria-current=page]').waitFor();
  };
  const recover=async(expected)=>{
-  await button('恢复草稿 · 1').click();
+  const controls=page.locator('.composer-meta, .composer-input > .composer-draft-controls');
+  await controls.getByRole('button',{name:'恢复草稿 · 1',exact:true}).click();
   await button('打开草稿').click();
   await until(async()=>await input().inputValue()===expected);
   await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -101,7 +102,8 @@ async function until(read){
   for(const sample of ['首页合成草稿','聊天合成草稿'])assert.equal(sealed.includes(sample),false);
   console.log('PASS shutdown flush and isolated ciphertext');
   await start();
-  await button('恢复草稿 · 1').waitFor();
+  await input().focus();
+  await page.locator('.composer-meta').getByRole('button',{name:'恢复草稿 · 1',exact:true}).waitFor();
   assert.equal(await input().inputValue(),'');
   const win=await app.browserWindow(page);await win.evaluate(w=>w.setContentSize(660,620));
   await input().fill('第二份文字');
@@ -118,6 +120,7 @@ async function until(read){
   await stop();
   console.log('PASS explicit recovery, conversation isolation, 660px collision and switch');
   await start();
+  await input().focus();
   await button('恢复草稿 · 1').click();await button('删除').click();await button('确认删除').click();
   await button('恢复草稿 · 1').waitFor({state:'hidden'});
   await openConversation();

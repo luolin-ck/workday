@@ -1,15 +1,15 @@
 import { ActionIcon, Button, Checkbox, Menu, NativeSelect, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Solar } from 'lunar-typescript';
 import { DateTime } from 'luxon';
-import { taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
+import { calendarWeek, shiftWeek, taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
 import { groupedTasks, groupedMeetings, newTaskKey, rescheduleInput, runKey, scheduleMonth } from './agenda';
 import './agenda.css';
-import type { HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
+import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { WeatherBlock } from '../weather/weather';
-import emptyTasksArt from '../../../assets/illustrations/tasks-empty.png';
+import { EmptyArt } from '../shared/art';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
 const lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 const lunarDayNames = [
@@ -136,8 +136,34 @@ function meetingTime(meeting:Meeting,timezone:string) {
   const start=DateTime.fromISO(meeting.start).setZone(timezone),end=DateTime.fromISO(meeting.end).setZone(timezone);
   return start.toISODate()===end.toISODate()?`${start.toFormat('HH:mm')}–${end.toFormat('HH:mm')}`:`${start.toFormat('MM/dd HH:mm')}–${end.toFormat('MM/dd HH:mm')}`;
 }
-export function Calendar({ date, onDate, month:controlledMonth, onMonth, meetings, meetingsLoading, onMeetingsRefresh, jump }: {
-  jump?:ReactNode;
+const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+function holidayDescription(mark: HolidayMark) {
+  return `${mark.name}，${mark.kind === 'rest' ? '放假休息' : '调休上班'}`;
+}
+
+export function CalendarDayHeading({ day, today, lunar, annotation, holiday }: {
+  day: Date;
+  today: boolean;
+  lunar: ReturnType<typeof lunarDate>;
+  annotation: ReturnType<typeof calendarAnnotation>;
+  holiday?: HolidayMark;
+}) {
+  const shortName = holiday?.name.replace(/(清明|劳动|端午|中秋|国庆)节/g, '$1').replace(/、/g, '·');
+  const label = annotation.festivals.length ? annotation.label : shortName || annotation.term || lunar.label;
+  return <div className="day-heading">
+    <span className="calendar-date">
+      <span className={`day-number${today ? ' today' : ''}`}>{day.getDate()}</span>
+      <span className={`lunar-date${annotation.term ? ' solar-term' : ''}${annotation.festivals.length || shortName ? ' festival' : ''}`} aria-hidden="true">{label}</span>
+    </span>
+    {holiday && <Hint label={holidayDescription(holiday)}><span className={`holiday-mark ${holiday.kind}`} aria-hidden="true">
+      <span className="holiday-kind">{holiday.kind === 'rest' ? '休' : '班'}</span>
+    </span></Hint>}
+  </div>;
+}
+
+export function Calendar({ date, onDate, month:controlledMonth, onMonth, meetings, meetingsLoading, onMeetingsRefresh, weekView = false, onToggleMonth }: {
+  weekView?: boolean;
+  onToggleMonth?: () => void;
   date: string;
   onDate: (date: string) => void;
   month?:Date;
@@ -157,7 +183,11 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   const requests = useRef(new Map<number, number>());
   const requestSequence = useRef(0);
   const mounted = useRef(true);
-  const days = useMemo(() => monthDays(month), [month]);
+  const weekDate = weekView ? date : null;
+  const headingMonth = weekDate ? new Date(weekDate + 'T12:00:00') : month;
+  const days = useMemo(() => weekDate
+    ? calendarWeek(weekDate).map(key => new Date(key + 'T12:00:00'))
+    : monthDays(month), [month, weekDate]);
   const annotations = useMemo(() => days.map(day => ({ annotation: calendarAnnotation(day), lunar: lunarDate(day) })), [days]);
   const visibleYears = [...new Set(days.map(day => day.getFullYear()))].sort((a, b) => a - b);
   const yearsKey = visibleYears.join(',');
@@ -176,7 +206,14 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
     }
     return labels;
   }, [scheduledDays, timezone]);
-  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1, 12));
+  function selectDate(key: string) {
+    setMonth(new Date(key + 'T12:00:00'));
+    onDate(key);
+  }
+  function shift(n: number) {
+    if (weekView) selectDate(shiftWeek(date, n));
+    else setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1, 12));
+  }
   async function queryYear(year: number, refresh = false) {
     const sequence = ++requestSequence.current;
     requestedYears.current.add(year);
@@ -211,11 +248,11 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   return <section className="calendar">
     <div className="section-heading">
       <div className="calendar-title">
-        <h1>{month.getFullYear()}年<span>{month.getMonth() + 1}月</span></h1>
-        <ActionIcon type="button" aria-label="上个月" onClick={() => shift(-1)}>
+        <h1>{headingMonth.getFullYear()}年<span>{headingMonth.getMonth() + 1}月</span></h1>
+        <ActionIcon type="button" aria-label={weekView ? '上周' : '上个月'} onClick={() => shift(-1)}>
           <Icon name="chevron-left" />
         </ActionIcon>
-        <ActionIcon type="button" aria-label="下个月" onClick={() => shift(1)}>
+        <ActionIcon type="button" aria-label={weekView ? '下周' : '下个月'} onClick={() => shift(1)}>
           <Icon name="chevron-right" />
         </ActionIcon>
       </div>
@@ -226,84 +263,82 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
           <Icon name={busy || loading ? 'loader-circle' : 'refresh-cw'} size="md" />
         </ActionIcon></span></Hint>
         {onMeetingsRefresh && <CalendarMeetingsControl result={meetings} loading={meetingsLoading} busy={busy} refresh={onMeetingsRefresh} />}
-        <Button type="button" onClick={() => {
-          setMonth(new Date(`${today}T12:00:00`));
-          onDate(today);
-        }}>
-          今天
-        </Button>
-        {jump}
+        <Button type="button" variant="subtle" onClick={() => selectDate(today)}>今天</Button>
+        {onToggleMonth && <Button type="button" variant="subtle" aria-expanded={!weekView} onClick={onToggleMonth}>月历</Button>}
       </div>
     </div>
-    <div className="weekdays">
-      {['日', '一', '二', '三', '四', '五', '六'].map(d => <span key={d}>
-        {d}
-      </span>)}
-    </div>
-    <div className="month-grid">
+    {weekView ? <div className="week-strip">
       {days.map((day, i) => {
         const key = localDate(day);
-        const { lunar, annotation } = annotations[i];
-        const holiday = holidayMarks.get(key);
-        const holidayDescription = holiday ? `${holiday.name}，${holiday.kind === 'rest' ? '放假休息' : '调休上班'}` : '';
-        const shortName = holiday?.name.replace(/(清明|劳动|端午|中秋|国庆)节/g, '$1').replace(/、/g, '·');
-        const daily = tasks.days.get(key) ?? [];
-        const pending = daily.filter(t => !t.completed);
-        const pendingPriority = taskPriorities.find(priority => pending.some(task => task.priority === priority)) ?? 'P2';
-        const done = daily.length - pending.length;
-        const overdue = pending.filter(t => t.dueDate && t.dueDate < today).length;
-        const due = tasks.deadlines.get(key) ?? [];
-        const deadlineLabel = `本日截止 ${due.length} 项`;
-        const deadlineDetails = `${deadlineLabel}：${due.map(t => t.title).join('；')}`;
-        const scheduled = scheduledDays.get(key) ?? [];
-        const dailyMeetings=meetingDays?.get(key)??[];
-        const meetingDetails=dailyMeetings.map(meeting=>`${meetingTime(meeting,meetings!.timezone)} ${meeting.title}`).join('；');
-        const scheduleCount = new Set(scheduled.map(s => s.scheduleId)).size;
-        const scheduleDetails = scheduled.map(slot => descriptions.get(slot)).join('；');
-        return <Hint key={key} label={`${key} · ${lunar.full}${annotation.label ? ` · ${annotation.label}` : ''}${holiday ? ` · ${holidayDescription}` : ''}${due.length ? ` · ${deadlineDetails}` : ''}${scheduleCount ? ` · 定时任务 ${scheduleCount} 项：${scheduleDetails}` : ''}${dailyMeetings.length ? ` · 会议 ${dailyMeetings.length} 项：${meetingDetails}` : ''}`}><UnstyledButton type="button" className={`day ${day.getMonth() !== month.getMonth() ? 'outside' : ''} ${i % 7 === 0 || i % 7 === 6 ? 'weekend' : ''} ${key === date ? 'selected' : ''}`} data-holiday={holiday?.kind} aria-label={`${key}，${lunar.full}，${annotation.label ? `${annotation.label}，` : ''}${holidayDescription ? `${holidayDescription}，` : ''}${pending.length}项未完成，${done}项已完成${overdue ? `，其中${overdue}项逾期` : ''}${due.length ? `，${due.length}项待办本日截止` : ''}${scheduleCount ? `，${scheduleCount}项定时任务` : ''}${dailyMeetings.length ? `，${dailyMeetings.length}项会议` : ''}`} aria-pressed={key === date} onClick={() => onDate(key)}>
-          <div className="day-heading">
-            <span className={`calendar-date${due.length ? ' has-deadline' : ''}`}>
-              <span className="calendar-day-number">
-                <span className={`day-number ${key === today ? 'today' : ''}`}>
-                  {day.getDate()}
-                </span>
-                {due.length > 0 && <span className="deadline-mark" aria-label={deadlineLabel}>
-                  <Icon name="calendar-clock" size="xs" />
-                </span>}
-              </span>
-              <span className={`lunar-date${annotation.term ? ' solar-term' : ''}${annotation.festivals.length ? ' festival' : ''}`} aria-hidden="true">{annotation.label || lunar.label}</span>
-            </span>
-            {holiday && <Hint label={holidayDescription}><span className={`holiday-mark ${holiday.kind}`} aria-hidden="true">
-              {holiday.kind === 'rest' && <span className="holiday-name">{shortName}</span>}
-              <span className="holiday-kind">{holiday.kind === 'rest' ? '休' : '班'}</span>
-            </span></Hint>}
-          </div>
-          <div className="day-summary">
-          {(scheduleCount>0||dailyMeetings.length>0)&&<div className="day-events">
-            {scheduleCount > 0 && <span className="schedule-count" aria-label={`定时任务 ${scheduleCount} 项`}><Icon name="alarm-clock" size="sm" />{scheduleCount}</span>}
-            {dailyMeetings.length>0&&<span className="meeting-count" aria-label={`会议 ${dailyMeetings.length} 项`}><Icon name="presentation" size="sm" />{dailyMeetings.length}</span>}
-          </div>}
-          <div className="day-tasks">
-            {pending.length > 0 && <Hint label={`待办 ${pending.length} 项`}><span className="pending-count" data-pending-priority={pendingPriority} aria-label={`待办 ${pending.length} 项`}><Icon name="circle" size="sm" />{pending.length}</span></Hint>}
-            {done > 0 && <Hint label={`已完成 ${done} 项`}><span className="done-count" aria-label={`已完成 ${done} 项`}><Icon name="check" size="sm" />{done}</span></Hint>}
-            {overdue > 0 && <Hint label={`逾期 ${overdue} 项（包含在待办中）`}><span className="overdue-count" aria-label={`逾期 ${overdue} 项（包含在待办中）`}><Icon name="triangle-alert" size="sm" />{overdue}</span></Hint>}
-          </div>
-          </div>
-        </UnstyledButton></Hint>;
+        const { lunar } = annotations[i];
+        const pending = tasks.days.get(key)?.filter(task => !task.completed).length ?? 0;
+        const count = meetingDays?.get(key)?.length ?? 0;
+        return <UnstyledButton key={key} type="button" className="week-day" aria-pressed={key === date}
+          aria-label={`${key}，星期${weekdays[i]}，${lunar.full}，${pending}项未完成，${count}项会议`}
+          onClick={() => selectDate(key)}>
+          <span>{weekdays[i]}</span>
+          <span className={`day-number${key === today ? ' today' : ''}`}>{day.getDate()}</span>
+          <span className="lunar-date">{lunar.label}</span>
+          {(pending > 0 || count > 0) && <span className="week-dot" aria-hidden="true" />}
+        </UnstyledButton>;
       })}
-    </div>
-    <div className="calendar-legend">
-      <span>
-        <Icon name="circle" size="sm" className="icon-inline" />待办
-      </span>
-      <span>
-        <Icon name="check" size="sm" className="icon-inline" />已完成
-      </span>
-      <Hint label="未完成且已超过截止日期，包含在待办总数中"><span tabIndex={0} className="overdue-legend">
-        <Icon name="triangle-alert" size="sm" className="icon-inline" />逾期
-      </span></Hint>
-      {meetings?.status==='ready'&&<span><Icon name="presentation" size="sm" className="icon-inline" />会议</span>}
-    </div>
+    </div> : <>
+      <div className="weekdays">
+        {weekdays.map(d => <span key={d}>{d}</span>)}
+      </div>
+      <div className="month-grid">
+        {days.map((day, i) => {
+          const key = localDate(day);
+          const { lunar, annotation } = annotations[i];
+          const holiday = holidayMarks.get(key);
+          const holidayLabel = holiday ? holidayDescription(holiday) : '';
+          const daily = tasks.days.get(key) ?? [];
+          const pending = daily.filter(t => !t.completed);
+          const pendingPriority = taskPriorities.find(priority => pending.some(task => task.priority === priority)) ?? 'P2';
+          const done = daily.length - pending.length;
+          const overdue = pending.filter(t => t.dueDate && t.dueDate < today).length;
+          const due = tasks.deadlines.get(key) ?? [];
+          const deadlineLabel = `本日截止 ${due.length} 项`;
+          const deadlineDetails = `${deadlineLabel}：${due.map(t => t.title).join('；')}`;
+          const scheduled = scheduledDays.get(key) ?? [];
+          const dailyMeetings=meetingDays?.get(key)??[];
+          const meetingDetails=dailyMeetings.map(meeting=>`${meetingTime(meeting,meetings!.timezone)} ${meeting.title}`).join('；');
+          const scheduleCount = new Set(scheduled.map(s => s.scheduleId)).size;
+          const scheduleDetails = scheduled.map(slot => descriptions.get(slot)).join('；');
+          const hint = `${key} · ${lunar.full}${annotation.label ? ` · ${annotation.label}` : ''}${holiday ? ` · ${holidayLabel}` : ''}${due.length ? ` · ${deadlineDetails}` : ''}${scheduleCount ? ` · 定时任务 ${scheduleCount} 项：${scheduleDetails}` : ''}${dailyMeetings.length ? ` · 会议 ${dailyMeetings.length} 项：${meetingDetails}` : ''}`;
+          const label = `${key}，${lunar.full}，${annotation.label ? `${annotation.label}，` : ''}${holidayLabel ? `${holidayLabel}，` : ''}${pending.length}项未完成，${done}项已完成${overdue ? `，其中${overdue}项逾期` : ''}${due.length ? `，${due.length}项待办本日截止` : ''}${scheduleCount ? `，${scheduleCount}项定时任务` : ''}${dailyMeetings.length ? `，${dailyMeetings.length}项会议` : ''}`;
+          return <Hint key={key} label={hint}><UnstyledButton type="button"
+            className={`day ${day.getMonth() !== month.getMonth() ? 'outside' : ''} ${i % 7 === 0 || i % 7 === 6 ? 'weekend' : ''} ${key === date ? 'selected' : ''}`}
+            data-holiday={holiday?.kind} aria-label={label} aria-pressed={key === date} onClick={() => onDate(key)}>
+            <CalendarDayHeading day={day} today={key === today} lunar={lunar} annotation={annotation} holiday={holiday} />
+            <div className="day-summary">
+              {(due.length > 0 || scheduleCount > 0 || dailyMeetings.length > 0) && <div className="day-events">
+                {due.length > 0 && <span className="deadline-mark" aria-label={deadlineLabel}><Icon name="calendar-clock" size="xs" /></span>}
+                {scheduleCount > 0 && <span className="schedule-count" aria-label={`定时任务 ${scheduleCount} 项`}><Icon name="alarm-clock" size="sm" />{scheduleCount}</span>}
+                {dailyMeetings.length>0&&<span className="meeting-count" aria-label={`会议 ${dailyMeetings.length} 项`}><Icon name="presentation" size="sm" />{dailyMeetings.length}</span>}
+              </div>}
+              <div className="day-tasks">
+                {pending.length > 0 && <Hint label={`待办 ${pending.length} 项`}><span className="pending-count" data-pending-priority={pendingPriority} aria-label={`待办 ${pending.length} 项`}><Icon name="circle" size="sm" />{pending.length}</span></Hint>}
+                {done > 0 && <Hint label={`已完成 ${done} 项`}><span className="done-count" aria-label={`已完成 ${done} 项`}><Icon name="check" size="sm" />{done}</span></Hint>}
+                {overdue > 0 && <Hint label={`逾期 ${overdue} 项（包含在待办中）`}><span className="overdue-count" aria-label={`逾期 ${overdue} 项（包含在待办中）`}><Icon name="triangle-alert" size="sm" />{overdue}</span></Hint>}
+              </div>
+            </div>
+          </UnstyledButton></Hint>;
+        })}
+      </div>
+      <div className="calendar-legend">
+        <span>
+          <Icon name="circle" size="sm" className="icon-inline" />待办
+        </span>
+        <span>
+          <Icon name="check" size="sm" className="icon-inline" />已完成
+        </span>
+        <Hint label="未完成且已超过截止日期，包含在待办总数中"><span tabIndex={0} className="overdue-legend">
+          <Icon name="triangle-alert" size="sm" className="icon-inline" />逾期
+        </span></Hint>
+        {meetings?.status==='ready'&&<span><Icon name="presentation" size="sm" className="icon-inline" />会议</span>}
+      </div>
+    </>}
   </section>;
 }
 function CalendarMeetingsControl({ result, loading, busy, refresh }: {
@@ -346,8 +381,7 @@ function MoveTask({ task, onClose, onMoved }: { task: Task; onClose: () => void;
   </Modal>;
 }
 
-export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, jump }: {
-  jump?:ReactNode;
+export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }: {
   date: string;
   weatherPreference: WeatherPreference;
   meetings?:MeetingsResult|null;
@@ -532,7 +566,6 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
           {date === today ? ' · 今天' : ''}
         </p>
       </div>
-      {jump}
       <WeatherBlock date={date} preference={weatherPreference} />
     </div>
     <div className="task-list" ref={list} data-task-sorting={!!dragging || undefined}
@@ -552,6 +585,8 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
         const movable = canReorder && visible.some(other => other.id !== t.id && other.completed === t.completed);
         const project = state.projects.find(p => p.id === t.projectId);
         const projectName = t.projectId ? project?.name ?? '项目' : '空';
+        const characters = Array.from(projectName);
+        const shortName = characters.length > 6 ? characters.slice(0, 6).join('') + '…' : projectName;
         const changeProject = (projectId: string | null) => {
           if (projectId === t.projectId) return;
           act(t, saved => call('tasks.save', { id: saved.id, expectedVersion: saved.version, title: saved.title, notes: saved.notes, date: saved.date, dueDate: saved.dueDate, projectId, completed: saved.completed }));
@@ -599,12 +634,12 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
               if (event.key === 'Escape' && !saving.has(t.id)) { changeTitle(t.id); event.currentTarget.blur(); }
             }} />
         </div></Hint>
-        <div className="task-actions">
+        <div className="task-actions" role="group" aria-label={`事项操作 ${t.title}`}>
           {t.dueDate && <Hint label={`截止日期：${t.dueDate}`}><span className={`task-deadline ${!t.completed && t.dueDate < today ? 'is-overdue' : ''}`} tabIndex={0} aria-label={`截止日期：${t.dueDate}`}>
             <Icon name="calendar-clock" size="taskAction" />
           </span></Hint>}
           <Menu position="bottom-end" width="var(--size-priorityMenu)" withinPortal>
-            <Hint label={`优先级 ${t.priority}`}><span className="task-priority-control"><Menu.Target><UnstyledButton type="button" className="task-priority-picker" data-priority={t.priority} disabled={busy} aria-label={`优先级 ${t.title}：${t.priority}`}>
+            <Hint label={`优先级 ${t.priority}`}><span className="task-priority-control" data-reveal={t.priority === 'P2' || undefined}><Menu.Target><UnstyledButton type="button" className="task-priority-picker" data-priority={t.priority} disabled={busy} aria-label={`优先级 ${t.title}：${t.priority}`}>
               {t.priority}
             </UnstyledButton></Menu.Target></span></Hint>
             <Menu.Dropdown aria-label="选择优先级">
@@ -614,8 +649,8 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
             </Menu.Dropdown>
           </Menu>
           <Menu position="bottom-end" width="var(--size-taskMenu)" withinPortal>
-            <Hint label={t.projectId ? `${projectName}${project?.archived ? '（已归档）' : ''}` : '未关联项目'}><span className="task-project-control"><Menu.Target><UnstyledButton type="button" className="task-project-picker tag" disabled={busy} aria-label={`关联项目 ${t.title}：${projectName}`}>
-              {t.projectId ? Array.from(projectName)[0] : <Icon name="folder" size="sm" />}
+            <Hint label={t.projectId ? `${projectName}${project?.archived ? '（已归档）' : ''}` : '未关联项目'}><span className="task-project-control" data-reveal={!t.projectId || undefined}><Menu.Target><UnstyledButton type="button" className="task-project-picker tag" disabled={busy} aria-label={`关联项目 ${t.title}：${projectName}`}>
+              {t.projectId ? shortName : <Icon name="folder" size="taskAction" />}
             </UnstyledButton></Menu.Target></span></Hint>
             <Menu.Dropdown className="task-project-menu" aria-label="关联项目">
               <Menu.Label>关联项目</Menu.Label>
@@ -623,23 +658,23 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
               {state.projects.filter(p => !p.archived).map(p => <Menu.Item key={p.id} disabled={busy} title={p.name} rightSection={p.id === t.projectId ? <Icon name="check" size="sm" /> : undefined} onClick={() => changeProject(p.id)}>{p.name}</Menu.Item>)}
             </Menu.Dropdown>
           </Menu>
-        </div>
-        <div className="task-corner-actions">
-          {askTask && <Hint label="交给 AI"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-quick-action" aria-label={`交给 AI ${t.title}`} disabled={busy || !!project?.archived} onClick={() => act(t, askTask)}>
-            <Icon name="sparkles" size="taskCornerAction" />
-          </ActionIcon></Hint>}
-          {!t.completed && <Hint label="快速改期"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-quick-action" aria-label={`快速改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setMoving(saved))}>
-            <Icon name="calendar-clock" size="taskCornerAction" />
-          </ActionIcon></Hint>}
-          <Hint label="编辑与改期"><ActionIcon type="button" size="var(--size-taskCornerAction)" className="task-edit-action" aria-label={`编辑与改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setEditing(saved))}>
-            <Icon name="pencil" size="taskCornerAction" />
-          </ActionIcon></Hint>
-          <Hint label="删除待办"><span className="hint-target task-delete-action" tabIndex={busy ? 0 : undefined}><ActionIcon type="button" size="var(--size-taskCornerAction)" className="danger-icon" aria-label={`删除 ${t.title}`} disabled={busy} onClick={() => act(t, async saved => {
-            const task = await call('tasks.delete', { id: saved.id, expectedVersion: saved.version });
-            notify({kind:'delete', task});
-          })}>
-            <Icon name="trash" size="taskCornerAction" />
-          </ActionIcon></span></Hint>
+          <div className="task-tools" data-reveal>
+            {askTask && <Hint label="交给 AI"><ActionIcon type="button" size="var(--size-taskAction)" className="task-quick-action" aria-label={`交给 AI ${t.title}`} disabled={busy || !!project?.archived} onClick={() => act(t, askTask)}>
+              <Icon name="sparkles" size="taskAction" />
+            </ActionIcon></Hint>}
+            {!t.completed && <Hint label="快速改期"><ActionIcon type="button" size="var(--size-taskAction)" className="task-quick-action" aria-label={`快速改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setMoving(saved))}>
+              <Icon name="calendar-clock" size="taskAction" />
+            </ActionIcon></Hint>}
+            <Hint label="编辑与改期"><ActionIcon type="button" size="var(--size-taskAction)" className="task-edit-action" aria-label={`编辑与改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setEditing(saved))}>
+              <Icon name="pencil" size="taskAction" />
+            </ActionIcon></Hint>
+            <Hint label="删除待办"><span className="hint-target task-delete-action" tabIndex={busy ? 0 : undefined}><ActionIcon type="button" size="var(--size-taskAction)" className="danger-icon" aria-label={`删除 ${t.title}`} disabled={busy} onClick={() => act(t, async saved => {
+              const task = await call('tasks.delete', { id: saved.id, expectedVersion: saved.version });
+              notify({kind:'delete', task});
+            })}>
+              <Icon name="trash" size="taskAction" />
+            </ActionIcon></span></Hint>
+          </div>
         </div>
       </div>;
       })}
@@ -659,7 +694,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading, j
             }} />
         </div>
       </div>}
-      {!visible.length && !creating && <div className="day-empty"><img src={emptyTasksArt} alt="暂无待办" draggable={false} /></div>}
+      {!visible.length && !creating && <div className="day-empty" role="img" aria-label="暂无待办"><EmptyArt kind="tasks" /></div>}
       </section>
     </div>
     {receipt && <div className="agenda-receipt" role="status">

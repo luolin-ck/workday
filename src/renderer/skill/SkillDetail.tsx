@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { emptyContext, type Conversation, type Skill } from '../../shared/types';
 import { Icon } from '../shared/icons';
 import { ComponentIcon } from '../shared/ComponentIcon';
-import { Hint, useAction, useApp } from '../shared/ui';
+import { Hint, ModalFooter, useAction, useApp } from '../shared/ui';
 import { componentDescription } from '../../shared/component-description';
 
 // Imported instructions are reading material here: no HTML, remote media, or navigation.
@@ -45,7 +45,7 @@ export function SkillDetail({ skill, onClose, onEdit }: { skill: Skill; onClose:
   }
   return <MantineModal.Root opened={opened} onClose={close} onExitTransitionEnd={onClose} centered size="var(--size-skillDetail)"
     yOffset="var(--space-20)" xOffset="var(--space-12)" closeOnEscape={!busy && !menuOpen} closeOnClickOutside={!busy && !menuOpen}>
-    <MantineModal.Overlay className="skill-detail-overlay" />
+    <MantineModal.Overlay />
     <MantineModal.Content classNames={{ content: 'skill-detail' }}>
       <MantineModal.Body className="skill-detail-body">
         <div className="skill-detail-toolbar">
@@ -74,13 +74,13 @@ export function SkillDetail({ skill, onClose, onEdit }: { skill: Skill; onClose:
           {source ? <pre className="skill-source">{skill.content}</pre> : <SkillMarkdown content={skill.content} />}
         </div>
         {error && <p className="error skill-detail-error" role="alert">{error}</p>}
-        <div className="skill-detail-footer">
-          <span className="muted">{owner ? `来自 ${owner.name}` : skill.installation ? '已安装' : '独立 Skill'}</span>
+        <ModalFooter className="skill-detail-footer" onClose={close} disabled={busy}
+          note={<span className="muted">{owner ? `来自 ${owner.name}` : skill.installation ? '已安装' : '独立 Skill'}</span>}>
           <Hint label={ownerEnabled && skill.enabled ? '在新聊天中使用此 Skill' : '启用后即可试用'}>
-            <span><Button type="button" className="primary" radius="xl" disabled={busy || !skill.enabled || !ownerEnabled} loading={busy}
+            <span><Button type="button" className="primary" radius="md" disabled={busy || !skill.enabled || !ownerEnabled} loading={busy}
               leftSection={<Icon name="messages-square" size="sm" />} onClick={() => void run(trySkill)}>立即试用</Button></span>
           </Hint>
-        </div>
+        </ModalFooter>
       </MantineModal.Body>
     </MantineModal.Content>
   </MantineModal.Root>;

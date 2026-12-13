@@ -69,7 +69,7 @@ function prepare(root) {
     const composer = page.locator('.composer-footer');
     const control = name => composer.getByRole('button', { name, exact: true });
     const field = page.getByRole('textbox', { name: '消息输入', exact: true });
-    for (const theme of ['blue', 'mono']) {
+    for (const theme of ['dark', 'mono']) {
       await setFixtureTheme(page, theme);
       await page.getByRole('button', { name: '项目', exact: true }).click();
       await page.getByRole('button', { name: '合成面板验收', exact: true }).click();

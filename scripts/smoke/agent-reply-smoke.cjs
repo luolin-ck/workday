@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
-const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { setFixtureTheme, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 
 function example(chat, model, interrupted) {
   const requestId = randomUUID(), id = randomUUID(), createdAt = new Date().toISOString();
@@ -115,6 +115,11 @@ async function main() {
     assert.equal(await row.locator('.activity-log').isVisible(),false);
     assert.doesNotMatch(await log.innerText(),/公开摘要|合成回执|核对最终稿/);
     await summary.focus();
+    assert.deepEqual(await summary.evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.padding,style.borderRadius];
+    }), ['2px 8px','999px']);
+    await assertBackground(body.locator('p > code').first(),'var(--surface-soft)');
     const top = async ()=>summary.evaluate(s=>s.getBoundingClientRect().top);
     const start = await top();
     await summary.press('Enter');
@@ -123,6 +128,16 @@ async function main() {
     assert.ok(Math.abs(start-await top())<2,'Expanding a long log should not push its heading offscreen');
     assert.equal(await row.locator('.model-summary').count(),17);
     assert.equal(await row.locator('details.tool-result').count(),4);
+    const timeline=row.locator('.reply-process > .activity-log');
+    const steps=timeline.locator(':scope > *');
+    assert.equal(await steps.count(),21);
+    assert.equal(await timeline.evaluate(node=>getComputedStyle(node).borderLeftWidth),'1px');
+    assert.ok(await steps.evaluateAll(nodes=>nodes.every(node=>{
+      const dot=getComputedStyle(node,'::before');
+      return dot.width==='5px'&&dot.height==='5px'&&getComputedStyle(node).fontSize==='12px';
+    })));
+    await assertBackground(steps.first(),'var(--border-strong)','::before');
+    await assertBackground(steps.last(),'var(--text)','::before');
     await shot('process');
     const receipt = row.locator('details.tool-result').first();
     await receipt.locator('summary').click();

@@ -54,14 +54,14 @@ async function main() {
     const dialog=name=>page.getByRole('dialog',{name,exact:true});
     const close=async name=>{const modal=dialog(name);await modal.getByRole('button',{name:'关闭对话框',exact:true}).click();await modal.waitFor({state:'detached'});};
     await nav('设置').click();
-    assert.equal(await page.getByRole('tab',{name:'关联',exact:true}).count(),1,'Settings must expose the account links tab');
-    await page.getByRole('tab',{name:'关联',exact:true}).click();
+    assert.equal(await page.getByRole('tab',{name:'数据与连接',exact:true}).count(),1,'Settings must expose data and connections');
+    await page.getByRole('tab',{name:'数据与连接',exact:true}).click();
     await page.getByRole('button',{name:'关联账号',exact:true}).waitFor();
     // Unconnected project entry reaches the matching settings tab.
     await nav('项目').click();await page.getByRole('button',{name:'创建项目',exact:true}).click();await page.getByRole('menuitem',{name:'GitHub 仓库',exact:true}).click();
     await dialog('选择 GitHub 仓库').getByRole('button',{name:'前往关联设置',exact:true}).click();
-    await page.getByRole('tab',{name:'关联',exact:true}).waitFor();
-    assert.equal(await page.getByRole('tab',{name:'关联',exact:true}).getAttribute('aria-selected'),'true');
+    await page.getByRole('tab',{name:'数据与连接',exact:true}).waitFor();
+    assert.equal(await page.getByRole('tab',{name:'数据与连接',exact:true}).getAttribute('aria-selected'),'true');
     await page.getByRole('button',{name:'关联账号',exact:true}).click();
     await dialog('关联 GitHub').getByLabel('Personal Access Token',{exact:true}).fill('synthetic-ui-token');
     await dialog('关联 GitHub').getByRole('button',{name:'在 GitHub 创建令牌',exact:true}).click();
@@ -136,11 +136,12 @@ async function main() {
     await close('从仓库添加上下文');await close('选择本次对话上下文');
     checks.push('project version changed during preview invalidates result');
     // Theme and width checks use the exact same tabs and card classes.
-    for(const theme of ['mono','blue','custom']){
+    for(const theme of ['mono', 'system', 'dark']){
       await setFixtureTheme(page,theme);
       for(const width of [1500,660]){
         await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setSize(width,900),width);await page.waitForFunction(width=>innerWidth===width,width);
-        await nav('设置').click();await page.getByRole('tab',{name:'关联',exact:true}).click();
+        await nav('设置').click();await page.getByRole('tab',{name:'数据与连接',exact:true}).click();
+        await page.locator('.git-links').scrollIntoViewIfNeeded();
         const geometry=await page.locator('.git-links').evaluate(element=>({width:element.getBoundingClientRect().width,overflow:document.documentElement.scrollWidth>innerWidth+1,tabHeight:document.querySelector('[role="tab"][data-active]').getBoundingClientRect().height}));
         assert.ok(geometry.width>0&&!geometry.overflow,JSON.stringify(geometry));assert.ok(geometry.tabHeight>20);
         await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].showInactive());await page.screenshot({path:path.join(output,`${theme}-${width}.png`),animations:'disabled'});
@@ -153,7 +154,7 @@ async function main() {
     await page.getByText('未关联账号',{exact:true}).waitFor();assert.equal(await app.evaluate(()=>globalThis.__gitUI.knowledge.length),1);
     await nav('项目').click();await page.getByRole('button',{name:'local-folder',exact:true}).click();await page.getByRole('button',{name:/^添加上下文/}).click();
     assert.equal(await dialog('选择本次对话上下文').getByRole('button',{name:'从仓库添加',exact:true}).count(),0);
-    await close('选择本次对话上下文');await nav('设置').click();await page.getByRole('tab',{name:'关联',exact:true}).click();
+    await close('选择本次对话上下文');await nav('设置').click();await page.getByRole('tab',{name:'数据与连接',exact:true}).click();
     await page.getByRole('button',{name:'关联账号',exact:true}).click();await dialog('关联 GitHub').getByLabel('Personal Access Token',{exact:true}).fill('synthetic-ui-token');await dialog('关联 GitHub').getByRole('button',{name:'关联',exact:true}).click();await page.getByText('@fixture-user · 已关联',{exact:true}).waitFor();
     assert.equal(await dialog('解除 GitHub 关联').count(),0,'Reconnect must not reopen stale disconnect confirmation');
     checks.push('disconnect then reconnect leaves no stale confirmation');

@@ -1,3 +1,4 @@
+const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -30,8 +31,26 @@ async function main() {
     throw new Error('Timed out: ' + description);
   }
   const input = () => page.getByRole('textbox', { name: '消息输入', exact: true });
-  const project = () => page.getByRole('combobox', { name: '所属项目', exact: true });
-  const model = () => page.getByRole('combobox', { name: '选择模型与模型源', exact: true });
+  const project = () => page.locator('.composer-input .composer-footer').getByRole('combobox', { name: '所属项目', exact: true });
+  const model = () => page.locator('.composer-input .composer-footer').getByRole('combobox', { name: '选择模型与模型源', exact: true });
+  async function waitForComposer(collapsed) {
+    await page.waitForFunction(expected => {
+      const composer = document.querySelector('.new-chat .composer');
+      return composer?.dataset.collapsed === String(expected) && !composer.getAnimations().length;
+    }, collapsed);
+  }
+  async function expand() {
+    await input().focus();
+    await waitForComposer(false);
+  }
+  async function verifyCollapsed() {
+    await waitForComposer(true);
+    const pill = page.locator('.new-chat .composer');
+    assert.equal((await pill.boundingBox()).height, 40);
+    assert.equal((await pill.locator('.composer-input').boundingBox()).height, 40);
+    assert.equal(await input().getAttribute('placeholder'), '问 AI 或安排今天…');
+    assert.equal(await pill.locator('.composer-meta:visible,.composer-picker:visible,.send:visible,.composer-context:visible').count(), 0);
+  }
   async function home() { await page.getByRole('button', { name: 'Home', exact: true }).click(); await page.getByRole('region', { name: '新聊天', exact: true }).waitFor(); }
   async function mention(name) {
     const draft = await input().inputValue(); await input().fill('@' + name);
@@ -55,9 +74,9 @@ async function main() {
     const layout = await page.locator('.composer').evaluate(composer => {
       const textarea = composer.querySelector('textarea[aria-label="消息输入"]'), footer = composer.querySelector('.composer-footer');
       const surface = composer.querySelector('.composer-input').getBoundingClientRect();
-      const rowControls = [...footer.querySelectorAll('.composer-context, .model-picker, .send, .configure-model')].map(e => e.getBoundingClientRect());
+      const rowControls = [...footer.querySelectorAll('.composer-context, .composer-picker, .model-picker, .send, .configure-model')].map(e => e.getBoundingClientRect());
       const row = {left: Math.min(...rowControls.map(b=>b.left)),right: Math.max(...rowControls.map(b=>b.right)),top: Math.min(...rowControls.map(b=>b.top)),bottom: Math.max(...rowControls.map(b=>b.bottom))};row.height=row.bottom-row.top;
-      const controls = [...footer.querySelectorAll('.composer-context, .model-picker, .send, .configure-model')].map(control => {
+      const controls = [...footer.querySelectorAll('.composer-context, .composer-picker, .model-picker, .send, .configure-model')].map(control => {
         const box = control.getBoundingClientRect();
         return { left: box.left, right: box.right, center: box.top + box.height / 2 };
       });
@@ -67,6 +86,7 @@ async function main() {
       });
       return { resize: getComputedStyle(textarea).resize, surface: { left: surface.left, right: surface.right, bottom: surface.bottom }, row: { left: row.left, right: row.right, bottom: row.bottom, center: row.top + row.height / 2 }, overflow: row.right > surface.right + 1, controls, selects };
     });
+    assert.equal(layout.controls.length, 5, 'context, project, workflow, model or its configuration, and send');
     assert.equal(layout.resize, 'none', 'composer has no native resize grip');
     assert.equal(layout.overflow, false, 'toolbar fits the composer');
     assert.ok(layout.row.left >= layout.surface.left && layout.row.right <= layout.surface.right && layout.row.bottom <= layout.surface.bottom);
@@ -100,13 +120,15 @@ async function main() {
   const calendarTasks = (text = systemText()) => JSON.parse(text.match(/Calendar tasks for [^\n]+\n(\[[^\n]*\])/)[1]);
   async function day(date, count) {
     await page.locator(`.day[aria-label^="${date}"]`).click();
-    await until(async () => (await page.locator('.composer-calendar').getAttribute('aria-label'))?.startsWith(`${date} · 当天全部 ${count} 项待办`), 'selected date and task count shown');
+    await expand();
+    await until(async () => (await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label'))?.startsWith(`${date} · 当天全部 ${count} 项待办`), 'selected date and task count shown');
   }
   async function enableSummary(){
+    await expand();
     const summary=page.getByRole('button',{name:'总结全天',exact:true});
     await summary.click();
     await page.getByRole('button',{name:'取消全天',exact:true}).waitFor();
-    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/已引用全天待办/);
+    assert.match(await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label'),/已引用全天待办/);
   }
   async function sendExisting(text, id) {
     const before = prompts().length;
@@ -142,10 +164,33 @@ async function main() {
     }, { data, localBase });
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     const versions = await app.evaluate(() => ({ ...process.versions })), executable = await app.evaluate(() => process.execPath);
+    await verifyCollapsed();
+    await input().click();
+    await waitForComposer(false);
+    await input().press('Tab');
+    assert.equal(await page.locator('.new-chat .composer:focus-within').count(), 1);
+    await page.getByRole('button', { name: '添加上下文', exact: true }).click();
+    await page.getByRole('menuitem', { name: '选择待办', exact: true }).click();
+    const taskPicker = page.getByRole('dialog', { name: '选择待办', exact: true });
+    await taskPicker.waitFor();
+    assert.deepEqual(await taskPicker.locator('.modal-footer button').allTextContents(), ['完成']);
+    await waitForComposer(false);
+    await page.keyboard.press('Escape');
+    await taskPicker.waitFor({ state: 'hidden' });
+    await input().fill('未发送的草稿');
+    await page.locator('.day-panel h2').click();
+    await waitForComposer(false);
+    assert.equal(await input().inputValue(), '未发送的草稿');
+    await input().fill('');
+    await input().blur();
+    await verifyCollapsed();
+    await expand();
+    checks.push('Home opens from a 40px prompt for focus, keeps controls during portal use or a draft, then collapses on empty blur');
     assert.equal(await input().count(), 1); assert.equal(await project().inputValue(), '不在项目中');
     assert.doesNotMatch(await page.locator('.conversation-column').textContent(), /逾期|AI 对话|从一个问题开始|给今天留一点方向/);
     assert.equal(await page.locator('.new-chat .chat-heading,.new-chat .chat-context,.new-chat .destination,.new-chat .messages').count(), 0);
-    await page.getByRole('img', { name: '暂无待办', exact: true }).waitFor();
+    await page.getByRole('img', { name: '暂无待办', exact: true })
+      .locator('svg.empty-art[data-empty-art="tasks"][aria-hidden="true"]').waitFor();
     assert.equal(await page.locator('.day-empty').textContent(), '');
     assert.equal(await page.getByRole('button', { name: '配置模型源', exact: true }).count(), 1);
     checks.push('Home has one compact new-chat composer, optional project, and no overdue controls or chat introduction');
@@ -180,7 +225,7 @@ async function main() {
     await call('knowledge.setAutoMemory', { enabled: false });
     await call('settings.defaultModel', { model: { sourceId: source.id, modelId: 'workday-mock' } });
     const mockModel = JSON.stringify([source.id, 'workday-mock']), modelB = JSON.stringify([source.id, 'selection-only']);
-    await composerGeometry(); await composerAutosize();
+    await expand(); await composerGeometry(); await composerAutosize();
     checks.push('Home composer keeps text and controls aligned, removes manual resize, and grows/shrinks with multiline input');
     await selectModel(model(), modelB);
     const draft = '保留这一段尚未发送的问题';
@@ -195,12 +240,12 @@ async function main() {
     const knowledge = await call('knowledge.save', { name: '手动参考资料', content: '手动资料保留哨兵', projectId: null });
     const skill = await call('skills.save', { name: '手动能力', description: '本地测试', content: '手动 Skill 保留哨兵' });
     await day(today, 4); assert.equal(await input().inputValue(), draft);
-    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/未引用待办/);
+    assert.match(await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label'),/未引用待办/);
     await enableSummary();
     await mention(knowledge.name); await mention(skill.name);
     await selectModel(model(), modelB); await day(yesterday, 1);
     await page.getByRole('button',{name:'总结全天',exact:true}).waitFor();
-    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'),/未引用待办/);
+    assert.match(await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label'),/未引用待办/);
     checks.push('All-day task context is opt-in and is cleared on date changes');
     assert.equal(await input().inputValue(), draft); assert.equal(await storedModelValue(model()), modelB);
     assert.equal(await selected(knowledge.name).count(), 1); assert.equal(await selected(skill.name).count(), 1);
@@ -211,6 +256,7 @@ async function main() {
     checks.push('current @ picker adds knowledge and Skill; date switches and Home navigation preserve draft/model/reference chips');
 
     const unassigned = await sendNew(draft, null);
+    assert.equal(await page.locator('.composer').getAttribute('data-collapsed'), null);
     await composerGeometry(); await composerAutosize();
     assert.equal(await page.locator('.chat-heading,.chat-context,.composer .destination').count(), 0);
     assert.equal(await page.getByRole('button', { name: /^(展开|收起)对话区$/ }).count(), 0);
@@ -302,7 +348,7 @@ async function main() {
     assert.equal(await input().inputValue(), rejectedText);
     const rejected = (await call('state.get', {})).conversations.filter(c => !beforeRejected.has(c.id));
     assert.equal(rejected.length, 0);
-    assert.match(await page.locator('.composer-calendar').getAttribute('aria-label'), new RegExp('^' + yesterday));
+    assert.match(await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label'), new RegExp('^' + yesterday));
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await page.locator('.workspace.projects').waitFor();
     const accepted = (await call('state.get', {})).conversations.find(c => !beforeRejected.has(c.id));
@@ -317,23 +363,25 @@ async function main() {
 
     await home();
     await until(async () => (await input().inputValue()) === '', 'Home draft cleared after rejected first-send retry');
-    for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
-      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label }); await home();
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
+      await chooseTheme(page, theme); await home();
       for (const width of [1500, 660]) {
-        await mainWindow.evaluate((window, width) => window.setSize(width, 980), width);
+        await mainWindow.evaluate((window, width) => window.setContentSize(width, width === 660 ? 620 : 980), width);
         await page.waitForFunction(width => innerWidth === width, width);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await input().blur();
+        await verifyCollapsed();
         const composer = await page.locator('.new-chat').boundingBox();
         assert.ok(composer.width > 200 && composer.x + composer.width <= width + 1);
+        assert.ok(composer.y >= 0 && composer.y + composer.height <= (width === 660 ? 620 : 980) + 1);
+        await expand();
         await composerGeometry();
-        if (width === 660) await page.locator('.new-chat').scrollIntoViewIfNeeded();
         await page.mouse.move(0, 0); await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), fullPage: true, animations: 'disabled' });
         await page.locator('.composer').screenshot({ path: path.join(output, `${theme}-${width}-composer.png`), animations: 'disabled' });
       }
     }
-    checks.push('three themes at 1500 and 660 pixels keep the compact composer within the window');
+    checks.push('three appearance modes at 1500 and 660 pixels keep the compact composer within the window');
     assert.deepEqual(errors, []); assert.equal(prompts().length, 6);
     const keychain = await app.evaluate(() => globalThis.__credentialFixture); assert.equal(keychain.nativeCalls, 0); assert.equal(keychain.credentialCalls, 0); assert.ok(mock.requests.every(r => !r.authorization));
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls }));

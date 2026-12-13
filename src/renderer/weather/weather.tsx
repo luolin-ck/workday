@@ -4,7 +4,7 @@ import type { WeatherLocation, WeatherPreference, WeatherResult } from '../../sh
 import { Hint, useApp } from '../shared/ui';
 import {reportFailure} from '../shared/feedback';
 import { describeWeather, locationLabel, validWeatherResult } from './weather-preference';
-import { weatherArt } from './weather-art';
+import { WeatherArt } from './weather-art';
 
 type WeatherView = { key: string; result: WeatherResult | null; error: string; loading: boolean };
 
@@ -49,14 +49,14 @@ export function WeatherBlock({ date, preference }: {
 }) {
   const { loading, failed, status, cityName, condition, artKind, temperature, message, summary } = useWeather(date, preference);
   if (!temperature) return null;
-  return <div className={`weather-block${artKind ? ' weather-with-art' : ''}`} data-weather-date={date} data-weather-state={loading ? 'loading' : failed ? 'error' : status}>
-    {artKind && <img className="weather-art" data-weather-art={artKind} src={weatherArt[artKind]} alt="" aria-hidden="true" width={156} height={96} draggable={false} />}
+  return <div className="weather-block" data-weather-date={date} data-weather-state={loading ? 'loading' : failed ? 'error' : status}>
     <Hint label={summary}><div tabIndex={0} className={`weather-copy ${failed ? 'weather-error' : ''}`} role="status" aria-live="polite" aria-busy={loading} aria-label={summary}>
       {cityName && <strong className="weather-city">{cityName}</strong>}
       <span className="weather-condition">{condition}</span>
       {temperature && <span className="weather-temperature">{temperature}</span>}
       {!temperature && message && <span className="weather-message">{message}</span>}
     </div></Hint>
+    {artKind && <WeatherArt kind={artKind} />}
   </div>;
 }
 

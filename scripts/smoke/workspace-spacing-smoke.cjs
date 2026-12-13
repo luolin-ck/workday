@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
-const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { setFixtureTheme, chooseTheme, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
 const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
@@ -30,6 +30,30 @@ function measure() {
       radius: s.borderRadius, edges: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat) };
   };
   const shell = find('.app-shell');
+  const section = find('.nav-items [data-section-start]');
+  const textRect = node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return rect(range);
+  };
+  const wordmark = find('.wordmark');
+  const brandText = [...wordmark.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() === 'WorkDay');
+  const active = find('.navigation [aria-current="page"]');
+  const collapsed = innerWidth <= 1160;
+  const titlebar = {
+    brand:rect(wordmark), logo:rect(find('.wordmark-logo')), text:textRect(brandText),
+    logoGap:parseFloat(style.getPropertyValue('--space-6')),
+    actions:[rect(find('.quick-open')),rect(find('.shot-launch'))],
+    collapsed, iconCenters:Array.from(document.querySelectorAll('.navigation button .icon'), icon => {
+      const bounds = rect(icon);
+      return (bounds.left + bounds.right) / 2;
+    }),
+    labels:collapsed ? [] : Array.from(document.querySelectorAll('.navigation button > span'), label => textRect(label).left),
+    activeInset:rect(active.querySelector('.icon')).left - rect(active).left,
+    activeRightPadding:parseFloat(getComputedStyle(active).paddingRight),
+    sectionGap:rect(section).top - rect(section.previousElementSibling).bottom,
+    expectedGap:parseFloat(style.getPropertyValue('--space-16'))
+  };
   const handle = sidebar?.querySelector('.project-sidebar-resizer');
   const line = handle && getComputedStyle(handle, '::after');
   const parts = Object.fromEntries(['.navigation', '.titlebar', '.project-sidebar', '.project-page', '.calendar', '.primary-area', '.conversation-column', '.daily-wrapper', '.day-panel', '.chat', '.page'].flatMap(selector => {
@@ -37,7 +61,7 @@ function measure() {
     return node?.getBoundingClientRect().height ? [[selector, { ...paint(node), rect: rect(node) }]] : [];
   }));
   return {
-    box, work, gutters: [box.top-work.top, work.right-box.right, work.bottom-box.bottom, box.left-work.left],
+    box, work, titlebar, gutters: [box.top-work.top, work.right-box.right, work.bottom-box.bottom, box.left-work.left],
     gutterToken: parseFloat(style.getPropertyValue('--space-workspaceGutter')),
     card: paint(surface), clip: [style.overflowX, style.overflowY], parts,
     shell: [paint(shell), paint(shell, '::before'), paint(shell, '::after')],
@@ -45,10 +69,11 @@ function measure() {
     contained: [...host.querySelectorAll('.page,.calendar,.day-panel,.chat,.project-sidebar')].every(n => surface.contains(n)),
     seam: handle && { inCard: ['.project-new-chat','.projects-section','.projectless-section','.conversation-column'].every(s => surface.contains(find(s))),
       handle: rect(handle), handlePaint: paint(handle), width: parseFloat(line.width), height: parseFloat(line.height),
-      color: line.backgroundColor, themeColor: style.borderTopColor, content: line.content, resting: !handle.matches(':hover,:focus-visible'),
+      color: line.backgroundColor, content: line.content, resting: !handle.matches(':hover,:focus-visible'),
       before: getComputedStyle(handle, '::before').content, seamPaint: paint(handle, '::after') },
     overflow: document.documentElement.scrollWidth > innerWidth + 1 || surface.scrollWidth > surface.clientWidth + 1,
-    background: document.documentElement.dataset.background, theme: document.documentElement.dataset.theme
+    theme: document.documentElement.dataset.theme,
+    selectedShadow: getComputedStyle(active).boxShadow
   };
 }
 
@@ -92,7 +117,32 @@ async function main() {
     });
     const m = layouts[name] = await page.evaluate(measure);
     assert.equal(m.shell.filter(layer => /blur\([1-9]/.test(layer.blur)).length, 1, name + ' one shared glass layer');
-    assert.ok(m.card.color !== 'rgba(0, 0, 0, 0)' || m.card.image !== 'none', name + ' main card has a visible fill');
+    assert.deepEqual(m.card.edges, [1,1,1,1], name + ' shared panel border');
+    assert.equal(m.card.color, m.theme === 'dark' ? 'rgb(24, 25, 28)' : 'rgb(255, 255, 255)');
+    assert.equal(m.card.shadow.includes('inset'), m.theme === 'dark', name + ' inset highlight only in dark mode');
+    assert.equal(m.selectedShadow, 'none', name + ' flat navigation selection');
+    const {brand,logo,text,actions,collapsed,iconCenters,labels,activeInset,activeRightPadding,sectionGap,expectedGap} = m.titlebar;
+    near(m.parts['.titlebar'].rect.bottom,49,name + ' titlebar height');
+    assert.ok(brand.left >= 80 && brand.right < actions[0].left && actions[0].right <= actions[1].left);
+    assert.ok(logo.right < text.left && text.right > text.left, name + ' logo precedes WorkDay');
+    near(text.left - logo.right,m.titlebar.logoGap,name + ' wordmark spacing');
+    assert.equal(logo.right - logo.left,18,name + ' logo width');
+    assert.equal(logo.bottom - logo.top,18,name + ' logo height');
+    near(actions[1].right,m.box.right,name + ' titlebar controls end at the card edge');
+    near(sectionGap,expectedGap,name + ' navigation section gap');
+    assert.equal(iconCenters.length,7);
+    if (collapsed) {
+      near(brand.left,Math.max(80,m.box.left),name + ' collapsed wordmark');
+      iconCenters.forEach(x => near(x, m.box.left / 2, name + ' centered navigation icon'));
+    } else {
+      assert.ok(brand.right <= m.box.left + 1,name + ' wordmark fits above expanded navigation');
+      assert.equal(labels.length,7);
+      near(Math.max(...iconCenters),Math.min(...iconCenters),name + ' aligned navigation icons');
+      near(Math.max(...labels),Math.min(...labels),name + ' aligned navigation labels');
+      assert.ok(activeInset >= 8 && activeInset <= 16,name + ' active navigation inset: ' + activeInset);
+      near(activeInset,activeRightPadding,name + ' symmetric navigation padding');
+    }
+    await assertBackground(page.locator('.navigation [aria-current="page"]'), 'var(--nav-selected)');
     assert.ok(m.standalone && m.contained && !m.overflow, name + ': main contents sit inside the card and chrome outside, without horizontal overflow');
     assert.ok(m.gutterToken > 0);
     m.gutters.forEach((value, i) => near(value, m.gutterToken, name + ' gutter ' + i));
@@ -110,7 +160,7 @@ async function main() {
       assert.ok(seam.handle.right - seam.handle.left > seam.width, 'Drag target is wider than its painted line');
       assert.equal(seam.width, 1, 'Single 1px divider');
       assert.equal(seam.content, '""'); assert.equal(seam.before, 'none');
-      assert.equal(seam.color, seam.themeColor, 'Resting divider uses the theme border color');
+      await assertBackground(page.locator('.project-sidebar-resizer'), 'var(--border-subtle)', '::after');
       assert.notEqual(seam.color, 'rgba(0, 0, 0, 0)');
       assert.equal(seam.handlePaint.color, 'rgba(0, 0, 0, 0)');
       for (const paint of [seam.handlePaint, seam.seamPaint]) {
@@ -207,11 +257,13 @@ async function main() {
     const history = Array.from({length:24}, (_, i) => ({id:randomUUID(),conversationId:chat.id,requestId:randomUUID(),role:i % 2 ? 'assistant':'user',content: i % 2 ? '已核对首页、目录和设置中的布局。交互验收记录保存在本次迭代中。':'请核对第 ' + (i+1) + ' 项验收记录。',status:'complete',createdAt:new Date().toISOString()}));
     await app.evaluate((_, {id,history}) => { globalThis.__surfaceFixture.histories[id]=history; }, {id:chat.id,history});
 
-    for (const [label, slug] of [['Home','home'],['项目','projects'],['定时任务','schedules'],['知识库','knowledge'],['插件','plugins'],['设置','settings']]) {
+    for (const [label, slug] of [['Home','home'],['项目','projects'],['定时任务','schedules'],['知识库','knowledge'],['插件','plugins'],['工作流','comfy'],['设置','settings']]) {
       await nav(label);
+      if (label === '工作流') await page.getByRole('button',{name:'对话流程',exact:true,pressed:true}).waitFor();
       if (label === '知识库') {
-        await page.getByRole('region',{name:'项目经验',exact:true}).waitFor();
-        await page.getByRole('region',{name:'我的工作链路',exact:true}).waitFor();
+        await page.getByRole('tab',{name:/^我的资料/,selected:true}).waitFor();
+        await page.getByRole('tab',{name:/^项目经验/}).waitFor();
+        await page.getByRole('tab',{name:/^我的工作链路/}).waitFor();
       }
       if (label === '项目') {
         const group = button(projectFixture.name);
@@ -233,7 +285,7 @@ async function main() {
         })),label + ' keeps all four schedule actions inline');
       }
     }
-    check('Six real navigation entries retain the same main card, gutters, material, chrome and clipping.');
+    check('Seven real navigation entries retain the same main card, gutters, material, chrome and clipping.');
     await button('添加模型源').click();
     const dialog = page.getByRole('dialog');
     assert.ok(await dialog.getByRole('radio',{name:'OpenAI 官方 API',exact:true}).isChecked());
@@ -245,6 +297,7 @@ async function main() {
     await nav('Home');
     for (const [w,h] of [[1500,800],[1100,800],[660,620]]) {
       await size(w,h);
+      await page.locator(w <= 970 ? '.week-strip' : '.month-grid').waitFor();
       const m = await capture('home-' + w);
       const [cal,right,daily,chat] = ['.calendar','.conversation-column','.daily-wrapper','.chat'].map(s=>m.parts[s].rect);
       const wide = w > 970;
@@ -255,11 +308,16 @@ async function main() {
       const lines = ['.calendar','.primary-area','.conversation-column'].reduce((n, s) => n + m.parts[s].edges[s === '.conversation-column' ? wide ? 3 : 0 : wide ? 1 : 2], 0);
       near(lines,1,'Home seam'); assert.ok(lines >= 1 && lines <= 1.25, 'One dividing line');
       if (!wide) {
-        await scrollToEnd(page.getByRole('textbox',{name:'消息输入'}),'Narrow Home');
+        assert.equal(await page.locator('.week-strip .week-day').count(),7);
+        assert.ok(cal.top >= m.box.top && daily.bottom > daily.top && chat.bottom <= m.box.bottom + 1, 'Full narrow Home fits in the card');
+        assert.ok(await page.locator('.workspace.home .workspace-content').evaluate(host =>
+          host.scrollTop === 0 && host.scrollHeight <= host.clientHeight + 1), 'No outer scroll before editing');
+        const composer = page.locator('.composer[data-collapsed=true]');
+        near((await composer.boundingBox()).height,40,'Collapsed Home composer');
         await frame('home-660-composer');
       }
     }
-    check('1500, 1100 and minimum 660×620 Home share one card, with one seam that follows the layout; the narrow composer is reachable.');
+    check('1500, 1100 and minimum 660×620 Home share one card, with one seam that follows the layout; the week strip, day and composer fit the first screen.');
 
     await nav('项目');
     await page.locator('.conversation-list').getByRole('button',{name:chat.title,exact:true}).click();
@@ -276,11 +334,12 @@ async function main() {
     await handle.press('ArrowLeft'); assert.ok(Number(await handle.getAttribute('aria-valuenow')) < start+48);
     await handle.dblclick(); near(Number(await handle.getAttribute('aria-valuenow')),start,'Double-click resets sidebar');
     const messages=page.getByRole('log',{name:'对话记录'});
-    const tree=page.locator('.project-page');
+    const tree=page.locator('.project-tree');
     const lastScroll = await messages.evaluate(el => el.scrollTop);
     const treeBox = await tree.boundingBox();
     await page.mouse.move(treeBox.x+treeBox.width/2, treeBox.y+treeBox.height/2); await page.mouse.wheel(0,4000);
-    await page.waitForFunction(() => document.querySelector('.project-page').scrollTop > 0);
+    await page.waitForFunction(() => document.querySelector('.project-tree').scrollTop > 0);
+    near((await page.locator('.project-shortcuts').boundingBox()).y,(await page.locator('.browser-chat > .browser-header').boundingBox()).y,'Headers stay level when the project tree scrolls');
     assert.equal(await messages.evaluate(el => el.scrollTop),lastScroll,'Scrolling the project tree leaves history stationary');
     await tree.evaluate(el => { el.scrollTop=0; });
     const log=await messages.boundingBox();
@@ -295,28 +354,20 @@ async function main() {
     check('Project sidebar responds to pointer, keyboard and reset; narrow history scrolls independently and the conversation draft survives navigation.');
 
     await nav('设置'); await tab('系统').click();
-    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '蓝白' }); await page.waitForFunction(()=>document.documentElement.dataset.theme==='blue');
-    await nav('Home'); await capture('blue-home');
-    await nav('项目'); await capture('blue-projects');
-    await nav('设置'); await tab('系统').click(); await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '自定义' });
-    await page.getByText('更多外观设置', { exact: true }).click();
-    for(const [label,value] of [['工作台底色','#182436'],['面板色','#263447'],['正文色','#edf3ff'],['次级文字色','#b4c6dc'],['边框色','#71869b'],['强调色','#96d5eb'],['事项卡片色','#34465a']])
-      await page.getByLabel(label,{exact:true}).fill(value);
-    await button('应用').click(); await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#263447');
-    const png=await page.evaluate(()=>{
-      const c=document.createElement('canvas'); c.width=320;c.height=160;
-      const ctx=c.getContext('2d'),g=ctx.createLinearGradient(0,0,320,160);
-      g.addColorStop(0,'#365275');g.addColorStop(.45,'#526488');g.addColorStop(.8,'#2f6370');g.addColorStop(1,'#22304b');
-      ctx.fillStyle=g;ctx.fillRect(0,0,320,160);return c.toDataURL().split(',')[1];
-    });
-    await page.getByLabel('上传背景图片',{exact:true}).setInputFiles({name:'horizon.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
-    await page.waitForFunction(()=>document.documentElement.dataset.background==='true');
-    await size(660,620); await scrollToEnd(button('更换图片'),'Settings appearance'); await capture('dark-settings-660');
+    await chooseTheme(page, 'system');
+    await nav('Home'); await capture('system-home');
+    await nav('项目'); await capture('system-projects');
+    await nav('设置'); await tab('系统').click();
+    await chooseTheme(page, 'dark');
+    await size(660,620); await button('标准').scrollIntoViewIfNeeded(); await capture('dark-settings-660');
     await size(1500,800); await nav('Home');
-    const dark=await capture('dark-background-home'); assert.ok(dark.shell.some(s=>s.image.includes('blob:')), 'Custom background is painted on the shared window shell');
+    const dark=await capture('dark-home');
     assert.notDeepEqual(dark.card,layouts['mono-home'].card);
-    await nav('项目'); await capture('dark-background-projects');
-    check('Official model dialog, settings tabs, long settings scroll, blue theme and dark custom theme with a real uploaded background work in the same shell.');
+    await nav('项目'); await capture('dark-projects');
+    await setFixtureTheme(page, 'dark', 'standard');
+    await capture('dark-standard-home');
+    await size(1160,800); await capture('dark-standard-collapsed');
+    check('Official model dialog, settings tabs and all three appearance modes work in the same shell.');
     const isolation=await app.evaluate(()=>({blocked:globalThis.__surfaceFixture.blocked,native:globalThis.__credentialFixture.nativeCalls,credentials:globalThis.__credentialFixture.credentialCalls}));
     assert.deepEqual(isolation,{blocked:[],native:0,credentials:0}); assert.deepEqual(errors,[]);
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,runtime,checks,frames,layouts,isolation,errors},null,2));

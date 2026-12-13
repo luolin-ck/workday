@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:
 const {_electron}=require(process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright');
 const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cjs');
 const {selectDropdown}=require('../fixtures/model-picker-fixture.cjs');
+const {checkCatalogLayout}=require('../fixtures/catalog-list-fixture.cjs');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(read,timeout=15000){
  const end=Date.now()+timeout;
@@ -47,6 +48,8 @@ function isolate(data,root){
   const shot=name=>page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
   await nav('工作流').click();assert.equal(await nav('Harness').count(),0);
   await page.getByRole('heading',{name:'工作流',level:1,exact:true}).waitFor();
+  await page.getByRole('button',{name:'对话流程',pressed:true,exact:true}).waitFor();
+  await button('画布').click();
   console.log('Opening isolated canvas');
   await until(async()=>{
    const error=await page.locator('.comfy-loading [role=alert]').textContent({timeout:100}).catch(()=>null);
@@ -96,15 +99,25 @@ function isolate(data,root){
   await page.locator('.comfy-page input[type=file]').setInputFiles({name:'双图.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(graph))});
   await button('保存').click();await button('查看 双图').waitFor();
   await page.getByRole('dialog').waitFor({state:'hidden'});
-  const rows=await page.locator('.comfy-list .plugin-item-main').evaluateAll(nodes=>nodes.map(n=>[n.getBoundingClientRect().x,n.getBoundingClientRect().height,n.getBoundingClientRect().y]));
-  console.log('Rows in the catalog',rows);
-  assert.ok(rows.length>=3&&rows.every(([x,h,y])=>h===rows[0][1]&&(x===rows[0][0]||x===rows[1][0]))&&rows[0][0]===rows[2][0]);
+  const {rows}=await checkCatalogLayout(page.locator('.comfy-list .plugin-list'));
+  assert.ok(rows.length>=3);
+  const sample=page.locator('.comfy-list .plugin-list-item').last();
+  assert.ok(await sample.evaluate(row=>row.classList.contains('catalog-sample')));
+  assert.match(await sample.locator('.plugin-item-description').innerText(),/^示例 · /);
+  assert.equal(await sample.locator('.plugin-item-summary-status').innerText(),'内置示例');
+  await sample.locator('.plugin-item-more').press('Enter');
+  await page.getByRole('menuitem',{name:/^在画布中打开 /}).waitFor();
+  assert.equal(await page.getByRole('menuitem',{name:/^移除 /}).count(),0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({state:'hidden'});
   await shot('workflows');
   const state=await call('state.get'),demo=state.comfyWorkflows.find(f=>f.builtin),pair=state.comfyWorkflows.find(f=>f.name==='双图');
   assert.ok(demo&&pair&&!state.defaultModel);
   const historyCount=async()=>Object.keys(await (await fetch('http://127.0.0.1:8188/history')).json()).length;
   const before=await historyCount();
-  await button('在画布中打开 双图').click();
+  await button('更多操作 双图').press('Enter');
+  await page.getByRole('menuitem',{name:'移除 双图',exact:true}).waitFor();
+  await page.getByRole('menuitem',{name:'在画布中打开 双图',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'在画布中打开',exact:true}).click();
   await until(async()=>{
    const dialog=page.getByRole('dialog');
@@ -158,7 +171,7 @@ function isolate(data,root){
   await page.getByRole('dialog').waitFor({state:'hidden'});
   await button('查看 双图副本').waitFor();
   console.log('Opened snapshot on live canvas, verified nodes, saved as a copy without executing it');
-  await nav('Home').click();await pick(demo.ref);
+  await nav('Home').click();await page.locator('.new-chat textarea').focus();await pick(demo.ref);
   await page.getByRole('textbox',{name:'消息输入',exact:true}).fill('海蓝');
   await button('发送消息').click();
   await page.locator('img[alt*="source.png"]').first().waitFor({timeout:30000});

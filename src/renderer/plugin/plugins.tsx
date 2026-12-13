@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Checkbox, Menu, NativeSelect, Tabs, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Button, Menu, NativeSelect, Tabs, TextInput, Textarea } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { ComponentIcon } from '../shared/ComponentIcon';
 import { CatalogListItem } from '../shared/CatalogListItem';
@@ -143,21 +143,23 @@ type Capability = {
   name: string;
   schema: Record<string, unknown>;
 };
-function GrantEditor({ server, scope, capability, grant, onClose }: {
+function GrantConfirmation({ server, scope, capability, grant, onClose }: {
   server: McpServer;
   scope: Scope;
   capability: Capability;
   grant?: Grant;
   onClose: () => void;
 }) {
-  const { call } = useApp();
-  const [schema, setSchema] = useState(JSON.stringify(grant?.allowedSchema ?? capability.schema, null, 2));
-  const [confirmed, setConfirmed] = useState(false);
+  const { state, call } = useApp();
+  const scopeName = scope.scopeType === 'conversation'
+    ? state.conversations.find(c => c.id === scope.scopeId)?.title
+    : state.schedules.find(s => s.id === scope.scopeId)?.name;
+  const resourceName = capability.type === 'resource' ? server.resources.find(r => r.uri === capability.name)?.name : null;
+  const initialSchema = grant?.allowedSchema ?? capability.schema;
+  const [schema, setSchema] = useState<string | null>(null);
   const revoked = useRef(false);
-  return <Modal title={grant ? '编辑只读授权范围' : '授予具体只读能力'} wide onClose={onClose} submit={grant ? '替换授权范围' : '授予只读权限'} onSubmit={async () => {
-    const allowedSchema = objectJson(schema);
-    if (!confirmed)
-      throw new InputError('请确认服务可信、能力只读与具体允许范围。');
+  return <Modal title="授权只读能力" confirmation onClose={onClose} submit="授权" onSubmit={async () => {
+    const allowedSchema = schema === null ? initialSchema : objectJson(schema);
     if (grant && !revoked.current) {
       await call('grants.revoke', { id: grant.id, expectedVersion: grant.version });
       revoked.current = true;
@@ -165,104 +167,17 @@ function GrantEditor({ server, scope, capability, grant, onClose }: {
     await call('grants.save', { ...scope, mcpId: server.id, configVersion: server.configVersion, capabilityType: capability.type, capabilityName: capability.name, readOnly: true, allowedSchema });
   }}>
     <dl className="facts">
-      <div>
-        <dt>
-          服务
-        </dt>
-        <dd>
-          {server.name}
-          · 配置 v
-          {server.configVersion}
-        </dd>
-      </div>
-      <div>
-        <dt>
-          具体能力
-        </dt>
-        <dd>
-          {capability.type === 'tool' ? '工具' : '资源'}
-          ·
-          {capability.name}
-        </dd>
-      </div>
-      <div>
-        <dt>
-          授权范围
-        </dt>
-        <dd>
-          此
-          {scope.scopeType === 'conversation' ? '聊天' : '定时计划'}
-          ：
-          {scope.scopeId}
-        </dd>
-      </div>
+      <div><dt>服务</dt><dd>{server.name}</dd></div>
+      <div><dt>能力</dt><dd>{capability.type === 'tool' ? '工具' : '资源'} · {resourceName || capability.name}</dd></div>
+      <div><dt>授权范围</dt><dd>{scope.scopeType === 'conversation' ? '聊天' : '定时计划'} · {scopeName || '未命名'}</dd></div>
     </dl>
-    <Field label="允许参数范围 · JSON Schema" hint="使用 const / enum 等约束路径或参数。工具参数必须同时满足实际 inputSchema 与此范围；资源按 {uri} 校验。">
-      <Textarea className="code" rows={13} value={schema} onChange={e => setSchema(e.target.value)} spellCheck={false} />
-    </Field>
-    <Checkbox className="check" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} label="我信任此服务，确认此能力只读，并授权上述具体范围" />
-    {grant && <p className="notice">
-      替换时先撤销旧授权，再保存新范围。若保存失败，旧授权保持撤销，避免继续使用过宽范围。
-    </p>}
-  </Modal>;
-}
-function ManualCall({ server, scope, capability, onClose }: {
-  server: McpServer;
-  scope: Scope;
-  capability: Capability;
-  onClose: () => void;
-}) {
-  const { state, call } = useApp();
-  const [args, setArgs] = useState('{}');
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
-  const { busy, run } = useAction(setError);
-  const projectId = scope.scopeType === 'conversation' ? state.conversations.find(c => c.id === scope.scopeId)?.projectId ?? null : state.schedules.find(s => s.id === scope.scopeId)?.projectId ?? null;
-  return <Modal title={`${capability.type === 'tool' ? '调用工具' : '读取资源'} · ${capability.name}`} wide onClose={onClose}>
-    <p className="muted">
-      服务
-      {server.name}
-      · 仅使用当前
-      {scope.scopeType === 'conversation' ? '聊天' : '计划'}
-      的有效授权，主进程再次校验配置版本与参数范围。
-    </p>
-    {capability.type === 'tool' && <><Field label="工具参数 · JSON 对象">
-      <Textarea rows={8} className="code" value={args} onChange={e => setArgs(e.target.value)} spellCheck={false} />
-    </Field><details>
-        <summary>
-          实际 inputSchema
-        </summary>
-        <pre>
-          {JSON.stringify(capability.schema, null, 2)}
-        </pre>
-      </details></>}
-    <Button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
-      const value = capability.type === 'tool' ? await call('mcp.call', { id: server.id, ...scope, name: capability.name, arguments: objectJson(args) }) : await call('mcp.readResource', { id: server.id, ...scope, uri: capability.name });
-      setResult(value);
-      setSaved(false);
-    })}>
-      {busy ? '处理中…' : capability.type === 'tool' ? '调用已授权只读工具' : '读取已授权资源'}
-    </Button>
-    {error && <p className="error" role="alert">{error}</p>}
-    {result !== null && <div className="manual-result">
-      <h3>
-        返回数据
-      </h3>
-      <pre>
-        {result}
-      </pre>
-      <Button type="button" disabled={busy} onClick={() => void run(async () => {
-        await call('knowledge.save', { name: `${server.name} · ${capability.name}`.slice(0, 200), content: result, projectId });
-        setSaved(true);
-      })}>
-        保存为对话参考
-      </Button>
-      {saved && <p className="notice" role="status">已保存为对话参考，可在对话上下文中主动选择。</p>}
-      <p className="muted">
-        在对话中选中这份参考后，模型即可读取。
-      </p>
-    </div>}
+    <p className="notice">仅允许只读调用，可随时撤销。</p>
+    <details>
+      <summary>高级：限定参数范围（JSON Schema）</summary>
+      <Field label="允许参数范围" hint="使用 const 或 enum 限定路径或参数。工具参数还需符合原有结构，资源按 {uri} 校验。">
+        <Textarea className="code" rows={13} value={schema ?? JSON.stringify(initialSchema, null, 2)} onChange={e => setSchema(e.target.value)} spellCheck={false} />
+      </Field>
+    </details>
   </Modal>;
 }
 export function McpManager({ownerPluginId=null,initialServerId=null,initialConversationId=null,scheduleId}:{ownerPluginId?:string|null;initialServerId?:string|null;initialConversationId?:string|null;scheduleId?:string}) {
@@ -277,7 +192,6 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
     capability: Capability;
     grant?: Grant;
   } | null>(null);
-  const [manual, setManual] = useState<Capability | null>(null);
   const { busy, run } = useAction();
   const servers=state.mcpServers.filter(m=>scheduleId ? !m.ownerPluginId || state.plugins.some(p=>p.id===m.ownerPluginId && p.enabled) : m.ownerPluginId===ownerPluginId);
   const server = servers.find(m => m.id === selected);
@@ -382,9 +296,6 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
               <Button type="button" disabled={!actualScope || !server.enabled} onClick={() => setGrantEdit({ capability: capabilities.find(c => c.type === 'tool' && c.name === t.name)! })}>
                 授权只读范围
               </Button>
-              <Button type="button" disabled={!server.enabled || !grants.some(g => g.capabilityType === 'tool' && g.capabilityName === t.name && g.configVersion === server.configVersion)} onClick={() => setManual(capabilities.find(c => c.type === 'tool' && c.name === t.name)!)}>
-                手动调用
-              </Button>
             </div>
           </div>
           <p className="muted">
@@ -413,9 +324,6 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
           <div className="actions">
             <Button type="button" disabled={!actualScope || !server.enabled} onClick={() => setGrantEdit({ capability: capabilities.find(c => c.type === 'resource' && c.name === r.uri)! })}>
               授权此资源
-            </Button>
-            <Button type="button" disabled={!server.enabled || !grants.some(g => g.capabilityType === 'resource' && g.capabilityName === r.uri && g.configVersion === server.configVersion)} onClick={() => setManual(capabilities.find(c => c.type === 'resource' && c.name === r.uri)!)}>
-              读取资源
             </Button>
           </div>
         </article>)}
@@ -498,9 +406,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
       </p>
     </Confirm>}
 
-    {server && grantEdit && <GrantEditor server={server} scope={scope} {...grantEdit} onClose={() => setGrantEdit(null)} />}
-
-    {server && manual && <ManualCall server={server} scope={scope} capability={manual} onClose={() => setManual(null)} />}
+    {server && grantEdit && <GrantConfirmation server={server} scope={scope} {...grantEdit} onClose={() => setGrantEdit(null)} />}
   </div>;
 }
 export function PluginsPage() {

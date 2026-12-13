@@ -34,7 +34,8 @@ async function main() {
     await draft().press('Escape');
     await draft().waitFor({ state: 'hidden' });
   }
-  const emptyArt = () => page.getByRole('img', { name: '暂无待办', exact: true });
+  const emptyArt = () => page.getByRole('img', { name: '暂无待办', exact: true })
+    .locator('svg.empty-art[data-empty-art="tasks"]');
   const add = () => page.getByRole('button', { name: '新增待办', exact: true });
   const row = id => page.locator(`.task-row[data-task-id="${id}"]`);
   const title = id => row(id).getByRole('textbox');
@@ -72,21 +73,27 @@ async function main() {
         return original(event, op, input);
       });
     });
-    for (const theme of ['mono', 'custom', 'blue']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await emptyArt().waitFor();
-      await emptyArt().evaluate(image => image.decode());
+      assert.equal(await emptyArt().getAttribute('aria-hidden'), 'true');
+      assert.equal(await emptyArt().getAttribute('focusable'), 'false');
       assert.equal(await page.locator('.day-empty').textContent(), '');
       for (const width of [1500, 660]) {
         await resize(width, 900);
         await emptyArt().scrollIntoViewIfNeeded();
-        const bounds = await emptyArt().evaluate(image => { const r = image.getBoundingClientRect(), p = image.closest('.task-list').getBoundingClientRect(); return { loaded: image.complete && image.naturalWidth > 0, width: r.width, inside: r.left >= p.left && r.right <= p.right, overflow: document.documentElement.scrollWidth > innerWidth }; });
-        assert.ok(bounds.loaded && bounds.width <= 160 && bounds.inside && !bounds.overflow, JSON.stringify(bounds));
+        const bounds = await emptyArt().evaluate(svg => {
+          const r = svg.getBoundingClientRect(), p = svg.closest('.task-list').getBoundingClientRect();
+          const drawing = svg.getBBox(), size = parseFloat(getComputedStyle(svg).getPropertyValue('--size-emptyArt'));
+          return { drawn: drawing.width > 0 && drawing.height > 0, width: r.width, height: r.height, size,
+            inside: r.left >= p.left && r.right <= p.right, overflow: document.documentElement.scrollWidth > innerWidth };
+        });
+        assert.ok(bounds.drawn && bounds.width === bounds.size && bounds.height === bounds.size && bounds.inside && !bounds.overflow, JSON.stringify(bounds));
         await page.locator('.day-panel').screenshot({ path: path.join(output, `empty-${theme}-${width}.png`) });
       }
     }
     await setFixtureTheme(page, 'mono'); await emptyArt().waitFor();
     await resize(1500, 980);
-    record('Empty tasks use a loaded local illustration without visible copy in three themes and two widths, with no overflow');
+    record('Empty tasks use inline SVG at the theme size without visible copy or overflow in three appearance modes and two widths');
     assert.equal(await page.locator('.calendar').getByRole('button', { name: '新增待办' }).count(), 0);
     assert.equal(await page.locator('.day-panel .task-add').getByRole('button', { name: '新增待办' }).count(), 1);
     await add().hover(); await page.getByRole('tooltip', { name: '新增待办', exact: true }).waitFor();
@@ -169,6 +176,9 @@ async function main() {
     record('A single completion click waits for the title save and uses its new version without dropping the action');
 
     await title(base.id).fill('项目切换后的标题'); before = await count(); await mode('hold');
+    assert.equal(await row(base.id).locator('.task-project-picker').textContent(), project.name);
+    assert.ok(await row(base.id).evaluate(el=>el.querySelector('.task-title input').getBoundingClientRect().right <=
+      el.querySelector('.task-actions').getBoundingClientRect().left), 'Inline editing keeps the caret clear of the controls');
     await row(base.id).locator('.task-project-picker').click();
     await page.getByRole('menuitem', { name: '空', exact: true }).click();
     await until(async () => await count() === before + 1, 'title save before project action');

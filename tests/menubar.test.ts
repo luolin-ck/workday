@@ -282,7 +282,7 @@ it('main preload registers navigation before advertising readiness',async()=>{
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {WorkDayProvider} from '../src/renderer/shared/component-theme';
-import { MenubarView,watchMenuHolidays,watchMenuWeather } from '../src/renderer/calendar/menubar';
+import { agendaListFade,MenubarView,watchMenuHolidays,watchMenuWeather } from '../src/renderer/calendar/menubar';
 import { saveWeatherPreference, WEATHER_KEY } from '../src/renderer/weather/weather-preference';
 import type { HolidayMark,Result,WeatherLocation } from '../src/shared/types';
 import type { MenubarSnapshot } from '../src/shared/menubar';
@@ -344,7 +344,7 @@ describe('menu bar month calendar',()=>{
       expect(html).toContain('data-weather-state="'+state+'"');
       expect(html).toContain('>'+message+'<');
       expect(html).not.toContain('class="menubar-weather-temperature"');
-      expect(html).toContain('aria-label="新增事项"');
+      expect(html.includes('添加今日事项…')).toBe(true);
       expect(html).toContain('aria-label="下个月"');
       expect(html).toContain('方案评审');
     }
@@ -423,6 +423,39 @@ describe('menu bar month calendar',()=>{
     expect(cell('2026-12-25')).not.toContain('data-holiday');
     expect(cell('2026-12-25')).toContain('圣诞节');
   });
+  it('fades only the hidden ends of each agenda list, allowing one pixel of rounding',()=>{
+    const fade=(scrollTop:number,clientHeight=100)=>agendaListFade({scrollHeight:200,clientHeight,scrollTop});
+    expect(fade(0,200)).toBeUndefined();
+    expect(fade(0,199)).toBeUndefined();
+    expect(fade(0)).toBe('bottom');
+    expect(fade(1)).toBe('bottom');
+    expect(fade(1.5)).toBe('both');
+    expect(fade(98.5)).toBe('both');
+    expect(fade(99)).toBe('top');
+    expect(fade(100)).toBe('top');
+  });
+  it('allocates both agenda sections a heading and two action rows with independent overflow fades',()=>{
+    const css=readFileSync('src/renderer/calendar/menubar.css','utf8').replace(/\s+/g,' ').replace(/ *([{}:;,]) */g,'$1');
+    const rule=(selector:string)=>css.split(selector+'{')[1]?.split('}')[0]??'';
+    const content=rule('.menubar-content'),section=rule('.menubar-section');
+    expect(content).toContain('display:flex');
+    expect(content).toContain('flex-direction:column');
+    expect(section).toContain('flex:1 1 0;');
+    expect(section).toContain('min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--space-8) + 2 * (var(--size-action) + 2 * var(--space-8)))');
+    const list=rule('.menubar-meetings,.menubar-tasks');
+    expect(list).toContain('overflow-y:auto');
+    expect(list).toContain('scroll-padding-block:var(--space-6)');
+    expect(list).not.toContain('mask-image');
+    expect(rule('[data-fade="bottom"]')).toContain('mask-image:linear-gradient(180deg,#000 0,#000 calc(100% - 22px),transparent 100%)');
+    expect(rule('[data-fade="both"]')).toContain('mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 calc(100% - 22px),transparent 100%)');
+    expect(rule('[data-fade="top"]')).toContain('mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 100%)');
+  });
+  it('projects pending tasks before completed tasks even when completed tasks have higher priority',async()=>{
+    const rows=[task('done',{completed:true,completedDate:'2026-11-01',priority:'P0'}),task('pending'),task('urgent',{priority:'P1'})];
+    const view=await todaySnapshot(()=>rows,async()=>result(),DateTime.fromISO('2026-11-01T12:00',{zone:'America/New_York'}));
+    const html=render({snapshot:view,selectedDate:view.date});
+    expect([...html.matchAll(/data-task-id="([^"]+)"/g)].map(match=>match[1])).toEqual(['urgent','pending','done']);
+  });
   it('makes each populated list independently keyboard scrollable, leaving its title outside the scrolling region',()=>{
     const html=render();
     for(const name of ['会议','事项']){
@@ -463,7 +496,11 @@ describe('menu bar month calendar',()=>{
     const header=html.slice(html.indexOf('<header'),html.indexOf('</header>'));
     const footer=html.slice(html.indexOf('<footer'),html.indexOf('</footer>'));
     expect(header).toContain('aria-label="打开 WorkDay"');
-    expect(footer).toContain('aria-label="新增事项"');expect(footer).not.toContain('打开 WorkDay');
+    expect(footer).toMatch(/<button[^>]*class="menubar-add"[^>]*>[\s\S]*添加今日事项…<\/button>/);
+    expect(footer).not.toContain('打开 WorkDay');
+    const selected=render({selectedDate:'2026-11-11'});
+    expect(selected).toContain('添加所选日期的事项…');
+    expect(selected).not.toContain('添加今日事项…');
   });
   it('shows meaningful counts, timed status and accessible complete titles',()=>{
     const html=render();
@@ -504,9 +541,9 @@ describe('menu bar month calendar',()=>{
     const html=render({snapshot:null,error:'无法读取今日安排，请重试'});
     expect(html).toContain('role="alert"'); expect(html).toContain('重试'); expect(html).toContain('打开 WorkDay');
   });
-  it('resolves every popup CSS token in both existing and custom dark themes',()=>{
+  it('resolves every popup CSS token in both themes',()=>{
     const css=readFileSync('src/renderer/calendar/menubar.css','utf8');
-    for(const theme of [getTheme('mono'),getTheme('blue'),getTheme('custom',{surface:'#18191c',text:'#f5f5f5'})]) {
+    for(const theme of [getTheme('mono'),getTheme('dark')]) {
       const variables=themeVariables(theme);
       for(const [,name] of css.matchAll(/var\((--[\w-]+)/g)) expect(name in variables,name).toBe(true);
     }

@@ -93,9 +93,11 @@ async function main() {
     ];
     const source = await call('sources.save', { name: '示例模型源', baseUrl: 'https://image-settings.invalid/v1', models });
     await openSettings();
-    assert.equal(await tab('生图').count(), 1, 'Settings must expose a dedicated 生图 tab after 模型源');
+    assert.equal(await tab('模型').getAttribute('aria-selected'), 'true');
+    assert.equal(await tab('生图').count(), 0);
+    await page.locator('.default-models').getByRole('heading', { name: '默认生图模型', exact: true }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: '添加生图模型', exact: true }).count(), 1, 'Source must have one add-image-model dropdown');
-    record('Dedicated image tab and compact source dropdown are available');
+    record('Image defaults and the compact source dropdown share the model tab');
     if (process.env.WORKDAY_IMAGE_SETTINGS_RED) { result = { passed: true, checks, errors, layouts }; return; }
     await call('sources.save', { id: source.id, expectedVersion: source.version, name: source.name, baseUrl: source.baseUrl,
       models: models.map(model => model.id === 'demo-image-studio' || model.id === 'demo-image-fast' ? { ...model, supportsChat: false } : model) });
@@ -145,7 +147,6 @@ async function main() {
     assert.equal(cardStyle.matching, true, 'Image models share ordinary model card styling');
     record('Select immediately persists, excludes duplicates, counts all selected models and removes/re-adds cards; image designation keeps chat capability');
 
-    await tab('生图').click();
     const primary = () => page.getByRole('combobox', { name: '默认生图模型', exact: true });
     const fallback = () => page.getByRole('combobox', { name: '备选生图模型', exact: true });
     const primaryRef = { sourceId: source.id, modelId: 'demo-image-studio' };
@@ -165,36 +166,27 @@ async function main() {
     await app.evaluate(() => globalThis.__imageSettingsFixture.failImageSave = true);
     await page.getByRole('button', { name: '移除备选模型', exact: true }).click();
     await until(async () => (await state()).imageGeneration?.fallback?.modelId === fallbackRef.modelId, 'failed mutation keeps committed policy');
-    await page.getByRole('alert').filter({ hasText: '合成保存失败，请重试' }).waitFor();
+    await until(() => app.evaluate(() => globalThis.__feedbackNotifications.calls.some(message => message.startsWith('操作失败'))), 'failed save reports a system error');
     await app.evaluate(() => globalThis.__imageSettingsFixture.failImageSave = false);
     assert.equal(await storedDropdownValue(fallback()), value(fallbackRef));
     record('Failed save keeps the prior policy and displays an error');
 
-    for (const theme of ['mono', 'blue', 'custom']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await openSettings();
-      if (theme === 'custom') {
-        await tab('系统').click();
-        await page.getByText('更多外观设置', { exact: true }).click();
-        for (const [label, value] of Object.entries({ 工作台底色: '#101823', 面板色: '#17202d', 正文色: '#edf2f7', 次级文字色: '#aab9ce', 强调色: '#91baff', 边框色: '#405168', 事项卡片色: '#243349' }))
-          await page.getByRole('textbox', { name: label, exact: true }).fill(value);
-        await page.getByRole('button', { name: '应用', exact: true }).click();
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-surface')).backgroundColor === 'rgb(23, 32, 45)');
-      }
       for (const width of [1400, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__imageSettingsFixture.windowId).setSize(width, 960), width);
         await page.waitForFunction(width => innerWidth === width, width);
-        await tab('模型源').click(); await geometry(theme + '-source-' + width);
+        await tab('模型').click(); await page.locator('.source-image-models').scrollIntoViewIfNeeded(); await geometry(theme + '-source-' + width);
         await screenshot(theme + '-source-' + width + '.png');
-        await tab('生图').click(); await geometry(theme + '-image-' + width);
+        await primary().scrollIntoViewIfNeeded(); await geometry(theme + '-image-' + width);
         await screenshot(theme + '-image-' + width + '.png');
       }
     }
-    record('Source cards and image preferences render without overflow in mono, blue and dark custom themes at desktop and narrow widths');
+    record('Source cards and image preferences render without overflow in all three appearance modes at desktop and narrow widths');
     assert.deepEqual(await app.evaluate(() => globalThis.__imageSettingsFixture.external), []);
     await app.close(); app = null;
     await launch(); await openSettings();
     assert.deepEqual((await currentSource()).imageModelIds, ['demo-image-studio', 'demo-image-fast']);
-    await tab('生图').click();
     assert.equal(await storedDropdownValue(primary()), value(primaryRef));
     assert.equal(await storedDropdownValue(fallback()), value(fallbackRef));
     record('A full Electron restart preserves source image models, default and fallback');

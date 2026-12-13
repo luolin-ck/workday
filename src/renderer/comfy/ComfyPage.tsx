@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ActionIcon,Button,Loader,SegmentedControl,TextInput} from '@mantine/core';
+import {Button,Loader,Menu,SegmentedControl,TextInput,UnstyledButton} from '@mantine/core';
 import type {BrowserCommand} from '../../shared/browser';
 import type {ComfyFlow,ComfyNetwork} from '../../shared/comfy';
 import {HarnessPage} from '../harness/HarnessPage';
@@ -60,11 +60,12 @@ function NetworkActions(){
  </>;
 }
 
-type Tab='画布'|'生图工作流'|'对话流程';
+const tabs=['对话流程','生图工作流','画布'] as const;
+type Tab=typeof tabs[number];
 type SaveDialog={name:string;file?:File};
 export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
  const {state,call}=useApp();
- const [tab,setTab]=useState<Tab>(initialFlowHash?'生图工作流':'画布');
+ const [tab,setTab]=useState<Tab>(initialFlowHash?'生图工作流':'对话流程');
  const [retry,setRetry]=useState(0);
  const [ready,setReady]=useState(false);
  const [error,setError]=useState('');
@@ -110,12 +111,12 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
    throw new InputError(reason instanceof Error?reason.message:'无法打开工作流，请检查本机 ComfyUI');
   }finally{setLoadingFlow(false);}
  }
- return <section className="comfy-page">
+ return <section className="page comfy-page">
   <header className="comfy-toolbar">
    <h1>工作流</h1>
-   <div className="comfy-switch" role="group" aria-label="工作流视图">
-    {(['画布','生图工作流','对话流程'] as const).map(name=>
-     <Button key={name} aria-pressed={tab===name} variant={tab===name?'light':'subtle'} onClick={()=>setTab(name)}>{name}</Button>)}
+   <div className="tabs comfy-switch" role="group" aria-label="工作流视图">
+    {tabs.map(name=>
+     <UnstyledButton type="button" key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</UnstyledButton>)}
    </div>
    {tab!=='对话流程'&&<div className="comfy-actions">
     <input type="file" ref={input} accept=".json,application/json" hidden onChange={e=>{
@@ -135,11 +136,14 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
   {tab==='生图工作流'&&<div className="comfy-list">
    <p className="muted">在聊天或定时任务中选择以下工作流即可运行。将 <code>{'{{prompt}}'}</code> 填入节点的文本框，运行时会替换为本次提示词。</p>
    <div className="plugin-list" role="list" aria-label="生图工作流">
-    {flows.map(flow=><CatalogListItem key={flow.ref.hash} name={flow.name} icon={<Icon name="image"/>}
-     description={flow.builtin?'内置示例 · 用文字生成色卡，无需模型':(flow.usesPrompt?'使用提示词':'使用固定输入')+' · '+flow.ref.hash.slice(0,8)}
-     meta="ComfyUI" inlineActions onOpen={()=>setDetail(flow)}>
-     <Button variant="subtle" size="compact-sm" aria-label={'在画布中打开 '+flow.name} onClick={()=>setDetail(flow)}>在画布中打开</Button>
-     {!flow.builtin&&<Hint label="移除工作流"><ActionIcon aria-label={'移除 '+flow.name} onClick={()=>setRemove(flow)}><Icon name="trash"/></ActionIcon></Hint>}
+    {[...flows].sort((a,b)=>Number(a.builtin)-Number(b.builtin)).map(flow=><CatalogListItem key={flow.ref.hash}
+     className={flow.builtin?'catalog-sample':undefined} name={flow.name} icon={<Icon name="image"/>}
+     description={flow.builtin?'示例 · 用文字生成色卡，无需模型':(flow.usesPrompt?'使用提示词':'使用固定输入')+' · '+flow.ref.hash.slice(0,8)}
+     status={flow.builtin?{icon:'sparkles',label:'内置示例'}:{icon:'check',label:'已保存'}}
+     meta="ComfyUI" onOpen={()=>setDetail(flow)}>
+     <Menu.Item aria-label={'在画布中打开 '+flow.name} onClick={()=>setDetail(flow)}>在画布中打开</Menu.Item>
+     {!flow.builtin&&<Menu.Item aria-label={'移除 '+flow.name} color="var(--danger)" leftSection={<Icon name="trash" size="sm"/>}
+       onClick={()=>setRemove(flow)}>移除工作流</Menu.Item>}
     </CatalogListItem>)}
    </div>
   </div>}

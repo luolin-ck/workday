@@ -28,18 +28,20 @@ describe('selected day categories', () => {
     const html = render([], { ...ready, meetings: [] });
     expect(headings(html)).toEqual(['事项0']);
     expect(html).not.toContain('aria-label="钉钉会议"');
-    expect(html).toMatch(/<img[^>]+alt="暂无待办"/);
+    expect(html).toMatch(/<div class="day-empty"[^>]*aria-label="暂无待办"[^>]*><svg[^>]+data-empty-art="tasks"/);
+    expect(html).not.toContain('<img');
     expect(html).not.toContain('>暂无待办<');
   });
   it('keeps the empty illustration inside items even when there are meetings', () => {
     const html = render([task('deleted', { deletedAt: '2027-05-15T00:00:00Z' }), task('other', { date: '2027-05-16' })]);
     expect(headings(html)).toEqual(['会议1', '事项0']);
-    expect(html).toMatch(/<section class="day-group day-items"[\s\S]*<img[^>]+alt="暂无待办"/);
+    expect(html).toMatch(/<section class="day-group day-items"[\s\S]*<svg[^>]+data-empty-art="tasks"/);
     expect(html).toContain('aria-label="新增待办"');
   });
   it.each([false, true])('keeps saved records instead of an empty illustration (completed: %s)', completed => {
     const html = render([task('visible', { completed })]);
-    expect(html).not.toContain('alt="暂无待办"');
+    expect(html).not.toContain('data-empty-art="tasks"');
+    expect(html).not.toContain('暂无待办');
     expect(html).toContain('合成事项 visible');
   });
   it('hides meetings for the selected day even if another day has meetings', () => {

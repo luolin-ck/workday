@@ -97,7 +97,7 @@ async function main() {
     const tab = name => page.getByRole('tab', { name, exact: true });
     const detail = () => page.locator('.skill-detail');
     const closeDetail = async () => {
-      await detail().getByRole('button', { name: '关闭详情', exact: true }).click();
+      await detail().locator('.skill-detail-footer').getByRole('button', { name: '关闭', exact: true }).click();
       await detail().waitFor({ state: 'hidden' });
     };
     const openSkill = async name => {
@@ -115,6 +115,8 @@ async function main() {
     assert.equal(await detail().locator('.skill-markdown').count(), 1, 'Skill instructions render as Markdown by default');
     assert.equal(await detail().locator('textarea').count(), 0, 'Read-only details contain no form textareas');
     assert.equal(await page.getByRole('dialog').count(), 1, 'Exactly one detail dialog is visible');
+    assert.equal(await detail().locator('.modal-footer').count(), 1);
+    assert.deepEqual(await detail().locator('.skill-detail-footer button').allTextContents(), ['关闭', '立即试用']);
     for (const selector of ['h1', 'h2', 'strong', 'em', 'ol', 'ul', 'li', 'pre code', 'table'])
       assert.ok(await detail().locator(`.skill-markdown ${selector}`).count() > 0, `Rendered Markdown contains ${selector}`);
     assert.ok((await detail().locator('.skill-markdown').innerText()).includes('SAFE_CODE_TEXT'));
@@ -131,14 +133,21 @@ async function main() {
       await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, [width, height]);
       const geometry = await detail().evaluate(root => {
         const reader = root.querySelector('.skill-detail-reader');
-        const footerButton = [...root.querySelectorAll('button')].find(button => button.textContent.includes('立即试用'));
+        const footer = root.querySelector('.skill-detail-footer');
+        const footerButton = footer.querySelector('button.primary');
+        const style = getComputedStyle(footerButton);
         const rect = element => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom, right: r.right }; };
         return { viewport: { width: innerWidth, height: innerHeight }, root: rect(root), reader: rect(reader), footer: rect(footerButton),
+          radius: style.borderTopLeftRadius, expectedRadius: style.getPropertyValue('--radius-md').trim(),
+          divider: getComputedStyle(footer).borderTopWidth, close: rect(footer.querySelector('button')),
           readerOverflowY: getComputedStyle(reader).overflowY, readerClient: reader.clientHeight, readerScroll: reader.scrollHeight,
           rootClient: root.clientHeight, rootScroll: root.scrollHeight, rootClientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth };
       });
       assert.ok(geometry.root.x >= -1 && geometry.root.y >= -1 && geometry.root.right <= width + 1 && geometry.root.bottom <= height + 1, 'Details fit viewport');
       assert.ok(geometry.footer.bottom <= height && geometry.footer.y >= 0, 'Try button remains visible');
+      assert.equal(geometry.radius, geometry.expectedRadius);
+      assert.equal(geometry.divider, '1px');
+      assert.ok(geometry.close.right < geometry.footer.x && Math.abs(geometry.close.y - geometry.footer.y) <= 1);
       assert.ok(geometry.readerScroll > geometry.readerClient, 'Long body really overflows');
       assert.ok(['auto', 'scroll'].includes(geometry.readerOverflowY), 'Only the reader scrolls long instructions');
       assert.ok(geometry.rootScroll <= geometry.rootClient + 1, 'The outer detail content does not scroll');
@@ -190,33 +199,39 @@ async function main() {
     const preview = await call('plugins.preview');
     const plugin = await call('plugins.install', { token: preview.token });
     const owned = (await call('state.get')).skills.find(skill => skill.ownerPluginId === plugin.id);
+    const pluginPage = page.locator('.plugin-detail-page');
+    const manager = page.getByRole('dialog', { name: `管理 · ${plugin.name}`, exact: true });
     const openOwned = async () => {
       await goPlugins(); await tab('Plugin').click();
       await page.getByRole('tabpanel').getByRole('button', { name: `查看 ${plugin.name}`, exact: true }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '查看', exact: true }).click();
+      await pluginPage.getByRole('button', { name: '管理', exact: true }).click();
+      await manager.getByRole('button', { name: '查看', exact: true }).click();
       await detail().waitFor();
+    };
+    const closeManager = async () => {
+      await manager.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
+      await manager.waitFor({ state: 'hidden' });
+      await pluginPage.getByRole('button', { name: '返回插件', exact: true }).click();
     };
     await openOwned();
     assert.equal(await page.getByRole('dialog').count(), 1, 'Owned detail replaces components modal');
     await closeDetail();
-    await page.getByRole('heading', { name: `${plugin.name} · 组件`, exact: true }).waitFor();
+    await manager.waitFor();
     assert.equal(await page.getByRole('dialog').count(), 1, 'Closing owned detail returns to exactly one components modal');
-    await page.getByRole('dialog').getByRole('button', { name: '关闭对话框', exact: true }).click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await closeManager();
     const disabledPlugin = await call('plugins.toggle', { id: plugin.id, expectedVersion: plugin.version, enabled: false });
     await openOwned();
     assert.equal(await detail().getByRole('button', { name: '立即试用', exact: true }).isEnabled(), false, 'Disabled owner blocks try');
     assert.equal(await detail().getByLabel('启用 Skill', { exact: true }).isEnabled(), false, 'Disabled owner blocks component toggle');
     await closeDetail();
-    await page.getByRole('dialog').getByRole('button', { name: '关闭对话框', exact: true }).click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await closeManager();
     const enabledPlugin = await call('plugins.toggle', { id: plugin.id, expectedVersion: disabledPlugin.version, enabled: true });
     checks.push({ kind: 'ownership', passed: 'Owned details replace/restore components; disabled owner blocks use and toggle' });
 
     const trySkill = async (skill, parent) => {
       const before = await call('state.get');
       if (parent) await openOwned(); else await openSkill(skill.name);
-      await detail().getByRole('button', { name: '立即试用', exact: true }).click();
+      await detail().locator('.skill-detail-footer').getByRole('button', { name: '立即试用', exact: true }).click();
       await detail().waitFor({ state: 'hidden' });
       const after = await settle(state => state.conversations.length === before.conversations.length + 1
         && state.conversations.some(chat => !before.conversations.some(previous => previous.id === chat.id)

@@ -1,3 +1,4 @@
+const { chooseTheme, waitForAppearance } = require('../fixtures/appearance-fixture.cjs');
 // Real Electron, isolated history. Colored glyphs make off-screen text and accidental chrome measurable.
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
@@ -92,12 +93,7 @@ async function main(){
         await nav('设置').click();
         await page.getByRole('tab',{name:'系统',exact:true}).click();
         await button('标准').click();
-        await page.getByRole('combobox',{name:'主题',exact:true}).selectOption('custom');
-        await page.getByText('更多外观设置',{exact:true}).click();
-        await page.getByLabel('面板色',{exact:true}).fill('#18191a');
-        await page.getByLabel('正文色',{exact:true}).fill('#f0f1f2');
-        await button('应用').click();
-        await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()==='#18191a');
+        await chooseTheme(page, 'dark');
         await mainWindow.evaluate(win=>win.setContentSize(660,620));
         await page.waitForFunction(()=>innerWidth===660);
       }
@@ -126,11 +122,12 @@ async function main(){
       preview.on('pageerror',error=>errors.push(error.message));
       const image=preview.locator('img[alt="截图预览"]');
       await image.waitFor({timeout:20000});
+      await waitForAppearance(preview, dark ? 'dark' : 'mono', dark ? 'standard' : 'compact');
       const stats=await image.evaluate(inspectPreview);
       const ratio=stats.width/(dimensions.width+32);
       assert.ok(ratio===1||ratio===2,JSON.stringify({stats,dimensions}));
       assert.equal(stats.height,(dimensions.height+32)*ratio);
-      assert.deepEqual(stats.corner,dark?[24,25,26,255]:[255,255,255,255]);
+      assert.deepEqual(stats.corner,dark?[24,25,28,255]:[255,255,255,255]);
       assert.ok(stats.first>30&&stats.last>30,'Both offscreen message glyphs must appear in the PNG: '+JSON.stringify(stats));
       assert.equal(stats.privatePixels,0,'Compose area, sidebar, floating buttons and action rows must be excluded');
       const label=dark?'dark-standard-660':'mono-compact-1280';

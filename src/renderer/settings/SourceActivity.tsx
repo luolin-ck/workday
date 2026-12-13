@@ -15,6 +15,12 @@ export function SourceActivity({ sourceId }: { sourceId: string }) {
   const days = usage.find(s => s.sourceId === sourceId)?.days;
   const chart = useMemo(() => sourceActivity(days ?? [], today, mode), [days, today, mode]);
   const { points, months, peak, total } = chart;
+  const hasUsage = days?.some(day => day.date >= points[0].date && day.date <= today && day.total > 0);
+  const retry = error && <button type="button" title={error} onClick={refresh}>加载失败，重试</button>;
+  if (!hasUsage) return <section className="source-activity" aria-label="Token 活动" aria-busy={loading}>
+    <div className="activity-heading"><h3>Token 活动</h3>{retry}</div>
+    {!error && <p className="muted">{loading ? '正在读取…' : '近 53 周暂无用量记录'}</p>}
+  </section>;
   const last = points.length - 1;
   const active = Math.min(cursor ?? last, last);
   const point = points[active];
@@ -28,10 +34,7 @@ export function SourceActivity({ sourceId }: { sourceId: string }) {
     <div className="activity-heading">
       <h3>Token 活动</h3>
       <small title="仅统计 WorkDay 在本机记录的用量，未上报的消耗不计入">
-        {error ? <button type="button" title={error} onClick={refresh}>加载失败，重试</button>
-          : loading && !days ? '正在读取…'
-          : days?.some(day => day.date <= today && (mode === 'cumulative' || day.date >= points[0].date))
-            ? summary + ' · ' + format(total) + ' Token' : summary + '暂无用量记录'}
+        {retry || summary + ' · ' + format(total) + ' Token'}
       </small>
       <div role="group" aria-label="活动统计方式">
         {(Object.keys(modes) as ActivityMode[]).map(key => <button key={key} type="button"

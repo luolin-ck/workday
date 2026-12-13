@@ -81,10 +81,11 @@ async function main() {
     await selectModel(picker, JSON.stringify([source.id, 'codex-default']));
     await page.getByRole('tab', { name: '系统', exact: true }).click();
     await button(page, '标准').click();
-    await page.getByRole('tab', { name: '模型源', exact: true }).click();
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
     await resize(1100, 820);
     await capture('settings-standard-1100');
     await button(nav, 'Home').click();
+    await page.locator('.new-chat textarea').focus();
     assert.equal(await picker.inputValue(), 'CLI 默认模型');
     assert.deepEqual((await state()).defaultModel, { sourceId: source.id, modelId: 'codex-default' });
     assert.deepEqual(errors, []);

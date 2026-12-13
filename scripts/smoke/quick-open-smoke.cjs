@@ -62,31 +62,17 @@ function prepare(root) {
     await draft.fill('先保留这段草稿');
     await open('不存在的搜索结果');
     await page.locator('.quick-picker [role=status]').waitFor();
+    const footer = page.getByRole('dialog', {name:'快速打开'}).locator('.modal-footer');
+    assert.deepEqual(await footer.getByRole('button').allTextContents(), ['关闭']);
     await box.press('Escape');
     await box.waitFor({state:'hidden'});
     await page.locator('[aria-label="消息输入"]:focus').waitFor();
     assert.equal(await draft.inputValue(),'先保留这段草稿');
     await draft.fill('');
     console.log('Escape restores composer focus and preserves its draft');
-    for(const theme of ['mono','blue','custom']){
+    for(const theme of ['mono','system','dark']){
       await setFixtureTheme(page,theme);
-      if(theme==='custom'){
-        await page.evaluate(()=>new Promise((resolve,reject)=>{
-          const request=indexedDB.open('workday-appearance',1);
-          request.onerror=()=>reject(request.error);
-          request.onsuccess=()=>{
-            const db=request.result, tx=db.transaction('appearance','readwrite');
-            tx.oncomplete=()=>{db.close();resolve();};
-            tx.onabort=()=>{db.close();reject(tx.error);};
-            tx.objectStore('appearance').put({schemaVersion:1,theme:'custom',
-              custom:{canvas:'#111318',surface:'#20242c',text:'#f2f4f8',muted:'#b4becd',accent:'#7aabff',border:'#434b59',card:'#292f39'},
-              background:null},'current');
-          };
-        }));
-        await page.reload();
-        await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--color-scheme').trim()==='dark');
-      }
-      if(theme==='blue'){
+      if(theme==='system'){
         await button('设置').click();
         await page.getByRole('tab',{name:'系统',exact:true}).click();
         const group=page.getByRole('group',{name:'界面密度'});
@@ -118,7 +104,7 @@ function prepare(root) {
         assert.match(await active.innerText(),/验收对话 65 /);
         await box.press('PageUp');
         assert.match(await active.innerText(),/验收对话 125 /);
-        await box.press('Escape');await box.waitFor({state:'hidden'});
+        await footer.getByRole('button',{name:'关闭',exact:true}).click();await box.waitFor({state:'hidden'});
         console.log(theme,width,'aligned, scrollable, all results accessible');
       }
     }

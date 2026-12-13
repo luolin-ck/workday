@@ -102,7 +102,8 @@ function PublicActivity({ activity, running }: { activity:MessageActivity; runni
       <span>{active ? '正在压缩上下文' : activity.status === 'complete' ? '已压缩上下文' : '上下文压缩未确认完成'}</span>
     </div>;
   }
-  return <div className={activity.kind === 'summary' ? 'model-summary' : 'model-commentary'}>
+  return <div className={activity.kind === 'summary' ? 'model-summary' : 'model-commentary'}
+    data-active={running && activity.status === 'running' || undefined}>
     <span className="model-activity-text">{activity.text}</span>
   </div>;
 }

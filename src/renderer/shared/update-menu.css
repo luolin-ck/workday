@@ -13,7 +13,7 @@
   background:var(--surface);
   border:var(--border-width-thin) solid var(--border);
   border-radius:var(--radius-panel);
-  box-shadow:var(--shadow-messageInfo);
+  box-shadow:var(--shadow-notification);
   padding:var(--space-16);
   font-size:var(--text-md);
   line-height:var(--line-normal);

@@ -1,2 +1,137 @@
-// The appearance suite now exercises atomic IndexedDB persistence and the runtime editor.
-require('./custom-theme-smoke.cjs');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
+const { chooseTheme, waitForAppearance } = require('../fixtures/appearance-fixture.cjs');
+
+async function main() {
+  const root = path.resolve(__dirname, '../..');
+  const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
+  const output = path.join(root, 'output/playwright', executable ? 'appearance-packaged' : 'appearance-source');
+  await fs.mkdir(output, { recursive: true });
+  const data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-appearance-'));
+  const env = { ...process.env, WORKDAY_DATA_DIR: data };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const errors = [];
+  let app, page;
+  const settings = async () => {
+    await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '设置' }).click();
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.locator('.appearance-settings[aria-busy="false"]').waitFor();
+  };
+  const launch = async () => {
+    app = await launchWithWeatherFixture(_electron, {
+      executablePath: executable || require('electron'), args: executable ? [] : [root], env, timeout: 30000
+    }, { mockHolidays: true, credentials: true });
+    page = await getMainFixturePage(app);
+    page.on('pageerror', error => errors.push(error.message));
+    await settings();
+  };
+  const current = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('workday-appearance', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('appearance');
+      const get = tx.objectStore('appearance').get('current');
+      tx.oncomplete = () => { db.close(); resolve(get.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }));
+  const verify = async (theme, density) => {
+    await waitForAppearance(page, theme, density);
+    assert.deepEqual(await current(), { schemaVersion: 2, theme, density });
+    const active = page.locator('.theme-setting button[aria-pressed=true]');
+    assert.equal(await active.getAttribute('data-theme-option'), theme);
+  };
+  try {
+    await launch();
+    await verify('mono', 'compact');
+    // Simulate a pre-IndexedDB installation. Only the legacy key should be cleared.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('workday-appearance', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('appearance', 'readwrite');
+        tx.objectStore('appearance').delete('current');
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        tx.oncomplete = () => {
+          db.close();
+          localStorage.setItem('workday.appearance', JSON.stringify({ theme: 'forest', background: 'data:image/png;base64,AA==' }));
+          localStorage.setItem('fixture.unrelated', 'preserve');
+          resolve();
+        };
+      };
+    }));
+    await page.reload();
+    await settings();
+    await verify('mono', 'compact');
+    assert.equal(await page.evaluate(() => localStorage.getItem('workday.appearance')), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem('fixture.unrelated')), 'preserve');
+    const panel = page.locator('.appearance-settings');
+    assert.equal(await panel.locator('select, details, input').count(), 0);
+    const themes = panel.getByRole('group', { name: '主题', exact: true });
+    const densities = panel.getByRole('group', { name: '界面密度', exact: true });
+    assert.deepEqual(await themes.getByRole('button').allTextContents(), ['浅色', '深色', '跟随系统']);
+    assert.deepEqual(await densities.getByRole('button').allTextContents(), ['紧凑', '标准']);
+    const previews = await panel.locator('.theme-preview').evaluateAll(nodes => nodes.map(node => {
+      const { width, height } = node.getBoundingClientRect();
+      return [width, height, node.children.length, getComputedStyle(node.lastElementChild).clipPath !== 'none'];
+    }));
+    assert.deepEqual(previews, [[44, 28, 1, false], [44, 28, 1, false], [44, 28, 2, true]]);
+    await themes.getByRole('button', { name: '浅色' }).focus();
+    await page.keyboard.press('Tab');
+    const dark = themes.getByRole('button', { name: '深色' });
+    assert.ok(await dark.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0));
+    await page.keyboard.press('Enter');
+    await verify('dark', 'compact');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await verify('dark', 'compact');
+    await densities.getByRole('button', { name: '标准' }).click();
+    await chooseTheme(page, 'system');
+    const win = await app.browserWindow(page);
+    await win.evaluate(w => w.setContentSize(660, 620));
+    await page.waitForFunction(() => innerWidth === 660);
+    for (const colorScheme of ['light', 'dark', 'light']) {
+      await page.emulateMedia({ colorScheme });
+      await verify('system', 'standard');
+      assert.equal(await page.locator('html').getAttribute('data-mantine-color-scheme'), colorScheme);
+      assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+      await panel.screenshot({ path: path.join(output, colorScheme + '-660.png'), animations: 'disabled' });
+    }
+    await app.close();
+    app = null;
+    await launch();
+    await verify('system', 'standard');
+
+    // Abort after the request succeeds. The UI must wait for the transaction to commit.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = put.apply(this, args);
+        if (this.name === 'appearance') {
+          IDBObjectStore.prototype.put = put;
+          request.addEventListener('success', () => this.transaction.abort(), { once: true });
+          this.transaction.addEventListener('abort', () => { globalThis.fixtureAborted = true; });
+        }
+        return request;
+      };
+    });
+    await page.getByRole('group', { name: '主题' }).getByRole('button', { name: '浅色' }).click();
+    await page.waitForFunction(() => globalThis.fixtureAborted);
+    await page.locator('.appearance-settings[aria-busy="false"]').waitFor();
+    await verify('system', 'standard');
+    await chooseTheme(page, 'mono');
+    await verify('mono', 'standard');
+    assert.deepEqual(errors, []);
+    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, previews, errors }, null, 2));
+    console.log('Verified keyboard selection, previews, live system changes, restart, and transaction abort.');
+  } finally {
+    if (app) await app.close();
+    await fs.rm(data, { recursive: true, force: true });
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

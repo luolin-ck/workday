@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ActionIcon,Modal,TextInput,UnstyledButton} from '@mantine/core';
-import {Hint,useApp} from './ui';
+import {Hint,ModalFooter,useApp} from './ui';
 import {Icon,type IconName} from './icons';
 import {pageLinks} from './navigation';
 import {quickIndex,quickResults,type QuickResult} from './quick-results';
@@ -67,7 +67,7 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
         if(event.key==='Escape'&&!composing(event.nativeEvent)){event.preventDefault();setOpened(false);}
       }}
       size="var(--size-modal)" closeButtonProps={{'aria-label':'关闭快速打开'}} classNames={{content:'modal',header:'modal-header',body:'modal-container'}}>
-      <div className="quick-picker">
+      <div className="quick-picker modal-body">
         <TextInput ref={input} data-autofocus placeholder="搜索项目、聊天、事项、计划、工作流或页面" aria-label="快速搜索" value={query} maxLength={256}
           role="combobox" aria-expanded="true" aria-controls="quick-choices" aria-autocomplete="list"
           aria-activedescendant={active>=0?'quick-choice-'+active:undefined}
@@ -97,6 +97,7 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
           <Hint label="下一页"><ActionIcon aria-label="下一页" disabled={start+pageSize>=matches.length} onClick={()=>move(start+pageSize)}><Icon name="chevron-right" size="sm"/></ActionIcon></Hint>
         </div>}
       </div>
+      <ModalFooter onClose={()=>setOpened(false)}/>
     </Modal>
   </>;
 }

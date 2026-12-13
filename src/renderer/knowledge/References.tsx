@@ -36,22 +36,19 @@ function ReferenceEditor({doc,projectId,onClose,onSaved}:{
   </Modal>;
 }
 
-export function References(props:ReferenceProps){
+export function References({docs,...props}:ReferenceProps & {docs:Knowledge[]}){
   const {state,call}=useApp();
-  const [open,setOpen]=useState(true);
   const [filter,setFilter]=useState('*');
   const [search,setSearch]=useState('');
   const [editing,setEditing]=useState<Knowledge|true|null>(null);
   const [removing,setRemoving]=useState<Knowledge|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const automated=new Set(state.distillations?.map(e=>e.id));
-  const docs=(state.knowledge??[]).filter(k=>!automated.has(k.id)&&!k.removed);
   const current=filter==='*'?props.currentChat?.projectId??null:filter||null;
   const label=current?state.projects.find(p=>p.id===current)?.name:'不在项目中';
-  const list=open?docs.filter(k=>(filter==='*'||(k.projectId??'')===filter)&&
+  const list=docs.filter(k=>(filter==='*'||(k.projectId??'')===filter)&&
     (!search.trim()||(k.name+' '+k.content).toLowerCase().includes(search.trim().toLowerCase())))
-    .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)):[];
+    .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   const showProject=(id:string|null)=>{setFilter(id??'');setSearch('');};
   async function importDoc(){
     setBusy(true);setError('');
@@ -60,10 +57,6 @@ export function References(props:ReferenceProps){
     finally{setBusy(false);}
   }
   return <section className="references">
-    <Button className="reference-toggle" size="compact-sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      我的资料 <span>{docs.length}</span><Icon name="chevron-right" size="sm" />
-    </Button>
-    {open&&<>
       <div className="reference-toolbar">
         <NativeSelect aria-label="按项目筛选资料" value={filter} onChange={e=>setFilter(e.currentTarget.value)}>
           <option value="*">所有项目</option><option value="">不在项目中</option>
@@ -93,6 +86,5 @@ export function References(props:ReferenceProps){
       {removing&&<Confirm title="移除资料" submit="移除" onClose={()=>setRemoving(null)} onConfirm={async()=>{
         await call('knowledge.remove',{id:removing.id,expectedVersion:removing.version});
       }}>移除「{removing.name}」后，引用它的定时任务将暂停。</Confirm>}
-    </>}
   </section>;
 }

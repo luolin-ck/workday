@@ -31,11 +31,13 @@ function LocalPreview({output,onClose}:{output:Output;onClose:()=>void}) {
       ? call('media.open',{messageId:target.messageId,artifactId:id,directory})
       : call('work.artifact.open',{workId:target.workId,artifactId:id,directory}));
   }
-  return <Modal title={output.label} wide onClose={onClose}>
+  return <Modal title={output.label} wide onClose={onClose} footerActions={<>
+    <Button type="button" disabled={busy} onClick={()=>open(true)}>打开所在目录</Button>
+    <Button type="button" className="primary" disabled={busy} onClick={()=>open(false)}>打开文件</Button>
+  </>}>
     {error ? <p role="alert">{error}</p> : !content ? <p role="status">正在读取文件…</p> :
       'dataUrl' in content ? <img className="sent-attachment-zoom" src={content.dataUrl} alt={output.label}/> :
       <WorkFileContents name={output.label} mime={content.mime} text={content.text}/>}
-    <div className="actions"><Button disabled={busy} onClick={()=>open(false)}>打开文件</Button><Button disabled={busy} onClick={()=>open(true)}>打开所在目录</Button></div>
   </Modal>;
 }
 

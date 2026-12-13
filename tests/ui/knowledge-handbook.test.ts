@@ -12,24 +12,37 @@ const example = { updatedAt: '2026-01-01', id: 'invoice', title: '对账口径',
 const workflow = { ...example, id: 'work', title: '复核对账差异', kind: 'workflow',
   steps: [{ text: '按批次拆开，再核账。', evidence: [{ messageId: 'm2', quote: '我先区分批次，再检查金额' }] }] };
 
-function render(entries: unknown[]) {
+function render(entries: { id: string }[]) {
   const state = { projects: [{ id: projectId, name: '月报' }], sources: [], conversations: [chat], distillations: entries,
-    autoMemoryEnabled: true, runs: [], knowledge: [{ id: 'old', name: '旧资料文件', content: '旧正文' }],
+    autoMemoryEnabled: true, runs: [], knowledge: [
+      { id: 'old', name: '旧资料文件', content: '旧正文' }, { id: 'gone', removed: true, name: '已移除' },
+      ...entries.map(entry => ({ id: entry.id, name: '自动提炼' }))
+    ],
     handbook: { cases: [], predictions: [], sources: [], claims: [] } };
-  return renderToStaticMarkup(createElement(MantineProvider, { children: createElement(RuntimeContext.Provider,
+  return renderToStaticMarkup(createElement(MantineProvider, { env: 'test', children: createElement(RuntimeContext.Provider,
     { value: { state } as unknown as Runtime }, createElement(KnowledgePage)) }));
 }
-it('opens one knowledge page with both collections and without document or judgment tabs', () => {
+function tabs(html: string) {
+  return [...html.matchAll(/<button[^>]*role="tab"[^>]*>[\s\S]*?<\/button>/g)].map(m => m[0]);
+}
+
+it('opens references directly with three counted tabs and compact empty collections', () => {
   const html = render([]);
-  for (const label of ['知识库', '项目经验', '我的工作链路', '旧资料文件', '新建资料', 'aria-expanded="true"']) expect(html).toContain(label);
-  for (const label of ['role="tab"', '项目资料', '影子验证', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
+  const buttons = tabs(html);
+  expect(buttons.map(b => b.replace(/<[^>]*>|\s/g, ''))).toEqual(['我的资料1', '项目经验0', '我的工作链路0']);
+  expect(buttons[0]).toContain('aria-selected="true"');
+  expect(html.match(/class="empty empty-compact"/g)).toHaveLength(2);
+  expect(html.match(/data-empty-art="knowledge"/g)).toHaveLength(2);
+  for (const label of ['知识库', '旧资料文件', '新建资料', '对话中有依据的项目结论', '你在对话中采用的步骤']) expect(html).toContain(label);
+  for (const label of ['reference-toggle', '已移除', '项目资料', '影子验证', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
 });
-it('shows one synthesized item with its ordered steps and checkable quotes in the correct collection', () => {
+it('separates references and both collections with their steps and checkable quotes', () => {
   const html = render([example, workflow]);
-  const start = html.indexOf('>项目经验<'), second = html.indexOf('>我的工作链路<');
-  expect(start).toBeGreaterThan(-1);
-  expect(second).toBeGreaterThan(start);
-  const projects = html.substring(start, second), personal = html.substring(second);
+  expect(tabs(html).map(b => b.replace(/<[^>]*>|\s/g, ''))).toEqual(['我的资料1', '项目经验1', '我的工作链路1']);
+  const [, docs, projects, personal] = html.split('role="tabpanel"');
+  expect(docs).toContain('旧资料文件');
+  expect(docs).not.toContain('自动提炼');
+  expect(html).not.toContain('data-empty-art="knowledge"');
   for (const label of [example.title, example.steps[0].text, example.steps[0].evidence[0].quote]) expect(projects).toContain(label);
   for (const label of [workflow.title, workflow.steps[0].text, workflow.steps[0].evidence[0].quote]) expect(personal).toContain(label);
   expect(projects).not.toContain(workflow.title);

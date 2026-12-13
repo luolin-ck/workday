@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DayTasks } from '../../src/renderer/calendar/calendar';
@@ -19,6 +20,19 @@ function render(runs:ScheduleRun[], context=false) {
   return renderToStaticMarkup(createElement(WorkDayProvider,{appearance:'mono',children:createElement(RuntimeContext.Provider,{value:runtime},child)}));
 }
 describe('agenda actions',()=>{
+  it('keeps the four actions in the trailing group after both pickers and reveals them with the row',()=>{
+    const html = render([]);
+    const row = html.slice(html.indexOf('class="task-actions"'), html.indexOf('class="task-add"'));
+    expect(row).not.toContain('task-corner-actions');
+    expect(row).toMatch(/task-priority-picker.*task-project-picker.*class="task-tools" data-reveal="true"/);
+    expect(row).toMatch(/交给 AI 排期确认.*快速改期 排期确认.*编辑与改期 排期确认.*删除 排期确认/);
+    const css = readFileSync(new URL('../../src/renderer/calendar/agenda.css', import.meta.url), 'utf8');
+    const idle = css.split('@media (hover: hover)')[1].split('}')[0];
+    expect(idle).toContain('.task-row:not(:hover, :focus-within, :has([aria-expanded="true"])) .task-actions [data-reveal]');
+    expect(idle).toContain('position: absolute');
+    expect(idle).toContain('opacity: 0');
+    expect(idle).toContain('pointer-events: none');
+  });
   it('shows the result and a distinct AI action beside the task, avoiding duplicate manual runs',()=>{
     const html=render([run,{...run,id:'m',triggerType:'manual',scheduledFor:null}]);
     expect(html).toContain('aria-label="交给 AI 排期确认"');
@@ -31,7 +45,9 @@ describe('agenda actions',()=>{
     expect(render([{...run,status:'missed',conversationId:null}])).toContain('aria-label="补跑 汇总"');
   });
   it('keeps new schedule authorization in the editor',()=>{
-    expect(render([],true)).toContain('保存为暂停草稿并授权');
+    const html=render([],true);
+    expect(html).toContain('保存为暂停草稿并授权');
+    expect(html.includes('保存为对话参考')).toBe(false);
   });
   it('keeps the row after Enter and never commits an IME choice or key repetition',()=>{
     const key={key:'Enter',keyCode:13,isComposing:false,repeat:false};

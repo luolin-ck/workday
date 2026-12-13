@@ -53,8 +53,8 @@ export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,
  return {paste,upload:()=>void upload(),remove:(token:string)=>void remove(token),preparing,error,previews};
 }
 function sizeLabel(size:number){return size<1024?`${size} B`:size<1024*1024?`${Math.ceil(size/1024)} KB`:`${(size/1024/1024).toFixed(1)} MB`;}
-export function ComposerAttachments({attachments,previews,preparing,error,disabled,onRemove}:{attachments:AttachmentRef[];previews:Record<string,string>;preparing:boolean;error:string;disabled:boolean;onRemove:(token:string)=>void}){
- if(!attachments.length&&!preparing&&!error)return null;
+export function ComposerAttachments({attachments,previews,preparing,disabled,onRemove}:{attachments:AttachmentRef[];previews:Record<string,string>;preparing:boolean;disabled:boolean;onRemove:(token:string)=>void}){
+ if(!attachments.length&&!preparing)return null;
  return <div className="composer-attachment-area">
  {attachments.length>0&&<div className="composer-attachments" aria-label="已添加附件">{attachments.map(a=>{
   const image=a.mime==='image/png'||a.mime==='image/jpeg',preview=previews[a.token];
@@ -64,6 +64,5 @@ export function ComposerAttachments({attachments,previews,preparing,error,disabl
   </div>;
  })}</div>}
  {preparing&&<span className="composer-attachment-status" role="status"><Icon name="loader-circle" size="sm"/>正在准备附件…</span>}
- {error&&<span className="composer-attachment-error" role="alert">{error}</span>}
  </div>;
 }

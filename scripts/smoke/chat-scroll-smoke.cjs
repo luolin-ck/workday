@@ -116,9 +116,18 @@ async function main() {
 
     const geometry = await bottomButton().evaluate(button => {
       const rect = button.getBoundingClientRect(), composer = document.querySelector('.composer').getBoundingClientRect();
-      return { width: rect.width, height: rect.height, bottom: rect.bottom, composerTop: composer.top, left: rect.left, right: rect.right, viewport: innerWidth, radius: getComputedStyle(button).borderRadius, svg: button.querySelectorAll('svg').length };
+      const transcript=button.closest('.chat-transcript'),messages=transcript.querySelector('.messages');
+      const style=getComputedStyle(button);
+      return { width: rect.width, height: rect.height, bottom: rect.bottom, composerTop: composer.top, left: rect.left, right: rect.right, viewport: innerWidth, radius: style.borderRadius, svg: button.querySelectorAll('svg').length,
+        shadow:style.boxShadow, offset:parseFloat(style.bottom), expected:parseFloat(style.getPropertyValue('--space-12')),
+        reserve:parseFloat(getComputedStyle(transcript).paddingBottom), clearOfText:messages.getBoundingClientRect().bottom<=rect.top,
+        scrollbar:getComputedStyle(messages).scrollbarWidth };
     });
     assert.ok(Math.abs(geometry.width - geometry.height) < 1, 'Bottom control is circular');
+    assert.equal(geometry.scrollbar,'thin');
+    assert.notEqual(geometry.shadow,'none');
+    assert.equal(geometry.offset,geometry.expected);
+    assert.ok(geometry.clearOfText && geometry.reserve>=geometry.height+16);
     assert.ok(geometry.bottom <= geometry.composerTop + 1 && geometry.composerTop - geometry.bottom < 50, 'Bottom control sits just above the composer');
     assert.ok(geometry.left >= 0 && geometry.right <= geometry.viewport);
     assert.equal(geometry.svg, 1, 'Idle control displays the down arrow');

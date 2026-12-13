@@ -26,7 +26,7 @@ async function main(){
   assert.ok(page,'menu bar fixture loaded');
   const popup=await app.browserWindow(page);
   const id=await popup.evaluate(w=>{w.show();w.focus();return Number(w.getMediaSourceId().split(':')[1]);});
-  await page.getByRole('button',{name:'新增事项'}).click();
+  await page.getByRole('button',{name:'添加今日事项…'}).click();
   await page.getByRole('textbox',{name:'事项标题'}).focus();
   await page.evaluate(()=>{window.__imeStarts=0;document.addEventListener('compositionstart',()=>window.__imeStarts++);});
   const inspect=()=>app.evaluate((_electron,id)=>JSON.parse(globalThis.__imeProbe.snapshot(id)),id);

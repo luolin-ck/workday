@@ -5,6 +5,7 @@ const path = require('node:path');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { checkCatalogLayout } = require('../fixtures/catalog-list-fixture.cjs');
 
 async function verify() {
   const root = path.resolve(__dirname, '../..');
@@ -30,6 +31,7 @@ async function verify() {
     const schedules = ['今日待办', '今日回顾', '每周项目复盘', '整理会议纪要'];
     const prompt = '读取本周的工作记录，整理已完成的事项和需要跟进的问题。';
     await call('skills.save', { name: '设计评审', description: '整理评审材料与会议结论。', content: '仅供界面验证。' });
+    await call('skills.save', { name: '简报', description: '生成摘要。', content: '仅供界面验证。' });
     for (const [index, name] of schedules.entries()) {
       const spec = index < 2 ? { kind: 'daily', time: index === 1 ? '18:00' : '08:00' } : { kind: 'weekly', weekday: index === 2 ? 5 : 1, time: '16:30' };
       const schedule = await call('schedules.save', { name, prompt, projectId: null, model: { sourceId: source.id, modelId: 'local' }, context: { date: null, taskIds: [], knowledgeRefs: [], skillRef: null, mcpRefs: [] }, spec: { ...spec, timezone: 'Asia/Shanghai' } });
@@ -39,11 +41,13 @@ async function verify() {
       { title: '定时任务', slug: 'schedules', name: schedules[0], detailText: prompt },
     ];
     const measurements = [];
-    for (const [theme, width] of [['blue', 1320], ['mono', 660]]) {
+    for (const [theme, width, density] of [['dark', 1320, 'standard'], ['mono', 660, 'compact']]) {
       await window.evaluate((w, width) => w.setSize(width, 820), width);
-      await setFixtureTheme(page, theme);
+      await setFixtureTheme(page, theme, density);
       await nav.getByRole('button', { name: '插件', exact: true }).click();
       await page.getByRole('tab', { name: 'Skill', exact: true }).click();
+      measurements.push({ title: 'Skill', theme, width, density,
+        layout: await checkCatalogLayout(page.getByRole('list', { name: 'Skill 列表' })) });
       const original = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: '查看 设计评审', exact: true }) });
       await original.getByRole('button', { name: '更多操作 设计评审', exact: true }).press('Enter');
       await page.getByRole('menuitem', { name: '查看 / 编辑', exact: true }).waitFor();
@@ -59,13 +63,8 @@ async function verify() {
         const clip = list ? { ...surface, height: Math.min(surface.height, Math.ceil(list.y + list.height - surface.y + 24)) } : surface;
         await page.screenshot({ path: path.join(output, theme + '-' + slug + '.png'), clip, animations: 'disabled' });
         if (total !== 4) { errors.push(title + ' compact items: expected 4, got ' + total); continue; }
-        const layout = await rows.first().evaluate(item => ({
-          columns: getComputedStyle(item.parentElement).gridTemplateColumns.split(' ').length,
-          rowHeight: item.getBoundingClientRect().height,
-          fits: document.documentElement.scrollWidth === innerWidth && item.scrollWidth <= item.clientWidth + 1,
-        }));
-        assert.equal(layout.columns, 1, 'Schedules share one aligned list');
-        assert.ok(layout.fits);
+        const layout = await checkCatalogLayout(page.locator('.page .schedule-list'));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
         const labels = ['编辑绑定', '立即运行', '启用', '运行记录'];
         for (const item of await rows.all()) {
           const summary = item.getByRole('button', { name: /^查看 / });
@@ -120,7 +119,7 @@ async function verify() {
         await page.locator('.workspace-surface').screenshot({ path: path.join(output, theme + '-' + slug + '-detail.png'), animations: 'disabled' });
         await detail.getByRole('button', { name: '返回' + title, exact: true }).click();
         await rows.first().waitFor();
-        measurements.push({ title, theme, width, ...layout });
+        measurements.push({ title, theme, width, density, layout });
       }
     }
     assert.deepEqual(errors, []);

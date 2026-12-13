@@ -56,7 +56,7 @@ describe('current chat PNG',()=>{
     await captureChat();
     const {filter,fetchRequestInit,includeStyleProperties}=toBlob.mock.calls[0][1];
     expect(fetchRequestInit.signal.aborted).toBe(true);
-    expect(includeStyleProperties).not.toContain('background-image');
+    expect(includeStyleProperties.filter((key:string)=>key.startsWith('background'))).toEqual(['background-color']);
     const node=(localName:string,src='',srcset=false,child=false)=>({
       nodeType:1,localName,matches:(selector:string)=>selector.split(',').includes(localName),
       getAttribute:(name:string)=>name==='src'?src:null,hasAttribute:(name:string)=>name==='srcset'&&srcset,

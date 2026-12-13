@@ -107,9 +107,8 @@ async function main() {
     const deleted = await saveDue('已删除', '2026-10-16');
     await call('tasks.delete', { id: deleted.id, expectedVersion: deleted.version });
     await saveDue('无截止日期', null);
-    for (const theme of ['mono', 'custom', 'blue']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await page.getByRole('navigation', { name: '全局导航' }).waitFor(); await october();
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       for (const date of ['2026-10-13', '2026-10-11', '2026-10-01', '2026-10-10']) {
         await cell('2026-10-19').click(); await page.mouse.move(0, 0); await settle();
         await inspect(date, theme, 'normal');
@@ -131,20 +130,20 @@ async function main() {
       await page.locator('.calendar').screenshot({ path: path.join(output, `${theme}-calendar.png`), animations: 'disabled' });
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
     }
-    record('Translucent white full-cell diagonal stripes survive three themes, ordinary/weekend/rest/work dates, hover and selection while retaining background colors and readable content');
+    record('Translucent white full-cell diagonal stripes survive three appearance modes, ordinary/weekend/rest/work dates, hover and selection while retaining background colors and readable content');
     record('No deadline, completed and deleted tasks produce neither deadline stripes nor deadline icons');
 
     let changed = await update(normal, { dueDate: '2026-10-14' });
     await cell('2026-10-13').locator('.deadline-mark').waitFor({ state: 'hidden' });
     await cell('2026-10-14').locator('.deadline-mark').waitFor();
-    await inspect('2026-10-13', 'blue', 'moved-away', false);
-    await inspect('2026-10-14', 'blue', 'new-deadline');
+    await inspect('2026-10-13', 'dark', 'moved-away', false);
+    await inspect('2026-10-14', 'dark', 'new-deadline');
     changed = await update(changed, { completed: true });
     await cell('2026-10-14').locator('.deadline-mark').waitFor({ state: 'hidden' });
-    await inspect('2026-10-14', 'blue', 'completed-after-render', false);
+    await inspect('2026-10-14', 'dark', 'completed-after-render', false);
     await call('tasks.delete', { id: weekend.id, expectedVersion: weekend.version });
     await cell('2026-10-11').locator('.deadline-mark').waitFor({ state: 'hidden' });
-    await inspect('2026-10-11', 'blue', 'deleted-after-render', false);
+    await inspect('2026-10-11', 'dark', 'deleted-after-render', false);
     record('Changing a deadline moves the stripes immediately; completing or deleting the remaining task removes them');
     assert.deepEqual(await app.evaluate(() => globalThis.__deadlineBlockedOperations), []);
     assert.deepEqual(errors, []);

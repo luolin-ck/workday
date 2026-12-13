@@ -12,7 +12,7 @@ interface SavedDraft {
   harness?: HarnessRef | null;
 }
 
-function hasReferences(value?:ContextSelection) {
+export function hasReferences(value?:ContextSelection) {
   return !!value && Boolean(value.taskIds.length || value.knowledgeRefs.length || value.skillRef ||
     value.mcpRefs.length || value.conversationRefs?.length || value.attachmentRefs?.length || value.pluginRefs?.length);
 }

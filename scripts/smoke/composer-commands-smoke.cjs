@@ -79,8 +79,8 @@ async function main() {
     if (!red) {
       await input().fill('/model'); await list('快捷命令').waitFor();
       await list('快捷命令').getByRole('option').filter({ hasText: '切换模型' }).click();
-      await page.getByRole('tab', { name: '模型源', exact: true }).waitFor();
-      assert.equal(await page.getByRole('tab', { name: '模型源', exact: true }).getAttribute('aria-selected'), 'true');
+      await page.getByRole('tab', { name: '模型', exact: true }).waitFor();
+      assert.equal(await page.getByRole('tab', { name: '模型', exact: true }).getAttribute('aria-selected'), 'true');
       assert.equal(requests.length, 0);
       await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: 'Home', exact: true }).click();
       await input().waitFor();
@@ -152,7 +152,8 @@ async function main() {
       return { body: requests.at(-1), payload: captured.payload };
     }
 
-    const picker=page.getByRole('combobox',{name:'选择工作流',exact:true});
+    const footer = page.locator('.composer-input > .composer-footer');
+    const picker=footer.getByRole('combobox',{name:'选择工作流',exact:true});
     const reader=(await call('harness.list')).find(h=>h.builtin&&h.name==='读知识库');
     const readerValue=JSON.stringify([reader.id,reader.versions[0].version,reader.versions[0].hash]);
     await mention('全局资料');
@@ -203,12 +204,15 @@ async function main() {
     await mention('上下文插件');
     const pluginDialog = page.getByRole('dialog', { name: '选择插件组件', exact: true }); await pluginDialog.waitFor();
     await pluginDialog.getByText('上下文插件 · 选择具体组件', { exact: true }).waitFor();
-    assert.equal(await pluginDialog.getByRole('button', { name: '添加所选组件', exact: true }).isDisabled(), true);
+    const submitPlugin = pluginDialog.locator('.modal-footer button[type=submit]');
+    assert.deepEqual(await pluginDialog.locator('.modal-footer button').allTextContents(), ['取消', '添加所选组件']);
+    assert.equal(await pluginDialog.getByRole('button', { name: '添加所选组件', exact: true }).count(), 1);
+    assert.equal(await submitPlugin.isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: '移除上下文 上下文插件', exact: true }).count(), 0);
     await pluginDialog.getByText('此聊天暂无已授权的插件 MCP 能力。', { exact: false }).waitFor();
     await frame('plugin-explicit-components.png');
     await pluginDialog.getByRole('checkbox', { name: new RegExp(packageSkill.name) }).check();
-    await pluginDialog.getByRole('button', { name: '添加所选组件', exact: true }).click();
+    await submitPlugin.click();
     await pluginDialog.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '移除上下文 上下文插件', exact: true }).waitFor();
     const pluginSend = await sent('PROJECT_PLUGIN_CONTEXT_SEND');
@@ -223,6 +227,7 @@ async function main() {
     let dialog;
     await command('skill', '选择 Skill');
     dialog = page.getByRole('dialog', { name: '选择 Skill', exact: true });
+    await dialog.locator('.modal-footer').getByRole('button', { name: '完成', exact: true }).waitFor();
     await dialog.getByRole('button').filter({ hasText: '写作规范' }).click(); await dialog.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '移除上下文 写作规范', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '移除上下文 上下文插件', exact: true }).count(), 0);
@@ -230,12 +235,12 @@ async function main() {
     await command('plugin', '选择插件'); await pluginDialog.waitFor();
     await pluginDialog.getByRole('button').filter({ hasText: '上下文插件' }).click();
     await pluginDialog.getByRole('checkbox', { name: new RegExp(packageSkill.name) }).check();
-    await pluginDialog.getByRole('button', { name: '添加所选组件', exact: true }).click();
+    await submitPlugin.click();
     await pluginDialog.waitFor({ state: 'hidden' });
     checks.push('/plugin opens the same real Plugin selector and applies explicitly selected components');
     await command('model', '切换模型', 'Tab');
     await page.getByRole('option', { name: '模拟模型 B', exact: true }).click();
-    assert.equal(await page.getByRole('combobox', { name: '选择模型与模型源', exact: true }).inputValue(), '模拟模型 B');
+    assert.equal(await footer.getByRole('combobox', { name: '选择模型与模型源', exact: true }).inputValue(), '模拟模型 B');
     checks.push('/model expands the existing model dropdown and changes current selection');
 
     await app.evaluate(() => { globalThis.__composerFixture.cancel = true; });
@@ -268,13 +273,14 @@ async function main() {
     await until(async () => await input().inputValue() === '', 'new chat opens with empty draft');
     assert.deepEqual((await call('state.get')).conversations.map(item => item.id), beforeNew);
     assert.equal(await page.locator('.conversation-row.selected').count(), 0);
-    assert.equal(await page.getByRole('combobox', {name: '所属项目', exact: true}).inputValue(), project.name);
+    assert.equal(await footer.getByRole('combobox', {name: '所属项目', exact: true}).inputValue(), project.name);
     await page.locator('.conversation-list').getByRole('button', { name: projectChat.title, exact: true }).click();
     await until(async () => await input().inputValue() === ' 保留原项目草稿', 'original project draft restored');
     assert.equal(await input().inputValue(), ' 保留原项目草稿');
     checks.push('/new opens an unsaved draft in the current project and retains the original input after consuming the command');
 
-    await page.getByRole('button',{name:'添加上下文',exact:true}).click();
+    await input().focus();
+    await footer.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();
@@ -286,7 +292,8 @@ async function main() {
     await frame('chat-at-wide.png');
     await input().press('Escape');
     await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: 'Home', exact: true }).click();
-    await page.getByRole('button',{name:'添加上下文',exact:true}).click();
+    await input().focus();
+    await footer.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();

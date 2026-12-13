@@ -1,5 +1,10 @@
 .project-shortcuts,.project-undo,.archive-item {display:flex;align-items:center;gap:var(--space-6)}
-.project-shortcuts {padding-right:max(0px,calc(var(--space-4) + (var(--size-actionSmall) - var(--size-action)) / 2))}
+.project-shortcuts {
+  padding-inline:var(--tree-inset) calc(var(--tree-inset) + var(--space-4) + (var(--size-actionSmall) - var(--size-action)) / 2);
+}
+.workspace-content:has(.browser-chat>.browser-header>strong) .project-shortcuts {
+  border-bottom:var(--border-width-thin) solid var(--border-subtle)
+}
 .project-shortcuts .project-new-chat {min-width:0;flex:1}
 .project-undo {font-size:var(--text-sm);color:var(--muted);justify-content:space-between;flex-wrap:wrap;padding:var(--space-6) var(--space-8)}
 .archive-item {padding-block:var(--space-10);justify-content:space-between;overflow-wrap:anywhere}

@@ -85,7 +85,14 @@ async function main(){
    await page.getByRole('tab',{name:'系统',exact:true}).click();
    await button(page,density).click();
    await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button',{name:density,exact:true,pressed:true}).waitFor();
+   const before=await events();
    await button(nav,'工作流').click();
+   await page.getByRole('complementary',{name:'对话流程目录'}).waitFor();
+   assert.equal(await settings.count(),0);
+   await button(page,'生图工作流').click();
+   await page.locator('.comfy-list').waitFor();
+   assert.deepEqual(await events(),before,'Browsing conversation and image workflows must not open the canvas');
+   await button(page,'画布').click();
    await page.locator('.comfy-actions button:enabled').filter({hasText:'保存工作流'}).waitFor();
   }
   await enter('紧凑');

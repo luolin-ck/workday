@@ -1,105 +1,190 @@
-# 定制 WorkDay 主题
+# WorkDay 外观与主题
 
-开发前先读 [WorkDay 界面设计约束](design/interface-style.md)。本文说明主题实现、变量定义和窗口接入方法。
+开发前先读 [WorkDay 界面设计约束](design/interface-style.md)。配色、字阶和尺寸集中在 [theme.ts](../src/renderer/shared/theme.ts)。
 
-主题配置入口是 [`src/renderer/shared/theme.ts`](../src/renderer/shared/theme.ts)。用户可在「设置 → 系统」的「主题」下拉框选择黑白、蓝白、自定义；默认黑白。「更多外观设置」中可以更换背景图片；选中「自定义」后还可以编辑颜色、字号和间距。旧森林绿设置启动时迁移为黑白，并保留有效背景图片。
+「设置 → 系统」的外观区有两行。主题行用 44 × 28 的小窗口展示窗框、内容卡和文字色，标签放在预览下方。跟随系统的预览沿对角线分成浅色、深色两半。界面密度行独立切换紧凑和标准。两组按钮都支持 Tab 聚焦、空格或回车选择，用 `aria-pressed` 标明当前选择。加载或保存时暂时禁用，提交成功后切换。
 
-## 界面密度
+| 选择 | 保存的 `theme` | 实际配色 | 原生控件与 Mantine |
+| --- | --- | --- | --- |
+| 浅色（默认） | `mono` | 纸墨，暖白纸面和墨色文字 | `light` |
+| 深色 | `dark` | 曜石，分层深色和柔和高光 | `dark` |
+| 跟随系统 | `system` | 按系统偏好选择纸墨或曜石 | 随实际配色变化 |
 
-在「设置 → 系统 → 界面密度」中选择「紧凑」或「标准」。黑白、蓝白、自定义共用这一选择，重启后保留。旧版没有记录密度时默认紧凑，保留原配色、背景和自定义比例。标准沿用原有字号和布局尺度。
+## 读取与迁移
 
-紧凑模式缩小标题、正文、间距、图标和常用控件，收窄默认侧栏并限制活动图宽度。用户拖动保存的侧栏宽度仍优先。窗口标题栏为系统按钮保留空间，分栏拖动区域、阅读宽度和网页自身缩放保持不变。
+[外观存储](../src/renderer/shared/appearance-storage.ts)沿用同源 IndexedDB `workday-appearance`，数据库版本保持 1。对象存储 `appearance` 的键 `current` 对应一条记录。**记录格式版本为 2**，只保存以下三个字段。
 
-尺寸由 `theme.ts` 的 `compactLayout` 集中定义。先应用密度，再叠加自定义主题比例。新控件优先使用已有尺寸变量，两档需要不同尺寸时在主题中声明。
+```json
+{ "schemaVersion": 2, "theme": "mono", "density": "compact" }
+```
+
+[外观解析](../src/renderer/shared/appearance.ts)区分用户选择 `AppearanceTheme` 与已解析的 `ThemeId`。密度只接受 `compact` 或 `standard`。读取 v2 时严格检查字段、类型和值，缺字段、多余字段、无效记录和未来版本均保留原记录并提示错误，界面用默认值。已有 IndexedDB 记录时，旧键不参与选择。
+
+| 来源 | 迁移结果 |
+| --- | --- |
+| v1 的黑白、蓝白或未知主题 | 浅色。有效密度保留，未记录或无效时取紧凑。 |
+| v1 的自定义主题 | 仅检查旧面板色 `custom.surface`。六位十六进制 RGB 转为线性 sRGB 后，按 `0.2126 R + 0.7152 G + 0.0722 B` 计算相对亮度。低于 0.179 选深色，其余情况（含缺失、格式错误）选浅色。 |
+| IndexedDB 无记录 | 从 localStorage 的 `workday.appearance` 读取旧设置。森林绿、黑白和蓝白均转为浅色。首次使用写入浅色、紧凑。 |
+
+主窗口负责静默迁移。跳过旧背景 Blob、base64 数据和其余编辑字段，直接写入 v2。只有事务提交完成后才清理迁移使用的旧键。写入失败时保留原记录，本次仍使用迁移所得的主题和密度，返回错误供界面提示。菜单栏与截图窗口共用解析函数，只读已存记录。业务 SQLite 数据、备份和凭证不参与外观迁移。
+
+## 界面密度与尺寸
+
+两套配色使用相同的密度。默认紧凑，标准档由 `themeDefaults` 定义，`compactLayout` 调整紧凑档。用户拖动保存的侧栏宽度仍优先，分栏抓手、对话阅读宽度和网页缩放保持不变。以下尺寸使用 CSS 像素。
+
+| 字号 `--text-*` | 标准 | 紧凑 |
+| --- | ---: | ---: |
+| micro、tiny、xs | 11 | 11 |
+| sm | 12 | 11 |
+| md | 13 | 12 |
+| content | 14 | 13 |
+| chatControl | 12 | 12 |
+| chatTitle | 13 | 13 |
+| modalTitle | 15 | 15 |
+| lg | 15 | 14 |
+| xl | 18 | 16 |
+| title | 20 | 17 |
+| heading | 22 | 18 |
+| display | 24 | 20 |
+
+对话正文使用 `--text-content`，宽窗保持相同字号。数字间距 `--space-N` 保留 1 到 30 的名称。标准档保留 1、2、3 和偶数，5 起的奇数向下取偶数。紧凑档用原始编号 N 计算 `round(N × 0.75)`，再向下取偶数，最小 2。具名的 `workspaceGutter` 为 5，`homeColumnGap` 为 0。
+
+| 间距编号 N | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9 | 12 | 15 | 16 | 20 | 24 | 29 | 30 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 标准 | 1 | 2 | 3 | 4 | 4 | 6 | 8 | 8 | 12 | 14 | 16 | 20 | 24 | 28 | 30 |
+| 紧凑 | 2 | 2 | 2 | 2 | 4 | 4 | 6 | 6 | 8 | 10 | 12 | 14 | 18 | 22 | 22 |
+
+| 圆角 `--radius-*` | 标准 | 紧凑 |
+| --- | ---: | ---: |
+| tick、xs、rail | 1、2、3 | 1、2、3 |
+| sm、small | 4 | 4 |
+| compact、md | 6 | 5 |
+| control、status | 8 | 7 |
+| bubble、card | 10 | 9 |
+| panel、lg | 12 | 11 |
+| xl、round | 999、50% | 999、50% |
+
+嵌套表面的内圆角取外圆角减内距。Mantine 的圆角映射到同名变量，间距沿用 `--component-space-*` 的 rem 单位。控件尺寸通过 `--size-*` 和 `--icon-*` 引用。
 
 ## 窗口与页面规范
 
-WorkDay 每个主窗口只有一张内容卡。首页、项目对话、定时任务、知识库、插件、ComfyUI、设置以及卡内打开的详情，都复用 [`main.tsx`](../src/renderer/main.tsx) 中常驻的 `.workspace-surface`。各层的职责如下。
+WorkDay 每个主窗口只有一张内容卡。首页、项目对话、定时任务、知识库、插件、工作流、设置以及卡内打开的详情，都复用 [`main.tsx`](../src/renderer/main.tsx) 中常驻的 `.workspace-surface`。各层的职责如下。
 
 | 层级 | 绘制与交互 |
 | --- | --- |
-| 窗口框架 | `.app-shell` 绘制底色或用户背景图，铺满窗口的 `::before` 统一着色、模糊和调整饱和度。卡外的标题栏和全局导航保持透明，共用同一层毛玻璃。 |
-| 共享主卡 | 以 `palette.surface` 绘制不透明面板色，用 `radius.panel` 裁切四角。卡片填满剩余空间，四边由 `space.workspaceGutter`（默认 5px）统一留白。项目页在卡内分两列，左列包含新建聊天、项目树和未归属对话，右列展示对话。抓手在两列接缝绘制一条常显的主题细线，悬停、键盘聚焦或拖动时加深线色。 |
+| 窗口框架 | `.app-shell` 用 `--app-surface` 绘制窗框，铺满窗口的 `::before` 统一着色、模糊和调整饱和度。49px 标题栏和全局导航共用卡外毛玻璃。快速打开和截图共用内距与悬停色，按钮组右侧留出 `--space-workspaceGutter`。 |
+| 共享主卡 | 以 `palette.surface` 绘制不透明面板色，配 1px 的 `--border` 边线和 `--shadow-panel` 阴影，用 `radius.panel` 裁切四角。卡片填满剩余空间，四边由 `space.workspaceGutter`（默认 5px）统一留白。项目页在卡内分两列，左列包含新建聊天、项目树和未归属对话，右列展示对话。抓手在两列接缝绘制一条常显的主题细线，悬停、键盘聚焦或拖动时加深线色。 |
 | 卡内模块 | 日历、日程、输入区以及成组的设置、内容列表均在主卡内排布。相邻大模块只由一侧绘制 `border.thin` 与 `palette.border-subtle` 的细线。并排时分左右，堆叠时分上下。正文区、空状态和详情沿用主卡底色。 |
 | 操作控件与浮层 | 日历网格、输入框、选中行、按钮和焦点环可保留识别操作所需的边界或底色。内部控件保持平面。菜单、对话框、下拉框在自己的浮层上绘制边界和材质，仍继承全局主题。 |
 
+**标题栏与导航。** 标题栏标识由 18 × 18px 图标和右侧 WorkDay 文字组成，间距为 `--space-6`。大于 1160px 时，标识从 80px 起排。下方导航左右各留 `--space-10`，按钮上下内距为 `--space-8`，左右内距为 `--space-12`，图文间距为 `--space-10`。组间总距为 `--space-16`。收起后标识起点为 `max(80px, navigationWidth + workspaceGutter)`，导航图标在窗边与主卡之间居中。
+
+**项目与聊天。** `.project-shortcuts` 和聊天标题共用 `--size-browserHeader`（紧凑 36px、标准 44px）。浏览器收起且对话无消息时，两侧同步隐藏底线，仅保留 28px 浏览器开关。标题用 `--text-chatTitle` 与 `--weight-medium`。树内分组标题为 `--text-xs`、`--muted`。当前对话使用 `--surface-selected` 和 `--text`，普通行用 `--soft-text`。
+
 **接入新页面。** 在 `.primary-area` 内挂载页面的 `section.page`，详情与页签在原页面位置切换。页内各组使用标题、留白和相邻模块之间的一条线组织。项目目录与对话在 `.workspace-content` 中并排。为新路由复用现有导航和对话挂载位置，保留编辑草稿、键盘焦点和浮层的既有行为。
 
-**滚动与小窗口。** 主卡四边固定。导航默认使用 `size.navigationExpanded`，宽度不足时切换为 `size.navigationWidth`。断点和各页降级顺序统一见[窗口变窄时](design/interface-style.md#窗口变窄时)。单栏长页在 `.primary-area` 滚动。首页宽窗左右并排，月历和日程分别滚动，日程下方保留编辑区。首页堆叠后由 `.workspace-content` 滚动，切换按钮滚动到目标分区并转移焦点。项目页目录与聊天记录各自滚动，编辑区留在视窗内。目录按主卡内容区的实际内宽调节，右列至少保留 `size.projectChatMin`（默认 320px）。
+**滚动与小窗口。** 主卡四边固定。导航默认使用 `size.navigationExpanded`，宽度不足时切换为 `size.navigationWidth`。断点和各页降级顺序统一见[窗口变窄时](design/interface-style.md#窗口变窄时)。单栏长页在 `.primary-area` 滚动。首页宽窗左右并排，月历和日程分别滚动，日程下方保留编辑区。首页在 970px 及以下显示周条，日程和输入区占用余下高度。按「月历」展开整月后，`.workspace-content` 可纵向滚动。项目页目录与聊天记录各自滚动，编辑区留在视窗内。目录按主卡内容区的实际内宽调节，右列至少保留 `size.projectChatMin`（默认 320px）。
 
-**验收。** 在隔离的 Electron 数据目录运行 `scripts/smoke/workspace-spacing-smoke.cjs`，检查分栏、插件详情与设置内页，查看齐边、圆角和单条分隔线。检查 1500px、1100px 以及最小 660×620 窗口，滚动至最后一个操作并调整项目树。验证黑白、蓝白和带背景图片的深色自定义配色。背景图应在主卡外连续可见，主卡内文字保持清晰。
+**验收。** 在隔离的 Electron 数据目录运行 `scripts/smoke/workspace-spacing-smoke.cjs`，检查分栏、插件详情与设置内页，查看齐边、圆角和单条分隔线。检查 1500px、1100px 以及最小 660×620 窗口，滚动至最后一个操作并调整项目树。覆盖浅色、深色与跟随系统，检查折叠导航的图标中心到窗口左缘、主卡左缘的距离是否相同。
 
-插件和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。通用插件列表按窗口宽度排一列或两列，操作收在行尾菜单里。定时任务使用单列 `.schedule-list`，名称、执行时间、状态和操作各自对齐。状态同时显示图标和文字。行尾常显编辑绑定、立即运行、启用或暂停、运行记录，悬停或键盘聚焦时显示操作名称。知识库默认展开可折叠的「我的资料」，下方保留项目经验和我的工作链路。
+Plugin、Skill、MCP、ComfyUI 和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。行高为 `--size-pluginListRow`（紧凑 52px、标准 64px），相邻行之间用 1px 的 `--border-subtle`。通用列表单列限宽 880px，状态图标和文字紧跟说明，更多菜单在行尾按需显示，触摸设备常显。定时任务的 `.schedule-list` 使用全部可用宽度，名称、执行时间、状态和常显操作分别对齐，窄窗沿用原有换行规则。插件详情沿用组件徽标，示例用列表与右箭头，双列信息的标签用 `--muted`。
+
+知识库的「我的资料」「项目经验」「我的工作链路」为同级页签，计数使用 `--muted` 和 `--text-sm`。首个页签直接展示筛选和资料列表。后两页为单列布局，空态复用 `Empty` 的 `knowledge` 插图和 `compact` 模式。
+
+侧栏的「工作流」保留 `ComfyUI` 路由，默认进入「对话流程」。从快速打开进入指定版本时显示「生图工作流」。内置示例排在列表末尾，图标和说明用 `--opacity-secondary`。只有「画布」连接本机编辑器。
+
+对话流程的 `.harness-canvas` 使用 `--surface-subtle`、`--radius-card` 和 1px 的 `--border-subtle`。每个 16px × 16px 单元以 `--border-strong` 绘制半径 1px 的点，随系统明暗切换。
+
+MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊天或定时计划名称。点击「授权」采用能力声明的参数结构，资源固定到对应 URI。高级 JSON Schema 编辑区默认折叠。保留编辑范围与撤销，移除手动调用控制台和信任复选框。
+
+跨源历史开关与所选上下文共用 `.context-chips`。按钮默认关闭，按下时使用 `--surface-selected` 与 `--text`，提示写明本次发送的方向和条数上限。
 
 ## 配色与材质
 
-默认黑白使用白色内容面和中性色分隔。蓝白预设用 [Ant Design 品牌蓝](https://ant.design/docs/spec/colors) `#1677FF` 标示选中、焦点、主要按钮和功能提示，悬停为 `#4096FF`，浅底强调文字为 `#0958D9`。`palette.mint` 用于强调填色，`palette.accent-ink` 用于填色上的文字和图标，`palette.accent-text` 用于内容面上的强调文字。
+变量名省略 `--` 前缀，颜色按同一行变量的顺序对应。新控件用 `--accent`，它引用保留的 `--mint`。强调底上的文字和图标用 `--accent-ink`，内容面上的强调文字用 `--accent-text`。插画使用 `--art-accent` 和 `--art-accent-soft`。
 
-窗口磨砂使用 `themeDefaults.material` 的 `chromeTint`、`blur` 和 `saturation`，用户背景图在同一层取样。自定义面板色保留为原始 hex；深色面板使用深色控件和日历状态底色，主题通过根节点同步到 Mantine 和 Portal。字号、间距、圆角的自定义比例仍作用于页面与控件。
+| 变量 | 纸墨 | 曜石 |
+| --- | --- | --- |
+| `frame`、`app-surface`、`canvas` | `#f3f3f0`、`#f3f3f0`、`#f3f3f0` | `#111214`、`#111214`、`#111214` |
+| `surface`、`input`、`composer-background` | `#ffffff`、`#ffffff`、`#ffffff` | `#18191c`、`#18191c`、`#18191c` |
+| `surface-subtle`、`surface-soft` | `#f7f7f4`、`#efefeb` | `#141518`、`#1e1f23` |
+| `surface-selected`、`surface-strong` | `#ebebe6`、`#e6e6e0` | `#26282d`、`#2a2c31` |
+| `button`、`button-hover` | `#ffffff`、`#efefeb` | `#1e1f23`、`#26282d` |
+| `text`、`soft-text` | `#1f1f1c`、`#45453f` | `#ececea`、`#c9c9c4` |
+| `muted`、`faint-text` | `#6b6b64`、`#8a8a82` | `#9b9b95`、`#75756f` |
+| `border`、`border-subtle` | `#e3e3de`、`#ecece8` | `#2b2d32`、`#232529` |
+| `border-strong`、`border-hover` | `#d4d4cd`、`#b9b9b1` | `#3a3d43`、`#55585f` |
+| `mint`、`mint-dark` | `#1f1f1c`、`#ebebe6` | `#ececea`、`#26282d` |
+| `accent-hover`、`accent-text`、`accent-ink` | `#3a3a35`、`#1f1f1c`、`#ffffff` | `#ffffff`、`#f4f4f2`、`#18191c` |
+| `accent-shadow`、`accent-divider` | `#1f1f1c0d`、`#ffffff40` | `#ffffff0e`、`#18191c40` |
+| `danger` | `#b4412f` | `#e8836f` |
+| `priority-p0-text`、`priority-p0-background` | `#b4412f`、`#f7e5e0` | `#ef9583`、`#3a2420` |
+| `priority-p1-text`、`priority-p1-background` | `#8a5a00`、`#f5ead2` | `#e3ba68`、`#342b19` |
+| `priority-p2-text`、`priority-p2-background` | `#6b6b64`、`transparent` | `#9b9b95`、`transparent` |
+| `rest-text`、`rest-background` | `#3f6b4e`、`#e8f0ea` | `#93c6a3`、`#1d2a22` |
+| `work-text`、`work-background` | `#8a5426`、`#f5ebe0` | `#e2ab7b`、`#32261b` |
+| `day-background`、`weekend-background` | `transparent`、`#fafaf8` | `transparent`、`#151619` |
+| `day-hover`、`day-card`、`day-card-hover` | `#f3f3ef`、`#ffffff`、`#f7f7f4` | `#1e1f23`、`#18191c`、`#1e1f23` |
+| `deadline-underlay`、`deadline-stripe` | `#8a5a0014`、`#ffffffa6` | `#e3ba6814`、`#ffffff0d` |
+| `activity-1`、`activity-2`、`activity-3`、`activity-4` | `#e6e6e0`、`#c2c2b9`、`#86867d`、`#3a3a35` | `#24262a`、`#3b3e45`、`#6c7078`、`#c8ccd2` |
+| `notice-background`、`notice-border`、`notice-text` | `#f6f4ec`、`#e6e0cc`、`#5c5236` | `#22211b`、`#3a3628`、`#d9cfa8` |
+| `error-background`、`error-border`、`error-text` | `#fbefeb`、`#efcfc5`、`#93402e` | `#2a1c19`、`#4a2c25`、`#f0a493` |
+| `panel-shadow` | `#1f1f1c0a` | `#00000066` |
+| `modal-background`、`modal-backdrop`、`modal-shadow` | `#ffffff`、`#1f1f1c40`、`#1f1f1c2e` | `#202226`、`#00000080`、`#000000a6` |
+| `message-background` | `#f3f3ef` | `#1e1f23` |
+| `message-info-background`、`message-info-text` | `#1f1f1c`、`#f3f3f0` | `#2a2c31`、`#ececea` |
+| `message-info-muted`、`message-info-border`、`message-info-cache` | `#a8a8a0`、`#3a3a35`、`#8fc3a0` | `#9b9b95`、`#3a3d43`、`#93c6a3` |
+| `art-accent`、`art-accent-soft` | `#a8865a`、`#a8865a26` | `#c9a46e`、`#c9a46e2e` |
 
-## 在设置中自定义
+正文、柔和正文和次级文字与 `surface`，以及 `accent-ink` 与 `mint` 的对比度均须达到 4.5∶1。[配色测试](../tests/appearance/palette.test.ts)逐组计算 WCAG 对比度。导航的 `--nav-selected` 用 `color-mix` 把正文色以浅色 6%、深色 8% 混入透明底，选中时字重为 600，悬停为 4%。屏幕截图选区必须在任意画面上可辨认，只有捕获层的选区线使用独立的 `--shot-line` 颜色。
 
-选择“自定义”后，可编辑工作台底色、面板色、正文色、次级文字色、强调色、边框色、事项卡片色。颜色接受六位 hex。字号比例范围 0.85–1.25、间距比例 0.75–1.25、圆角比例 0–1.5；默认均为 1。公共尺度同时作用于页面和 Mantine 控件/Portal。颜色标签、默认值、范围和 token 目标均在 `customThemeFields` 唯一定义。
+卡外框架的 `chromeTint` 为 60%，模糊半径 22px，饱和度 1.25。卡内 `surface`、`card`、`input`、`hover`、`selected` 和模态层底色为 100%，浮层为 96%。深色面板的顶部高光由阴影绘制。
 
-编辑为草稿，点击“应用”保存后生效；“恢复默认”只恢复自定义变量并保留背景。切换到预设后仍保留已保存的自定义值。范围或格式不合法会提示错误，保留草稿与上次外观。不支持自由 CSS 或任意 JSON 输入。
+| 阴影 `--shadow-*` | 纸墨 | 曜石 |
+| --- | --- | --- |
+| panel、composer | `0 1px 2px #1f1f1c0a` | `inset 0 1px 0 #ffffff0e, 0 1px 2px #00000066` |
+| button | `0 1px 1px #1f1f1c0d` | `0 1px 1px #00000066` |
+| navigation | `none` | `none` |
+| tooltip、messageInfo | `0 6px 20px -6px #1f1f1c33` | `0 8px 24px -8px #000000b3` |
+| notification、popup、modal | `0 16px 40px -12px #1f1f1c38, 0 2px 6px #1f1f1c0f` | `inset 0 1px 0 #ffffff12, 0 18px 48px -12px #000000b3` |
 
-背景行提供缩略图与上传/更换/移除操作，支持 PNG、JPEG、WebP；没有人为文件字节或像素数上限，不缩放、不压缩原图。上传会检查签名并真实解码；实际系统内存、浏览器磁盘配额或解码器可能失败，错误不会替换当前背景。
+## 组件用色与布局
 
-外观使用 renderer 同源 IndexedDB `workday-appearance` v1 的 `appearance` store，固定 `current` 记录存放 `{schemaVersion:1, theme, density, custom, background: Blob|null}`。配置与背景在同一事务提交后才更新显示。`workday.appearance` localStorage 仅用于旧数据迁移；提交成功后清理，后续优先使用 IndexedDB。迁移失败保留旧配置并显示旧背景。新配置不存 base64 或 object URL；临时和替换后的 object URL 都回收。外观尚未加载或保存期间禁用编辑，旧页面的上传解码结果不会跨页面覆盖新设置。
-
-开发者修改配置后运行相关单测、`npm run typecheck` 和 `npm run build`，再验证独立 Electron fixture。
-
-## 修改现有主题
-
-- `themeConfig.themes`：主题名称、说明、`colorScheme` 和配色。设置页、偏好校验、Mantine 明暗模式都由这里派生。
-- `themeDefaults` 提供所有主题的公共字体、字号、行高、字重、间距、圆角、边框、阴影、透明度、动画时长和组件尺寸。尺寸以标准密度为基准，紧凑模式由 `compactLayout` 调整，随后应用用户自定义比例。
-- 单主题 `tokens`：只覆写需要变化的组与字段，其余继承 `themeDefaults`。每次切换重新解析完整配置，切换回来不会残留上一个主题的值。
-- `preview`：默认由该主题的 app-surface、surface、border、mint 派生；自定义预览从已保存的公共变量解析；通常不需要独立设置。
-
-例如在 `mono` 项中增加：
-
-```ts
-mono: {
-  name: '黑白', description: '白色背景，黑灰文字', colorScheme: 'light',
-  palette: { ...monoPalette, mint: '#5b55b9' },
-  tokens: {
-    fontSize: { md: '14px', sm: '13px' },
-    radius: { md: '10px', panel: '16px' },
-    size: { action: '36px', modal: '480px' },
-    space: { 8: '10px' }
-  }
-}
-```
-
-`space` 的数字是尺度名，而不是自动计算表达式。比如 `space[8]` 默认是 8px，可改成 10px；零间距、auto 和布局比例不在此尺度内。`size.action` 控制图标按钮；待办操作列取 `size.taskActionSlot` 与按钮宽度的较大值，避免大按钮挤在原列宽内。
-
-长度使用带单位的 CSS 字符串（常用 px/rem），字体用 CSS font-family 字符串；行高、字重和透明度可用无单位字符串。`mantineRadius` / `mantineSpace` 保留组件库原先的 rem 尺度，普通页面的 `radius` / `space` 保留原先的 px 尺度；二者独立命名是为了保持现有默认外观，定制时可一起调整。原 Mantine 数字尺寸（例如 Modal 的 460）实际会转成 rem，本配置保留其等效值 `28.75rem`，避免重构时改变现有大小；需要固定像素时可明确改成 px。不要把颜色或尺寸写回 TSX。
-
-月历选中与悬停共用 `palette.day-hover` 底色。选中其他日期时，数字加粗并用 `border.thin` 描边。今天用实心圆，键盘焦点用数字下划线提示。节假日、调休日保留各自的底色。
+月历选中与悬停共用 `palette.day-hover` 底色，假期与调休日保留各自的浅底。今天在月历和周条均用 `--accent` 实心圆，数字用 `--accent-ink`。选中其他日期时数字加粗并用 1px 的 `--accent` 描边，键盘焦点用数字下划线提示。月历以 `radius.card` 裁切，边框和内部网格均用 1px 的 `--border-subtle`。农历和节假日名称共用日期右侧的一行，右端仅保留「休」「班」。跨月只降低首行的不透明度。
 
 截止日期格的斜纹由 `palette.deadline-stripe`（半透明白色）和 `palette.deadline-underlay`（浅衬色）控制；`size.deadlineStripeWidth`、`size.deadlineStripePeriod` 分别控制线宽和重复间距。斜纹叠加在日期底色上，不遮挡数字和标记。
 
-月历待办圆圈与数量按当天未完成、未删除事项的最高优先级着色，复用 `palette.priority-p0-text`、`palette.priority-p1-text`、`palette.priority-p2-text`，与列表中的 P0/P1/P2 标签颜色一致。
+月历待办圆圈与数量按当天未完成、未删除事项的最高优先级着色。P0、P1 分别用 `--priority-p0-text`、`--priority-p1-text`。P2、完成数、会议数和计划数用 `--muted`，逾期用 `--danger`。
 
-日列表的会议和事项使用 `palette.surface`，自定义主题保留 `palette.day-card`，悬停和焦点使用 `palette.day-card-hover`。标题、条目和新增按钮共用 `--agenda-inset`、`--agenda-gap`。最小行高取 `size.dayListRow`、输入框含上下内距的高度、`size.taskAction + size.taskCornerAction` 三者的最大值。编辑与删除的点击范围沿右上边缘居中，右侧与末列对齐。支持悬停的设备在悬停或键盘聚焦时显示操作，触摸设备常显。
+日列表的会议和事项默认透明，悬停和行内焦点使用 `--day-card-hover`。标题、条目和新增按钮共用 `--agenda-inset`、`--agenda-gap`。最小行高为 `max(var(--size-dayListRow), var(--size-inlineInput) + 2 * var(--space-6))`，行高基准分别为紧凑 34px、标准 40px，行距 2px。分组标题用 `--text-agendaHeading`。行尾操作与标题共用网格区域，右对齐渐隐底上的 24px 按钮使用 14px 图标。P2 和未关联项目在悬停、键盘聚焦或打开菜单时显示，无悬停设备常显。
 
-会议时间使用等宽数字、`fontSize.sm`、`fontWeight.medium`、`palette.surface-subtle`、`radius.small` 和 `space[3]` / `space[6]` 内距。完整时间与标题通过提示显示，全天及跨天时间格式保持一致。
+日程会议时间用 `--font-mono`、表格数字、`--text-sm` 和中等字重，`--muted` 文字配 `--surface-subtle` 底色，圆角用 `--radius-small`，内距用 `--space-3` / `--space-6`。标题用 `--text`，完整时间与标题通过提示显示。菜单栏的 `time.menubar-time` 保留 Avenir Next Condensed 和两位上标分钟（`10⁰⁰`）。进行中的开始时间用 `--text`，已结束的时间与标题用 `--faint-text`。
 
-设置页复用公共页面宽度、内距和标题字号。模型目录使用自适应卡片网格，`size.settingsModelCardMin` 控制每列最小宽度、`size.settingsModelCardHeight` 控制卡片最小高度、`size.settingsModelList` 控制目录滚动区最大高度；卡片间隔为 `space[8]`，底色与圆角复用 `palette.surface-subtle` 和 `radius.md`。
+首页输入框由 `.composer[data-collapsed=true]` 收至 40px，使用 `--surface-subtle`、1px 的 `--border-subtle` 与 `--radius-lg`。聚焦、打开浮层、有草稿、附件、上下文或错误时展开。高度过渡为 150ms，减少动态效果时直接切换。
 
-设置与插件页共用 `.tabs`，ComfyUI 的 `.comfy-switch` 使用同一套文字和下划线。最小高度用 `size.navButton`，文字用 `fontSize.content`。选中时提高字重并显示 `palette.mint` 下划线。选中态分别读取 Mantine `data-active` 和切换按钮的 `aria-pressed`。横向滚动时焦点环绘于按钮内侧。模型配置、测试和默认模型放在活动图之前。
+展开的统一输入框使用 `--composer-background`、1px 的 `--border` 与 `--radius-lg`。内部聚焦时边框为 `--border-strong`，外圈宽 3px，颜色为正文色混入透明底 6%。底栏左侧在上下文按钮之后排列项目与工作流，采用 `width="content"`、160px 上限、`--text-chatControl` 和 `--icon-sidebar`，悬停用 `--button-hover`。右侧放模型与 28px 圆形发送按钮。可发送时用 `--accent`，禁用时用 `--surface-strong` 和 `--faint-text`。首页草稿和日历范围在框外右对齐，使用 `--text-xs` 与 `--muted`。
 
-## 增加主题
+消息区保留跳转标记与透明轨道的细滚动条，滑块用 `--border-strong`。回到底部使用 `--shadow-tooltip`，底距为 `--space-12`。用户气泡用 `--message-background` 与 `--radius-card`，助手行内代码用 `--surface-soft`。「执行过程」摘要用 `--radius-xl`，焦点环用 `--border-strong`。时间线用 `--border-subtle`，5px 节点由 `--border-strong` 切换到当前或末项的 `--text`。步骤与回执共用 `--text-chatControl`，分别用 `--muted` 与 `--soft-text`。
 
-在 `themeConfig.themes` 追加一个对象，提供 `name`、`description`、`colorScheme`、完整 `palette`（可展开已有 palette）与可选 `tokens` / `preview` 即可。主题 ID 类型、设置页选项和保存偏好校验自动更新，不需要另改主题 ID 枚举。若要设为启动默认主题，修改 `defaultTheme`；已有用户保存的主题仍优先。
+对话框遮罩用 `--modal-backdrop` 和 2px 模糊。标题用 `--text-modalTitle` 与 `--weight-semibold`。正文上下两端用随内容滚动的 `--modal-background` 遮盖固定的 `--border-subtle` 阴影，滚动后才露出对应方向的提示。全局操作统一放在 [ModalFooter](../src/renderer/shared/ui.tsx)，顶线用 `--border-subtle`，按钮靠右，先次要后主要，圆角为 `--radius-md`。`submitDisabled` 同步限制按钮与表单提交，取消仍可用。
 
-## CSS 与组件库
+设置从五个页签合并为「模型」「系统」「数据与连接」。模型源详情在列表右侧单独限宽，和默认模型、系统、数据表单一样最大宽 760px。模型列表下方依次为连接测试、Token 活动，近 53 周无用量时省略网格。详情之后的「默认模型」集中配置聊天与生图主备模型。系统保留外观和天气，移除执行策略界面。GitHub 连接作为数据卡片组的最后一项。
 
-`themeVariables(getTheme(id, custom))` 输出完整 CSS 自定义属性，`applyAppearance` 在首帧布局阶段写入 `document.documentElement`。这样 body 下的 Modal、Menu、Tooltip Portal 也能继承。配色沿用 `--text`、`--surface`、`--mint` 等语义名；尺度如 `--text-sm`、`--space-8`、`--radius-panel`、`--size-action`。
+模型目录使用自适应卡片网格，`size.settingsModelCardMin` 控制每列最小宽度、`size.settingsModelCardHeight` 控制卡片最小高度、`size.settingsModelList` 控制目录滚动区最大高度；卡片间隔为 `space[8]`，底色与圆角复用 `palette.surface-subtle` 和 `radius.md`。
 
-`src/renderer/shared/component-theme.tsx` 只负责 Mantine 适配，公共尺寸和排版均引用同一组变量；图标通过 `--icon-*`，弹窗、菜单和按钮通过 `--size-*`。背景图片走 Blob 签名/解码验证，并使用独立 `--background-image`；图片 CSP 仅额外允许 `img-src blob:`。
+知识库、插件、工作流、设置、定时任务共用 `.page` 的内距和标题位置。默认内距取 `space[29]`，不超过 1160px 时取 `space[24]`，不超过 740px 时纵向取 `space[20]`、横向取 `space[15]`。一级标题的最小高度为 `size.button`，右侧有操作时标题仍与其他页面对齐。
 
-聊天、默认模型和定时任务共用 Mantine `Select` 模型选择器，按模型源分组，选项和已选值只显示模型名称。弹层宽度与列表最大高度由 `size.modelMenu` / `size.modelMenuMaxHeight` 控制，超长列表滚动；圆角、阴影和选中底色复用 `radius.card`、`shadow.notification`、`palette.surface-selected`。
+设置、插件、知识库的 Mantine 页签栏与工作流的 `.comfy-switch` 共用 `.tabs`。最小高度用 `size.navButton`，文字用 `fontSize.content`。页签栏底部只画一条 `border.thin`（1px）的 `palette.border-subtle` 分隔线，按钮下边距取其负值，面板只留上内距。选中态读取 Mantine 的 `data-active` 或工作流按钮的 `aria-pressed`，提高字重并用 `palette.mint` 绘制与底线重合的内侧下划线。焦点环绘于按钮内侧。
+
+## 窗口接入与组件库
+
+`themeConfig.themes` 提供两套完整的 `palette`、名称、说明和 `colorScheme`。修改配色时同步检查两套定义。`getTheme(id, density)` 从 `themeDefaults` 逐组复制公共值，合并该主题的 `tokens`，再按密度调整。每次切换都从干净的默认值开始。
+
+[主窗口](../src/renderer/main.tsx)、[菜单栏](../src/renderer/calendar/menubar.tsx)和[截图窗口](../src/renderer/screenshots/ShotWindow.tsx)共用 [useWindowAppearance](../src/renderer/shared/component-theme.tsx)。它通过 `watchSystemScheme` 监听 `(prefers-color-scheme: dark)` 的变化，卸载时移除监听。系统切换无需写回偏好。固定主题忽略系统明暗。
+
+`applyAppearance` 在布局阶段将用户选择写入根节点的 `data-appearance`，将实际的 `mono` 或 `dark` 写入 `data-theme`。原生 `colorScheme`、`themeVariables` 输出的全部 CSS 变量以及 `WorkDayProvider` 传给 Mantine 的 `forceColorScheme` 采用同一份解析结果，挂载到 body 的 Portal 也能继承。
+
+聊天、默认模型和定时任务共用 Mantine `Select` 模型选择器，按模型源分组，选项和已选值只显示模型名称。弹层宽度与列表最大高度由 `size.modelMenu` / `size.modelMenuMaxHeight` 控制，超长列表滚动；圆角、阴影和选中底色复用 `radius.card`、`shadow.popup`、`palette.surface-selected`。
 
 滚动模型列表时，当前模型源的标题固定在菜单顶部，下一组到达时将其推走。组名以单行显示，过长时省略，悬停可读全名。键盘导航为组名留出空间，让当前选项保持可见。
 
@@ -107,8 +192,21 @@ mono: {
 
 ## 保留在 CSS / 素材中的部分
 
-Skill、MCP、Plugin 的图标与缺省插画分别保存在 `src/renderer/skill/assets/`、`src/renderer/mcp/assets/`、`src/renderer/plugin/assets/`，各自的 `empty.prompt.txt` 保留生图提示词；知识库、定时任务等其它缺省插画保留在 `assets/illustrations/empty-states/`。统一显示尺寸由 `themeDefaults.size.emptyArt` 控制，底部间距复用 `space.11`。天气素材位于 `src/renderer/weather/assets/`。
+[空态场景](../src/renderer/shared/art.tsx)、[组件徽章](../src/renderer/shared/ComponentIcon.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx)都用 React 内联 SVG。路径和 `viewBox` 留在组件中，圆头描边继承 `--soft-text`，图层由[公共样式](../src/renderer/style.css)控制。明暗切换时沿用同一套几何，每幅只强调一处。
 
-`src/renderer/style.css` 保留选择器、布局（display/grid/flex）、定位关系、百分比、滚动及响应式结构。媒体查询和容器查询阈值仍是字面量，因为 CSS 自定义属性不能用于这些查询条件。日历格数、整体布局宽度、聊天跳转标记的几何、SVG 路径/viewBox、天气插画内部颜色与原始素材尺寸也保留原处。圆形的几何、透明背景和遮罩黑色不是独立主题配色。
+| 图层 | 用途与颜色 |
+| --- | --- |
+| `.art-plane` | 用 4.5% 的 `currentColor` 画错位的底层纸面。 |
+| `.art-face` | 用不透明的 `--surface` 遮住后层，只有 1.5 单位的轮廓线使用 22% 的 `currentColor`。 |
+| `.art-line` / `.art-ink` | 结构线用 38% 的 `currentColor`、线宽 1.5，视觉重点用 80% 的 `currentColor`。 |
+| `.art-accent` / `.art-accent-soft` | 书签、勾号等细节使用 `--art-accent`，同一处的衬底用 `--art-accent-soft`。 |
 
-定制较大的字体或间距仍需检查窄窗口的长标题、表格和弹窗。优先运行 `scripts/smoke/calendar-layout-smoke.cjs`、`scripts/smoke/public-components-smoke.cjs`、`scripts/smoke/custom-theme-smoke.cjs`（`scripts/smoke/appearance-smoke.cjs` 也会调用它；依赖 Playwright，使用隔离数据及本地天气/日历 fixture）。`scripts/smoke/theme-config-smoke.cjs` 保存与比较默认主题的 computed styles；定制用例验证真实页面和 Portal 对配置生成变量的响应。测试不能连接个人模型源或修改真实待办。
+- 空态在 96 × 96 网格中绘制。标准和紧凑密度的 `size.emptyArt` 分别为 88、72px，小号空态用 `size.emptyArtCompact`（64、52px）。共享 `Empty` 在插画下留 `space.11`，首页待办直接使用 `EmptyArt`。
+- Skill、MCP、Plugin 在 24 × 24 网格中绘制，线宽 1.6。徽章用 `size.componentIcon`，详情头标用 `size.pluginDetailIcon`。只有徽章本身绘制边框和顶部高光，外层只负责尺寸和对齐。
+- 日程天气在 24 × 24 网格中绘制，线宽 1.5。两档密度的 `size.weatherArt` 都为 28px，在文字右侧与首行顶部对齐。太阳、闪电使用插画强调色，降水标记用 `--muted`。菜单栏只显示文字。
+
+`src/renderer/style.css` 保留选择器、布局、定位关系、百分比、滚动及响应式结构。媒体查询和容器查询阈值仍是字面量，因为 CSS 自定义属性不能用于这些查询条件。日历格数、整体布局宽度、聊天跳转标记的几何也保留原处。圆形的几何、透明背景和遮罩黑色不是独立主题配色。
+
+## 验证
+
+运行 `node_modules/.bin/vitest run tests/appearance` 检查迁移、明暗切换、对比度及尺寸。运行两项 TypeScript 检查并构建后，可用[外观烟测](../scripts/smoke/appearance-smoke.cjs)核对预览、键盘、持久化和系统跟随，用[主题配置烟测](../scripts/smoke/theme-config-smoke.cjs)核对真实窗口与 Portal 的计算样式。主题配置烟测先用 `baseline` 保存 v4 基准，再在同一日期用 `compare` 比对。用[密度烟测](../scripts/smoke/interface-density-smoke.cjs)检查窄窗及常用控件。Electron 验证使用隔离数据及合成夹具，不连接个人模型源或修改真实待办。

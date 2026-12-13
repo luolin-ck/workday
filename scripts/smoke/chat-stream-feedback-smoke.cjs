@@ -27,7 +27,7 @@ async function main() {
   const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'workday-stream-window-')));
   const theme = process.env.WORKDAY_SMOKE_THEME;
-  if (theme) assert.ok(['mono','blue','custom'].includes(theme));
+  if (theme) assert.ok(['mono', 'system', 'dark'].includes(theme));
   const out = path.join(root,'output/playwright/chat-visible-artifacts/stream-feedback',executable ? 'stage' : 'source',theme ? theme+'-standard' : '');
   await fs.mkdir(out,{recursive:true});
   const errors = [];

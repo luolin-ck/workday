@@ -18,7 +18,8 @@ const glyphs={
  copy:<path d="m3.5 12.5 5.5 5.7L21 5.8" strokeWidth="2.6"/>,
 };
 const tools:[Tool,string][]=[['rect','矩形'],['ellipse','椭圆'],['arrow','箭头'],['pen','画笔'],['mosaic','马赛克'],['text','文字']];
-const colors=['#ff3b30','#ff9200','#ffcf00','#21be66','#1677ff','#9357ef','#16191e','#ffffff'];
+// Annotation ink is exported into the PNG and stays fixed across themes.
+const colors=['#ff3b30','#ff9200','#ffcf00','#21be66','#007aff','#9357ef','#16191e','#ffffff'];
 export const defaultInk=colors[0];
 type Props={
  area:ShotRect;tool:Tool|null;color:string;size:number;busy:boolean;canUndo:boolean;canRedo:boolean;

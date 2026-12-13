@@ -152,7 +152,7 @@ async function main() {
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const protocolSave = await app.evaluate(() => globalThis.__coworkUI.calls.filter(call => call.op === 'sources.save').at(-1));
     assert.equal(protocolSave.input.protocol, 'chat-completions');
-    assert.equal(await page.getByRole('tab', { name: '生图', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).count(), 1);
     record('Protocol dropdown sends explicit Chat Completions while keeping existing image settings');
     await nav('定时任务').click(); await page.getByRole('button', { name: '创建计划', exact: true }).click();
     await page.getByRole('textbox', { name: '计划名称', exact: true }).fill('合成固定版本计划');
@@ -214,15 +214,8 @@ async function main() {
     await app.evaluate(()=>{delete globalThis.__coworkUI.archivedId;globalThis.__coworkUI.emit();});
     record('Controlled IPC: execution details stay hidden; composer steers/pauses/resumes the same work; artifact IDs reach main IPC; preview blocks scripts, bridge, forms and navigation');
 
-    for (const theme of ['mono', 'custom']) {
+    for (const theme of ['mono', 'dark']) {
       await setFixtureTheme(page, theme);
-      if (theme === 'custom') {
-        await nav('设置').click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
-        await page.getByText('更多外观设置', { exact: true }).click();
-        for (const [label, value] of Object.entries({ 工作台底色: '#101823', 面板色: '#17202d', 正文色: '#edf2f7', 次级文字色: '#aab9ce', 强调色: '#91baff', 边框色: '#405168', 事项卡片色: '#243349' })) await page.getByRole('textbox', { name: label, exact: true }).fill(value);
-        await page.getByRole('button', { name: '应用', exact: true }).click();
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-surface')).backgroundColor === 'rgb(23, 32, 45)');
-      }
       for (const width of [1400, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__coworkUI.windowId).setSize(width, width === 660 ? 620 : 960), width);
         await page.waitForFunction(width => innerWidth === width, width);

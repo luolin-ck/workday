@@ -70,7 +70,12 @@ async function main() {
     await month(2027,5);await refresh();
     const mainWindow=await app.browserWindow(page);
     for(const [width,height] of [[1500,980],[1100,620],[971,700],[660,620]]) {
-      await mainWindow.evaluate((window,{width,height})=>window.setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);await cell('2027-05-01').scrollIntoViewIfNeeded();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await mainWindow.evaluate((window,{width,height})=>window.setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);
+      if(width<=970) {
+        await page.getByRole('button',{name:'月历',exact:true}).click();
+        await month(2027,5);
+      }
+      await cell('2027-05-01').scrollIntoViewIfNeeded();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const target=cell('2027-05-01');assert.equal(await target.locator('.schedule-count').textContent(),'2');assert.equal(await target.locator('.schedule-count .lucide-alarm-clock').count(),1);assert.deepEqual(await target.locator('.day-tasks>span').allTextContents(),['10','1','1']);assert.equal(await target.locator('.deadline-mark').count(),1);assert.equal(await target.getAttribute('data-holiday'),'rest');
       const geometry=await target.evaluate(el=>{const rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};const style=getComputedStyle(el);return {cell:rect(el),heading:rect(el.querySelector('.day-heading')),alarm:rect(el.querySelector('.schedule-count')),icon:rect(el.querySelector('.schedule-count svg')),summary:rect(el.querySelector('.day-summary')),counts:[...el.querySelectorAll('.day-tasks>span')].map(rect),padding:parseFloat(style.paddingBottom)+parseFloat(style.borderBottomWidth),overflow:document.documentElement.scrollWidth>innerWidth};});
       await fs.writeFile(path.join(output,`${width}-geometry.json`),JSON.stringify(geometry,null,2));

@@ -147,51 +147,53 @@ export function Projects({ selected, onSelect, activeChat }: {
   }
   return <section className="project-page" aria-label="项目与聊天">
     <div className="project-shortcuts">
-    <UnstyledButton type="button" className="project-new-chat" disabled={busy} onClick={() => onSelect(selected)}>
-      <Icon name="square-pen" size="sidebar" />新建聊天
-    </UnstyledButton>
-    <Hint label="查看归档"><ActionIcon type="button" aria-label="查看归档" onClick={()=>setArchiveOpen(true)}><Icon name="inbox" size="sidebar"/></ActionIcon></Hint>
+      <UnstyledButton type="button" className="project-new-chat" disabled={busy} onClick={() => onSelect(selected)}>
+        <Icon name="square-pen" size="sidebar" />新建聊天
+      </UnstyledButton>
+      <Hint label="查看归档"><ActionIcon type="button" aria-label="查看归档" onClick={()=>setArchiveOpen(true)}><Icon name="inbox" size="sidebar"/></ActionIcon></Hint>
     </div>
     {undo&&<div className="project-undo" role="status">{undo.kind==='project'?'已归档项目':'已归档聊天'}
       <Button type="button" size="compact-xs" variant="subtle" disabled={busy} onClick={()=>void run(()=>restore(undo))}>撤销归档</Button>
     </div>}
     {archiveOpen&&<ProjectArchive onClose={()=>setArchiveOpen(false)} onRestored={restore}/>}
-    <section className="projects-section" aria-label="项目">
-      <div className="project-sidebar-heading">
-        <h2>项目</h2>{downloading&&<span role="status" className="muted">正在下载仓库…</span>}
-        <Menu position="bottom-start" withinPortal><Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" aria-label="创建项目" disabled={busy}><Icon name="plus" size="sidebar" /></ActionIcon></Menu.Target>
-          <Menu.Dropdown><Menu.Item onClick={() => void run(async () => { const folder = await call('projects.pickDirectory', {}); if (folder) setEdit({folder}); })}>本地文件夹</Menu.Item><Menu.Item onClick={() => setChooseRepository(true)}>GitHub 仓库</Menu.Item></Menu.Dropdown>
-        </Menu>
-      </div>
-      <div className="project-categories">
-        {projects.map(project => {
-          const { id, name } = project, key = id;
-          const open = !collapsed.has(key);
-          return <div className="project-group" data-project-id={key} key={key}>
-            <div className="project-group-heading">
-              <Hint label={project.directory ? `${name} · ${project.directory}` : name}>
-                <UnstyledButton type="button" className="project-select" aria-label={name} aria-expanded={open} aria-controls={`project-chats-${key}`} onClick={() => toggleGroup(key)}><span className="project-toggle" aria-hidden="true"><Icon name="chevron-right" size="xs" className={open ? 'is-open' : ''} /></span><Icon name="folder" size="sidebar" /><span className="project-label">{name}</span></UnstyledButton>
-              </Hint>
-              <Hint label="新建聊天"><ActionIcon type="button" className="project-compose" size="var(--size-actionSmall)" aria-label={`在${name}中新建聊天`} onClick={()=>onSelect(id)} disabled={busy}><Icon name="square-pen" size="sidebar"/></ActionIcon></Hint>
-              <Menu position="bottom-start" width="var(--size-projectMenu)" withinPortal>
-                <Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" className="project-more" aria-label={`项目操作 ${name}`}><Icon name="ellipsis" size="sidebar" /></ActionIcon></Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item leftSection={<Icon name="plus" size="sm" />} disabled={busy} onClick={() => onSelect(id)}>新建聊天</Menu.Item>
-                  <Menu.Item leftSection={<Icon name="pencil" size="sm" />} onClick={() => setEdit({project})}>编辑项目</Menu.Item>
-                  {!project.directory&&project.repository&&<Menu.Item disabled={busy} onClick={()=>void run(async()=>{setDownloading(true);try{await call('projects.download',{id:project.id,expectedVersion:project.version});}finally{setDownloading(false);}})}>下载到桌面</Menu.Item>}
-                  <Menu.Item leftSection={<Icon name="inbox" size="sm" />} onClick={() => setArchiving(project)}>归档项目</Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-            </div>
-            <Collapse expanded={open}>{renderChats(id)}</Collapse>
-          </div>;
-        })}
-      </div>
-    </section>
-    <section className="projectless-section" aria-label="不在项目中">
-      <div className="project-sidebar-heading"><h2>不在项目中</h2></div>
-      {renderChats(null)}
-    </section>
+    <div className="project-tree">
+      <section className="projects-section" aria-label="项目">
+        <div className="project-sidebar-heading">
+          <h2>项目</h2>{downloading&&<span role="status" className="muted">正在下载仓库…</span>}
+          <Menu position="bottom-start" withinPortal><Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" aria-label="创建项目" disabled={busy}><Icon name="plus" size="sidebar" /></ActionIcon></Menu.Target>
+            <Menu.Dropdown><Menu.Item onClick={() => void run(async () => { const folder = await call('projects.pickDirectory', {}); if (folder) setEdit({folder}); })}>本地文件夹</Menu.Item><Menu.Item onClick={() => setChooseRepository(true)}>GitHub 仓库</Menu.Item></Menu.Dropdown>
+          </Menu>
+        </div>
+        <div className="project-categories">
+          {projects.map(project => {
+            const { id, name } = project, key = id;
+            const open = !collapsed.has(key);
+            return <div className="project-group" data-project-id={key} key={key}>
+              <div className="project-group-heading">
+                <Hint label={project.directory ? `${name} · ${project.directory}` : name}>
+                  <UnstyledButton type="button" className="project-select" aria-label={name} aria-expanded={open} aria-controls={`project-chats-${key}`} onClick={() => toggleGroup(key)}><span className="project-toggle" aria-hidden="true"><Icon name="chevron-right" size="xs" className={open ? 'is-open' : ''} /></span><Icon name="folder" size="sidebar" /><span className="project-label">{name}</span></UnstyledButton>
+                </Hint>
+                <Hint label="新建聊天"><ActionIcon type="button" className="project-compose" size="var(--size-actionSmall)" aria-label={`在${name}中新建聊天`} onClick={()=>onSelect(id)} disabled={busy}><Icon name="square-pen" size="sidebar"/></ActionIcon></Hint>
+                <Menu position="bottom-start" width="var(--size-projectMenu)" withinPortal>
+                  <Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" className="project-more" aria-label={`项目操作 ${name}`}><Icon name="ellipsis" size="sidebar" /></ActionIcon></Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item leftSection={<Icon name="plus" size="sm" />} disabled={busy} onClick={() => onSelect(id)}>新建聊天</Menu.Item>
+                    <Menu.Item leftSection={<Icon name="pencil" size="sm" />} onClick={() => setEdit({project})}>编辑项目</Menu.Item>
+                    {!project.directory&&project.repository&&<Menu.Item disabled={busy} onClick={()=>void run(async()=>{setDownloading(true);try{await call('projects.download',{id:project.id,expectedVersion:project.version});}finally{setDownloading(false);}})}>下载到桌面</Menu.Item>}
+                    <Menu.Item leftSection={<Icon name="inbox" size="sm" />} onClick={() => setArchiving(project)}>归档项目</Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              </div>
+              <Collapse expanded={open}>{renderChats(id)}</Collapse>
+            </div>;
+          })}
+        </div>
+      </section>
+      <section className="projectless-section" aria-label="不在项目中">
+        <div className="project-sidebar-heading"><h2>不在项目中</h2></div>
+        {renderChats(null)}
+      </section>
+    </div>
     {chooseRepository && <RepositoryPicker onClose={() => setChooseRepository(false)} onSelect={item => { setEdit({repository:repositoryRef(item)}); setChooseRepository(false); }} />}
     {edit && <ProjectEditor {...edit} onClose={() => setEdit(null)} />}
     {chatEdit && <ChatEditor {...chatEdit} onClose={() => setChatEdit(null)} onMoved={chat => {

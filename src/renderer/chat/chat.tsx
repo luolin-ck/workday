@@ -19,14 +19,15 @@ import { ContextPicker,type ContextPickerController } from './ContextPicker';
 import { ComposerAttachments,useComposerAttachments } from './ComposerAttachments';
 import { useComposerSuggestions } from './ComposerSuggestions';
 import {addContextReference,type ComposerCommand} from './composer-commands';
-import {composerDrafts} from './composer-drafts';
+import {composerDrafts,hasReferences} from './composer-drafts';
 import {DraftSwitcher} from './DraftSwitcher';
 import {bindTaskScope,selectTask,outOfScopeTask} from './context-selection';
 import {useComposeIntent} from '../shared/compose-intent';
 import './chat-workflow.css';
 import type {ContextOwner} from '../../shared/chat-context';
 import { taskCalendarDate } from '../../shared/dates';
-import { ActionIcon, Button, Checkbox, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
+import { useFocusWithin, useMergedRef } from '@mantine/hooks';
 import { Icon } from '../shared/icons';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type FileDraft, type Message, type ModelRef } from '../../shared/types';
@@ -38,6 +39,24 @@ const {inputDrafts,pendingModels,pendingContexts,pendingHarnesses,draftKey}=comp
 export function prepareChatInput(conversationId: string, text: string) { inputDrafts.set(conversationId, text); }
 type ComposerError = { owner: string; key: string; text: string; scope?: string };
 const chatFeedback=createFeedbackStore();
+
+function useHomeComposer(home: boolean) {
+  const { ref, focused } = useFocusWithin<HTMLDivElement>();
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    // Portals move focus outside the composer. Observe only its own triggers.
+    const sync = () => setOpen(!!node.querySelector('[aria-expanded="true"], [data-context-panel]'));
+    const observer = new MutationObserver(sync);
+    observer.observe(node, { subtree: true, childList: true, attributeFilter: ['aria-expanded', 'data-context-panel'] });
+    sync();
+    return () => observer.disconnect();
+  }, [home]);
+  const merged = useMergedRef(ref, root);
+  return { ref: home ? merged : undefined, active: focused || open };
+}
 function messageModel(snapshot: unknown, sources: {
   id: string;
   name: string;
@@ -112,17 +131,21 @@ export function Chat(props: ChatProps) {
   const quoteHandler=useRef<((text:string)=>boolean)|null>(null);
   const onQuote=useCallback((text:string)=>quoteHandler.current?.(text)??false,[]);
   const [,refreshDraft]=useState(0);
-  const chat=<ChatContent key={scope} onRestore={()=>refreshDraft(n=>n+1)} {...props} feedbackScope={scope} quoteHandler={quoteHandler}/>;
+  const [hasMessages, setHasMessages] = useState(false);
+  const chat=<ChatContent key={scope} onRestore={()=>refreshDraft(n=>n+1)} {...props} feedbackScope={scope} quoteHandler={quoteHandler} onHasMessages={setHasMessages}/>;
   const conversation=app.state.conversations.find(item=>item.id===props.conversationId);
   const projectId=conversation?conversation.projectId:props.newProjectId??null;
   const owner={projectId,conversationId:props.conversationId,draftKey:draftKey(pendingKey)};
   return <RuntimeContext.Provider value={{...app,call,report,chatScope:scope}}>
     {!props.onProjectChange && typeof window!=='undefined' && window.workday?.browser
-      ? <ProjectBrowser scope={owner} title={conversation?.title||'新聊天'} visible={!!props.projectVisible} canGrant={!conversation?.archived} onQuote={onQuote}>{chat}</ProjectBrowser>
+      ? <ProjectBrowser scope={owner} title={conversation?.title||'新聊天'} hasMessages={hasMessages} visible={!!props.projectVisible} canGrant={!conversation?.archived} onQuote={onQuote}>{chat}</ProjectBrowser>
       : chat}
   </RuntimeContext.Provider>;
 }
-function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, quoteHandler }: ChatProps & {onRestore:()=>void;feedbackScope:string;quoteHandler:React.RefObject<((text:string)=>boolean)|null>}) {
+function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, quoteHandler, onHasMessages }: ChatProps & {
+  onRestore:()=>void; feedbackScope:string; quoteHandler:React.RefObject<((text:string)=>boolean)|null>;
+  onHasMessages:(present:boolean)=>void;
+}) {
   const feedback=useSyncExternalStore(chatFeedback.subscribe,()=>chatFeedback.get(feedbackScope),()=>chatFeedback.get(feedbackScope));
   const { state, call, report, go, openChat, browseProject } = useApp();
   const conversation = state.conversations.find(c => c.id === conversationId);
@@ -151,7 +174,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const latestAttempt=latestUser&&latestReply.get(latestUser.id);
   const latestTurn=useRef({latestUser,latestAttempt});
   latestTurn.current={latestUser,latestAttempt};
-  const [input, setInput] = useState('');
+  const home = !conversationId && !!onProjectChange;
+  const [input, setInput] = useState(() => home ? inputDrafts.get(pendingKey) ?? '' : '');
   const chatModel=conversation?.model?.sourceId===COMFY_MODEL.sourceId?state.defaultModel:conversation?.model??state.defaultModel;
   const [model, setModel] = useState<ModelRef | null>(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : chatModel);
   const [harness, setHarness] = useState<HarnessRef | null>(pendingHarnesses.has(pendingKey) ? pendingHarnesses.get(pendingKey)! : conversation?.harness ?? null);
@@ -163,7 +187,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const flow=selectedFlow(state.comfyWorkflows,harness);
   const [shareChoice,setShareChoice]=useState<string|null>(null);
   const [contextValue, setContext] = useState<ContextSelection>(() => pendingContexts.get(pendingKey) ?? conversation?.context ?? { ...emptyContext(), date });
-  const homeDate = !conversationId && onProjectChange ? date : null;
+  const homeDate = home ? date : null;
+  const composer = useHomeComposer(home);
   const calendarContext = bindTaskScope(contextValue,homeDate);
   const context = comfy ? emptyContext() : managerSelected ? contextForHarness(calendarContext, null) : calendarContext;
   const owner:ContextOwner={projectId:conversation?conversation.projectId:newProjectId,conversationId,draftKey:draftKey(pendingKey)};
@@ -540,6 +565,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const blockedContext=missingTask||needsSkillTools||(!imageRequest&&(!selectedModel||!toolsAllowed(selectedModel))&&context.mcpRefs.length>0);
   const attachments=useComposerAttachments({owner,scope:commandScope,value:context,onChange:chooseContext,onBusyChange:uploadBusy,disabled:comfy||busy||materialBusy||!!running||!!activeWork||!!conversation?.archived});
   const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||comfy,management:managerChat,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
+  const collapsed = home && !composer.active && !input && !hasReferences(context) && !context.calendarTasks &&
+    !composerError && !attachments.error && !attachments.preparing && !conflict;
   async function submitWork(mode:'steer'|'queue') {
     if (!activeWork || (asked&&mode==='steer') || !input.trim() || conversation?.archived) return;
     const text = input;
@@ -604,14 +631,39 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       ('requestId' in draft && owners.get(draft.requestId)?.id === `stream-${draft.requestId}` ? owners.get(draft.requestId) : undefined);
     addExtra(reply?.id,<DraftPreview onSelectTasks={()=>contextPickerRef.current?.open('tasks')} key={draft.id} draft={draft} readOnly={!!conversation?.archived} running={!!running} componentReady={componentReady}/>);
   }
-  const showEmpty=(!conversationId||historyLoadedId===conversationId)&&!visibleMessages.length&&!works.length&&!running&&!drafts.length&&!managerChat&&!conversation?.archived&&!(state.pendingSkillRuns??[]).some(p=>p.conversationId===conversationId);
+  const hasMessages = visibleMessages.length > 0;
+  useLayoutEffect(() => onHasMessages(hasMessages), [hasMessages, onHasMessages]);
+  const showEmpty=(!conversationId||historyLoadedId===conversationId)&&!hasMessages&&!works.length&&!running&&!drafts.length&&!managerChat&&!conversation?.archived&&!(state.pendingSkillRuns??[]).some(p=>p.conversationId===conversationId);
+  const draftControls = !managerChat && <div className={home ? 'composer-meta' : 'composer-draft-controls'}>
+    <DraftSwitcher pendingKey={pendingKey} disabled={projectDisabled} onRestore={()=>{
+      if(conversationId){
+        setInput(inputDrafts.get(pendingKey)??'');
+        setModel(pendingModels.has(pendingKey)?pendingModels.get(pendingKey)!:chatModel);
+        setHarness(pendingHarnesses.has(pendingKey)?pendingHarnesses.get(pendingKey)!:conversation?.harness??null);
+        chooseContext(pendingContexts.get(pendingKey)??emptyContext());
+        setShareChoice(null);
+        invokedSkill.current=null;
+      }
+      onRestore();
+    }}/>
+    {!comfy&&(homeDate||context.taskIds.length>0||context.calendarTasks)&&<Hint label={scopeHint}>
+      <span className="composer-calendar" role="group" aria-label={scopeHint}>
+        <UnstyledButton type="button" aria-label="选择待办" disabled={commandsDisabled}
+          onClick={()=>contextPickerRef.current?.open('tasks')}>{scopeLabel}</UnstyledButton>
+        {!context.taskIds.length && <span aria-hidden="true">·</span>}
+        {!context.taskIds.length&&<UnstyledButton type="button" aria-pressed={!!context.calendarTasks}
+          disabled={commandsDisabled} onClick={()=>chooseContext({...context,calendarTasks:!context.calendarTasks,taskIds:[]})}>
+          {context.calendarTasks?'取消全天':'总结全天'}
+        </UnstyledButton>}
+      </span>
+    </Hint>}
+  </div>;
   return <section className={onProjectChange ? 'chat new-chat' : 'chat'} aria-label={onProjectChange ? '新聊天' : '聊天'}>
-    {conflict&&<Modal title="目标项目已有草稿" onClose={()=>setConflict(null)}>
+    {conflict&&<Modal title="目标项目已有草稿" onClose={()=>setConflict(null)} footerActions={<>
+      <Button type="button" disabled={projectDisabled} onClick={()=>openProjectDraft(conflict.id)}>打开原稿</Button>
+      <Button type="button" className="primary" disabled={projectDisabled} onClick={()=>changeProject(conflict.id,true)}>另存为新草稿</Button>
+    </>}>
       <p>「{state.projects.find(p=>p.id===conflict.id)?.name??'不在项目中'}」已有未发送的内容。两份草稿都会保留，附件和引用留在原项目。</p>
-      <div className="actions">
-        <Button type="button" disabled={projectDisabled} onClick={()=>openProjectDraft(conflict.id)}>打开原稿</Button>
-        <Button type="button" disabled={projectDisabled} onClick={()=>changeProject(conflict.id,true)}>另存为新草稿</Button>
-      </div>
     </Modal>}
     {feedback&&<div className="chat-feedback" role="status"><span>{feedback}</span><ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭对话提示" onClick={()=>chatFeedback.clear(feedbackScope)}><Icon name="x" size="sm"/></ActionIcon></div>}
     {!onProjectChange && <ChatTranscript conversationId={conversationId} turns={turns} latestReply={latestReply} showEmpty={showEmpty}
@@ -646,41 +698,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       <Button type="button" disabled={busy} onClick={() => void run(async () => {
         await call('conversations.archive', {id: conversation.id, expectedVersion: conversation.version, archived: false});
       })}>恢复聊天</Button>
-    </div> : <div className="composer">
-      {!managerChat && !activeWork && <div className="composer-project">
-        <div className="composer-picker">
-          <Icon name="folder" size="folder" />
-          <ProjectPicker width="content" disabled={projectDisabled} value={projectId} onChange={changeProject} />
-        </div>
-        <div className="composer-picker composer-harness">
-          <Icon name="brain" size="sm" />
-          <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled} onChange={value => {
-            if(isComfy(value)&&context.attachmentRefs?.length){report('ComfyUI 只接收文字。请先移除附件。');return;}
-            setShareChoice(null);setHarness(value); pendingHarnesses.set(pendingKey,value);
-          }} />
-        </div>
-        <DraftSwitcher pendingKey={pendingKey} disabled={projectDisabled} onRestore={()=>{
-          if(conversationId){
-            setInput(inputDrafts.get(pendingKey)??'');
-            setModel(pendingModels.has(pendingKey)?pendingModels.get(pendingKey)!:chatModel);
-            setHarness(pendingHarnesses.has(pendingKey)?pendingHarnesses.get(pendingKey)!:conversation?.harness??null);
-            chooseContext(pendingContexts.get(pendingKey)??emptyContext());
-            setShareChoice(null);
-            invokedSkill.current=null;
-          }
-          onRestore();
-        }}/>
-        {!comfy&&(homeDate||context.taskIds.length>0||context.calendarTasks)&&<Hint label={scopeHint}>
-          <span className="composer-calendar" role="group" aria-label={scopeHint}>
-            <UnstyledButton type="button" aria-label="选择待办" disabled={commandsDisabled}
-              onClick={()=>contextPickerRef.current?.open('tasks')}>{scopeLabel}</UnstyledButton>
-            {!context.taskIds.length&&<UnstyledButton type="button" aria-pressed={!!context.calendarTasks}
-              disabled={commandsDisabled} onClick={()=>chooseContext({...context,calendarTasks:!context.calendarTasks,taskIds:[]})}>
-              {context.calendarTasks?'取消全天':'总结全天'}
-            </UnstyledButton>}
-          </span>
-        </Hint>}
-      </div>}
+    </div> : <div className="composer" ref={composer.ref} data-collapsed={home ? collapsed : undefined}
+      onClick={collapsed ? () => inputRef.current?.focus() : undefined}>
       {!comfy && !validSendModel && !onProjectChange && !activeWork && <div className="composer-model-hint">
         <span>选择模型后即可开始对话</span>
         <UnstyledButton type="button" className="composer-model-action" onClick={() => go('设置')}>
@@ -704,11 +723,13 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         onSendDraft={validModel&&(!managerChat||componentReady)?async draft=>{
           await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,model,context:emptyContext(),harness:managerChat?null:harness});
         }:undefined}/>}
+      {!comfy && attachments.error && <div className="composer-error composer-attachment-error" role="alert">{attachments.error}</div>}
+      {home && draftControls}
       <div className="composer-input" ref={composerRef}>
-        {shareKey&&destinationName&&!managerChat&&!imageRequest&&!activeWork&&!running&&<Checkbox size="xs" m="xs" checked={shareChoice===shareKey} disabled={busy||!!conversation?.archived} onChange={e=>setShareChoice(e.currentTarget.checked?shareKey:null)}
-          label={`本次向「${destinationName}」带入「${previousName}」的聊天文字`} description="仅含本聊天最近的提问和完整回复，最多 20 条。"/>}
-        {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} error={attachments.error} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
-        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':activeWork?'输入后续消息，回车排队…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
+        {!home && draftControls}
+        {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
+        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={collapsed ? 1 : 2} maxRows={8}
+          placeholder={collapsed ? '问 AI 或安排今天…' : comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':activeWork?'输入后续消息，回车排队…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
           onPaste={e=>{attachments.paste(e,(text,start,end)=>{const field=e.currentTarget,next=field.value.slice(0,start)+text+field.value.slice(end);changeInput(next);requestAnimationFrame(()=>{if(inputRef.current===field&&field.value===next)field.setSelectionRange(start+text.length,start+text.length);});});}}
           onChange={e=>{changeInput(e.currentTarget.value);suggestions.detect(e.currentTarget);}}
           onClick={e=>suggestions.detect(e.currentTarget)}
@@ -736,7 +757,24 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         <div className="composer-footer">
           {activeWork ? <WorkControls work={activeWork} hasText={!!input.trim()} busy={busy} onQueue={()=>submitInput()}
             onControl={action=>void run(()=>call(action,{id:activeWork.id}))}/> : <>
-            {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}/>}
+            {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}
+              history={shareKey&&destinationName?{
+                from:previousName,to:destinationName,pressed:shareChoice===shareKey,disabled:busy||!!conversation?.archived,
+                onToggle:()=>setShareChoice(shareChoice===shareKey?null:shareKey)
+              }:undefined}/>}
+            {!managerChat && <>
+              <div className="composer-picker">
+                <Icon name="folder" size="sidebar" />
+                <ProjectPicker width="content" disabled={projectDisabled} value={projectId} onChange={changeProject} />
+              </div>
+              <div className="composer-picker composer-harness">
+                <Icon name="brain" size="sidebar" />
+                <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled} onChange={value => {
+                  if(isComfy(value)&&context.attachmentRefs?.length){report('ComfyUI 只接收文字。请先移除附件。');return;}
+                  setShareChoice(null);setHarness(value); pendingHarnesses.set(pendingKey,value);
+                }} />
+              </div>
+            </>}
             <div className="composer-model-controls">
             {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
             : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy} />}

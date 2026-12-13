@@ -1,18 +1,5 @@
-.knowledge-collections {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.knowledge-collection {
-  min-width: 0;
-  padding: var(--space-20) var(--space-20) var(--space-24) 0;
-  overflow-wrap: anywhere;
-}
-.knowledge-collection + .knowledge-collection {
-  border-inline-start: var(--border-width-thin) solid var(--border-subtle);
-  padding-inline: var(--space-20) 0;
-}
-.knowledge-collection h2 {margin: 0; font-size: var(--text-lg)}
-.knowledge-collection > p {line-height: var(--line-relaxed)}
+.knowledge-page .tabs .muted {margin-inline-start:var(--space-6);font-size:var(--text-sm);font-weight:normal}
+.knowledge-collection {min-width:0;overflow-wrap:anywhere}
 .distillation-entry {padding-block: var(--space-16)}
 .distillation-entry + .distillation-entry {border-top: var(--border-width-thin) solid var(--border-subtle)}
 .distillation-entry header {display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap}
@@ -22,16 +9,6 @@
 .distillation-entry li + li {margin-top: var(--space-4)}
 .distillation-sources summary {color: var(--muted); cursor: pointer}
 .distillation-sources blockquote {margin: var(--space-8) 0; padding-inline-start: var(--space-10); border-inline-start: var(--border-width-focus) solid var(--border-subtle); white-space: pre-wrap}
-@media (max-width: 800px) {
-  .knowledge-collections {grid-template-columns: minmax(0, 1fr)}
-  .knowledge-collection, .knowledge-collection + .knowledge-collection {padding-inline: 0}
-  .knowledge-collection + .knowledge-collection {border-inline-start: 0; border-top: var(--border-width-thin) solid var(--border-subtle)}
-}
-.knowledge-page>h1 {margin-bottom:var(--space-16)}
-.references {padding-bottom:var(--space-24); border-bottom:var(--border-width-thin) solid var(--border-subtle)}
-.references .reference-toggle.mantine-Button-root {padding-inline:0;border:0;background:transparent;font-size:var(--text-lg);font-weight:var(--weight-semibold)}
-.references .reference-toggle .mantine-Button-label>span {font-size:var(--text-sm);color:var(--muted);font-weight:var(--weight-medium)}
-.reference-toggle[aria-expanded=true] .icon {transform:rotate(90deg)}
 .references>.muted {font-size:var(--text-sm);margin-bottom:var(--space-14)}
 .reference-row .actions .mantine-Button-root {border-color:transparent;background:transparent;color:var(--muted);font-size:var(--text-sm);padding-inline:var(--space-8)}
 .reference-row .actions .mantine-Button-root:hover {background:var(--button-hover);color:var(--text)}

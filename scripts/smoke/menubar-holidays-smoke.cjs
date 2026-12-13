@@ -1,3 +1,4 @@
+const { writeFixtureAppearance, waitForAppearance } = require('../fixtures/appearance-fixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -46,18 +47,43 @@ async function main() {
     }
     assert.equal(await popup.locator('.menubar-month-stepper strong').textContent(), '12月');
     const cell = date => popup.locator('button[data-date="' + date + '"]');
+    async function expectColor(locator, token, property = 'color') {
+      const colors = await locator.evaluate(async (element, { token, property }) => {
+        await Promise.all(element.getAnimations().filter(animation => animation instanceof CSSTransition)
+          .map(animation => animation.finished));
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--' + token + ')';
+        document.body.append(probe);
+        const expected = getComputedStyle(probe).color;
+        probe.remove();
+        return { expected, actual: getComputedStyle(element)[property] };
+      }, { token, property });
+      assert.equal(colors.actual, colors.expected, property + ' uses --' + token);
+    }
+    async function expectCalendarColors() {
+      await expectColor(popup.locator('.menubar-weekday[data-weekend]').first(), 'muted');
+      await expectColor(popup.locator('.menubar-date[data-weekend]:not([aria-current]) .menubar-date-number').first(), 'muted');
+      await expectColor(popup.locator('.menubar-date:not([aria-current]) small[data-annotation]').first(), 'soft-text');
+      const selected = popup.locator('.menubar-date[aria-pressed="true"]:not([aria-current])');
+      if (await selected.count()) await expectColor(selected, 'border-strong', 'borderTopColor');
+    }
     async function expectMark(date, name, kind) {
       const button = cell(date);
       const mark = button.getByText(kind === 'rest' ? '休' : '班', { exact: true });
       await mark.waitFor();
+      await expectColor(mark, kind + '-text');
       const label = await button.getAttribute('aria-label');
       assert.ok(label.includes(name) && label.includes(kind === 'rest' ? '休' : '班'), label);
       assert.equal(await button.getAttribute('data-holiday'), kind);
       const box = await button.boundingBox(), badge = await mark.boundingBox();
+      const number = await button.locator('.menubar-date-number').boundingBox();
+      assert.ok(badge.x + badge.width <= number.x, 'holiday mark clears the day number');
       assert.ok(badge.width > 0 && badge.height > 0 && badge.x >= box.x && badge.y >= box.y
         && badge.x + badge.width <= box.x + box.width + 1 && badge.y + badge.height <= box.y + box.height + 1);
     }
     for (const date of ['2027-01-01', '2027-01-02', '2027-01-03']) await expectMark(date, '元旦', 'rest');
+    assert.equal(await cell('2027-01-01').evaluate(element => Number(getComputedStyle(element).opacity)), .45);
+    await expectCalendarColors();
     for (const date of ['2026-12-25', '2026-12-26', '2027-01-04']) assert.equal(await cell(date).getAttribute('data-holiday'), null);
     await popup.screenshot({ path: path.join(output, 'december.png') });
     const height = await win.evaluate(w => w.getContentBounds().height);
@@ -69,20 +95,10 @@ async function main() {
     assert.equal(await cell('2027-01-31').getAttribute('aria-pressed'), 'true');
     await popup.screenshot({ path: path.join(output, 'january.png') });
     assert.equal(await win.evaluate(w => w.getContentBounds().height), height);
-    await popup.evaluate(() => new Promise((resolve, reject) => {
-      const request = indexedDB.open('workday-appearance', 1);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('appearance', 'readwrite');
-        tx.objectStore('appearance').put({ schemaVersion: 1, theme: 'custom', density: 'standard',
-          custom: { canvas: '#101820', surface: '#18222d', text: '#f4f7fa', muted: '#b5c3cf', accent: '#b2dfdb' }, background: null }, 'current');
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = () => reject(tx.error);
-      };
-      request.onerror = () => reject(request.error);
-    }));
+    await writeFixtureAppearance(popup, 'dark', 'standard');
     await win.evaluate(w => w.webContents.send('workday:menubar:invalidate'));
-    await popup.waitForFunction(() => document.documentElement.dataset.theme === 'custom');
+    await waitForAppearance(popup, 'dark', 'standard');
+    await expectCalendarColors();
     await expectMark('2027-01-01', '元旦', 'rest');
     await expectMark('2027-01-31', '春节', 'work');
     await popup.screenshot({ path: path.join(output, 'january-dark.png') });

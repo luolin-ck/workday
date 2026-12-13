@@ -1,9 +1,5 @@
-.titlebar .quick-open {
-  -webkit-app-region:no-drag;
-  margin-inline-start:auto;display:flex;align-items:center;flex:none;gap:var(--space-6);
-  color:var(--muted);font-size:var(--text-sm);padding:var(--space-4) var(--space-8);border-radius:var(--radius-control)
-}
-.titlebar .quick-open:hover,.quick-choice:hover {background:var(--button-hover)}
+.titlebar .quick-open {margin-inline-start:auto}
+.quick-choice:hover {background:var(--button-hover)}
 .quick-open kbd {font:inherit;color:var(--faint-text);padding-inline:var(--space-4);border:var(--border-width-thin) solid var(--border);border-radius:var(--radius-compact)}
 .quick-picker {container-type:inline-size;padding:var(--space-12) var(--space-16) var(--space-16)}
 .quick-list {max-height:min(46vh,var(--size-modelMenuMaxHeight));overflow:auto;margin-top:var(--space-8)}

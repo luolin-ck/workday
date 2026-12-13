@@ -7,7 +7,7 @@ import {COMFY_MODEL} from '../../shared/comfy';
 import {messageModel} from '../../shared/chat-history';
 import type {WorkArtifact} from '../../shared/cowork';
 import {Icon} from '../shared/icons';
-import {Hint,stamp,useApp} from '../shared/ui';
+import {Hint,ModalFooter,stamp,useApp} from '../shared/ui';
 import {MessageArtifacts,useOutputPreview} from './MessageArtifacts';
 
 export function messageRole(message:Message){return message.role==='user'?'你':message.role==='tool'?(message.toolCalls?.length&&message.toolCalls.every(t=>t.kind==='project')?'项目查询':'MCP 工具'):'WorkDay AI';}
@@ -139,7 +139,11 @@ export function MessageActions({message,model,retry,artifacts,archived}:{message
   {retry&&<Hint label={retry.disabledReason??retry.label}><span className="hint-target" tabIndex={retry.disabledReason?0:undefined} aria-label={retry.disabledReason}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label={retry.label} disabled={!!retry.disabledReason} onClick={retry.onRetry}><Icon name="refresh-cw" size="sm"/></ActionIcon></span></Hint>}
   <Tooltip label={<MessageDetails message={message} model={model}/>} disabled={details} classNames={{tooltip:'message-info-popover'}} multiline maw="calc(100vw - var(--space-24))" events={{hover:true,focus:true,touch:false}}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="消息详情" onClick={()=>setDetails(true)}><Icon name="info" size="sm"/></ActionIcon></Tooltip>
   {copied&&<span className="message-copy-feedback" role="status">{copied}</span>}
-  <Modal opened={details} onClose={()=>setDetails(false)} centered title="消息详情" size="var(--size-messageInfo)" classNames={{content:'message-info-dialog',header:'message-info-dialog-header',close:'message-info-dialog-close'}}><MessageDetails message={message} model={model}/></Modal>
+  <Modal opened={details} onClose={()=>setDetails(false)} centered title="消息详情" size="var(--size-messageInfo)"
+    classNames={{content:'modal message-info-dialog',header:'modal-header message-info-dialog-header',body:'modal-container',close:'message-info-dialog-close'}}>
+    <div className="modal-body"><MessageDetails message={message} model={model}/></div>
+    <ModalFooter onClose={()=>setDetails(false)}/>
+  </Modal>
  </div></>;
 }
 
@@ -167,5 +171,9 @@ export function SentAttachments({message}:{message:Message}){
   const file=<><Icon name="paperclip"/><span><strong>{attachment.name}</strong><small>{type} · {sizeLabel(attachment.size)}{image?' · '+(loaded.key===key?'缩略图不可用':'正在读取…'):''}</small></span></>;
   return <Hint key={index} label={label}>{preview?<UnstyledButton type="button" className="sent-attachment-image" aria-label={`查看图片 ${attachment.name}`} onClick={()=>openBrowser?open():setZoom({name:attachment.name,url})}><img src={url} alt={attachment.name} onError={()=>setBroken(old=>({...old,[index]:true}))}/></UnstyledButton>:
    openBrowser?<UnstyledButton type="button" className="sent-attachment-file" aria-label={'预览 '+attachment.name} onClick={open}>{file}</UnstyledButton>:<div tabIndex={0} className="sent-attachment-file">{file}</div>}</Hint>;
- })}<Modal opened={!!zoom} onClose={()=>setZoom(null)} centered size="lg" title={zoom?.name} classNames={{title:'message-image-title'}}>{zoom&&<img className="sent-attachment-zoom" src={zoom.url} alt={zoom.name}/>}</Modal></div>;
+ })}<Modal opened={!!zoom} onClose={()=>setZoom(null)} centered size="lg" title={zoom?.name}
+   classNames={{content:'modal',header:'modal-header',body:'modal-container',title:'message-image-title'}}>
+   <div className="modal-body">{zoom&&<img className="sent-attachment-zoom" src={zoom.url} alt={zoom.name}/>}</div>
+   <ModalFooter onClose={()=>setZoom(null)}/>
+ </Modal></div>;
 }

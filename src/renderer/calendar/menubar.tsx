@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {Menu,UnstyledButton} from '@mantine/core';
 import type { MenubarBridge, MenubarLocal, MenubarSnapshot, MenubarTask, MenubarTaskUpdate } from '../../shared/menubar';
 import type { HolidayMark, WeatherLocation, WeatherResult } from '../../shared/types';
-import { WorkDayProvider } from '../shared/component-theme';
-import { applyAppearance, defaultAppearance, parseAppearance } from '../shared/appearance';
+import { useWindowAppearance, WorkDayProvider } from '../shared/component-theme';
+import { defaultAppearance, parseAppearanceRecord } from '../shared/appearance';
 import { createAppearanceStorage } from '../shared/appearance-storage';
 import { Icon } from '../shared/icons';
 import { localDate } from '../shared/ui';
@@ -69,7 +69,9 @@ function QuickAdd({onAdd,selectedDate,today}: Pick<ViewProps,'onAdd'|'selectedDa
         <button type="submit" aria-label={saving?'正在保存事项':'保存事项'} title="保存事项" disabled={saving||!title.trim()}><Icon name={saving?'loader-circle':'arrow-up'} size="sm" /></button>
       </div>
       {error&&<p id="menubar-save-error" className="menubar-save-error" role="alert">{error}</p>}
-    </form> : <button type="button" className="menubar-add" aria-label="新增事项" title="新增事项" aria-expanded={false} onClick={()=>setExpanded(true)}><Icon name="plus" size="md" /></button>}
+    </form> : <button type="button" className="menubar-add" aria-expanded={false} onClick={()=>setExpanded(true)}>
+      <Icon name="plus" size="md" />{selectedDate===today?'添加今日事项…':'添加所选日期的事项…'}
+    </button>}
   </footer>;
 }
 
@@ -180,6 +182,26 @@ function MonthCalendar({selectedDate,today,markerDates,holidayMarks,onSelect}:Pi
   </section>;
 }
 
+export function agendaListFade({scrollHeight,clientHeight,scrollTop}:Pick<Element,'scrollHeight'|'clientHeight'|'scrollTop'>) {
+  if(scrollHeight<=clientHeight+1)return undefined;
+  if(scrollTop<=1)return 'bottom';
+  return scrollTop+clientHeight>=scrollHeight-1?'top':'both';
+}
+
+function AgendaList({className,label,children}:{className:string;label:string;children:ReactNode}) {
+  const list=useRef<HTMLUListElement>(null);
+  const [fade,setFade]=useState<ReturnType<typeof agendaListFade>>();
+  const measure=()=>{if(list.current)setFade(agendaListFade(list.current));};
+  useLayoutEffect(()=>{
+    const observer=new ResizeObserver(measure);
+    observer.observe(list.current!);
+    return ()=>observer.disconnect();
+  },[]);
+  // Row updates can change scrollHeight without resizing the list viewport.
+  useLayoutEffect(measure,[children]);
+  return <ul ref={list} className={className} aria-label={label} tabIndex={0} onScroll={measure} data-fade={fade}>{children}</ul>;
+}
+
 export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, onSelect, onRetry, onOpen, onAdd, onUpdate }: ViewProps) {
   const panel=useRef<HTMLDivElement>(null);
   const activeDate=useRef(selectedDate);
@@ -195,7 +217,11 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
       if(height>0&&height!==last){last=height;void window.workdayMenubar!.setHeight(height).catch(()=>{});}
     };
     const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(measure);};
-    const visible=()=>{last=0;schedule();};
+    const visible=()=>{
+      if(document.hidden)return;
+      shell.querySelectorAll<HTMLElement>('.menubar-content, .menubar-section ul').forEach(element=>{element.scrollTop=0;});
+      last=0;schedule();
+    };
     const observer=new ResizeObserver(schedule);
     observer.observe(calendar);
     visible();
@@ -239,7 +265,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         <WeatherLine date={selectedDate} weather={weather}/>
       </div>
     </header>
-    <main className="menubar-content" aria-label={`${selectedDate} 的会议与事项`} aria-busy={loading}>
+    <main key={selectedDate} className="menubar-content" aria-label={`${selectedDate} 的会议与事项`} aria-busy={loading}>
       {error && <div className="menubar-error" role="alert"><p>{error}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
       {!snapshot && loading && <div className="menubar-loading" role="status"><Icon name="loader-circle" size="md" /><span>正在读取安排…</span></div>}
       {snapshot && <>
@@ -247,7 +273,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         {!error&&meetings?.status==='error'&&<div className="menubar-error" role="alert"><p>{meetings.message||'会议读取失败'}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
         {meetings?.status==='ready'&&meetings.items.length>0&&<section className="menubar-section" aria-labelledby="menubar-meetings-title">
           <div className="menubar-section-heading"><h2 id="menubar-meetings-title"><Icon name="calendar-clock" size="md" />会议</h2><span>{`${meetings.items.length} 场会议`}</span></div>
-          <ul className="menubar-meetings" aria-label="会议列表" tabIndex={0}>
+          <AgendaList className="menubar-meetings" label="会议列表">
             {meetings.items.map(meeting => {
               const ended = !meeting.allDay && new Date(meeting.end).getTime() <= now.getTime();
               const ongoing = !meeting.allDay && new Date(meeting.start).getTime() <= now.getTime() && !ended;
@@ -260,12 +286,12 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
                 </>}
               </li>;
             })}
-          </ul>
+          </AgendaList>
         </section>}
           {Object.entries(errors).filter(([id,message])=>message&&!snapshot.tasks.some(task=>task.id===id)).map(([id,message])=><p key={id} className="menubar-task-error" role="alert">{message}</p>)}
         {snapshot.tasks.length>0&&<section className="menubar-section" aria-labelledby="menubar-tasks-title">
           <div className="menubar-section-heading"><h2 id="menubar-tasks-title"><Icon name="square-pen" size="md" />事项</h2><span>{pending} 项待办 · {snapshot.tasks.length-pending} 完成</span></div>
-          <ul className="menubar-tasks" aria-label="事项列表" tabIndex={0}>{snapshot.tasks.map(task => <li key={task.id} data-task-id={task.id} className={`menubar-task${task.completed ? ' is-completed' : ''}`} aria-busy={busy.has(task.id)}>
+          <AgendaList className="menubar-tasks" label="事项列表">{snapshot.tasks.map(task => <li key={task.id} data-task-id={task.id} className={`menubar-task${task.completed ? ' is-completed' : ''}`} aria-busy={busy.has(task.id)}>
             <button type="button" className="menubar-task-state" aria-label={`${task.completed ? '恢复' : '完成'}事项 ${task.title}`} title={task.completed?'恢复为待办':'标记完成'} aria-pressed={task.completed} disabled={busy.has(task.id)} onClick={()=>void updateTask(task,{completed:!task.completed})}><Icon name={busy.has(task.id)?'loader-circle':task.completed ? 'check' : 'circle'} size="md" /></button>
             <p className="menubar-item-title" title={task.title}>{task.title}</p>
             <Menu opened={openPriority===task.id} onChange={opened=>setOpenPriority(current=>opened?task.id:current===task.id?null:current)} transitionProps={{duration:0}} closeOnEscape={false} returnFocus={false} position="bottom-start" offset={3} width="max-content" withinPortal>
@@ -275,7 +301,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
               </Menu.Dropdown>
             </Menu>
             {errors[task.id]&&<p className="menubar-task-error" role="alert">{errors[task.id]}</p>}
-          </li>)}</ul>
+          </li>)}</AgendaList>
         </section>}
       </>}
     </main>
@@ -321,13 +347,13 @@ export function MenubarApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [appearance, setAppearance] = useState(defaultAppearance);
+  const resolvedTheme = useWindowAppearance(appearance);
   const [storage] = useState(createAppearanceStorage);
   const retry = useRef(() => {});
   useLayoutEffect(() => {
     document.documentElement.dataset.menubar = 'true';
-    applyAppearance(document.documentElement, appearance);
     return () => { delete document.documentElement.dataset.menubar; };
-  }, [appearance]);
+  }, []);
   useEffect(() => {
     const bridge = window.workdayMenubar!;
     const calendarKey = () => `${localDate()}:${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
@@ -349,9 +375,7 @@ export function MenubarApp() {
       try {
         const record = await storage.read();
         if (!visible() || request !== appearanceRevision) return;
-        const { schemaVersion, ...value } = record && typeof record === 'object' && !Array.isArray(record) ? record as Record<string, unknown> : {};
-        const restored = schemaVersion === 1 ? parseAppearance(value) : null;
-        setAppearance(restored ? { ...restored, background: null } : defaultAppearance());
+        setAppearance(parseAppearanceRecord(record) ?? defaultAppearance());
       } catch { /* A preview keeps its current theme when storage is unavailable. */ }
     }
     async function readTasks(){
@@ -434,5 +458,5 @@ export function MenubarApp() {
     if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
     return result;
   }
-  return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><MenubarView snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
+  return <WorkDayProvider appearance={resolvedTheme}><MenubarView snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
 }

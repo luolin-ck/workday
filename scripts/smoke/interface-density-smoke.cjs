@@ -4,7 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
-const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { setFixtureTheme, chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
@@ -66,6 +66,13 @@ async function main() {
       await page.locator('.calendar').waitFor();
       const navButton=await measure('.navigation .nav-items button');
       const day=await measure('.calendar .day-number');
+      const prompt=await measure('.composer[data-collapsed=true]');
+      assert.equal(prompt.height,40,label+' 首页输入区收起高度');
+      const narrow=await page.evaluate(()=>innerWidth<=970);
+      assert.equal(await page.locator('.week-strip .week-day').count(),narrow?7:0);
+      assert.equal(await page.locator('.month-grid .day').count(),narrow?0:42);
+      assert.equal((await measure('.calendar .section-heading')).height,32);
+      assert.equal((await measure('.day-group-heading')).font,12);
       await capture(label+'-home');
       await go('项目');
       await page.locator('.project-sidebar').waitFor();
@@ -73,10 +80,12 @@ async function main() {
       const composer=await measure('.composer-input textarea[aria-label="消息输入"]');
       await capture(label+'-project');
       await go('设置');
-      await tab('模型源');
+      await tab('模型');
       await page.locator('.model-card').first().waitFor();
       const card=await measure('.model-card');
-      const activity=await measure('.activity-grid');
+      await page.locator('.source-activity').getByText('近 53 周暂无用量记录',{exact:true}).waitFor();
+      assert.equal(await page.locator('.activity-grid').count(),0);
+      const activity=await measure('.source-activity');
       const heading=await measure('.settings-page h1');
       await capture(label+'-settings');
       const settingsButton=nav.getByRole('button',{name:'设置',exact:true});
@@ -84,7 +93,7 @@ async function main() {
         const r=el.getBoundingClientRect(),nav=el.closest('nav').getBoundingClientRect();
         return r.bottom<=nav.bottom+1 && nav.bottom-r.bottom<r.height;
       }),label+' 设置按钮应保持在导航底部');
-      measurements[label]={navButton,day,sidebar,composer,card,activity,heading};
+      measurements[label]={navButton,day,prompt,sidebar,composer,card,activity,heading};
       console.log(label,JSON.stringify(measurements[label]));
     }
     await nav.waitFor();
@@ -109,16 +118,15 @@ async function main() {
       ['card','height'],['activity','height'],['heading','font']]) {
       assert.ok(compact[item][key]<standard[item][key],item+' 在紧凑布局中应缩小');
     }
-    // Old records had only a color theme, with no density preference.
-    await setFixtureTheme(page,'blue');
+    await setFixtureTheme(page,'dark');
     await settings();
     await selected('紧凑');
     await resize(660);
-    await inspect('narrow-blue');
+    await inspect('narrow-dark');
     await settings();
-    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '自定义' });
+    await chooseTheme(page,'system');
     await selected('紧凑');
-    await capture('narrow-custom');
+    await capture('narrow-system');
     await mode('标准').click();
     await selected('标准');
     await mode('紧凑').click();
@@ -126,10 +134,10 @@ async function main() {
     await page.reload();
     await settings();
     await selected('紧凑');
-    assert.equal(await page.getByRole('combobox', { name: '主题', exact: true }).inputValue(),'custom');
+    await page.getByRole('group', { name: '主题', exact: true }).getByRole('button', {name:'跟随系统',exact:true,pressed:true}).waitFor();
     assert.deepEqual(errors,[]);
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,measurements},null,2));
-    console.log('通过首页、项目、设置、底部导航、窄窗、旧偏好和密度持久化检查');
+    console.log('通过首页、项目、设置、底部导航、窄窗、跟随系统和密度持久化检查');
   } catch(error) {
     if(page&&!page.isClosed())await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});
     throw error;

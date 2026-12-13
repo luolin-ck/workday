@@ -19,6 +19,7 @@ async function main() {
     await page.locator(`.weather-block[data-weather-date="${date}"][data-weather-state="ready"]`).waitFor();
     assert.equal(await page.locator('.weather-city').count(), 0);
     assert.equal(await page.locator('.weather-temperature').textContent(), temperature);
+    await page.locator('.weather-block > svg.weather-art[data-weather-art="overcast"][aria-hidden="true"]').waitFor();
   }
   async function settled(date, expected) {
     await until(() => app.evaluate((_, { date, expected }) => globalThis.__weatherEmptyCalls.some(call => call.date === date && call.state === expected), { date, expected }), `${date}: ${expected}`);

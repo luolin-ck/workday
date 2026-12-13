@@ -1,6 +1,6 @@
+const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
@@ -54,31 +54,33 @@ async function main() {
     await noArtwork();
   }
   async function todayUnavailable() {
-    await page.locator('.tagline-readout[aria-label*="今日天气暂不可用"]').waitFor();
+    await page.locator('.day-panel .day-heading').waitFor();
+    const result = await page.evaluate(date => {
+      const preference = JSON.parse(localStorage.getItem('workday.weather'));
+      return window.workday.call('weather.query', { date, location: preference?.mode === 'manual' ? preference.location : null });
+    }, today);
+    assert.ok(!result.ok || result.value.status === 'unavailable');
     await noWeather();
   }
   async function artwork(expected) {
-    const picture = page.locator(`.weather-art[data-weather-art="${expected}"]`);
+    const picture = page.locator(`.weather-block > svg.weather-art[data-weather-art="${expected}"]`);
     await picture.waitFor();
-    await picture.evaluate(async img => { await img.decode(); });
-    const resource = await picture.evaluate(img => {
-      return { src: img.currentSrc, loaded: img.complete && img.naturalWidth > 0 && img.naturalHeight > 0, decorative: img.alt === '' && img.getAttribute('aria-hidden') === 'true' };
+    const art = await picture.evaluate(svg => {
+      const bounds = svg.getBoundingClientRect(), drawing = svg.getBBox(), style = getComputedStyle(svg);
+      const copy = svg.parentElement.querySelector('.weather-copy').getBoundingClientRect();
+      return {
+        shapes: svg.innerHTML,
+        visible: drawing.width > 0 && drawing.height > 0 && style.opacity === '1',
+        size: [bounds.width, bounds.height],
+        inline: style.position === 'static' && bounds.left > copy.right && Math.abs(bounds.top - copy.top) <= 1,
+        decorative: svg.getAttribute('aria-hidden') === 'true' && svg.getAttribute('focusable') === 'false' && style.pointerEvents === 'none',
+      };
     });
-    const source = new URL(resource.src);
-    let svg;
-    if (source.protocol === 'data:') {
-      const comma = resource.src.indexOf(','), metadata = resource.src.slice(0, comma), payload = resource.src.slice(comma + 1);
-      assert.match(metadata, /^data:image\/svg\+xml(?:;|$)/, `${expected} data resource must be SVG`);
-      svg = /;base64(?:;|$)/.test(metadata) ? Buffer.from(payload, 'base64').toString('utf8') : decodeURIComponent(payload);
-    } else {
-      assert.equal(source.protocol, 'file:', 'weather smoke only reads packaged local SVG resources');
-      svg = await fs.readFile(fileURLToPath(source), 'utf8');
-    }
-    assert.equal(resource.loaded, true, `${expected} artwork must decode`);
-    assert.match(svg, /<svg\b/, `${expected} resource must be SVG`);
-    assert.equal(resource.decorative, true, 'the existing weather label supplies accessible text');
-    if (!resource.src.startsWith('data:')) assert.match(new URL(resource.src).pathname, new RegExp(`/${expected}(?:-[^/]+)?\\.svg$`));
-    return resource.src;
+    assert.equal(art.visible, true, `${expected} artwork must have visible geometry`);
+    assert.deepEqual(art.size, [28, 28]);
+    assert.equal(art.inline, true, 'weather art must appear right of the first text line');
+    assert.equal(art.decorative, true, 'the weather label supplies accessible text');
+    return art.shapes;
   }
   try {
     await launch(); versions = await app.evaluate(() => ({ ...process.versions })); executable = await app.evaluate(() => process.execPath);
@@ -121,7 +123,7 @@ async function main() {
     await app.close(); app = null; await launch({ forecastQueue: [{ delay: 1000 }] });
     await noWeather();
     await ready('杭州', today, '16–25℃');
-    // Keep the failure active across startup reads from the banner, day panel and menu bar.
+    // Keep the failure active across startup reads from the day panel and menu bar.
     await app.close(); app = null; await launch({ forecastQueue: Array.from({ length: 8 }, () => ({ error: true })) });
     await todayUnavailable();
     await control({ forecastQueue: [] });
@@ -163,7 +165,7 @@ async function main() {
     assert.doesNotMatch(await page.locator('.day-panel').textContent(), /待办已更新/);
     checks.push('retained task create, complete, reopen, edit and delete controls; undo receipt can be dismissed');
 
-    // The fixed artwork edge measurements below use the standard layout's panel padding.
+    // The same artwork dimensions apply in compact (above) and standard density.
     await settings();
     await page.getByRole('group',{name:'界面密度'}).getByRole('button',{name:'标准',exact:true}).click();
     await page.getByRole('button',{name:'标准',exact:true,pressed:true}).waitFor();
@@ -171,44 +173,38 @@ async function main() {
     const mainWindow=await app.browserWindow(page);
     await mainWindow.evaluate(window=>window.setSize(1500,980));
     await page.waitForFunction(() => innerWidth === 1500);
-    const artSources = new Set();
+    const drawings = new Set();
     for (const [code, illustration] of [[0, 'clear'], [2, 'partly-cloudy'], [3, 'overcast'], [45, 'fog'], [53, 'drizzle'], [63, 'rain'], [73, 'snow'], [67, 'sleet'], [95, 'thunderstorm']]) {
       await seedForecast({ code }); await ready(null, today, '16–25℃');
-      artSources.add(await artwork(illustration));
+      drawings.add(await artwork(illustration));
       const screenshot = `art-${illustration}.png`;
       await page.locator('.day-panel').screenshot({ path: path.join(output, screenshot), animations: 'disabled' });
       illustrations.push({ code, illustration, screenshot });
     }
-    assert.equal(artSources.size, 9, 'each weather family must load its own illustration');
-    checks.push('all nine weather families load distinct SVG resources, decode to visible images, and have day-panel screenshots');
+    assert.equal(drawings.size, 9, 'each weather family must have its own illustration');
+    checks.push('all nine weather families render distinct inline SVGs and have day-panel screenshots');
     await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
     await artwork('overcast');
 
-    for (const [theme, label] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label });
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme); await home(); await ready(null);
+    for (const theme of ['mono', 'system', 'dark']) {
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await chooseTheme(page, theme);
+      await home(); await ready(null);
       for (const width of [1500, 760, 660]) {
         await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);
         await page.waitForFunction(width => innerWidth === width, width); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         const placement = await page.locator('.day-panel .day-heading').evaluate(el => { const date = el.querySelector('.day-date').getBoundingClientRect(), weather = el.querySelector('.weather-block').getBoundingClientRect(), panel = el.getBoundingClientRect(); return weather.left >= date.right && weather.right <= panel.right + 1 && weather.width > 45; }); assert.equal(placement, true);
         await artwork('overcast');
-        const imagePlacement = await page.locator('.weather-block').evaluate(el => {
-          const image = el.querySelector('.weather-art').getBoundingClientRect(), block = el.getBoundingClientRect(), panel = el.closest('.day-panel').getBoundingClientRect();
-          const rightGap = panel.right - image.right, style = getComputedStyle(el.querySelector('.weather-art'));
-          return image.width === 64 && image.height === 64 && block.height <= 56 && image.left >= block.left && rightGap >= 1 && rightGap <= 8 && image.top >= panel.top && image.bottom <= panel.bottom && Math.abs((image.top + image.bottom - block.top - block.bottom) / 2) <= 1 && style.objectFit === 'contain';
-        }); assert.equal(imagePlacement, true, `${theme}/${width} small artwork must stay centered behind the text near the card's right edge without cover scaling`);
         await page.locator('.weather-block').scrollIntoViewIfNeeded();
         const textPlacement = await page.locator('.weather-block').evaluate(el => {
-          const image = getComputedStyle(el.querySelector('.weather-art')), copy = getComputedStyle(el.querySelector('.weather-copy'));
+          const image = el.querySelector('svg.weather-art').getBoundingClientRect(), block = el.getBoundingClientRect();
           const text = [...el.querySelectorAll('.weather-city,.weather-condition,.weather-temperature')];
           return {
             complete: text.length === 2 && text.every(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().height > 0),
-            foreground: Number(copy.zIndex) > Number(image.zIndex),
+            contained: image.right <= block.right + 1 && image.bottom <= block.bottom + 1 && block.height <= 56,
             unobstructed: text.every(node => { const rect = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)); }),
-            decorative: image.position === 'absolute' && image.pointerEvents === 'none' && Number(image.opacity) > 0 && Number(image.opacity) < 1,
           };
         });
-        assert.deepEqual(textPlacement, { complete: true, foreground: true, unobstructed: true, decorative: true }, `${theme}/${width} condition and negative decimal temperature must remain complete above the decorative weather backdrop`);
+        assert.deepEqual(textPlacement, { complete: true, contained: true, unobstructed: true }, `${theme}/${width} condition and negative decimal temperature must remain complete next to the artwork`);
         await page.mouse.move(0, 0); await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), fullPage: true, animations: 'disabled' });
         await page.locator('.day-panel').screenshot({ path: path.join(output, `art-theme-${theme}-${width}.png`), animations: 'disabled' });
         await seedForecast({ code: 0, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃'); await artwork('clear');
@@ -217,9 +213,9 @@ async function main() {
       }
     }
     const titlebar = await page.locator('.titlebar').evaluate(el => ({ height: el.getBoundingClientRect().height, left: getComputedStyle(el).paddingLeft }));
-    assert.equal(titlebar.height, 49); assert.equal(titlebar.left, '88px');
+    assert.equal(titlebar.height, 49); assert.ok(parseFloat(titlebar.left) >= 80);
     assert.deepEqual(await mainWindow.evaluate(window=>({ min: window.getMinimumSize()[0], traffic: window.getWindowButtonPosition() })), { min: 660, traffic: { x: 12, y: 17 } });
-    checks.push('three themes at 1500/760/660 pixels, local weather backdrop contained right of date with unobstructed foreground text, no horizontal overflow, compact titlebar and native traffic lights');
+    checks.push('three appearance modes at 1500/760/660 pixels, weather art beside unobstructed text, no horizontal overflow, compact titlebar and native traffic lights');
     assert.deepEqual(errors, []);
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls, searchCalls: globalThis.__weatherFixture.searchCalls }));
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checks, illustrations, kind, versions, executable, realElectron: true, provider: 'explicit test fixtures installed before main entry; not actual network', fixture, dataDirectory: data, personalData: false, titlebar }, null, 2));

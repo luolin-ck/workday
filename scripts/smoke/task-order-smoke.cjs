@@ -110,7 +110,7 @@ async function main() {
     for (const title of ['整理项目方案', '复核本周工作清单', '准备讨论材料', '整理已完成记录']) seeds.push(await call('tasks.save', { title, notes: '合成测试数据', date, dueDate: null, priority: 'P2', completed: title === '整理已完成记录', projectId: null }));
     const [a, b, c, d] = seeds.map(task => task.id); await expectOrder([a, b, c, d]);
     if (process.argv.includes('--grip-only')) {
-      const coordinates = () => row(a).evaluate(el => ['.mantine-Checkbox-root', '.task-title input', '.task-priority-picker'].map(selector => {
+      const coordinates = () => row(a).evaluate(el => ['.mantine-Checkbox-root', '.task-title input'].map(selector => {
         const box = el.querySelector(selector).getBoundingClientRect();
         return { x: box.x, rowY: box.y-el.getBoundingClientRect().y, width: box.width, height: box.height };
       }));
@@ -122,6 +122,7 @@ async function main() {
         await until(async () => await page.evaluate(() => innerWidth) === size[0], 'window resize');
         await row(a).scrollIntoViewIfNeeded(); await leave();
         const idle = await coordinates();
+        assert.equal(await row(a).locator('.task-actions').evaluate(el=>el.getBoundingClientRect().width),0,'No empty slots for P2 and unassigned project at rest');
         const group = await page.locator('.day-items .day-group-heading').boundingBox();
         const usualPadding = await row(a).evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--space-10')));
         assert.ok(idle[0].x <= group.x + usualPadding + 1, 'Hidden grip indents checkbox from heading by ' + (idle[0].x-group.x) + ' px; ordinary row padding is ' + usualPadding);
@@ -130,6 +131,7 @@ async function main() {
         await row(a).hover();
         assert.equal(await handle(a).evaluate(el => getComputedStyle(el).opacity), '1');
         assert.deepEqual(await coordinates(), idle, 'Hover moved row contents');
+        assert.equal(await row(a).locator('.task-priority-control').evaluate(el=>getComputedStyle(el).opacity),'1');
         assert.equal(await handle(b).evaluate(el => getComputedStyle(el).opacity), '0');
         const grip = await handle(a).boundingBox();
         assert.ok(grip.width >= 16 && grip.x + grip.width <= idle[0].x + 1);
@@ -158,21 +160,8 @@ async function main() {
       result = {passed:true,checks,layouts,dataIsolation:true}; return;
     }
     if (!process.argv.includes('--scroll-only')) {
-    for (const theme of ['mono', 'blue', 'custom']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await row(a).waitFor();
-      if (theme === 'custom') {
-        await page.evaluate(() => new Promise((resolve, reject) => {
-          const request = indexedDB.open('workday-appearance', 1);
-          request.onerror = () => reject(request.error);
-          request.onsuccess = () => {
-            const database = request.result, transaction = database.transaction('appearance', 'readwrite');
-            transaction.objectStore('appearance').put({ schemaVersion: 1, theme: 'custom', custom: { canvas: '#16191e', surface: '#22262d', card: '#2b3039', text: '#eeeeee', muted: '#b3bdcb', accent: '#79aaff', border: '#505965' }, background: null }, 'current');
-            transaction.oncomplete = () => { database.close(); resolve(); }; transaction.onabort = () => { database.close(); reject(transaction.error); };
-          };
-        }));
-        await page.reload(); await row(a).waitFor();
-        await page.waitForFunction(() => document.documentElement.dataset.mantineColorScheme === 'dark');
-      }
       for (const width of [1400, 660]) {
         const native = await app.evaluate(({ BrowserWindow }, width) => { const win = BrowserWindow.fromId(globalThis.__taskOrderFixture.id); win.setContentSize(width, 900); return win.getContentSize(); }, width);
         await page.waitForFunction(width => innerWidth === width, native[0]); await row(a).scrollIntoViewIfNeeded(); await leave();
@@ -194,7 +183,7 @@ async function main() {
         await leave(); await keyboardFocusHandle(a); assert.equal(await handle(a).evaluate(e => getComputedStyle(e).opacity), '1');
       }
     }
-    record('Hover/focus reveals a leading grip without moving text; 3 themes × desktop/narrow widths remain usable');
+    record('Hover/focus reveals a leading grip without moving text; 3 appearance modes × desktop/narrow widths remain usable');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__taskOrderFixture.id).setContentSize(1400, 900));
     await leave();
     await begin(c); await target(a, false);
@@ -242,7 +231,7 @@ async function main() {
     await app.evaluate(() => globalThis.__taskOrderFixture.fail = false);
     await row(a).getByRole('textbox').fill('已修改的方案标题'); await row(a).getByRole('textbox').press('Enter');
     await until(async () => (await saved(a)).title === '已修改的方案标题', 'inline edit');
-    await row(a).locator('.task-priority-picker').click(); await page.getByRole('menuitem', { name: 'P0', exact: true }).click();
+    await row(a).hover(); await row(a).locator('.task-priority-picker').click(); await page.getByRole('menuitem', { name: 'P0', exact: true }).click();
     await until(async () => (await saved(a)).priority === 'P0', 'priority save');
     await row(a).getByRole('checkbox').click(); await until(async () => (await saved(a)).completed && await row(a).getByRole('checkbox').isChecked(), 'completion save');
     await expectOrder([b, c, a, d]);

@@ -1,3 +1,4 @@
+const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -98,6 +99,10 @@ async function main() {
     assert.equal(await marks().count(), 0);
     assert.equal(await page.locator('.chat-heading,.chat-context,.destination').count(), 0);
     await page.locator('.messages [data-empty-art="chat"]').waitFor();
+    const heading = page.locator('.browser-chat > .browser-header');
+    const emptyHeight = (await heading.boundingBox()).height;
+    assert.equal(await heading.locator('strong').count(), 0);
+    await heading.getByRole('button', { name: '打开浏览器', exact:true }).waitFor();
     await page.screenshot({ path: path.join(output, 'empty-chat.png'), animations: 'disabled' });
     for (let index = 0; index < 6; index++) {
       const content = `第 ${index + 1} 轮长消息哨兵\n` + Array.from({ length: 10 }, (_, line) => `第 ${line + 1} 行：用于验证跳转只滚动历史消息，输入框及外层布局保持稳定。`).join('\n');
@@ -108,7 +113,9 @@ async function main() {
       await until(async () => await marks().count() === (index ? index + 1 : 0), 'one jump mark per user turn, hidden for a single turn');
     }
     assert.equal(await page.locator('.messages').evaluate(element => element.scrollHeight > element.clientHeight + 500), true);
-    checks.push('empty and single-turn chats hide navigation; six long user turns create six anchors and a scrollable transcript without removed header UI');
+    assert.equal((await heading.boundingBox()).height, emptyHeight);
+    assert.equal(await heading.locator('strong').innerText(), chat.title);
+    checks.push('The header gains its title without resizing and six long turns create six anchors');
 
     await preview(2, turns[2].reply);
     await page.screenshot({ path: path.join(output, 'chat-navigation-wide.png'), animations: 'disabled' });
@@ -186,10 +193,10 @@ async function main() {
     checks.push('660x620 retains keyboard/mouse jumping, fixed composer and in-viewport preview without horizontal overflow');
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '系统', exact: true }).click();
-    await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: '黑白' });
+    await chooseTheme(page, 'dark');
     await page.getByRole('button', { name: '项目', exact: true }).click();
     await jump(2); await preview(2, turns[2].reply);
-    await page.screenshot({ path: path.join(output, 'chat-navigation-mono.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(output, 'chat-navigation-dark.png'), animations: 'disabled' });
     await closePreview();
     assert.deepEqual(errors, []); assert.equal(mock.requests.length, 9); assert.ok(mock.requests.every(request => !request.authorization));
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, realElectron: true, executable, versions, checks, previewShadows, dataDirectory: data, userTurns: turns.length, modelRequests: mock.requests.length, modelNetwork: '127.0.0.1 controlled fixture', publicModelRequests: false, personalData: false, personalCredentials: false }, null, 2));

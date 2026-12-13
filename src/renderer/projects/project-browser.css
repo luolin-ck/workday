@@ -6,9 +6,8 @@
 .project-browser[data-full=true] .browser-panel {position:absolute;inset:0;z-index:30;border:0}
 .project-browser[data-stacked=true] {flex-direction:column}
 .project-browser[data-stacked=true] .browser-panel {order:-1;height:45%;border-left:0;border-bottom:var(--border-width-thin) solid var(--border-subtle)}
-.project-browser[data-stacked=true] .browser-chat>.browser-header {display:none}
 .workspace.projects .project-browser[data-stacked=true] .chat {padding-block:var(--space-8)}
-.project-browser[data-stacked=true] .composer {max-height:70%;overflow:auto}
+.project-browser[data-stacked=true] .composer {max-height:70%;padding:3px;overflow:auto}
 .workspace.projects .workspace-content:has(.project-browser[data-full=true]) .project-sidebar,
 .project-browser[data-full=true] .browser-chat {visibility:hidden}
 .project-browser[data-dragging=true],.project-browser[data-dragging=true] * {cursor:col-resize!important;user-select:none}
@@ -20,9 +19,13 @@
   display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) var(--space-8);
   border-bottom:var(--border-width-thin) solid var(--border-subtle);min-width:0
 }
-.project-shortcuts,.browser-header {min-height:calc(var(--size-browserHeader) + var(--space-16))}
-.browser-chat>.browser-header {padding-inline:var(--space-24) var(--space-16)}
-.browser-header>strong {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-content);font-weight:var(--weight-semibold)}
+.project-shortcuts,.browser-header {flex:none;height:var(--size-browserHeader)}
+.browser-header {padding-block:0}
+.browser-chat>.browser-header {position:relative;padding-inline:var(--space-24) var(--space-16)}
+.browser-chat>.browser-header:not(:has(>strong)) {border-bottom:0}
+.browser-chat>.browser-header>.browser-icon {width:28px;height:28px}
+.browser-chat>.browser-header>.browser-icon:only-child {position:absolute;right:var(--space-16);top:calc(50% - 14px)}
+.browser-header>strong {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-chatTitle);font-weight:var(--weight-medium)}
 .browser-icon,.browser-tab button[role=tab] {
   display:inline-flex;align-items:center;justify-content:center;border:0;color:var(--soft-text);background:transparent;padding:0
 }

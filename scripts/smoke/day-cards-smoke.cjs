@@ -4,8 +4,8 @@ const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwrig
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
-  const root = path.resolve(__dirname, '../..'), data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-task-corner-'));
-  const kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source', output = path.join(root, 'output/playwright', `task-corner-${kind}`);
+  const root = path.resolve(__dirname, '../..'), data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-task-actions-'));
+  const kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'stage' : 'source', output = path.join(root, 'output/playwright', `task-actions-${kind}`);
   await fs.mkdir(output, { recursive: true }); await fs.rm(path.join(output, 'result.json'), { force: true });
   const env = { ...process.env, WORKDAY_DATA_DIR: data }; delete env.ELECTRON_RUN_AS_NODE;
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
@@ -24,53 +24,53 @@ async function main() {
   const saved = async () => (await call('state.get', {})).tasks.find(item => item.id === task.id);
   async function leave() { await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur?.()); }
   async function controls(shown) {
-    const actions = row().locator('.task-edit-action,.task-delete-action');
-    assert.equal(await actions.count(), 2, 'Edit button and delete wrapper have dedicated reveal classes');
-    await until(() => actions.evaluateAll((elements, shown) => elements.every(element => {
-      const style = getComputedStyle(element); return style.opacity === (shown ? '1' : '0') && style.pointerEvents === (shown ? 'auto' : 'none');
+    const controls = row().locator('.task-actions [data-reveal]');
+    assert.equal(await controls.count(), 2 + await row().locator('.task-priority-picker[data-priority="P2"]').count());
+    await until(() => controls.evaluateAll((elements, shown) => elements.every(element => {
+      const style = getComputedStyle(element);
+      return style.opacity === (shown ? '1' : '0') && style.pointerEvents === (shown ? 'auto' : 'none') &&
+        (shown || style.position === 'absolute');
     }), shown), shown ? 'actions revealed' : 'actions hidden');
-    assert.equal(await row().locator('.task-priority-picker').isVisible(), true);
-    assert.equal(await row().locator('.task-project-picker').isVisible(), true);
   }
   async function geometry() {
-    return row().evaluate(element => [element, element.querySelector('.task-title input'), ...element.querySelectorAll('.task-edit-action,.task-delete-action')].map(item => {
+    return row().evaluate(element => [element, element.querySelector('.task-title input')].map(item => {
       const rect = item.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
     }));
   }
   function sameGeometry(before, after) {
     for (let i = 0; i < before.length; i++) for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(before[i][key] - after[i][key]) <= 1, `Revealing actions must not move or resize content (${i}.${key})`);
   }
-  async function cornerGeometry(target = row()) {
+  async function actionGeometry(target = row()) {
     const layout = await target.evaluate(element => {
       const bounds = item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-      const input = element.querySelector('.task-title input'), actions = [...element.querySelectorAll('.task-edit-action,.task-delete-action')];
-      const before = bounds(input), originalStyles = actions.map(action => action.getAttribute('style'));
-      actions.forEach(action => action.style.display = 'none');
-      const withoutActions = bounds(input);
-      actions.forEach((action, index) => originalStyles[index] == null ? action.removeAttribute('style') : action.setAttribute('style', originalStyles[index]));
-      const buttons = [element.querySelector('.task-edit-action'), element.querySelector('.task-delete-action button')];
-      return { row: bounds(element), title: before, withoutActions, metadata: bounds(element.querySelector('.task-actions')), controls: [...element.querySelectorAll('.task-deadline,.task-priority-picker,.task-project-picker')].map(bounds), actions: buttons.map(bounds), paddingRight: parseFloat(getComputedStyle(element).paddingRight) };
+      const actions = element.querySelector('.task-actions');
+      return {
+        row: bounds(element), title: bounds(element.querySelector('.task-title input')),
+        controls: [...actions.querySelectorAll('.task-deadline,button')].map(bounds),
+        tools: [...actions.querySelectorAll('.task-tools button')].map(bounds),
+        icons: [...actions.querySelectorAll('.task-tools svg')].map(icon => bounds(icon).width),
+        paddingRight: parseFloat(getComputedStyle(element).paddingRight)
+      };
     });
-    assert.ok(Math.abs(layout.title.width - layout.withoutActions.width) <= 1, `Removing edit/delete must not widen the title: corner actions must release their former inline slots. ${JSON.stringify(layout)}`);
-    assert.ok(layout.row.right - layout.paddingRight - layout.metadata.right <= 1, `Metadata should use the right edge without empty action slots: ${JSON.stringify(layout)}`);
-    const [edit, remove] = layout.actions;
-    assert.ok(edit.right <= remove.left && Math.abs(edit.top - remove.top) <= 1, `Corner buttons share a compact non-overlapping row: ${JSON.stringify(layout)}`);
-    for (const action of layout.actions) {
-      assert.ok(action.width >= 16 && action.height >= 16 && action.width <= 26 && action.height <= 26, `Corner buttons retain a compact usable target: ${JSON.stringify(layout)}`);
-      assert.ok(Math.abs(action.top + action.height / 2 - layout.row.top) <= 2 && action.right <= layout.row.right, `Action buttons straddle the card's upper right edge: ${JSON.stringify(layout)}`);
-      assert.ok([layout.title, ...layout.controls].every(control => action.right <= control.left || action.left >= control.right || action.bottom <= control.top || action.top >= control.bottom), `Corner actions do not cover the title or metadata: ${JSON.stringify(layout)}`);
+    assert.equal(layout.tools.length, 4);
+    assert.deepEqual(layout.icons, [14,14,14,14]);
+    assert.ok(layout.tools.every(button => button.width === 24 && button.height === 24));
+    assert.ok(layout.controls[0].left - layout.title.left >= 24, 'The title remains reachable on the left of the overlay');
+    for (const [i, item] of layout.controls.entries()) {
+      assert.ok(item.top >= layout.row.top && item.bottom <= layout.row.bottom);
+      assert.ok(Math.abs(item.top + item.height / 2 - layout.row.top - layout.row.height / 2) <= 1);
+      if (i) assert.ok(Math.abs(item.left - layout.controls[i-1].right - 2) <= 1, 'Each target has a 2px gap');
     }
-    assert.ok(layout.row.right - remove.right <= layout.paddingRight + 1, `Delete action anchors at the right edge: ${JSON.stringify(layout)}`);
+    assert.ok(Math.abs(layout.row.right - layout.paddingRight - layout.tools.at(-1).right) <= 1);
     return layout;
   }
   async function assertHitTargets(target = row()) {
-    for (const selector of ['.task-edit-action', '.task-delete-action button']) {
-      const button = target.locator(selector);
+    for (const button of await target.locator('.task-actions button').all()) {
       await button.hover();
       assert.equal(await button.evaluate(element => {
         const rect = element.getBoundingClientRect(), hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return hit === element || element.contains(hit);
-      }), true, 'Visible corner buttons must be hit-testable above neighboring cards');
+      }), true, 'Each trailing control is reachable within the row');
       await button.click({ trial: true });
     }
   }
@@ -108,14 +108,13 @@ async function main() {
     await row().waitFor(); await page.locator('.meeting-row').waitFor(); await leave();
     const initial = await row().evaluate(element => { const style = getComputedStyle(element); return { border: style.borderTopWidth, background: style.backgroundColor }; });
     assert.equal(initial.border, '0px', 'Task cards must not use a top divider');
-    assert.notEqual(initial.background, 'rgba(0, 0, 0, 0)', 'Task cards need their own visible background');
-    record('Task rows are cards with a visible background and no divider line');
+    assert.equal(initial.background, 'rgba(0, 0, 0, 0)');
+    record('Resting task rows are transparent with no divider line');
     await meetingTimeTag();
     record('Meeting times use a small rounded tag with the complete time range, matching tooltip and clear separation from the title');
 
-    for (const theme of ['mono', 'custom', 'blue']) {
-      await setFixtureTheme(page, theme); await row().waitFor(); await page.locator('.meeting-row').waitFor();
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
+    for (const theme of ['mono', 'system', 'dark']) for (const density of ['compact','standard']) {
+      await setFixtureTheme(page, theme, density); await row().waitFor(); await page.locator('.meeting-row').waitFor();
       for (const width of [1500, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 980), width);
         await page.waitForFunction(width => innerWidth === width, width); await row().scrollIntoViewIfNeeded(); await leave();
@@ -127,32 +126,34 @@ async function main() {
         for (const style of styles) {
           assert.ok(style.borders.every(value => value === '0px'), 'No meeting or task separator borders');
           assert.equal(style.color, styles[0].color, 'Meetings and tasks share the same card surface');
-          assert.notEqual(style.color, 'rgba(0, 0, 0, 0)');
+          assert.equal(style.color, 'rgba(0, 0, 0, 0)');
           assert.equal(style.radius, styles[0].radius); assert.ok(parseFloat(style.radius) > 0);
           assert.deepEqual(style.padding, styles[0].padding); assert.ok(parseFloat(style.padding[1]) > 0);
           assert.ok(style.inside && Math.abs(style.width - styles[0].width) <= 1); assert.equal(style.titleWrap, 'nowrap');
         }
         const timeTag = await meetingTimeTag();
-        await controls(false); const before = await geometry(), corners = await cornerGeometry();
-        await row().hover(); await controls(true); sameGeometry(before, await geometry()); await assertHitTargets();
+        await controls(false); const before = await geometry();
+        assert.equal(before[0].height, density === 'compact' ? 34 : 40);
+        await row().hover(); await controls(true); sameGeometry(before, await geometry());
+        const actions = await actionGeometry(); await assertHitTargets();
         await leave(); await controls(false);
         await row().locator('.task-edit-action').focus(); await controls(true); sameGeometry(before, await geometry());
         await leave(); await controls(false);
-        layouts.push({ theme, width, styles, corners, timeTag });
+        layouts.push({ theme, density, width, styles, actions, timeTag });
         if (width === 1500) {
           await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
-          await page.locator('.day-panel').screenshot({ path: path.join(output, `${theme}-day-panel.png`), animations: 'disabled' });
+          await page.locator('.day-panel').screenshot({ path: path.join(output, `${theme}-${density}-day-panel.png`), animations: 'disabled' });
           await row().hover(); await controls(true);
-          await page.locator('.day-panel').screenshot({ path: path.join(output, `${theme}-hover.png`), animations: 'disabled' });
+          await page.locator('.day-panel').screenshot({ path: path.join(output, `${theme}-${density}-hover.png`), animations: 'disabled' });
           await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
         }
       }
     }
-    record('Three themes at desktop and narrow widths free the old inline action slots; compact upper-right controls remain hit-testable without covering metadata or shifting text');
+    record('Both densities and three appearance modes keep task controls inside each row without shifting the title');
 
-    await row().locator('.task-priority-picker').click();
+    await row().hover(); await row().locator('.task-priority-picker').click();
     await page.getByRole('menuitem', { name: 'P1', exact: true }).click(); await until(async () => (await saved()).priority === 'P1', 'priority menu saves');
-    await row().locator('.task-project-picker').click(); await page.getByRole('menuitem', { name: '空', exact: true }).click();
+    await row().hover(); await row().locator('.task-project-picker').click(); await page.getByRole('menuitem', { name: '空', exact: true }).click();
     await row().getByRole('textbox').fill('合成卡片实时编辑'); await row().getByRole('textbox').press('Enter');
     await until(async () => (await saved()).title === '合成卡片实时编辑', 'inline title saves');
     await row().hover(); await row().locator('.task-edit-action').click();
@@ -166,7 +167,7 @@ async function main() {
     await dialog.getByLabel('备注', { exact: true }).fill('合成卡片弹窗验证'); await dialog.getByRole('button', { name: '保存', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
     await until(async () => (await saved()).notes === '合成卡片弹窗验证', 'editor saves');
     await leave(); await controls(false);
-    record('Priority/project menus and inline editing remain usable; pointer and keyboard open the editor, and Tab traverses both corner buttons');
+    record('Priority/project menus and inline editing remain usable; pointer and keyboard open the editor, and Tab traverses both trailing buttons');
 
     const scrollTasks = [];
     for (let index = 0; index < 18; index++) scrollTasks.push(await call('tasks.save', { title: `合成滚动事项 ${index + 1}`, notes: '', date: today, dueDate: null, priority: 'P2', completed: false, projectId: null }));
@@ -174,7 +175,7 @@ async function main() {
     await page.waitForFunction(() => innerWidth === 1500);
     for (const item of [task, scrollTasks[9]]) {
       const target = page.locator(`.task-row[data-task-id="${item.id}"]`);
-      await target.scrollIntoViewIfNeeded(); await target.hover(); await cornerGeometry(target); await assertHitTargets(target);
+      await target.scrollIntoViewIfNeeded(); await target.hover(); await actionGeometry(target); await assertHitTargets(target);
     }
     record('First and middle cards remain clickable after scrolling into view in an overflowing task list');
     for (const item of scrollTasks) await call('tasks.delete', { id: item.id, expectedVersion: item.version });

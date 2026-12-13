@@ -41,7 +41,14 @@ async function main(){
   await select(project.id).click();await list(project.id).waitFor();assert.equal(await chatButton(chat.title).getAttribute('aria-current'),'page');
   checks.push('project full-row click toggles disclosure while projectless chats stay visible and retain the active draft');
   const button=select(project.id);assert.equal(await button.getAttribute('aria-pressed'),null);assert.equal(await button.getAttribute('aria-current'),null);assert.ok(!(await button.getAttribute('class')).split(/\s+/).includes('selected'));
+  const projectActions=group(project.id).locator('.project-group-heading > :is(.project-compose,.project-more)');
+  const opacity=()=>projectActions.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).opacity));
+  await input.focus();await page.mouse.move(0,0);
+  assert.deepEqual(await opacity(),['0','0']);
   await button.hover();const heading=await styles(group(project.id).locator('.project-group-heading'));assert.equal(heading.background,'rgba(0, 0, 0, 0)','group heading has no hover highlight');
+  assert.deepEqual(await opacity(),['1','1']);
+  await button.focus();await page.mouse.move(0,0);
+  assert.deepEqual(await opacity(),['1','1']);
   await button.locator('.project-toggle').click();assert.equal(await button.getAttribute('aria-expanded'),'false');await list(project.id).waitFor({state:'hidden'});
   await button.press('Enter');assert.equal(await button.getAttribute('aria-expanded'),'true');await list(project.id).waitFor();
   await button.press('Space');assert.equal(await button.getAttribute('aria-expanded'),'false');await list(project.id).waitFor({state:'hidden'});

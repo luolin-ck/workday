@@ -11,6 +11,15 @@ export function activityCalendarDays(today: string): string[] {
  const first = end.startOf('week').minus({weeks: 52});
  return Array.from({length: 52 * 7 + end.weekday}, (_, i) => first.plus({days: i}).toISODate()!);
 }
+// Like the activity grid, weeks are civil dates, independent of elapsed hours.
+export function calendarWeek(date: string): string[] {
+ const selected = DateTime.fromISO(date, {zone: 'utc'});
+ const sunday = selected.minus({days: selected.weekday % 7});
+ return Array.from({length: 7}, (_, i) => sunday.plus({days:i}).toISODate()!);
+}
+export function shiftWeek(date: string, offset: number): string {
+ return DateTime.fromISO(date, {zone:'utc'}).plus({weeks:offset}).toISODate()!;
+}
 export function taskCalendarDate(task:CompletionRecord):string {
  return task.completed?task.completedDate??task.date:task.date;
 }

@@ -86,12 +86,33 @@ async function main() {
     assert.equal(tasks.length,5);
     const task = tasks.find(t=>t.title==='合成录入3');
     const row = page.locator('.task-row[data-task-id="'+task.id+'"]');
-    await row.hover();
-    await button('删除 '+task.title).click();
+    async function checkActions(expectedHeight) {
+      await page.mouse.move(0,0);
+      await row.scrollIntoViewIfNeeded();
+      const title = row.locator('.task-title input');
+      const idle = await title.boundingBox();
+      await row.hover();
+      assert.deepEqual(await title.boundingBox(),idle,'Hover preserves the title width and position');
+      const bounds = await row.evaluate(el=>{
+        const rect = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll('.task-actions .task-tools button')];
+        return {height:rect.height, labels:buttons.map(button=>button.getAttribute('aria-label')),
+          inside:buttons.every(button=>{
+            const r=button.getBoundingClientRect();
+            return r.top>=rect.top && r.bottom<=rect.bottom && r.width===24 && r.height===24 &&
+              button.contains(document.elementFromPoint(r.left+12,r.top+12));
+          })};
+      });
+      assert.deepEqual(bounds.labels,['交给 AI','快速改期','编辑与改期','删除'].map(action=>action+' '+task.title));
+      assert.equal(bounds.height,expectedHeight);
+      assert.ok(bounds.inside);
+    }
+    await checkActions(34);
+    await button('删除 '+task.title,row).click();
     await row.waitFor({state:'hidden'});
     await button('撤销删除').click();
     await row.hover();
-    await button('快速改期 '+task.title).click();
+    await button('快速改期 '+task.title,row).click();
     await by('dialog','快速改期').waitFor();
     const next = await page.getByLabel('移至日期',{exact:true}).inputValue();
     const readTask = async ()=>(await state()).tasks.find(t=>t.id===task.id);
@@ -129,11 +150,17 @@ async function main() {
     assert.equal(saved.enabled,false);
     await button('查看 合成只读服务',manager).click();
     await button('授权只读范围',manager).click();
-    const grant=by('dialog','授予具体只读能力');
-    await grant.getByRole('checkbox').check();
-    await button('授予只读权限',grant).click();
+    const grant=by('dialog','授权只读能力');
+    await grant.getByText('定时计划 · 测试周报',{exact:true}).waitFor();
+    await grant.getByText('工具 · look_up',{exact:true}).waitFor();
+    assert.equal(await grant.getByRole('checkbox').count(),0);
+    await button('授权',grant).click();
     await grant.waitFor({state:'hidden'});
-    assert.ok((await state()).grants.some(g=>g.scopeId===saved.id && g.scopeType==='schedule' && g.capabilityName==='look_up'));
+    const granted=(await state()).grants.find(g=>g.scopeId===saved.id && g.scopeType==='schedule' && g.capabilityName==='look_up');
+    assert.equal(granted.readOnly,true);
+    assert.deepEqual(granted.allowedSchema,{type:'object',properties:{},additionalProperties:false});
+    await button('编辑范围',manager).waitFor();
+    await button('撤销',manager).waitFor();
     await button('关闭',manager).click();
     await manager.waitFor({state:'hidden'});
     assert.equal(await title.inputValue(),'测试周报');
@@ -169,7 +196,7 @@ async function main() {
     await page.locator('.agenda-receipt').filter({hasText:'已暂停'}).waitFor();
     console.log('PASS invalid form stays open, scoped MCP grant, return with input, enable, rename and pause');
 
-    await setFixtureTheme(page,'blue');
+    await setFixtureTheme(page,'dark');
     await nav('设置');
     await by('tab','系统').click();
     const density = by('group','界面密度');
@@ -180,8 +207,8 @@ async function main() {
     await button('打开结果 历史成功').scrollIntoViewIfNeeded();
     await shot('standard-narrow');
     assert.ok(await page.evaluate(()=>[document.documentElement,document.querySelector('.workspace'),document.querySelector('.task-list')].every(el=>el.scrollWidth<=el.clientWidth+1)));
-    await row.hover();
-    await button('快速改期 '+task.title).click({trial:true});
+    await checkActions(40);
+    await button('快速改期 '+task.title,row).click({trial:true});
     await shot('standard-narrow-row');
     assert.deepEqual(errors,[]);
     console.log('PASS compact and standard, 660 x 620, no renderer errors');

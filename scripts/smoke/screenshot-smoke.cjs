@@ -1,3 +1,4 @@
+const { chooseTheme, waitForAppearance, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -55,6 +56,10 @@ async function run(){
   await win.evaluate(w=>{w.show();w.webContents.setBackgroundThrottling(false);w.setContentSize(1140,760);});
   const btn=(name,p=page)=>p.getByRole('button',{name,exact:true});
   await btn('新增待办').waitFor();
+  await btn('设置').click();
+  await page.getByRole('tab',{name:'系统',exact:true}).click();
+  await chooseTheme(page,'system');
+  await btn('Home').click();
   const log=()=>app.evaluate(()=>globalThis.shotTest);
   const open=async name=>{
    if(name.startsWith('Meta'))await page.keyboard.press(name);
@@ -98,7 +103,11 @@ async function run(){
   await drag();
   const toolbar=shot.getByRole('toolbar',{name:'截图工具栏'});
   await toolbar.waitFor();
-  assert.equal(await toolbar.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+  for (const colorScheme of ['dark','light']) {
+    await shot.emulateMedia({colorScheme});
+    await waitForAppearance(shot, 'system', 'compact');
+    await assertBackground(toolbar, 'var(--surface)');
+  }
   assert.equal(await shot.locator('.shot-handle').count(),8);
   assert.equal(await shot.locator('.shot-preview').count(),0);
   const draw=async(x,y,x2,y2)=>{

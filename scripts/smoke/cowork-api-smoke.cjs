@@ -356,13 +356,10 @@ async function main() {
     const imageSource = await call('sources.save', { name: '合成生图配置', baseUrl: mock.url, protocol: 'responses', models: [{ id: 'image-primary', name: '图片主模型', supportsTools: false, supportsChat: false }, { id: 'image-fallback', name: '图片备选模型', supportsTools: false, supportsChat: false }] });
     await call('sources.imageModels', { id: imageSource.id, expectedVersion: imageSource.version, imageModelIds: ['image-primary', 'image-fallback'] });
     const imagePolicy = { primary: { sourceId: imageSource.id, modelId: 'image-primary' }, fallback: { sourceId: imageSource.id, modelId: 'image-fallback' } }; await call('settings.imageGeneration', imagePolicy);
-    await nav('设置').click(); await page.getByRole('tab', { name: '生图', exact: true }).click(); assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).inputValue(), '图片主模型'); assert.equal(await page.getByRole('combobox', { name: '备选生图模型', exact: true }).inputValue(), '图片备选模型'); assert.deepEqual((await call('state.get')).imageGeneration, imagePolicy);
+    await nav('设置').click(); await page.getByRole('tab', { name: '模型', exact: true }).click(); assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).inputValue(), '图片主模型'); assert.equal(await page.getByRole('combobox', { name: '备选生图模型', exact: true }).inputValue(), '图片备选模型'); assert.deepEqual((await call('state.get')).imageGeneration, imagePolicy);
     record('Existing primary/fallback image preferences persist and render on the real service; no image generation is invoked by this UI smoke');
 
-    await setFixtureTheme(page, 'custom'); await nav('设置').click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
-    await page.getByText('更多外观设置', { exact: true }).click();
-    for (const [label, value] of Object.entries({ 工作台底色: '#101823', 面板色: '#17202d', 正文色: '#edf2f7', 次级文字色: '#aab9ce', 强调色: '#91baff', 边框色: '#405168', 事项卡片色: '#243349' })) await page.getByRole('textbox', { name: label, exact: true }).fill(value);
-    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await setFixtureTheme(page, 'dark');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__coworkApiCapture.windowId).setSize(660, 620)); await page.waitForFunction(() => innerWidth === 660);
     await openConversation(reportChat); await reportActions.scrollIntoViewIfNeeded();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false); await page.screenshot({ path: path.join(output, 'real-work-dark-narrow.png'), animations: 'disabled' });

@@ -75,12 +75,13 @@ async function main(){
   await page.goto(base);await input.waitFor();
   for(const home of [false,true]){
    await page.evaluate(home=>__fixture.change({id:home?null:'chat-one',home}),home);
-   await page.getByRole('button',{name:'添加上下文',exact:true}).click();
-   assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','Skill','插件']);
+   await input.focus();
+   await page.locator('.composer-footer').getByRole('button',{name:'添加上下文',exact:true}).click();
+   assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
    await page.keyboard.press('Escape');
    assert.equal(await page.getByRole('dialog',{name:'选择本次对话上下文',exact:true}).count(),0);
   }
-  checks.push('chat and home menus expose only the four direct context actions');
+  checks.push('chat and home menus expose only the five direct context actions');
   await page.goto(base);await input.fill('/');
   await page.getByRole('listbox',{name:'快捷命令',exact:true}).waitFor({timeout:2500});
   assert.equal(await page.getByRole('option').count(),5);checks.push('slash exposes only commands with live destinations');
@@ -90,13 +91,13 @@ async function main(){
    const fresh=async()=>{await page.goto(base);await input.waitFor();};
    const choice=(text)=>page.getByRole('option').filter({hasText:text});
    const noMenu=async()=>{await page.locator('.composer-suggestions').waitFor({state:'detached'});};
-   const close=async()=>{await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});};
+   const close=async name=>{await page.locator('.modal-footer').getByRole('button',{name,exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});};
    const command=async(id,title)=>{await input.fill('/'+id);await choice(title).click();};
    const frame=async(name)=>{await page.screenshot({path:path.join(output,name),fullPage:true});frames.push(name);};
    await input.press('Escape');await noMenu();await page.evaluate(()=>__fixture.update(s=>({...s})));await noMenu();
    await input.fill('/mo');await input.press('ArrowDown');await input.press('Enter');
    await page.getByRole('option',{name:'Fixture Two',exact:true}).click();
-   assert.equal(await input.inputValue(),'');assert.equal(await page.getByRole('combobox',{name:'选择模型与模型源'}).inputValue(),'Fixture Two');checks.push('Esc stays closed; slash filtering and model picker execute');
+   assert.equal(await input.inputValue(),'');assert.equal(await page.locator('.composer-footer').getByRole('combobox',{name:'选择模型与模型源'}).inputValue(),'Fixture Two');checks.push('Esc stays closed; slash filtering and model picker execute');
    await fresh();await input.fill('before @Review after');await input.evaluate(e=>e.setSelectionRange(14,14));await input.press('ArrowLeft');await input.press('ArrowRight');
    await choice('Review Skill').click();assert.equal(await input.inputValue(),'before  after');
    await page.waitForFunction(()=>document.querySelector('textarea').selectionStart===7);assert.equal(await page.getByRole('button',{name:'移除上下文 Review Skill'}).count(),1);checks.push('middle token replacement preserves both sides and caret');
@@ -111,13 +112,13 @@ async function main(){
    assert.deepEqual(sent.context.skillRef,{id:'skill',version:2});assert.deepEqual(sent.context.knowledgeRefs,[{id:'knowledge',version:3}]);assert.deepEqual(sent.context.conversationRefs,[{id:'chat-two',version:1,digest:'digest-chat-two'}]);assert.equal(sent.text,'Synthetic request');assert.equal(sent.owner.projectId,'project-one');checks.push('actual send carries selected Skill, knowledge, version and digest; duplicate selection stays unique');
    await fresh();await input.fill('@Fixture');await choice('Fixture Plugin').click();await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();assert.equal(await page.locator('.context-chip').count(),0);
    await page.getByRole('checkbox').filter({has:page.locator('input')}).count();
-   await page.getByRole('checkbox',{name:/Pack Skill/}).check();await page.getByRole('button',{name:'添加所选组件',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
+   await page.getByRole('checkbox',{name:/Pack Skill/}).check();await page.locator('.modal-footer').getByRole('button',{name:'添加所选组件',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
    await page.getByRole('button',{name:'移除上下文 Fixture Plugin',exact:true}).waitFor();
    await input.fill('@Review');await choice('Review Skill').click();assert.equal(await page.getByRole('button',{name:'移除上下文 Fixture Plugin',exact:true}).count(),0);checks.push('plugin selection opens actual component confirmation; standalone Skill clears plugin ownership');
    await fresh();for(const removed of ['context','mcp']){await input.fill('/'+removed);await noMenu();assert.equal(await input.inputValue(),'/'+removed);assert.equal(await page.getByRole('dialog').count(),0);}
    await input.fill('@资料');await choice('参考资料').click();await page.getByRole('button',{name:'移除上下文 参考资料',exact:true}).click();assert.equal(await page.locator('.context-chip').count(),0);checks.push('removed popup commands stay plain text; knowledge chips can be removed without a modal');
-   await command('skill','选择 Skill');await page.getByRole('dialog',{name:'选择 Skill'}).waitFor();await close();
-   await command('plugin','选择插件');await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();await close();
+   await command('skill','选择 Skill');await page.getByRole('dialog',{name:'选择 Skill'}).waitFor();await close('完成');
+   await command('plugin','选择插件');await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();await close('取消');
    checks.push('skill and plugin commands keep their dedicated selectors');
    await command('attach','上传附件');await page.waitForFunction(()=>__fixture.calls().some(c=>c.op==='context.attachments.pick'));assert.equal(await page.locator('.context-chip').count(),0);
    await page.evaluate(()=>__fixture.attachments([{token:'file-1',name:'synthetic.txt',mime:'text/plain',size:12}]));await command('attach','上传附件');await page.getByRole('button',{name:'移除附件 synthetic.txt',exact:true}).waitFor();checks.push('attach cancellation and selection reuse actual picker');
@@ -188,7 +189,7 @@ async function main(){
    assert.deepEqual(remaining.mcpRefs,[{id:'server',configVersion:1,capabilityNames:['plugin-tool']}]);
    assert.deepEqual(remaining.pluginRefs,[{id:'plugin',version:7,skillId:null,mcpRefs:remaining.mcpRefs}]);
    checks.push('restored task, knowledge and standalone MCP chips remove only their own references, preserving plugin-owned tools in the actual send payload');
-   for(const theme of ['mono','blue'])for(const width of [1500,660]){
+   for(const theme of ['mono','dark'])for(const width of [1500,660]){
     await page.setViewportSize({width,height:900});await page.goto(base+'/?theme='+theme);await input.fill('/');await page.getByRole('listbox',{name:'快捷命令'}).waitFor();
     const box=await page.locator('.composer-suggestions').boundingBox(),editor=await page.locator('.composer-input').boundingBox();assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=editor.y);await frame(`slash-${theme}-${width}.png`);
     await input.fill('@');await sleep(200);await frame(`mention-${theme}-${width}.png`);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

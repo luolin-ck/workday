@@ -173,6 +173,7 @@ async function main() {
     await page.getByRole('button', { name: '移除对话模型 ' + defaultModel, exact: true }).waitFor();
     await selectModel(picker, modelValue);
     await nav.getByRole('button', {name:'Home', exact:true}).click();
+    await page.locator('.new-chat textarea').focus();
     assert.equal(await storedModelValue(picker), modelValue);
     await page.getByRole('textbox', {name:'消息输入', exact:true}).fill('隔离验收测试');
     await page.getByRole('button', {name:'发送消息', exact:true}).click();
@@ -200,19 +201,14 @@ async function main() {
     const connectionTest = calls.at(-1);
     assert.ok(connectionTest.probe && connectionTest.store === false && connectionTest.streaming === false);
     checks.push('Official discovery handles over 100 catalog entries and the connection probe sends only its fixed test message');
-    for (const theme of ['blue', 'custom']) {
+    for (const theme of ['mono', 'dark']) {
       await setFixtureTheme(page, theme);
       await nav.getByRole('button', { name: '设置', exact: true }).click();
-      if (theme === 'custom') {
+      if (theme === 'dark') {
         await page.getByRole('tab', { name: '系统', exact: true }).click();
         await page.getByRole('button', { name: '标准', exact: true }).click();
         await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', { name: '标准', exact: true, pressed: true }).waitFor();
-        await page.getByText('更多外观设置', { exact: true }).click();
-        for (const [label, value] of Object.entries({ 工作台底色: '#101823', 面板色: '#17202d', 正文色: '#edf2f7', 次级文字色: '#aab9ce', 强调色: '#91baff', 边框色: '#405168', 事项卡片色: '#243349' }))
-          await page.getByRole('textbox', { name: label, exact: true }).fill(value);
-        await page.getByRole('button', { name: '应用', exact: true }).click();
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-surface')).backgroundColor === 'rgb(23, 32, 45)');
-        await page.getByRole('tab', { name: '模型源', exact: true }).click();
+        await page.getByRole('tab', { name: '模型', exact: true }).click();
       }
       await mainWindow.evaluate(w => w.setContentSize(660, 620));
       await page.waitForFunction(() => innerWidth === 660);
@@ -225,7 +221,7 @@ async function main() {
       await dialog.waitFor({ state: 'hidden' });
     }
     assert.deepEqual(await openedUrls(), [keysUrl, keysUrl]);
-    checks.push('Create-key action fits the label row in default, narrow blue and dark custom themes');
+    checks.push('Create-key action fits the label row in default and narrow windows in light and dark modes');
     outcome = { passed: true, checks, requests: calls, isolatedData: true, externalModelRequests: 0, executable: executable || 'development Electron' };
     console.log(JSON.stringify({ passed: true, checks: checks.length, output }));
   } catch (error) {

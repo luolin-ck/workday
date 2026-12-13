@@ -12,7 +12,7 @@ export function DraftSwitcher({pendingKey,disabled,onRestore}:{pendingKey:string
   const recovered=drafts.some(d=>d.recovered);
   return <>
     {composerDrafts.unavailable(pendingKey)&&<span className="muted" role="status">草稿未能安全保存，请在退出前复制文字。</span>}
-    {!!drafts.length&&<Button variant="subtle" size="compact-xs" disabled={disabled} onClick={()=>setShow(true)}>
+    {!!drafts.length&&<Button variant="subtle" size="compact-xs" disabled={disabled} aria-haspopup="dialog" aria-expanded={show} onClick={()=>setShow(true)}>
       {recovered?'恢复草稿':'其他草稿'} · {drafts.length}
     </Button>}
     {show&&<Modal title="切换草稿" onClose={()=>{setShow(false);setDeleting(null);}}>

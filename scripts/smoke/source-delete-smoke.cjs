@@ -27,27 +27,39 @@ async function main(){
   if(process.env.WORKDAY_DELETE_RED)return;
   const dialog=()=>page.getByRole('dialog');
   const open=async s=>{await trash(s).click();await page.getByRole('dialog',{name:'删除模型源？',exact:true}).waitFor();};
-  const second=async()=>{await dialog().getByRole('button',{name:'继续删除',exact:true}).click();await page.getByRole('dialog',{name:'再次确认删除',exact:true}).waitFor();};
+  const submit=()=>dialog().getByRole('button',{name:'删除',exact:true});
+  const rejectDeletion=async source=>{
+    const before=await count();
+    await submit().click();
+    await dialog().locator('button[type="submit"]:enabled').waitFor();
+    assert.equal(await count(),before+1);
+    assert.ok((await state()).sources.some(s=>s.id===source.id));
+    await cancel();
+  };
   const cancel=async()=>{await dialog().getByRole('button',{name:'取消',exact:true}).click();await dialog().waitFor({state:'detached'});};
   assert.equal(await page.locator('.source-list button button').count(),0);
   await open(b);assert.equal(await page.locator('.source-heading h2').innerText(),a.name);await cancel();assert.equal(await count(),0);
   await open(a);await page.keyboard.press('Escape');await dialog().waitFor({state:'detached'});assert.equal(await count(),0);
   await open(a);await dialog().getByRole('button',{name:'关闭对话框',exact:true}).click();await dialog().waitFor({state:'detached'});assert.equal(await count(),0);
-  record('Delete does not select a row; first-step Cancel, Escape and Close never call deletion');
-  await open(a);await second();assert.equal(await count(),0);assert.equal((await state()).sources.length,2);await frame('second-confirm.png');await cancel();assert.equal(await count(),0);
-  await open(a);await second();await page.keyboard.press('Escape');await dialog().waitFor({state:'detached'});assert.equal(await count(),0);
-  await open(a);await second();await dialog().getByRole('button',{name:'关闭对话框',exact:true}).click();await dialog().waitFor({state:'detached'});assert.equal(await count(),0);
-  record('First confirmation only opens step two; second-step Cancel, Escape and Close preserve the source');
-  await open(a);await dialog().getByRole('button',{name:'继续删除',exact:true}).dblclick();await page.getByRole('dialog',{name:'再次确认删除',exact:true}).waitFor();assert.equal(await count(),0);assert.equal(await dialog().getByRole('button',{name:'取消',exact:true}).evaluate(el=>el===document.activeElement),true);
-  await dialog().getByRole('button',{name:'确认删除',exact:true}).dispatchEvent('click',{detail:2});assert.equal(await count(),0);await dialog().getByRole('button',{name:'确认删除',exact:true}).focus();await dialog().getByRole('button',{name:'确认删除',exact:true}).dispatchEvent('keydown',{key:'Enter',repeat:true});assert.equal(await count(),0);await dialog().getByRole('button',{name:'取消',exact:true}).focus();await page.keyboard.press('Enter');await dialog().waitFor({state:'detached'});assert.equal(await count(),0);record('Double-click cannot confirm both steps; second-step focus defaults to Cancel');
-  await open(a);await second();await app.evaluate(()=>globalThis.__deleteFixture.fail=true);await dialog().getByRole('button',{name:'确认删除',exact:true}).click();await dialog().getByRole('alert').waitFor();assert.ok((await state()).sources.some(s=>s.id===a.id));await cancel();await app.evaluate(()=>globalThis.__deleteFixture.fail=false);
-  record('Deletion failure retains the second confirmation and source');
-  await open(b);await second();const changed=await call('sources.toggle',{id:b.id,expectedVersion:b.version,enabled:false});await dialog().getByRole('button',{name:'确认删除',exact:true}).click();await dialog().getByRole('alert').waitFor();assert.ok((await state()).sources.some(s=>s.id===b.id));await cancel();record('Stale confirmation does not delete a newer source version');
+  record('Delete does not select a row, and Cancel, Escape and Close preserve the source');
+  await open(a);
+  assert.match(await dialog().innerText(),/合成模型源 A[\s\S]*API Key[\s\S]*定时任务将暂停[\s\S]*此操作无法撤销/);
+  assert.equal(await dialog().locator('button[type="submit"]').count(),1);
+  assert.equal(await dialog().getByRole('button',{name:'取消',exact:true}).evaluate(el=>el===document.activeElement),true);
+  await frame('delete-confirm.png');
+  await submit().dispatchEvent('click',{detail:2});assert.equal(await count(),0);
+  await submit().focus();await submit().dispatchEvent('keydown',{key:'Enter',repeat:true});assert.equal(await count(),0);
+  await dialog().getByRole('button',{name:'取消',exact:true}).focus();await page.keyboard.press('Enter');await dialog().waitFor({state:'detached'});assert.equal(await count(),0);
+  record('One confirmation explains deletion and defaults to Cancel. Repeated clicks and keys are ignored');
+  await open(a);await app.evaluate(()=>globalThis.__deleteFixture.fail=true);await rejectDeletion(a);await app.evaluate(()=>globalThis.__deleteFixture.fail=false);
+  record('Deletion failure retains the confirmation and source');
+  await open(b);const changed=await call('sources.toggle',{id:b.id,expectedVersion:b.version,enabled:false});await rejectDeletion(b);
+  record('Stale confirmation does not delete a newer source version');
   for(const width of [1400,760]){await app.evaluate(({BrowserWindow},w)=>BrowserWindow.getAllWindows()[0].setSize(w,960),width);await page.waitForFunction(w=>innerWidth===w,width,{polling:100});const geometry=await page.locator('.source-card').evaluateAll(rows=>rows.map(row=>{const r=row.getBoundingClientRect(),s=row.querySelector('.source-select').getBoundingClientRect(),b=row.querySelector('.source-delete').getBoundingClientRect();return {contained:b.right<=r.right+1&&b.left>=s.right-1,width:b.width,height:b.height,overflow:row.scrollWidth>row.clientWidth+1};}));assert.ok(geometry.every(x=>x.contained&&!x.overflow&&x.width>0&&x.height>0),JSON.stringify(geometry));await frame('rows-'+width+'.png');}
   record('Wide/narrow source rows keep long names ellipsized and action geometry intact');
-  await open(a);await second();const before=await count();await app.evaluate(()=>globalThis.__deleteFixture.delay=true);await dialog().getByRole('button',{name:'确认删除',exact:true}).evaluate(el=>{el.click();el.click();});await dialog().waitFor({state:'detached'});assert.equal(await count(),before+1);
-  const after=await state();assert.deepEqual(after.sources.map(s=>s.id),[b.id]);assert.equal(after.defaultModel,null);assert.equal(JSON.parse(await fs.readFile(path.join(data,'credentials-private/credentials-v1.json'),'utf8')).values['source:'+a.id],undefined);assert.equal(after.schedules.find(s=>s.id===schedule.id).nextRunAt,null);assert.equal(after.schedules.find(s=>s.id===schedule.id).enabled,false);assert.equal(await trash(a).count(),0);record('Only final confirmation deletes once, clears matching default and pauses dependencies');
-  await open(changed);await second();await dialog().getByRole('button',{name:'确认删除',exact:true}).click();await dialog().waitFor({state:'detached'});assert.equal((await state()).sources.length,0);await page.getByRole('heading',{name:'还没有模型源',exact:true}).waitFor();record('Deleting the last synthetic source shows the empty state');
+  await open(a);const before=await count();await app.evaluate(()=>globalThis.__deleteFixture.delay=true);await submit().evaluate(el=>{el.click();el.click();});await dialog().waitFor({state:'detached'});assert.equal(await count(),before+1);
+  const after=await state();assert.deepEqual(after.sources.map(s=>s.id),[b.id]);assert.equal(after.defaultModel,null);assert.equal(JSON.parse(await fs.readFile(path.join(data,'credentials-private/credentials-v1.json'),'utf8')).values['source:'+a.id],undefined);assert.equal(after.schedules.find(s=>s.id===schedule.id).nextRunAt,null);assert.equal(after.schedules.find(s=>s.id===schedule.id).enabled,false);assert.equal(await trash(a).count(),0);record('One confirmation deletes once, clears matching default and pauses dependencies');
+  await open(changed);await submit().click();await dialog().waitFor({state:'detached'});assert.equal((await state()).sources.length,0);await page.getByRole('heading',{name:'还没有模型源',exact:true}).waitFor();record('Deleting the last synthetic source shows the empty state');
   assert.deepEqual(errors,[]);result={passed:true,checks,errors};
  }catch(e){result={passed:false,checks,errors,error:String(e)};throw e;}
  finally{if(app)await app.close();await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result??{passed:false,checks,errors},null,2));await fs.rm(data,{recursive:true,force:true});}

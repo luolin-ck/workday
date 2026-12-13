@@ -7,17 +7,10 @@ export { InputError } from './feedback';
 export type { Call } from './feedback';
 import type { AppState, ModelRef, ContextSelection, Task } from '../../shared/types';
 import type { BrowserTarget } from '../../shared/browser';
-import pluginsArt from '../plugin/assets/empty.png';
-import knowledgeArt from '../../../assets/illustrations/empty-states/knowledge.png';
-import schedulesArt from '../../../assets/illustrations/empty-states/schedules.png';
-import skillsArt from '../skill/assets/empty.png';
-import mcpArt from '../mcp/assets/empty.png';
-import modelsArt from '../../../assets/illustrations/empty-states/models.png';
-import runHistoryArt from '../../../assets/illustrations/empty-states/run-history.png';
-import chatArt from '../chat/assets/empty.png';
+import { EmptyArt, type EmptyArtKind } from './art';
 import { RepositorySnapshot } from '../settings/git-links';
-const emptyArt = { plugins: pluginsArt, knowledge: knowledgeArt, schedules: schedulesArt, skills: skillsArt, mcp: mcpArt, models: modelsArt, runHistory: runHistoryArt, chat: chatArt };
 export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | 'ComfyUI' | '设置';
+export type SettingsTarget = 'models' | 'system' | 'weather' | 'links';
 export type Runtime = {
   state: AppState;
   call: Call;
@@ -25,7 +18,7 @@ export type Runtime = {
   report: (text: string) => void;
   chatScope?: string;
   openBrowser?: (target: BrowserTarget) => void;
-  go: (page: Page, tab?: 'models' | 'system' | 'weather' | 'links') => void;
+  go: (page: Page, tab?: SettingsTarget) => void;
   openChat: (id: string, projectId?: string | null, messageId?: string) => void;
   browseProject: (id: string | null) => void;
   openDay?: (date: string, taskId?: string) => void;
@@ -160,11 +153,11 @@ export function Field({ label, labelAction, children, hint, htmlFor }: {
 export function Empty({ title, children, art, compact = false }: {
   title: string;
   children?: ReactNode;
-  art: keyof typeof emptyArt;
+  art: EmptyArtKind;
   compact?: boolean;
 }) {
   return <div className={`empty${compact ? ' empty-compact' : ''}`}>
-    <img className="empty-art" data-empty-art={art} src={emptyArt[art]} alt="" aria-hidden="true" draggable={false} />
+    <EmptyArt kind={art} />
     <h3>
       {title}
     </h3>
@@ -173,12 +166,31 @@ export function Empty({ title, children, art, compact = false }: {
     </p>}
   </div>;
 }
-export function Modal({ title, onClose, onSubmit, children, submit = '保存', wide = false, confirmation = false, alternate, pending = false }: {
+export function ModalFooter({ onClose, closeLabel = '关闭', disabled, autoFocus, note, className, children }: {
+  onClose: () => void;
+  closeLabel?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  note?: ReactNode;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return <div className={className ? `modal-footer ${className}` : 'modal-footer'}>
+    {note}
+    <Button type="button" data-autofocus={autoFocus || undefined} onClick={onClose} disabled={disabled}>{closeLabel}</Button>
+    {children}
+  </div>;
+}
+export function Modal({ title, onClose, onSubmit, children, submit = '保存', submitDisabled = false,
+  closeLabel, footerActions, wide = false, confirmation = false, alternate, pending = false }: {
   title: string;
   onClose: () => void;
   onSubmit?: () => Promise<void>;
   children: ReactNode;
   submit?: string;
+  submitDisabled?: boolean;
+  closeLabel?: string;
+  footerActions?: ReactNode;
   wide?: boolean;
   confirmation?: boolean;
   alternate?: { label: string; onSubmit: () => Promise<void> };
@@ -191,10 +203,11 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
+  const disabled = busy || pending || !opened;
   async function save(e: FormEvent) {
     e.preventDefault();
     e.stopPropagation();
-    if (!opened || pending || lock.current || !onSubmit)
+    if (disabled || submitDisabled || lock.current || !onSubmit)
       return;
     lock.current = true;
     setBusy(true);
@@ -221,11 +234,11 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', w
         {children}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <div className="modal-footer">
-        <Button type="button" data-autofocus={confirmation || undefined} onClick={() => setOpened(false)} disabled={busy || pending || !opened}>{onSubmit ? '取消' : '关闭'}</Button>
-        {onSubmit && <Button type="submit" className={alternate ? undefined : 'primary'} loading={busy} disabled={busy || pending || !opened} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{busy ? '处理中…' : submit}</Button>}
-        {alternate && <Button type="submit" data-alternate className="primary" disabled={busy || pending || !opened}>{alternate.label}</Button>}
-      </div>
+      <ModalFooter onClose={() => setOpened(false)} closeLabel={closeLabel ?? (onSubmit ? '取消' : '关闭')} autoFocus={confirmation} disabled={disabled}>
+        {footerActions}
+        {onSubmit && <Button type="submit" className={alternate ? undefined : 'primary'} loading={busy} disabled={disabled || submitDisabled} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{busy ? '处理中…' : submit}</Button>}
+        {alternate && <Button type="submit" data-alternate className="primary" disabled={disabled || submitDisabled}>{alternate.label}</Button>}
+      </ModalFooter>
     </form>
   </MantineModal>;
 }
@@ -344,7 +357,7 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
         </fieldset>;
       })}
       <p className="muted">
-        资源在插件页按此范围授权、读取后，可保存为对话参考并主动选择。只展示此
+        只展示此
         {scopeType === 'conversation' ? '聊天' : '计划'}
         的有效只读授权。
         {!scopeId && scopeType === 'conversation' ? '保存后可在插件 → MCP 中授权。' : ''}

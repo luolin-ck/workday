@@ -187,8 +187,26 @@ async function main(){
     const project=await call('projects.save',{name:'合成浏览器项目',description:'',directory:folder});
     const chat=await call('conversations.create',{title:'浏览器验收',projectId:project.id,date:null,model});
     await button('项目').click();await button('浏览器验收').click();
+    const header=page.locator('.browser-chat > .browser-header');
+    async function checkHeader(titled) {
+      const result=await header.evaluate(el=>{
+        const sidebar=document.querySelector('.project-shortcuts'),toggle=el.querySelector('.browser-icon');
+        const a=el.getBoundingClientRect(),b=sidebar.getBoundingClientRect(),icon=toggle.getBoundingClientRect();
+        return { title:!!el.querySelector('strong'),aligned:a.top===b.top&&a.bottom===b.bottom,
+          height:a.height,expected:parseFloat(getComputedStyle(el).getPropertyValue('--size-browserHeader')),
+          lines:[el,sidebar].map(n=>parseFloat(getComputedStyle(n).borderBottomWidth)),
+          icon:[icon.width,icon.height],floating:getComputedStyle(toggle).position==='absolute' };
+      });
+      assert.equal(result.title,titled);assert.equal(result.aligned,true);
+      assert.equal(result.height,result.expected);assert.deepEqual(result.lines,titled?[1,1]:[0,0]);
+      assert.deepEqual(result.icon,[28,28]);assert.equal(result.floating,!titled);
+    }
+    await page.locator('.messages-empty').waitFor();
+    await checkHeader(false);
     await button('打开浏览器').click();
     const address=page.getByRole('textbox',{name:'网址',exact:true});
+    await address.waitFor();
+    await checkHeader(true);
     await address.fill(origin+'/demo');await address.press('Enter');
     const live=await capture('website',v=>v.title==='Browser fixture');
     await app.evaluate(({BrowserWindow},id)=>BrowserWindow.fromId(id).webContents.send('workday:update-state',
@@ -275,6 +293,7 @@ async function main(){
     await button('展开浏览器').click();await button('恢复上下分栏').click();
     await button('收起浏览器').click();
     await until(async()=>!(await inspect()),'collapse hides native page');
+    await checkHeader(true);
     await button('打开浏览器').click();
     await until(async()=>(await inspect())?.id===live.id,'reopen retains native page');
     checks.push('narrow window and collapse/reopen');
@@ -282,6 +301,8 @@ async function main(){
     await button('项目操作 '+project.name).click();
     await page.getByRole('menuitem',{name:'新建聊天',exact:true}).click();
     await until(async()=>await page.locator('.conversation-row.selected').count()===0,'new project draft');
+    await page.locator('.messages-empty').waitFor();
+    await checkHeader(false);
     state.mode='draft';
     await button('打开浏览器').click();
     assert.equal(await address.inputValue(),'');

@@ -1,23 +1,24 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ShotAction,ShotState} from '../../shared/screenshots';
-import {applyAppearance,defaultAppearance,parseAppearance} from '../shared/appearance';
+import {defaultAppearance,parseAppearanceRecord} from '../shared/appearance';
 import {createAppearanceStorage} from '../shared/appearance-storage';
-import {WorkDayProvider} from '../shared/component-theme';
+import {useWindowAppearance,WorkDayProvider} from '../shared/component-theme';
 import {ShotEditor} from './ShotEditor';
 import {ShotPanels} from './ShotPanels';
 import './ShotWindow.css';
 
 export function ShotWindow(){
  const [appearance,setAppearance]=useState(defaultAppearance);
+ const resolvedTheme=useWindowAppearance(appearance);
  const [shot,setShot]=useState<ShotState|null>(null);
  const [message,setMessage]=useState('');
  const [busy,setBusy]=useState(false);
  const pending=useRef(false);
  useLayoutEffect(()=>{
   const root=document.documentElement;
-  root.dataset.shot='true';applyAppearance(root,appearance);
+  root.dataset.shot='true';
   return ()=>{delete root.dataset.shot;};
- },[appearance]);
+ },[]);
  useEffect(()=>{
   let live=true,updated=false;
   const bridge=window.workdayShot!;
@@ -29,10 +30,8 @@ export function ShotWindow(){
    if(live&&!updated)setShot({phase:'error',message:'无法读取截图，请关闭后重试。'});
   });
   void createAppearanceStorage().read().then(record=>{
-   if(!live||!record||typeof record!=='object'||Array.isArray(record))return;
-   const {schemaVersion,...saved}=record as Record<string,unknown>;
-   const theme=schemaVersion===1?parseAppearance(saved):null;
-   if(theme)setAppearance({...theme,background:null});
+   const restored=parseAppearanceRecord(record);
+   if(live&&restored)setAppearance(restored);
   }).catch(()=>{/* Keep the default appearance if storage is unavailable. */});
   return ()=>{live=false;off();};
  },[]);
@@ -57,7 +56,7 @@ export function ShotWindow(){
   document.addEventListener('keydown',key);
   return ()=>document.removeEventListener('keydown',key);
  },[act,phase]);
- return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}>
+ return <WorkDayProvider appearance={resolvedTheme}>
   {shot?.phase==='select'&&<ShotEditor frame={shot.frame} scroll={shot.scroll} message={message} busy={busy} act={act}/>}
   {shot&&shot.phase!=='select'&&shot.phase!=='preparing'&&<ShotPanels shot={shot} act={act} busy={busy} message={message}/>}
  </WorkDayProvider>;

@@ -1,0 +1,120 @@
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { Settings } from '../../src/renderer/settings/settings';
+import { SourceActivity } from '../../src/renderer/settings/SourceActivity';
+import { defaultAppearance } from '../../src/renderer/shared/appearance';
+import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
+import { useSourceUsage } from '../../src/renderer/shared/source-usage';
+import { localDate, RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
+
+vi.mock('../../src/renderer/shared/source-usage', () => ({ useSourceUsage: vi.fn() }));
+const emptyUsage = { usage: [], loading: false, error: null, refresh: vi.fn() };
+
+function settings(initialTab: 'models' | 'links' | 'system' | 'weather' = 'models') {
+  vi.mocked(useSourceUsage).mockReturnValue(emptyUsage);
+  const source = {
+    id: 'test', name: '测试源', enabled: true, baseUrl: 'https://fixture.invalid/v1',
+    models: [{ id: 'one', name: '示例', supportsTools: false }], imageModelIds: ['one']
+  };
+  const runtime = {
+    state: { sources: [source], defaultModel: null, appVersion: 'test', gitAccount: null },
+    call: vi.fn(), report: vi.fn()
+  } as unknown as Runtime;
+  const page = createElement(Settings, {
+    appearance: defaultAppearance(), appearanceDisabled: false, initialTab,
+    onAppearanceChange: vi.fn(), weatherPreference: { mode: 'auto' }, onWeatherChange: vi.fn()
+  });
+  return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',
+    children: createElement(RuntimeContext.Provider, { value: runtime }, page) }));
+}
+
+it('limits settings navigation to models, system and data with connections', () => {
+  const tabs = settings().match(/<button[^>]*role="tab"[^>]*>.*?<\/button>/g);
+  expect(tabs?.map(tab => tab.replace(/<[^>]+>/g, ''))).toEqual(['模型', '系统', '数据与连接']);
+});
+
+it('opens links in data after the backup cards', () => {
+  const data = settings('links');
+  expect(data.indexOf('验证并恢复到副本')).toBeGreaterThan(0);
+  expect(data.indexOf('GitHub')).toBeGreaterThan(data.indexOf('验证并恢复到副本'));
+});
+
+it('opens weather in system', () => {
+  expect(settings('weather').includes('天气位置')).toBe(true);
+});
+
+it('keeps appearance and weather in system without execution policies', () => {
+  const system = settings('system');
+  expect(system).toContain('天气位置');
+  expect(system).toContain('界面密度');
+  expect(system.includes('默认执行策略')).toBe(false);
+});
+
+it('shows two accessible appearance rows with preview buttons and no hidden editor', () => {
+  const system = settings('system');
+  const controls = system.slice(system.indexOf('class="appearance-settings"'), system.indexOf('天气位置'));
+  expect(controls).not.toMatch(/<details|type="file"|type="color"/);
+  expect(controls).toContain('aria-label="主题"');
+  expect(controls).toContain('aria-label="界面密度"');
+  const buttons = [...controls.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>(.*?)<\/button>/g)];
+  expect(buttons.map(([, pressed, label]) => [label.replace(/<[^>]*>/g, ''), pressed])).toEqual([
+    ['浅色', 'true'], ['深色', 'false'], ['跟随系统', 'false'], ['紧凑', 'true'], ['标准', 'false']
+  ]);
+  for (const [, , label] of buttons.slice(0, 3)) expect(label).toContain('theme-preview');
+});
+
+it('offers only chat and image model sections for a remote source', () => {
+  const labels = [...settings().matchAll(/<section class="source-selected-models [^"]+" aria-label="([^"]+)"/g)];
+  expect(labels.map(match => match[1])).toEqual(['对话模型', '生图模型']);
+});
+
+it('puts chat and image defaults after the selected source, test and usage', () => {
+  const html = settings();
+  const order = ['class="source-detail"', 'aria-label="生图模型列表"', '测试连接', 'Token 活动',
+    '<h2>默认模型</h2>', '新聊天默认模型', '<h3>默认生图模型</h3>', 'aria-label="默认生图模型"', '添加备选模型'];
+  const positions = order.map(text => html.indexOf(text));
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+});
+
+it('uses one destructive confirmation that explains the impact before deletion', () => {
+  const source = readFileSync(new URL('../../src/renderer/settings/settings.tsx', import.meta.url), 'utf8');
+  const dialog = source.slice(source.indexOf('function SourceDelete('), source.indexOf('function SourceConnectionTest('));
+  expect(dialog.match(/<Modal /g)).toHaveLength(1);
+  expect(dialog).toContain('title="删除模型源？" submit="删除" confirmation');
+  expect(dialog).toMatch(/API Key[\s\S]*定时任务将暂停[\s\S]*此操作无法撤销/);
+});
+
+it('replaces the grid with one muted line when only old or zero usage exists', () => {
+  const days = [{ date: '2000-01-01', input: 2, output: 0, total: 2 }, { date: localDate(), input: 0, output: 0, total: 0 }];
+  vi.mocked(useSourceUsage).mockReturnValue({ ...emptyUsage, usage: [{ sourceId: 'test', days }] });
+  const html = renderToStaticMarkup(createElement(SourceActivity, { sourceId: 'test' }));
+  expect(html).toContain('<h3>Token 活动</h3>');
+  expect(html.includes('class="muted">近 53 周暂无用量记录')).toBe(true);
+  expect(html.includes('activity-grid')).toBe(false);
+  expect(html.includes('活动统计方式')).toBe(false);
+});
+
+it('keeps loading and retry distinct from an unused source', () => {
+  for (const [state, message] of [
+    [{ ...emptyUsage, loading: true }, '正在读取…'],
+    [{ ...emptyUsage, error: '失败' }, '加载失败，重试'],
+    [emptyUsage, '近 53 周暂无用量记录']
+  ] as const) {
+    vi.mocked(useSourceUsage).mockReturnValue(state);
+    const html = renderToStaticMarkup(createElement(SourceActivity, { sourceId: 'test' }));
+    expect(html).toContain(message);
+    expect(html.includes('activity-grid')).toBe(false);
+  }
+});
+
+it('retains the interactive grid for any recorded usage in the current period', () => {
+  const days = [{ date: localDate(), input: 1, output: 0, total: 1 }];
+  vi.mocked(useSourceUsage).mockReturnValue({ ...emptyUsage, usage: [{ sourceId: 'test', days }] });
+  const html = renderToStaticMarkup(createElement(SourceActivity, { sourceId: 'test' }));
+  expect(html).toContain('role="slider"');
+  expect(html).toContain('近 53 周 · 1 Token');
+  expect(html).toContain('活动统计方式');
+});

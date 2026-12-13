@@ -1,7 +1,8 @@
 import { Button, UnstyledButton } from '@mantine/core';
 import '@mantine/core/styles.css';
-import { WorkDayProvider } from './shared/component-theme';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMediaQuery } from '@mantine/hooks';
+import { useWindowAppearance, WorkDayProvider } from './shared/component-theme';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {ShotMenu} from './screenshots/ShotMenu';
 import {ShotWindow} from './screenshots/ShotWindow';
@@ -11,7 +12,7 @@ import { pages, pageLinks } from './shared/navigation';
 import { requestCompose } from './shared/compose-intent';
 import { batchRefresh, mergeTasks } from './shared/task-sync';
 import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/types';
-import { RuntimeContext, Hint, localDate, type Page } from './shared/ui';
+import { RuntimeContext, Hint, localDate, type Page, type SettingsTarget } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
 import { Calendar, DayTasks } from './calendar/calendar';
 import { Chat } from './chat/chat';
@@ -23,33 +24,28 @@ import { Schedules } from './calendar/schedules';
 import { PluginsPage } from './plugin/plugins';
 import { ComfyPage } from './comfy/ComfyPage';
 import { Icon } from './shared/icons';
-import { applyAppearance, defaultAppearance, readAppearance, saveAppearance, type AppearancePatch } from './shared/appearance';
+import { defaultAppearance, readAppearance, saveAppearance, type AppearancePatch } from './shared/appearance';
 import { createAppearanceStorage } from './shared/appearance-storage';
 import { readWeatherPreference, saveWeatherPreference } from './weather/weather-preference';
-import { DailyBanner } from './calendar/daily-banner';
 import { useMeetings } from './calendar/use-meetings';
 import { MenubarApp } from './calendar/menubar';
 import { WorkDayMark } from './shared/workday-mark';
 import { AppUpdates } from './shared/UpdateMenu';
 import './style.css';
 const navigation = pages.filter(item => item !== '设置');
-function HomeJump({ to }: { to: 'agenda' | 'month' }) {
-  const agenda = to === 'agenda';
-  const target = agenda ? 'month' : 'agenda';
-  return <Button type="button" id={`show-${to}`} className="home-jump" onClick={() => {
-    const destination = document.getElementById(`show-${target}`);
-    destination?.focus({ preventScroll: true });
-    destination?.closest('section')?.scrollIntoView({ block: 'start' });
-  }}>
-    {agenda ? '查看日程' : '返回月历'}<Icon name={agenda ? 'arrow-down' : 'arrow-up'} size="sm" className="icon-suffix" />
-  </Button>;
-}
 
 function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [{page, jump, initialId}, navigate] = useState<{page: Page; jump: number; initialId?: string}>({page:'Home', jump:0});
+  const narrow = useMediaQuery('(max-width: 970px)', undefined, { getInitialValueInEffect:false });
+  const [monthExpanded, setMonthExpanded] = useState(false);
+  const weekView = narrow && !monthExpanded;
   const [selectedDate, setSelectedDate] = useState(localDate());
   const [calendarMonth, setCalendarMonth] = useState(() => new Date(`${localDate()}T12:00:00`));
+  function toggleMonth() {
+    if (weekView) setCalendarMonth(new Date(selectedDate + 'T12:00:00'));
+    setMonthExpanded(!monthExpanded);
+  }
   useEffect(() => window.workday?.onNavigateToday?.(() => {
     const today = localDate();
     go('Home'); setSelectedDate(today); setCalendarMonth(new Date(`${today}T12:00:00`));
@@ -60,11 +56,11 @@ function App() {
   const [sourceMessage, setSourceMessage] = useState<{ chatId: string; id: string } | null>(null);
   const [report] = useState(() => createSystemReporter(input => window.workday?.notify(input) ?? Promise.resolve(false)));
   const [appearance, setAppearance] = useState(defaultAppearance);
-  const [backgroundUrl, setBackgroundUrl] = useState<string | null>(null);
+  const resolvedTheme = useWindowAppearance(appearance);
   const [appearanceReady, setAppearanceReady] = useState(false);
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceStorage] = useState(createAppearanceStorage);
-  const appearanceOwner = useRef({ value: appearance, url: null as string | null, ready: false, active: true, pending: 0, queue: Promise.resolve() });
+  const appearanceOwner = useRef({ value: appearance, ready: false, active: true, pending: 0, queue: Promise.resolve() });
   useEffect(() => {
     const owner = appearanceOwner.current; owner.active = true;
     void readAppearance(appearanceStorage, {
@@ -73,40 +69,31 @@ function App() {
     }).then(({ appearance: restored, error }) => {
       if (!owner.active) return;
       owner.value = restored;
-      owner.url = restored.background ? URL.createObjectURL(restored.background) : null;
       owner.ready = true;
-      setAppearance(restored); setBackgroundUrl(owner.url); setAppearanceReady(true);
+      setAppearance(restored); setAppearanceReady(true);
       if (error) report('外观设置未能恢复，请在设置中重新选择。');
     }).catch(() => { if (owner.active) { owner.ready = true; setAppearanceReady(true); report('外观设置未能恢复，请在设置中重新选择。'); } });
-    return () => { owner.active = false; if (owner.url) URL.revokeObjectURL(owner.url); };
+    return () => { owner.active = false; };
   }, [appearanceStorage]);
   const [weatherPreference, setWeatherPreference] = useState<WeatherPreference>(() => {
     try { return readWeatherPreference(window.localStorage); }
     catch { return { mode: 'auto' }; }
   });
-  const [settingsTab, setSettingsTab] = useState<'models' | 'system' | 'links'>('models');
+  const [settingsTab, setSettingsTab] = useState<SettingsTarget>('models');
   const [startError, setStartError] = useState('');
   const sequence = useRef(0);
   const stateRef = useRef(state);
   stateRef.current = state;
-  useLayoutEffect(() => applyAppearance(document.documentElement, appearance, backgroundUrl), [appearance, backgroundUrl]);
   function changeAppearance(patch: AppearancePatch): Promise<void> {
     const owner = appearanceOwner.current;
     if (!owner.ready) return Promise.reject(new Error('外观设置正在载入，请稍候'));
     owner.pending++; setAppearanceBusy(true);
     const commit = owner.queue.then(async () => {
       const next = { ...owner.value, ...patch };
-      const changedBackground = next.background !== owner.value.background;
-      const nextUrl = changedBackground ? (next.background ? URL.createObjectURL(next.background) : null) : owner.url;
-      try { await saveAppearance(appearanceStorage, next); }
-      catch (error) { if (changedBackground && nextUrl) URL.revokeObjectURL(nextUrl); throw error; }
-      if (!owner.active) { if (changedBackground && nextUrl) URL.revokeObjectURL(nextUrl); return; }
-      const previousUrl = owner.url;
-      owner.value = next; owner.url = nextUrl;
-      // Apply before releasing the old URL so the active background never points at a revoked URL.
-      applyAppearance(document.documentElement, next, nextUrl);
-      setAppearance(next); setBackgroundUrl(nextUrl);
-      if (changedBackground && previousUrl) URL.revokeObjectURL(previousUrl);
+      await saveAppearance(appearanceStorage, next);
+      if (!owner.active) return;
+      owner.value = next;
+      setAppearance(next);
     });
     owner.queue = commit.catch(() => {});
     return commit.finally(() => { owner.pending--; if (owner.active) setAppearanceBusy(owner.pending > 0); });
@@ -143,7 +130,7 @@ function App() {
     }
   }));
   const call = useMemo(() => createRuntimeCall(window.workday, refresh, report,updateTasks), [report,refresh]);
-  const meetings = useMeetings(localDate(calendarMonth), Boolean(state) && page === 'Home', call);
+  const meetings = useMeetings(weekView ? selectedDate : localDate(calendarMonth), Boolean(state) && page === 'Home', call);
   useEffect(() => {
     if (!window.workday) {
       setStartError('未检测到桌面桥接。请通过 Electron 启动 WorkDay。');
@@ -166,8 +153,8 @@ function App() {
       case '工作流': go('ComfyUI', undefined, {id:item.id}); break;
     }
   }
-  function go(next: Page, tab?: 'models' | 'system' | 'weather' | 'links', target?: {id?:string}) {
-    if (next === '设置') setSettingsTab(tab === 'weather' ? 'system' : tab ?? 'models');
+  function go(next: Page, tab?: SettingsTarget, target?: {id?:string}) {
+    if (next === '设置') setSettingsTab(tab ?? 'models');
     // A second jump to the same result must reopen it even after going back to the list.
     navigate(current => ({page:next, jump:target ? current.jump+1 : current.jump, initialId:target?.id}));
   }
@@ -206,7 +193,7 @@ function App() {
     go('Home');
   }
   if (!state)
-    return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><div className="startup">
+    return <WorkDayProvider appearance={resolvedTheme}><div className="startup">
       <WorkDayMark className="brand-mark" />
       <h1>
         WorkDay
@@ -241,11 +228,10 @@ function App() {
       </UnstyledButton>
     </Hint>;
   }
-  return <WorkDayProvider appearance={appearance.theme} custom={appearance.custom}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
+  return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <div className="app-shell">
       <header className="titlebar">
         <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
-        <DailyBanner preference={weatherPreference} />
         <QuickOpen onOpen={quickOpen} />
         <ShotMenu />
       </header>
@@ -258,11 +244,13 @@ function App() {
           <div className="workspace-content">
             {page === '项目' && <ProjectSidebar><Projects selected={currentProjectId} onSelect={browseProject} activeChat={chatId} /></ProjectSidebar>}
             <div className="primary-area" key={page} hidden={page === '项目'}>
-              {page === 'Home' && <Calendar jump={<HomeJump to="agenda" />} date={selectedDate} onDate={setSelectedDate} month={calendarMonth} onMonth={setCalendarMonth} meetings={meetings.result} meetingsLoading={meetings.loading} onMeetingsRefresh={meetings.refresh} />}
+              {page === 'Home' && <Calendar date={selectedDate} onDate={setSelectedDate}
+                month={calendarMonth} onMonth={setCalendarMonth} weekView={weekView} onToggleMonth={narrow ? toggleMonth : undefined}
+                meetings={meetings.result} meetingsLoading={meetings.loading} onMeetingsRefresh={meetings.refresh} />}
 
               {page === '知识库' && <KnowledgePage currentChat={chatForReference} onInsert={insertReference} />}
 
-              {page === '设置' && <Settings appearance={appearance} backgroundUrl={backgroundUrl} appearanceDisabled={!appearanceReady || appearanceBusy} onAppearanceChange={changeAppearance} weatherPreference={weatherPreference} onWeatherChange={changeWeatherPreference} initialTab={settingsTab} />}
+              {page === '设置' && <Settings appearance={appearance} appearanceDisabled={!appearanceReady || appearanceBusy} onAppearanceChange={changeAppearance} weatherPreference={weatherPreference} onWeatherChange={changeWeatherPreference} initialTab={settingsTab} />}
 
               {page === '定时任务' && <Schedules key={jump} initialScheduleId={initialId} />}
 
@@ -271,7 +259,7 @@ function App() {
             </div>
             <aside className="conversation-column" hidden={!conversationPage}>
               <div className="daily-wrapper" hidden={page !== 'Home'}>
-                <DayTasks jump={<HomeJump to="month" />} date={selectedDate} weatherPreference={weatherPreference} meetings={meetings.result} meetingsLoading={meetings.loading} />
+                <DayTasks date={selectedDate} weatherPreference={weatherPreference} meetings={meetings.result} meetingsLoading={meetings.loading} />
               </div>
               <Chat key={page === 'Home' ? 'home' : 'conversation'} conversationId={page === 'Home' ? null : chatId} projectVisible={page === '项目'}
                 sourceMessageId={page === '项目' && sourceMessage?.chatId === chatId ? sourceMessage?.id : undefined}

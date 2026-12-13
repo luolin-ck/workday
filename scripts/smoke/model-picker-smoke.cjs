@@ -63,12 +63,14 @@ async function main() {
     const s = getComputedStyle(el), r = el.getBoundingClientRect();
     const canvas = document.createElement('canvas'), context = canvas.getContext('2d'); context.font = s.font;
     const expected = context.measureText(el.value || el.placeholder).width + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth);
-    const composer = el.closest('.composer-input'), footer = composer.getBoundingClientRect(), style = getComputedStyle(composer), send = composer.querySelector('.send').getBoundingClientRect();
-    return { text: el.value, width: r.width, expected, footerRight: footer.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth), sendRight: send.right,
+    const composer = el.closest('.composer-input'), footer = composer.getBoundingClientRect(), style = getComputedStyle(composer), send = composer.querySelector('.composer-footer .send').getBoundingClientRect();
+    return { text: el.value, width: r.width, expected, sendSize: [send.width, send.height], workflowRight: composer.querySelector('.composer-harness').getBoundingClientRect().right, modelLeft: r.left, footerRight: footer.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth), sendRight: send.right,
       overflow: document.documentElement.scrollWidth > innerWidth + 1 };
   });
   async function checkContentWidth() {
     const geometry = await contentGeometry(); widthEvidence.push(geometry);
+    assert.deepEqual(geometry.sendSize, [28, 28]);
+    assert.ok(geometry.workflowRight <= geometry.modelLeft);
     assert.ok(Math.abs(geometry.width - geometry.expected) < 3, 'The trigger follows the selected text width: ' + JSON.stringify(geometry));
     assert.ok(Math.abs(geometry.footerRight - geometry.sendRight) <= 1, 'Send stays at the right edge');
     assert.equal(geometry.overflow, false); return geometry.width;
@@ -126,6 +128,7 @@ async function main() {
     b = await call('sources.chatModels', { id: b.id, expectedVersion: b.version, chatModelIds: secondModels.map(model => model.id) });
     const first = JSON.stringify([a.id, models[0].id]), sharedA = JSON.stringify([a.id, 'shared']), sharedB = JSON.stringify([b.id, 'shared']);
     await call('settings.defaultModel', { model: { sourceId: a.id, modelId: models[0].id } });
+    await page.locator('.new-chat textarea').focus();
     await page.waitForFunction(() => document.querySelector('[aria-label="选择模型与模型源"]')?.value);
     assert.equal(await picker().inputValue(), 'gpt-6-astra', 'Selected model shows only its name');
     assert.equal(await page.evaluate(() => CSS.supports('field-sizing', 'content')), true);
@@ -201,8 +204,9 @@ async function main() {
     assert.equal(await page.getByRole('listbox').count(), 0); assert.equal(await valueOf(), sharedA);
     checks.push('Arrow keys/Enter select an option and Escape closes without changing it');
 
-    for (const theme of ['mono', 'blue', 'custom']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme);
+      await page.locator('.new-chat textarea').focus();
       for (const width of [1440, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__modelPickerWindowId).setSize(width, 900), width);
         await page.waitForFunction(width => innerWidth === width, width);
@@ -223,7 +227,7 @@ async function main() {
         await page.keyboard.press('Escape');
       }
     }
-    checks.push('Three themes at 1440/660px keep a rounded, scrollable menu inside the viewport');
+    checks.push('Three appearance modes at 1440/660px keep a rounded, scrollable menu inside the viewport');
 
     const sizing = await picker().evaluate(el => {
       const root = el.closest('.dropdown'), classes = root.className, style = root.getAttribute('style');
@@ -284,6 +288,7 @@ async function main() {
     checks.push('The schedule dialog preserves label association, rejects an empty model, and accepts selection');
 
     await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.locator('.new-chat textarea').focus();
     await select(first);
     await call('sources.save', { id: a.id, name: a.name, baseUrl: a.baseUrl, models: a.models.filter(m => m.id !== 'gpt-6-astra'), expectedVersion: a.version });
     await page.waitForFunction(() => document.querySelector('.model-picker input[role="combobox"]').value === '');

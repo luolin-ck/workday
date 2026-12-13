@@ -8,8 +8,8 @@ export function GitLinks() {
   const [connect, setConnect] = useState(false);
   const [disconnect, setDisconnect] = useState(false);
   const account = state.gitAccount;
-  return <div className="git-links">
-    <article className="entry-card">
+  return <>
+    <article className="entry-card git-links">
       <div className="section-heading"><div><h2>GitHub</h2><p className="muted">{account ? `@${account.login} · ${account.credentialConfigured ? '已关联' : '需重新关联'}` : '未关联账号'}</p></div><div className="actions">
         <Button type="button" onClick={() => setConnect(true)}>{account ? '重新关联' : '关联账号'}</Button>
         {account && <Button type="button" onClick={() => setDisconnect(true)}>解除关联</Button>}
@@ -19,7 +19,7 @@ export function GitLinks() {
     {disconnect && account && <Confirm title="解除 GitHub 关联" submit="解除关联" onClose={() => setDisconnect(false)} onConfirm={async () => { await call('git.disconnect', {connectionId:account.connectionId}); setDisconnect(false); }}>
       <p>停止读取仓库，已导入的本地资料与聊天记录会保留。</p>
     </Confirm>}
-  </div>;
+  </>;
 }
 function GitConnect({onClose}: {onClose: () => void}) {
   const { call } = useApp();

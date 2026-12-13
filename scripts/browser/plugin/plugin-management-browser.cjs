@@ -5,6 +5,7 @@ const http = require('node:http');
 const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
+const { checkCatalogLayout } = require('../../fixtures/catalog-list-fixture.cjs');
 const project = path.resolve(__dirname, '../../..');
 const output = path.join(project, 'output/playwright/plugin-management');
 const baseline = process.argv.includes('--baseline');
@@ -75,19 +76,28 @@ async function main(){
   await page.route('**/*',r=>{if(r.request().url().startsWith(base))return r.continue();external.push(r.request().url());return r.abort();});
   const close=async()=>{await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});};
   const fresh=async(theme='mono')=>{await page.goto(base+'/?theme='+theme);await page.getByRole('tab',{name:'Plugin',exact:true}).click();};
-  const manage=async(name)=>{await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'管理',exact:true}).click();await page.getByRole('dialog').waitFor();await page.getByRole('dialog').evaluate(d=>Promise.all([...d.querySelectorAll('img')].map(i=>i.decode())));};
+  const manage=async(name)=>{
+   await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'管理',exact:true}).click();
+   const dialog=page.getByRole('dialog');await dialog.waitFor();
+   if(!baseline)await dialog.locator('.plugin-management-summary .component-badge[data-kind="plugin"] > svg.component-icon[aria-hidden="true"]').waitFor();
+  };
   const frame=async(name)=>{await page.mouse.move(1,1);await page.screenshot({path:path.join(output,name),fullPage:true});frames.push(name);};
   const geometry=()=>page.getByRole('dialog').evaluate(d=>({width:d.getBoundingClientRect().width,height:d.getBoundingClientRect().height,overflow:document.documentElement.scrollWidth>innerWidth+1,emptyArt:d.querySelectorAll('.empty-art').length,body:d.querySelector('.modal-body').getBoundingClientRect().height,scrollHeight:d.querySelector('.modal-body').scrollHeight,sections:[...d.querySelectorAll('.plugin-management-section')].map(s=>({heading:s.querySelector('h3')?.textContent,rows:s.querySelectorAll('[role=listitem]').length})),empty:[...d.querySelectorAll('.plugin-management-empty')].map(e=>({height:e.getBoundingClientRect().height,text:e.textContent})),rows:[...d.querySelectorAll('.plugin-management-skill')].map(row=>{const name=row.querySelector('.component-name'),buttons=[...row.querySelectorAll('button')],box=name.getBoundingClientRect();return{height:row.getBoundingClientRect().height,nameWidth:box.width,nameRight:box.right,ellipsis:getComputedStyle(name.querySelector('span')).textOverflow,buttons:buttons.map(b=>({left:b.getBoundingClientRect().left,width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height}))};})}));
   if(baseline){await fresh();await manage('查看 Single Skill');checks.push({scenario:'single-before',geometry:await geometry()});await frame('before-short.png');await close();await page.getByRole('button',{name:'返回插件'}).click();await page.getByRole('tab',{name:'MCP',exact:true}).click();await frame('before-independent-mcp.png');}
   else{
-   for(const theme of ['mono','blue'])for(const width of [1500,660]){
+   for(const theme of ['mono','dark'])for(const width of [1500,660]){
     await page.setViewportSize({width,height:1000});
     for(const [scenario,name,skillCount,mcpCount] of [['single','查看 Single Skill',1,0],['empty','查看 Empty Plugin',0,0],['mcp','查看 MCP Only',0,1],['many','查看 Many Components',18,8],['long',null,1,0]]){
      await fresh(theme);await manage(name??('查看 '+await page.evaluate(()=>__fixture.state().plugins.find(p=>p.id==='long').name)));
      const g=await geometry();assert.equal(g.overflow,false);assert.equal(g.emptyArt,0);assert.deepEqual(g.sections.map(s=>s.heading),['Skill'+skillCount,'MCP'+mcpCount]);assert.ok(g.empty.every(e=>e.height<=25));
      if(scenario==='single'||scenario==='empty')assert.ok(g.height<480,JSON.stringify(g));
-     if(scenario==='many')assert.ok(g.scrollHeight>g.body&&g.height<=1000,JSON.stringify(g));
-     for(const row of g.rows){assert.ok(row.height<=64);assert.equal(row.ellipsis,'ellipsis');assert.ok(row.buttons.every(b=>b.width>=48&&b.height>=28&&b.left>=row.nameRight));}
+     if(scenario==='many'){
+      assert.ok(g.scrollHeight>g.body&&g.height<=1000,JSON.stringify(g));
+      await checkCatalogLayout(page.locator('.plugin-management .plugin-list'));
+     }
+     const minHeight=await page.getByRole('dialog').evaluate(el=>parseFloat(getComputedStyle(el).getPropertyValue('--size-compactInput')));
+     for(const row of g.rows){assert.ok(row.height<=64);assert.equal(row.ellipsis,'ellipsis');assert.ok(row.buttons.every(b=>b.width>=minHeight&&b.height>=minHeight&&b.left>=row.nameRight));}
+     assert.ok(await page.locator('.plugin-management-skill button').evaluateAll(buttons=>buttons.every(b=>b.scrollWidth<=b.clientWidth+1)));
      if(scenario==='long'){await page.locator('.plugin-management-skill .component-name').hover();await page.getByRole('tooltip').waitFor();const tooltip=await page.getByRole('tooltip').innerText();assert.ok(tooltip.includes('很长的技能名称')&&tooltip.includes('完整中文说明'));}
      await frame(`${scenario}-${theme}-${width}.png`);checks.push({theme,width,scenario,geometry:g});
     }
@@ -96,7 +106,7 @@ async function main(){
    await page.getByRole('dialog').getByRole('button',{name:'停用',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'启用',exact:true}).waitFor();const toggle=await page.evaluate(()=>__fixture.calls().find(c=>c.op==='skills.toggle'));assert.deepEqual(toggle.input,{id:'one-s',expectedVersion:4,enabled:false});await page.getByRole('dialog').getByRole('button',{name:'启用',exact:true}).click();assert.deepEqual(await page.evaluate(()=>__fixture.calls().filter(c=>c.op==='skills.toggle').at(-1).input),{id:'one-s',expectedVersion:5,enabled:true});await close();checks.push({scenario:'Skill view return and toggle versions'});
    await fresh();await manage('查看 Disabled Plugin');assert.equal(await page.getByRole('dialog').getByRole('button',{name:'停用',exact:true}).isDisabled(),true);await close();
    await fresh();await manage('查看 MCP Only');await page.getByRole('button',{name:'查看 Fixture MCP',exact:true}).click();await page.locator('.mcp-manager .source-detail').waitFor();await frame('mcp-detail.png');await page.getByRole('button',{name:'返回 MCP 列表',exact:true}).click();await page.getByRole('list',{name:'MCP 列表'}).waitFor();await close();checks.push({scenario:'MCP detail and return'});
-   await fresh();await page.getByRole('tab',{name:'MCP',exact:true}).click();assert.equal(await page.locator('.empty-art').count(),1);assert.equal(await page.getByRole('button',{name:'新增 MCP',exact:true}).count(),1);await frame('independent-mcp.png');checks.push({scenario:'independent MCP retains full empty state'});
+   await fresh();await page.getByRole('tab',{name:'MCP',exact:true}).click();assert.equal(await page.locator('svg.empty-art[data-empty-art="mcp"]').count(),1);assert.equal(await page.getByRole('button',{name:'新增 MCP',exact:true}).count(),1);await frame('independent-mcp.png');checks.push({scenario:'independent MCP retains full empty state'});
   }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(await page.evaluate(()=>__fixture.calls().some(c=>/mcp\.|chat.send|grants\./.test(c.op))),false);
   const result={passed:true,baseline,checks,frames,errors,external};await fs.writeFile(path.join(output,baseline?'baseline.json':'result.json'),JSON.stringify(result,null,2));log(JSON.stringify({passed:true,baseline,checks:checks.length,frames:frames.length,output}));

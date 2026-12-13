@@ -13,7 +13,7 @@ WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI c
 - **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
 - **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
 - **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can also run a saved ComfyUI workflow while WorkDay is running.
-- **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus configurable themes and background images.
+- **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus light, dark and system appearance modes with compact or standard density.
 
 These features are still evolving. Their presence in the source does not imply that the first version has passed a complete acceptance review.
 
@@ -28,7 +28,7 @@ These features are still evolving. Their presence in the source does not imply t
 
 ## Local ComfyUI workflows
 
-Open **工作流** in the sidebar to access the local ComfyUI canvas, saved image workflows and **对话流程**. The default **画布** tab connects to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**.
+Open **工作流** in the sidebar to see **对话流程** by default. Select **画布** to connect to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**, above the built-in example.
 
 ComfyUI starts in local-only mode. The editor, chats and schedules work without a Comfy account. To use Comfy Cloud separately, open the globe menu, choose the system network or a local HTTP proxy, save and click **打开云端**. These [network settings](docs/comfyui.md#本机和云端) apply only to the isolated cloud window. WorkDay does not automatically upload local workflows.
 
@@ -78,11 +78,11 @@ Ordinary chat uses the selected model source. WorkDay manages tool execution, pe
 
 ### Use a local Codex CLI
 
-Check that `codex --version` works in a terminal and complete the CLI's login or provider setup. In **设置 → 模型源 → ＋** (Settings → Model sources → Add), select **本地 Codex CLI** and save. Choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. If the desktop app cannot find your executable, set `WORKDAY_CODEX_CLI` to its absolute path when launching WorkDay.
+Check that `codex --version` works in a terminal and complete the CLI's login or provider setup. In **设置 → 模型 → 模型源 → ＋** (Settings → Models → Model sources → Add), select **本地 Codex CLI** and save. Choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. If the desktop app cannot find your executable, set `WORKDAY_CODEX_CLI` to its absolute path when launching WorkDay.
 
 This integration uses the Codex `app-server` protocol. When both a standalone CLI and a desktop-bundled CLI are installed, WorkDay prefers the newer version. Set `WORKDAY_CODEX_CLI` to pin a specific executable. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
 
-When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select the checkbox before sending a follow-up that refers to earlier work. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
+When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select **带入此前对话** before sending. This switch is off by default and resets after sending. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
 
 When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Test the connection in the model source settings. Eligible subscriptions may also include [API credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions). Check [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) in the linked API organization to confirm receipt.
 
@@ -94,7 +94,7 @@ Run the following in a separate terminal:
 npm run mock
 ```
 
-In WorkDay, open **设置 → 模型源** (Settings → model sources) and add a source manually:
+In WorkDay, open **设置 → 模型** (Settings → Models) and add a source manually:
 
 | Field | Value |
 | --- | --- |
@@ -103,7 +103,7 @@ In WorkDay, open **设置 → 模型源** (Settings → model sources) and add a
 | API key | Leave empty |
 | Tools | Enable support explicitly |
 
-After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. Each source has separate image, video, and audio selectors. A model can belong to multiple groups. Video and audio selections are saved for configuration only. Generation for these two formats is not yet available.
+After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **默认模型** on the same tab.
 
 This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
 
@@ -142,7 +142,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 ## Data and service boundaries
 
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
-- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Re-entering a credential stores it locally. Existing Keychain-encrypted records are retained. Only an explicit import through Settings → Model Sources → Import existing keys requests Keychain access. WorkDay does not retry on cancellation or failure. Credentials, encryption keys, and authorizations are excluded from business backups.
+- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Re-entering a credential stores it locally. Existing Keychain-encrypted records are retained. Only an explicit import through Settings → Models → Import existing keys requests Keychain access. WorkDay does not retry on cancellation or failure. Credentials, encryption keys, and authorizations are excluded from business backups.
 - Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
 - Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. File selection filters and size limits reduce exposure but are not a complete secret detector.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
@@ -153,7 +153,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 - **Unsent chat text.** WorkDay encrypts `composer-private/drafts-v2.bin` with AES-256-GCM using a separate, locally generated `drafts-v2.key`. The current OS account can read both files. Saving and restoring drafts never requests Keychain access. The former system-encrypted `drafts.bin` is preserved and left unread. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each. Business backups exclude both drafts and their key. If the app warns that secure saving is unavailable, copy the draft before quitting.
 - Restored queued messages appear as editable drafts in their original conversation. Select a model and send each draft when ready.
 - Before upgrading a v1 database, WorkDay saves a verified SQLite copy under `migration-backups/` in the data directory. Open its `knowledge` table to read old handwritten or imported notes. When restoring an older JSON backup, the restore result gives the path to the archived notes.
-- After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Model Sources for recovery instructions.
+- After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Models for recovery instructions.
 
 ## Current limits
 

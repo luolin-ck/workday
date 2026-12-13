@@ -79,11 +79,16 @@ async function main() {
     await waitForIdle((_, events) => events.includes('memory_failed'));
     const nav = page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '知识库', exact: true });
     await nav.click();
-    const projectSection = page.getByRole('region', { name: '项目经验', exact: true });
-    const flowSection = page.getByRole('region', { name: '我的工作链路', exact: true });
+    const projectTab = page.getByRole('tab', { name: /^项目经验\s*1$/ });
+    const flowTab = page.getByRole('tab', { name: /^我的工作链路\s*1$/ });
+    const projectSection = page.getByRole('tabpanel', { name: /^项目经验/ });
+    const flowSection = page.getByRole('tabpanel', { name: /^我的工作链路/ });
+    await page.getByRole('tab', { name: /^我的资料\s*0$/, selected: true }).waitFor();
+    assert.equal(await page.getByRole('tab').count(), 3);
+    await projectTab.click();
     await projectSection.getByRole('heading', { name: '重复付款识别' }).waitFor();
+    await flowTab.click();
     await flowSection.getByRole('heading', { name: '批次对账' }).waitFor();
-    assert.equal(await page.getByRole('tab').count(), 0);
     const home = page.locator('.knowledge-page');
     for (const [role, name] of [['button', '从已有对话提炼'], ['textbox', '搜索知识库'], ['combobox', '项目范围'], ['checkbox', '自动沉淀']]) {
       assert.equal(await home.getByRole(role, { name, exact: true }).count(), 0);
@@ -98,20 +103,21 @@ async function main() {
     assert.deepEqual(entries.find(e => e.kind === 'workflow').steps.map(s => s.text), [firstAction, correction]);
     assert.ok(!JSON.stringify(entries).includes(suggestion));
     const appWindow = await app.browserWindow(page);
-    for (const [width, theme] of [[1120, 'blue'], [660, 'mono']]) {
+    for (const [width, theme] of [[1120, 'dark'], [660, 'mono']]) {
       await appWindow.evaluate((w, size) => w.setContentSize(size, 760), width);
       await page.waitForFunction(width => innerWidth === width, width);
       await setFixtureTheme(page, theme);
       await nav.click();
-      await projectSection.locator('article').waitFor();
-      await flowSection.locator('article').waitFor();
-      const sections = await page.locator('.knowledge-collection').evaluateAll(items => items.map(el => {
-        const r = el.getBoundingClientRect();
-        return { x: r.x, y: r.y, fits: r.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 };
-      }));
-      assert.ok(sections.every(s => s.fits));
-      if (width > 800) assert.equal(sections[0].y, sections[1].y);
-      else assert.equal(sections[0].x, sections[1].x);
+      for (const [tab, section] of [[projectTab, projectSection], [flowTab, flowSection]]) {
+        await tab.click();
+        await section.locator('article').waitFor();
+        assert.equal(await home.getByRole('tabpanel').count(), 1);
+        assert.ok(await section.evaluate(el => {
+          const r = el.getBoundingClientRect(), list = el.closest('.knowledge-page').querySelector('.tabs').getBoundingClientRect();
+          return Math.abs(r.left - list.left) <= 1 && Math.abs(r.right - list.right) <= 1 &&
+            r.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+        }), 'Each collection should fill the available width');
+      }
       await page.locator('.workspace-surface').screenshot({ path: path.join(output, theme + '-knowledge.png') });
     }
     await flowSection.locator('summary').click();
@@ -122,7 +128,7 @@ async function main() {
     await page.waitForFunction(id => document.activeElement?.id === 'message-' + id, messageId);
     assert.deepEqual(failures, []);
     assert.deepEqual(errors, []);
-    console.log('Passed: two visible collections, no manual toolbar or receipt, automatic capture, cross-turn correction, assistant exclusion, API retry and idempotence, source navigation, narrow and wide themed layouts.');
+    console.log('Passed: three sibling tabs, no manual toolbar or receipt, automatic capture, cross-turn correction, assistant exclusion, API retry and idempotence, source navigation, narrow and wide themed layouts.');
   } finally {
     if (app) await app.close();
     mock.server.closeAllConnections();

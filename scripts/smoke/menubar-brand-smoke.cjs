@@ -1,3 +1,4 @@
+const { setFixtureTheme, waitForAppearance } = require('../fixtures/appearance-fixture.cjs');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const assert=require('node:assert/strict');
@@ -20,19 +21,28 @@ async function main(){
  const output=path.join(root,'output/playwright/menubar-quickadd-'+kind+'-v2');
  const data=await fs.mkdtemp(path.join(root,'test-data/menubar-brand-'+kind+'-'));
  await fs.mkdir(output,{recursive:true});
- const paths=[...(await fs.readFile(path.join(root,'assets/branding/workday-logo.svg'),'utf8')).matchAll(/<path d="([^"]+)"/g)].map(x=>x[1]);
+ const logo=await fs.readFile(path.join(root,'assets/branding/workday-logo.svg'),'utf8');
+ const paths=[...logo.matchAll(/<path d="([^"]+)"/g)].map(x=>x[1]);
+ assert.match(logo,/<g\b[^>]*stroke-width="56"/);
+ assert.match(logo,/<path\b[^>]*stroke-width="64"/);
  const env={...process.env,WORKDAY_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
  const checks=[],limitations=[],errors=[],marks=[];let app,page,popup,mainWindow,popupWindow;
  async function mark(target,selector,label){
   const icon=target.locator(selector);await icon.waitFor();
-  const shape=await icon.evaluate(svg=>{const css=getComputedStyle(svg),box=svg.getBoundingClientRect();return {tag:svg.tagName,rects:svg.querySelectorAll('rect').length,paths:[...svg.querySelectorAll('path')].map(p=>p.getAttribute('d')),viewBox:svg.getAttribute('viewBox'),stroke:svg.getAttribute('stroke'),fill:css.fill,color:css.color,filter:css.filter,blend:css.mixBlendMode,background:css.backgroundColor,hidden:svg.getAttribute('aria-hidden'),width:box.width,height:box.height};});
+  const shape=await icon.evaluate(svg=>{
+   const css=getComputedStyle(svg),box=svg.getBoundingClientRect(),paths=[...svg.querySelectorAll('path')];
+   return {tag:svg.tagName,rects:svg.querySelectorAll('rect').length,paths:paths.map(p=>p.getAttribute('d')),
+    strokeWidths:paths.map(p=>parseFloat(getComputedStyle(p).strokeWidth)),viewBox:svg.getAttribute('viewBox'),
+    stroke:svg.getAttribute('stroke'),fill:css.fill,color:css.color,filter:css.filter,blend:css.mixBlendMode,
+    background:css.backgroundColor,hidden:svg.getAttribute('aria-hidden'),width:box.width,height:box.height};
+  });
+  assert.deepEqual(shape.strokeWidths,[56,64,56],label);
   assert.equal(shape.tag,'svg');assert.equal(shape.rects,0);assert.deepEqual(shape.paths,paths);assert.equal(shape.viewBox,'0 0 1024 1024');assert.equal(shape.stroke,'currentColor');assert.equal(shape.fill,'none');assert.equal(shape.filter,'none');assert.equal(shape.blend,'normal');assert.equal(shape.background,'rgba(0, 0, 0, 0)');assert.equal(shape.hidden,'true');assert.ok(shape.width>0&&shape.width===shape.height);marks.push({label,...shape});
  }
  async function show(){await popupWindow.evaluate(w=>{w.show();w.focus();w.webContents.send('workday:menubar:invalidate');});}
- async function theme(name,custom){
-  await page.evaluate(({name,custom})=>new Promise((resolve,reject)=>{const r=indexedDB.open('workday-appearance',1);r.onsuccess=()=>{const db=r.result,tx=db.transaction('appearance','readwrite');tx.objectStore('appearance').put({schemaVersion:1,theme:name,custom,background:null},'current');tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};r.onerror=()=>reject(r.error);}),{name,custom});
-  await page.reload();await page.getByRole('navigation',{name:'全局导航'}).waitFor();await page.waitForFunction(name=>document.documentElement.dataset.theme===name,name);
-  await popup.reload();await show();await popup.waitForFunction(name=>document.documentElement.dataset.theme===name,name);
+ async function theme(name){
+  await setFixtureTheme(page,name);
+  await popup.reload();await show();await waitForAppearance(popup,name,'compact');
  }
  try{
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:kind==='stage'?[]:[root],env,timeout:30000},{mockHolidays:true,meetings:{status:'ready',meetings:[]}});
@@ -41,18 +51,18 @@ async function main(){
   assert.ok(page&&popup);mainWindow=await app.browserWindow(page);popupWindow=await app.browserWindow(popup);
   for(const p of [page,popup])p.on('pageerror',e=>errors.push(e.message));
   await page.getByRole('navigation',{name:'全局导航'}).waitFor();
-  for(const [name,custom,label] of [['mono',{},'light'],['custom',{canvas:'#101820',surface:'#18222d',text:'#f4f7fa',muted:'#b5c3cf',border:'#435361',accent:'#b2dfdb',card:'#23313e'},'dark']]){
-   await theme(name,custom);await mark(page,'.wordmark-logo',label+' titlebar');await mark(popup,'.menubar-brand-mark',label+' menubar');
+  for(const [name,label] of [['mono','light'],['dark','dark']]){
+   await theme(name);await mark(page,'.wordmark-logo',label+' titlebar');await mark(popup,'.menubar-brand-mark',label+' menubar');
    await page.locator('.titlebar').screenshot({path:path.join(output,label+'-titlebar.png')});await popup.screenshot({path:path.join(output,label+'-menubar.png')});
    await app.evaluate(({app})=>{const req=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),Service=req('./dist/main/service.js').AppService;globalThis.__brandOriginal=Service.prototype.call;Service.prototype.call=async function(op,payload){if(op==='state.get')await new Promise(resolve=>{globalThis.__brandRelease=resolve;});return globalThis.__brandOriginal.call(this,op,payload);};});
    await page.reload();await page.waitForFunction(name=>document.documentElement.dataset.theme===name,name);await mark(page,'.startup .brand-mark',label+' startup');await page.locator('.startup').screenshot({path:path.join(output,label+'-startup.png')});
    await app.evaluate(({app})=>{const req=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');req('./dist/main/service.js').AppService.prototype.call=globalThis.__brandOriginal;globalThis.__brandRelease();});
-   await page.getByRole('navigation',{name:'全局导航'}).waitFor();checks.push(label+' titlebar, menu and startup preserve brand paths and use transparent currentColor');
+   await page.getByRole('navigation',{name:'全局导航'}).waitFor();checks.push(label+' titlebar, menu and startup preserve brand paths, 56/64 strokes and transparent currentColor');
   }
   assert.notEqual(marks.find(m=>m.label==='light titlebar').color,marks.find(m=>m.label==='dark titlebar').color);
   assert.notEqual(marks.find(m=>m.label==='light menubar').color,marks.find(m=>m.label==='dark menubar').color);
-  await show();await popup.getByRole('button',{name:'新增事项',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).waitFor();
-  assert.equal(await popup.getByRole('textbox',{name:'事项标题',exact:true}).evaluate(el=>el===document.activeElement),true);checks.push('footer plus still expands and focuses quick entry');
+  await show();await popup.getByRole('button',{name:'添加今日事项…',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).waitFor();
+  assert.equal(await popup.getByRole('textbox',{name:'事项标题',exact:true}).evaluate(el=>el===document.activeElement),true);checks.push('footer add row still expands and focuses quick entry');
   await popup.getByRole('button',{name:'打开 WorkDay',exact:true}).click();
   assert.equal(await popupWindow.evaluate(w=>w.isVisible()),false);assert.equal(await mainWindow.evaluate(w=>w.isVisible()),true);checks.push('transparent brand retains accessible open action and restores main');
   await show();await mainWindow.evaluate(w=>w.focus());

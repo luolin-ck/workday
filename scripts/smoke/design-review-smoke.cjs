@@ -5,6 +5,7 @@ const path = require('node:path');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
+const { checkCatalogLayout } = require('../fixtures/catalog-list-fixture.cjs');
 
 const zone = 'Asia/Shanghai';
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date());
@@ -96,7 +97,7 @@ async function main() {
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     await page.route(/^https?:/, route => { errors.push('Unexpected external request'); return route.abort(); });
-    // ComfyUI opens its native canvas eagerly. Only inspect the local workflow library.
+    // Review the local workflow library without opening a native canvas.
     await app.evaluate(({ipcMain}) => {
       const original = ipcMain._invokeHandlers.get('workday:call');
       ipcMain.removeHandler('workday:call');
@@ -139,17 +140,46 @@ async function main() {
       const narrow = prefix.endsWith('narrow');
       const labels = await nav.getByRole('button').evaluateAll(nodes => nodes.map(n => n.innerText.trim()));
       assert.deepEqual(labels, narrow ? namesOfNav.map(()=>'') : namesOfNav, 'Navigation should show labels only with room');
+      let firstHeading;
       for (const name of names) {
         await go(name);
         if (name === 'Home') await page.locator('.meeting-title').filter({hasText:'产品设计周会'}).waitFor();
-        if (name === '项目') await page.locator('.project-sidebar').waitFor();
+        if (name === '项目') {
+          await page.locator('.project-sidebar').waitFor();
+          const footer = page.locator('.workspace.projects .composer-input > .composer-footer');
+          await footer.locator('.project-picker').waitFor();
+          assert.equal(await footer.locator('.composer-picker').count(), 2);
+          assert.equal(await footer.locator('.model-picker').count(), 1);
+          assert.equal(await page.locator('.composer-meta').count(), 0);
+        }
         if (name === '设置') await page.locator('.model-card').first().waitFor();
-        if (name === '工作流') await button(page, '生图工作流').click();
-        if (!['Home','项目'].includes(name)) await page.getByRole('heading',{name,level:1,exact:true}).waitFor();
+        if (!['Home','项目'].includes(name)) {
+          const heading = page.getByRole('heading',{name,level:1,exact:true});
+          await heading.waitFor();
+          const {x, y} = await heading.boundingBox();
+          firstHeading ??= {x, y};
+          assert.ok(Math.abs(x - firstHeading.x) < 1 && Math.abs(y - firstHeading.y) < 1, name + ' header alignment');
+        }
+        if (name === '工作流') {
+          assert.equal(await button(page, '对话流程').getAttribute('aria-pressed'), 'true');
+          assert.ok(await page.locator('.harness-canvas').evaluate(node => {
+            const style = getComputedStyle(node);
+            return style.backgroundImage.includes('radial-gradient') && style.backgroundSize === '16px 16px' && style.borderTopWidth === '1px';
+          }));
+          await capture(prefix + '-chat-flows.png');
+          await button(page, '生图工作流').click();
+          await page.locator('.catalog-sample .plugin-item-description').filter({hasText:/^示例 · /}).first().waitFor();
+        }
         await capture(prefix + '-' + pages[name] + '.png');
         if (name === 'Home') {
           const month = page.locator('.month-grid');
-          assert.equal(await month.locator('.day').count(), 42);
+          assert.equal(await month.locator('.day').count(), narrow ? 0 : 42);
+          assert.equal(await page.locator('.week-strip .week-day').count(), narrow ? 7 : 0);
+          const composer = page.locator('.composer[data-collapsed=true]');
+          assert.equal((await composer.boundingBox()).height, 40);
+          assert.equal(await composer.locator('.composer-meta:visible,.composer-footer .composer-picker:visible,.send:visible').count(), 0);
+          assert.ok(await page.locator('.task-actions [data-reveal]').evaluateAll(nodes =>
+            nodes.length > 0 && nodes.every(node => getComputedStyle(node).opacity === '0')));
           if (!narrow) {
             const top = selector => page.locator(selector).first().evaluate(el => el.getBoundingClientRect().top);
             assert.ok(Math.abs(await top('.calendar h1') - await top('.day-date h2')) <= 6, 'Month and agenda headings align');
@@ -169,8 +199,8 @@ async function main() {
               add: center(heading + ' > .icon') - center('.task-add .icon'),
               title: rect(heading + ' > span').left - input.getBoundingClientRect().left
                 - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth),
-              count: center(heading + ' .day-group-count') - center('.day-items .task-project-picker'),
-              weatherGap: rect('.weather-art').left - rect('.weather-copy').right
+              count: rect(heading + ' .day-group-count').right - rect('.day-items .task-actions').right,
+              weatherGap: rect('svg.weather-art[data-weather-art]').left - rect('.weather-copy').right
             };
           });
           const { weatherGap, ...offsets } = layout;
@@ -178,43 +208,63 @@ async function main() {
             assert.ok(Math.abs(dx) <= 1, `${prefix} agenda ${key} misaligned by ${dx}px`);
           }
           assert.ok(weatherGap >= 0, 'Weather text must stay clear of the illustration');
-          const jump = button(page, '查看日程');
-          assert.equal(await jump.isVisible(), narrow);
+          const toggle = button(page, '月历');
+          assert.equal(await toggle.isVisible(), narrow);
           if (narrow) {
-            const back = button(page, '返回月历');
-            const selected = await month.locator('.selected').getAttribute('aria-label');
+            const selection = page.locator('.week-day[aria-pressed=true]');
+            const date = async () => (await selection.getAttribute('aria-label')).slice(0,10);
+            const selected = await date();
+            assert.equal(selected, today);
+            assert.equal(await selection.locator('.week-dot').count(), 1);
+            assert.ok(await page.locator('.workspace-content').evaluate(host => {
+              const area = host.getBoundingClientRect();
+              return ['.week-strip','.day-panel','.task-list','.composer'].every(selector => {
+                const box = host.querySelector(selector).getBoundingClientRect();
+                return box.height > 0 && box.top >= area.top && box.bottom <= area.bottom + 1;
+              });
+            }), 'The week, agenda, and composer fit without scrolling');
             const draft = page.getByRole('textbox',{name:'消息输入',exact:true});
             await draft.fill('日程切换保留的草稿');
-            await jump.press('Enter');
-            await back.waitFor();
-            assert.ok(await back.evaluate(n => n === document.activeElement && n.getBoundingClientRect().top < innerHeight));
-            assert.ok(await page.locator('.day-panel').evaluate(el => Math.abs(el.getBoundingClientRect().top - el.closest('.workspace-content').getBoundingClientRect().top) <= 2));
-            await back.press('Enter');
+            await button(page,'下周').click();
+            assert.equal(Date.parse(await date()) - Date.parse(selected), 7 * 86400000);
+            await button(page,'上周').click();
+            assert.equal(await date(), selected);
+            await toggle.press('Enter');
+            await month.waitFor();
+            assert.equal(await month.locator('.day').count(), 42);
+            assert.equal((await month.locator('.selected').getAttribute('aria-label')).slice(0,10), selected);
+            await toggle.press('Enter');
+            await selection.waitFor();
+            assert.equal(await date(), selected);
             assert.equal(await draft.inputValue(),'日程切换保留的草稿');
-            assert.ok(await jump.evaluate(n => n === document.activeElement && n.getBoundingClientRect().top < innerHeight));
-            assert.equal(await month.locator('.selected').getAttribute('aria-label'), selected);
+            assert.ok(await toggle.evaluate(n => n === document.activeElement));
             await draft.fill('');
+            await draft.blur();
+            await composer.waitFor();
           }
         }
         if (name === '定时任务') {
           const rows = page.getByRole('list', {name:'定时任务列表'}).getByRole('listitem');
           assert.equal(await rows.count(),3);
           assert.equal(await rows.getByText('已暂停', {exact:true}).count(), 3);
-          const positions = await rows.evaluateAll(nodes=>nodes.map(n=>['.plugin-item-title','.plugin-item-description','.plugin-item-summary-status','.plugin-item-actions'].map(selector=>n.querySelector(selector).getBoundingClientRect().left)));
-          for (const row of positions.slice(1)) row.forEach((x,i)=>assert.ok(Math.abs(x - positions[0][i]) < 1));
+          await checkCatalogLayout(page.locator('.schedule-list'));
         }
         if (name === '知识库') {
-          const docs = page.getByRole('button', {name: /^我的资料/});
-          assert.equal(await docs.getAttribute('aria-expanded'), 'true');
-          await docs.click();
-          await button(page, '新建资料').waitFor({state:'hidden'});
+          const docs = page.getByRole('tab', {name: /^我的资料\s*3$/});
+          assert.equal(await docs.getAttribute('aria-selected'), 'true');
+          for (const name of [/^项目经验/, /^我的工作链路/]) {
+            await page.getByRole('tab', {name}).click();
+            await page.getByRole('tabpanel').locator('.empty-compact svg.empty-art[data-empty-art="knowledge"]').waitFor();
+            await button(page, '新建资料').waitFor({state:'hidden'});
+          }
           await docs.click();
           await button(page, '新建资料').waitFor();
           await capture(prefix + '-references.png');
         }
         if (name === '设置') {
           const y = selector => page.locator(selector).evaluate(node => node.getBoundingClientRect().top);
-          assert.ok(await y('.source-heading') < await y('.source-preferences') && await y('.source-preferences') < await y('.source-activity'));
+          assert.ok(await y('.source-heading') < await y('.source-test') && await y('.source-test') < await y('.source-activity'));
+          assert.ok(await y('.source-activity') < await y('.default-models'));
         }
         await button(page, action[name]).click({trial:true});
         if (name === 'Home') await button(page, '新增待办').click({trial:true});
@@ -233,18 +283,14 @@ async function main() {
     await resize(660, 620);
     await review('narrow', Object.keys(pages));
     await resize(1320, 780);
-    await setFixtureTheme(page, 'blue');
-    await review('blue', ['Home','项目','设置']);
-    await setFixtureTheme(page, 'custom');
+    await setFixtureTheme(page, 'system');
+    await review('system', ['Home','项目','设置']);
+    await setFixtureTheme(page, 'dark');
     await go('设置');
     await page.getByRole('tab', {name:'系统',exact:true}).click();
     await button(page,'标准').click();
     await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', {name:'标准',exact:true,pressed:true}).waitFor();
-    await page.getByText('更多外观设置',{exact:true}).click();
-    for (const [label,value] of Object.entries({工作台底色:'#101823',面板色:'#17202d',正文色:'#edf2f7',次级文字色:'#aab9ce',强调色:'#91baff',边框色:'#405168',事项卡片色:'#243349'}))
-      await page.getByRole('textbox',{name:label,exact:true}).fill(value);
-    await button(page,'应用').click();
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-surface')).backgroundColor === 'rgb(23, 32, 45)');
+    assert.equal(await page.locator('.workspace-surface').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 25, 28)');
     await review('dark', ['Home','项目','设置']);
     await resize(660, 620);
     await review('dark-narrow', ['Home','项目','设置']);

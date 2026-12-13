@@ -21,7 +21,10 @@ async function main() {
     assert.equal(response.ok, true, JSON.stringify(response)); return response.value;
   };
   const state = () => call('state.get');
-  const navigate = name => page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
+  async function navigate(name) {
+    await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
+    if (name === 'Home') await page.locator('.new-chat textarea').focus();
+  }
   const picker = () => page.getByRole('combobox', { name: '选择模型与模型源', exact: true });
   const add = () => page.getByRole('combobox', { name: '添加对话模型', exact: true });
   const cards = () => page.getByRole('list', { name: '对话模型列表', exact: true }).getByRole('listitem');
@@ -145,17 +148,8 @@ async function main() {
     await selectDropdown(add(), 'plain'); await until(async () => await cards().count() === 1, 're-add after empty');
     record('History keeps its model without adding an unselected menu option; an empty selection clears default and links to settings');
 
-    for (const theme of ['blue', 'custom']) {
+    for (const theme of ['mono', 'dark']) {
       await setFixtureTheme(page, theme); await navigate('设置');
-      if (theme === 'custom') {
-        await page.getByRole('tab', { name: '系统', exact: true }).click();
-        await page.getByText('更多外观设置', { exact: true }).click();
-        for (const [label, value] of Object.entries({ 工作台底色: '#101823', 面板色: '#17202d', 正文色: '#edf2f7', 次级文字色: '#aab9ce', 强调色: '#91baff', 边框色: '#405168', 事项卡片色: '#243349' }))
-          await page.getByRole('textbox', { name: label, exact: true }).fill(value);
-        await page.getByRole('button', { name: '应用', exact: true }).click();
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-surface')).backgroundColor === 'rgb(23, 32, 45)');
-        await page.getByRole('tab', { name: '模型源', exact: true }).click();
-      }
       for (const width of [1400, 700]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__chatModelFixture.id).setSize(width, 960), width);
         await page.waitForFunction(width => innerWidth === width, width);

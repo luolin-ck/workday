@@ -18,9 +18,9 @@
 
 | 功能 | 主进程 | 界面与资源 |
 | --- | --- | --- |
-| Skill | [`src/main/skill/`](../src/main/skill/)：Skill 运行时，`capability/` 保存创建和导入规则 | [`src/renderer/skill/`](../src/renderer/skill/)：详情界面与 `assets/` |
-| MCP | [`src/main/mcp/`](../src/main/mcp/)：连接与调用，`capability/` 保存创建和导入规则 | [`src/renderer/mcp/assets/`](../src/renderer/mcp/assets/)；MCP 页签仍由插件管理页面组织 |
-| Plugin | [`src/main/plugin/`](../src/main/plugin/)：组件包解析、迁移与 `capability/` 规则；包解析也服务于 Skill 导入 | [`src/renderer/plugin/`](../src/renderer/plugin/)：三类组件的管理页面、Plugin 详情、试用与 `assets/` |
+| Skill | [`src/main/skill/`](../src/main/skill/)：Skill 运行时，`capability/` 保存创建和导入规则 | [Skill 详情](../src/renderer/skill/SkillDetail.tsx) |
+| MCP | [`src/main/mcp/`](../src/main/mcp/)：连接与调用，`capability/` 保存创建和导入规则 | [插件管理页面](../src/renderer/plugin/plugins.tsx)中的 MCP 页签和连接授权 |
+| Plugin | [`src/main/plugin/`](../src/main/plugin/)：组件包解析、迁移与 `capability/` 规则；包解析也服务于 Skill 导入 | [`src/renderer/plugin/`](../src/renderer/plugin/) 中的三类组件管理页面、Plugin 详情与试用 |
 | 平台管理 | [`src/main/platform/`](../src/main/platform/)：三类组件共用的创作会话、私有能力注册、描述与副本识别 | [`src/renderer/shared/`](../src/renderer/shared/) 中的材料、预览及组件图标 |
 | 快速打开 | 仅使用已有状态中的标题和元数据 | [搜索索引](../src/renderer/shared/quick-results.ts)、[页面目录](../src/renderer/shared/navigation.ts)、[键盘与分页](../src/renderer/shared/QuickOpen.tsx) |
 | 对话 | [`src/main/chat/`](../src/main/chat/)：附件、协议、中断与消息统计 | [`src/renderer/chat/`](../src/renderer/chat/)：消息、输入、上下文选择与快捷命令 |
@@ -28,12 +28,14 @@
 | 项目 | [`src/main/projects/`](../src/main/projects/)：GitHub、检出目录、项目读取和修改提案 | [`src/renderer/projects/`](../src/renderer/projects/)：项目页面和侧栏 |
 | [截图与长截图](screenshots.md) | [桌面取帧、拼接和网页捕获](../src/main/screenshots/)及[独立窗口桥接](../src/preload/screenshots.ts) | [截图菜单、对话渲染和预览](../src/renderer/screenshots/)共用[截图协议](../src/shared/screenshots.ts) |
 | 对话浏览器 | [页面宿主与文件预览](../src/main/browser/)负责标签、资源读取和操作权限。[Cowork 浏览器工具](../src/main/cowork/browser-tool.ts)将本轮操作绑定到当前对话可见的产物或草案预览，其他页面需手动授权 | [右侧分栏](../src/renderer/projects/ProjectBrowser.tsx)管理标签、导航和原生页面位置。[消息内容](../src/renderer/chat/ChatMessageContent.tsx)提供链接与附件入口。两端共用[浏览器协议](../src/shared/browser.ts) |
-| 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务。[执行记录](../src/main/calendar/schedule-runs.ts)与[时间点计算](../src/shared/dates.ts)由调度器在事务内写入结果 | [`src/renderer/calendar/`](../src/renderer/calendar/)：日历、计划与每日提示；天气界面及素材在 [`src/renderer/weather/`](../src/renderer/weather/) |
+| 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务。[执行记录](../src/main/calendar/schedule-runs.ts)与[时间点计算](../src/shared/dates.ts)由调度器在事务内写入结果 | [日历、日程与计划](../src/renderer/calendar/)、[天气界面](../src/renderer/weather/weather.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx) |
 | 媒体 | [`src/main/media/`](../src/main/media/)：生图和媒体备份 | 展示复用对话模块 |
 | 存储 | [`src/main/storage/`](../src/main/storage/)：数据库、凭证存储及备份校验。[草稿加密存储](../src/main/storage/composer-vault.ts)独立于业务备份 | 设置页面在 [`src/renderer/settings/`](../src/renderer/settings/) |
 | 知识库 | 主进程服务编排中处理 | [`src/renderer/knowledge/`](../src/renderer/knowledge/) |
 
-通用界面组件、图标、主题和外观存储放在 `src/renderer/shared/`。Skill、MCP、Plugin 各自的 `assets/` 包含 `icon.png`、`empty.png` 和 `empty.prompt.txt`；其余公共空态图在 `assets/illustrations/empty-states/`，品牌资源在 `assets/branding/`。平台内置规则随构建交付，不作为用户插件展示；详见 [平台能力](platform-capabilities.md)。
+通用界面组件、图标、主题和外观存储放在 `src/renderer/shared/`。[空态场景](../src/renderer/shared/art.tsx)、[组件徽章](../src/renderer/shared/ComponentIcon.tsx)和[窗口品牌标识](../src/renderer/shared/workday-mark.tsx)均为内联 SVG。空态用 `.art-plane`、`.art-face`、`.art-line` 和 `.art-ink` 表现层次，与徽章及天气共用 `.art-accent` 和 `.art-accent-soft`，详见[图层样式](theming.md#保留在-css--素材中的部分)。[品牌资源](../assets/branding/)保留独立 SVG、正式 PNG、macOS 应用图标和菜单栏模板。
+
+平台内置规则随构建交付，不作为用户插件展示。详见[平台能力](platform-capabilities.md)。
 
 ## 脚本与测试
 

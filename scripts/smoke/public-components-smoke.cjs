@@ -1,3 +1,4 @@
+const { chooseTheme, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -42,19 +43,33 @@ async function main() {
   }
   async function checkModalLayout(modal, screenshot, requireScroll = false) {
     const body = modal.locator('.modal-body');
+    assert.equal(await modal.locator('.modal-footer').count(), 1);
+    assert.equal(await body.locator('button[type="submit"],button.primary').count(), 0);
     await body.evaluate(el => { el.scrollTop = 0; });
     const geometry = () => modal.evaluate(el => {
       const body = el.querySelector('.modal-body');
+      const heading = getComputedStyle(el.querySelector('.mantine-Modal-title'));
+      const footer = getComputedStyle(el.querySelector('.modal-footer'));
       const rect = node => { const r = node.getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right}; };
       return {
         viewport: {width: innerWidth, height: innerHeight},
         modal: rect(el), title: rect(el.querySelector('.mantine-Modal-title')),
         header: rect(el.querySelector('.modal-header')), footer: rect(el.querySelector('.modal-footer')),
+        titleSize: heading.fontSize, weight: heading.fontWeight, headerBorder: getComputedStyle(el.querySelector('.modal-header')).borderBottomWidth,
+        footerBorder: footer.borderTopWidth, footerAlignment: footer.justifyContent,
+        shadow: getComputedStyle(body).backgroundAttachment,
         horizontalOverflow: el.scrollWidth > el.clientWidth + 1 || body.scrollWidth > body.clientWidth + 1,
         scrollTop: body.scrollTop, scrollHeight: body.scrollHeight, clientHeight: body.clientHeight
       };
     });
     const before = await geometry();
+    assert.equal(before.titleSize, '15px');
+    assert.equal(before.weight, '600');
+    assert.equal(before.headerBorder, '0px');
+    assert.equal(before.footerBorder, '1px');
+    assert.equal(before.footerAlignment, 'flex-end');
+    assert.equal(before.shadow, 'local, local, scroll, scroll');
+    assert.equal(await page.locator('.mantine-Modal-overlay').last().evaluate(el => getComputedStyle(el).backdropFilter), 'blur(2px)');
     assert.equal(before.horizontalOverflow, false, 'dialog and body must not overflow horizontally');
     for (const part of ['modal', 'title', 'header', 'footer']) {
       const rect = before[part];
@@ -104,10 +119,13 @@ async function main() {
         if (['chat.send', 'chat.retry', 'sources.models', 'sources.test', 'mcp.discover', 'mcp.call', 'mcp.readResource', 'schedules.run'].includes(operation)) {
           fixture.blocked.push(operation); return {ok: false, error: {code: 'TEST_BLOCKED', message: 'External operations disabled in component test'}};
         }
-        if (operation === 'grants.save') return {ok: false, error: {code: 'TEST_GRANT', message: '只读授权测试已截获，未连接服务'}};
+        if (operation === 'grants.save') {
+          fixture.lastGrant = payload;
+          return {ok: false, error: {code: 'INVALID', message: '只读授权测试已截获，未连接服务'}};
+        }
         if (operation === 'tasks.save') {
           if (fixture.mode === 'hold') await new Promise(resolve => { fixture.release = resolve; });
-          if (fixture.mode === 'fail') return {ok: false, error: {code: 'TEST_SAVE', message: '隔离保存失败，请重试'}};
+          if (fixture.mode === 'fail') return {ok: false, error: {code: 'INVALID', message: '隔离保存失败，请重试'}};
         }
         const result = await original(event, operation, payload);
         if (operation === 'state.get' && result.ok) {
@@ -116,8 +134,8 @@ async function main() {
             id: 'fixture-mcp', version: 1, createdAt: '2026-10-14T00:00:00Z', updatedAt: '2026-10-14T00:00:00Z',
             name: '隔离只读组件测试', transport: 'http', command: '', args: [], url: 'http://127.0.0.1:1/never-called',
             enabled: true, ownerPluginId: null, configVersion: 1, credentialConfigured: false,
-            tools: [{name: 'fixture_read', description: '不连接服务，仅验证授权表单', inputSchema: {type: 'object', properties: {}, additionalProperties: false}}],
-            resources: [], prompts: [], discoveredAt: '2026-10-14T00:00:00Z'
+            tools: [{name: 'fixture_read', description: '不连接服务，仅验证授权表单', inputSchema: {type: 'object', properties: {topic: {type: 'string'}}, additionalProperties: false}}],
+            resources: [{name: '合成资料', uri: 'fixture://document'}], prompts: [], discoveredAt: '2026-10-14T00:00:00Z'
           }];
         }
         return result;
@@ -184,12 +202,12 @@ async function main() {
     record('Failed save keeps the dialog, error and entered values; the same form can retry successfully');
 
     await nav('设置').click();
-    const modelTab = page.getByRole('tab', {name: '模型源', exact: true});
-    await modelTab.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    const modelTab = page.getByRole('tab', {name: '模型', exact: true});
+    await modelTab.focus(); await page.keyboard.press('ArrowRight');
     await until(() => page.getByRole('tab', {name: '系统', exact: true}).evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
     assert.equal(await page.getByRole('tabpanel', {name: '系统', exact: true}).isVisible(), true);
-    assert.equal(await page.getByRole('tabpanel', {name: '模型源', exact: true}).count(), 0);
-    await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.getByRole('tabpanel', {name: '模型', exact: true}).count(), 0);
+    await page.keyboard.press('ArrowLeft');
     await page.getByRole('button', {name: '添加模型源', exact: true}).click(); modal = dialog('添加模型源');
     await modal.getByText('自定义兼容源', {exact: true}).click();
     await modal.getByLabel('源名称', {exact: true}).fill('仅表单测试');
@@ -210,7 +228,7 @@ async function main() {
     await modal.getByRole('button', {name: '取消', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     record('Settings Tabs support arrow navigation and matching visible panels; manual-add/remove/cancel buttons do not submit the source form');
 
-    const projectName = '完整项目名称用于验证首字标记的悬停和键盘提示';
+    const projectName = '完整项目名称用于验证截断标记的悬停和键盘提示';
     const project = await call('projects.save', {name: projectName, description: '', directory: projectDirectory});
     const chat = await call('conversations.create', {title: '隔离运行态聊天', projectId: null, date: null, model: null});
     await nav('Home').click(); modal = await openTask();
@@ -222,10 +240,12 @@ async function main() {
     await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     const badge = page.locator('.day-panel').getByRole('button', {name: `关联项目 单行项目 Tooltip 测试：${projectName}`, exact: true});
     await badge.hover(); await page.getByRole('tooltip', {name: projectName, exact: true}).waitFor();
-    assert.equal(await badge.textContent(), '完');
+    assert.equal(await badge.textContent(), '完整项目名称…');
     await page.mouse.move(2, 100);
     await page.getByRole('tooltip', {name: projectName, exact: true}).waitFor({state: 'hidden'});
     await page.getByRole('textbox', {name: '待办内容 单行项目 Tooltip 测试', exact: true}).focus(); await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('button', {name: /^优先级 单行项目 Tooltip 测试：/}).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
     assert.equal(await badge.evaluate(el => el === document.activeElement), true);
     await page.getByRole('tooltip', {name: projectName, exact: true}).waitFor();
     await page.keyboard.press('Enter');
@@ -234,32 +254,36 @@ async function main() {
     await projectMenu.getByRole('menuitem', {name: '空', exact: true}).waitFor();
     await until(() => projectMenu.evaluate(el => el.contains(document.activeElement)), 'project menu initial focus');
     await projectMenu.press('Escape'); await projectMenu.waitFor({state: 'hidden'});
-    record('Project picker keeps one character with full hover/focus tooltips, opens by keyboard and exposes full project names plus the empty choice');
+    record('Project picker shows six characters with a full hover/focus tooltip, opens by keyboard and exposes full names plus the empty choice');
 
-    for (const [theme, name] of [['custom', '自定义'], ['mono', '黑白'], ['blue', '蓝白']]) {
+    for (const theme of ['mono', 'dark', 'system']) {
       await nav('设置').click(); await page.getByRole('tab', {name: '系统', exact: true}).click();
-      await page.getByRole('combobox', { name: '主题', exact: true }).selectOption({ label: name });
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
+      await chooseTheme(page, theme);
       await nav('Home').click(); await badge.hover();
       const tooltip = page.getByRole('tooltip', {name: projectName, exact: true}); await tooltip.waitFor();
       const tooltipColors = await tooltip.evaluate(el => ({background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color, portal: !!el.closest('[data-portal]')}));
       assert.equal(tooltipColors.portal, true); assert.notEqual(tooltipColors.background, tooltipColors.color);
       await page.mouse.move(2, 100); modal = await openTask();
-      const colors = await modal.evaluate(el => {
-        const probe = document.createElement('span'); probe.style.backgroundColor = 'var(--modal-background)'; el.append(probe);
-        const expected = getComputedStyle(probe).backgroundColor; probe.remove();
-        return {background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color, expected, portal: !!el.closest('[data-portal]'), scheme: document.documentElement.dataset.mantineColorScheme};
-      });
-      assert.equal(colors.portal, true); assert.equal(colors.background, colors.expected);
-      assert.notEqual(colors.background, colors.color); assert.equal(colors.scheme, 'light');
+      await assertBackground(modal, 'color-mix(in srgb,var(--modal-background) var(--material-modal),transparent)');
+      const colors = await modal.evaluate(el => ({
+        background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color,
+        portal: !!el.closest('[data-portal]'), scheme: document.documentElement.dataset.mantineColorScheme
+      }));
+      assert.equal(colors.portal, true);
+      assert.notEqual(colors.background, colors.color);
       themeEvidence.push({theme, modal: colors, tooltip: tooltipColors});
       await page.screenshot({path: path.join(output, `modal-${theme}.png`)}); await closeWithEscape(modal);
     }
-    assert.deepEqual(themeEvidence[0].modal, themeEvidence[1].modal, 'Default custom theme retains mono modal colors and light color scheme');
-    assert.deepEqual(themeEvidence[0].tooltip, themeEvidence[1].tooltip, 'Default custom theme retains mono tooltip colors');
-    record('Custom, mono and blue themes propagate to portaled dialogs and tooltips, with distinct foreground/background and matching light color scheme');
+    const [light, dark, system] = themeEvidence;
+    assert.notEqual(light.modal.background, dark.modal.background);
+    assert.notEqual(light.tooltip.background, dark.tooltip.background);
+    const matched = system.modal.scheme === 'dark' ? dark : light;
+    assert.deepEqual(system.modal, matched.modal);
+    assert.deepEqual(system.tooltip, matched.tooltip);
+    record('Light, dark and system modes propagate to portaled dialogs and tooltips');
 
     const source = await call('sources.save', {name: '仅配置不调用', baseUrl: 'http://127.0.0.1:1/v1', models: [{id: 'fixture-model', name: '隔离模型', supportsTools: false}]});
+    await call('sources.chatModels', {id: source.id, expectedVersion: source.version, chatModelIds: ['fixture-model']});
     await nav('定时任务').click(); await page.getByRole('button', {name: '创建计划', exact: true}).click(); modal = dialog('创建定时任务');
     await modal.getByLabel('计划名称', {exact: true}).fill('组件隔离计划');
     await modal.getByLabel('执行频率', {exact: true}).selectOption('once');
@@ -284,22 +308,22 @@ async function main() {
     assert.equal(schedule.enabled, false); assert.equal((await call('state.get', {})).runs.length, 0);
     record('Schedule form preserves native date/time, once/weekly frequency, weekday and fixed model; save/edit stays paused and never runs');
 
-    await nav('插件').click(); await page.getByRole('button', {name: '创建 Skill', exact: true}).click(); modal = dialog('创建 Skill');
-    await modal.getByLabel('名称', {exact: true}).fill('组件 Skill');
-    await modal.getByLabel('用途说明', {exact: true}).fill('隔离表单测试');
+    await call('skills.save', {name: '组件 Skill', description: '隔离表单测试', content: '隔离说明'});
+    await call('mcp.save', {name: '组件 MCP 配置', transport: 'http', command: '', args: [], url: 'http://127.0.0.1:1/never-called'});
+    await nav('插件').click();
+    await page.getByRole('button', {name: '查看 组件 Skill', exact: true}).hover();
+    await page.getByRole('button', {name: '更多操作 组件 Skill', exact: true}).click();
+    await page.getByRole('menuitem', {name: '查看 / 编辑', exact: true}).click(); modal = dialog('编辑 Skill');
+    await modal.getByLabel('原描述', {exact: true}).fill('已编辑的隔离说明');
     await modal.getByLabel('指令与输出格式', {exact: true}).fill('只保存说明，不执行任何外部操作。');
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
-    await page.getByRole('button', {name: '查看 / 编辑', exact: true}).click(); modal = dialog('编辑 Skill');
-    await modal.getByLabel('用途说明', {exact: true}).fill('已编辑的隔离说明');
     await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     assert.equal((await call('state.get', {})).skills[0].description, '已编辑的隔离说明');
     await page.getByRole('tab', {name: 'MCP', exact: true}).click();
-    await page.getByRole('button', {name: '添加 MCP', exact: true}).click(); modal = dialog('添加 MCP 连接');
-    await modal.getByLabel('连接名称', {exact: true}).fill('组件 MCP 配置');
+    await page.getByRole('button', {name: '查看 组件 MCP 配置', exact: true}).hover();
+    await page.getByRole('button', {name: '更多操作 组件 MCP 配置', exact: true}).click();
+    await page.getByRole('menuitem', {name: '编辑配置', exact: true}).click(); modal = dialog('编辑 MCP 连接');
     await modal.getByLabel('传输方式', {exact: true}).selectOption('http');
     await modal.getByLabel('HTTP 服务地址', {exact: true}).fill('http://127.0.0.1:1/never-called');
-    await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
-    await page.getByRole('button', {name: '编辑配置', exact: true}).click(); modal = dialog('编辑 MCP 连接');
     await modal.getByLabel('连接名称', {exact: true}).fill('已编辑组件 MCP');
     await modal.getByRole('button', {name: '保存', exact: true}).click(); await modal.waitFor({state: 'hidden'});
     const mcp = (await call('state.get', {})).mcpServers[0];
@@ -309,6 +333,7 @@ async function main() {
     await app.evaluate((_, id) => { globalThis.__componentFixture.activeChat = id; globalThis.__componentFixture.virtualMcp = true; }, chat.id);
     await page.reload(); await nav('项目').click();
     const chatMenu = page.getByRole('button', {name: '聊天操作 隔离运行态聊天', exact: true});
+    await page.locator('.conversation-row').filter({has:chatMenu}).hover();
     await chatMenu.click();
     const move = page.getByRole('menuitem', {name: '移动', exact: true});
     await move.waitFor();
@@ -326,14 +351,31 @@ async function main() {
     await skillTab.focus(); await page.keyboard.press('ArrowRight');
     await until(() => page.getByRole('tab', {name: 'MCP', exact: true}).evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches plugins tab');
     assert.equal(await page.getByRole('tabpanel', {name: 'MCP', exact: true}).isVisible(), true);
-    await page.getByRole('button', {name: '授权只读范围', exact: true}).click(); modal = dialog('授予具体只读能力');
-    const confirm = modal.getByRole('checkbox', {name: '我信任此服务，确认此能力只读，并授权上述具体范围', exact: true});
-    await modal.getByRole('button', {name: '授予只读权限', exact: true}).click();
-    assert.equal(await confirm.evaluate(el => el.validity.valueMissing), true); assert.equal(await count('grants.save'), 0);
-    await confirm.check(); await modal.getByRole('button', {name: '授予只读权限', exact: true}).click();
+    await page.getByRole('button', {name: '查看 隔离只读组件测试', exact: true}).click();
+    await page.getByLabel('选择聊天', {exact: true}).selectOption(chat.id);
+    assert.equal(await page.getByRole('button', {name: /^(手动调用|读取资源)$/}).count(), 0);
+    await page.getByRole('button', {name: '授权只读范围', exact: true}).click(); modal = dialog('授权只读能力');
+    for (const label of ['隔离只读组件测试', '工具 · fixture_read', '聊天 · 隔离运行态聊天', '仅允许只读调用，可随时撤销。'])
+      await modal.getByText(label, {exact: true}).waitFor();
+    assert.equal(await modal.getByRole('checkbox').count(), 0);
+    const schema = modal.getByLabel('允许参数范围', {exact: true});
+    assert.equal(await schema.isVisible(), false);
+    const authorize = modal.getByRole('button', {name: '授权', exact: true});
+    const lastGrant = () => app.evaluate(() => globalThis.__componentFixture.lastGrant);
+    assert.equal(await count('grants.save'), 0);
+    await authorize.click();
     await modal.getByRole('alert').waitFor(); assert.equal(await count('grants.save'), 1);
     assert.match(await modal.getByRole('alert').textContent(), /只读授权测试已截获/);
-    record('Plugin Tabs keyboard/panel behavior works; required consent Checkbox blocks unchecked submission and allows the intercepted checked submission');
+    assert.deepEqual((await lastGrant()).allowedSchema, {type: 'object', properties: {topic: {type: 'string'}}, additionalProperties: false});
+    await modal.getByText('高级：限定参数范围（JSON Schema）', {exact: true}).click();
+    await schema.fill('[]'); await authorize.click();
+    await modal.getByText('请输入 JSON 对象。', {exact: true}).waitFor();
+    assert.equal(await count('grants.save'), 1);
+    const limited = {type: 'object', properties: {topic: {const: '周报'}}, required: ['topic'], additionalProperties: false};
+    await schema.fill(JSON.stringify(limited)); await authorize.click();
+    await modal.getByRole('alert').filter({hasText: '只读授权测试已截获'}).waitFor();
+    assert.deepEqual((await lastGrant()).allowedSchema, limited);
+    record('Plugin tabs switch by keyboard. One confirmation uses the discovered schema and advanced edits validate before submission.');
 
     for (const [width, height] of [[1500, 980], [1100, 620], [660, 620]]) {
       await app.evaluate(({BrowserWindow}, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [width, height]);

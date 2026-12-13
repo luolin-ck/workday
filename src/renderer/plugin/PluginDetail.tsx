@@ -33,7 +33,7 @@ export function PluginDetail({ plugin, skills, servers, busy, error, onBack, onM
       <div className="plugin-detail-heading-row">
         <div className="plugin-detail-heading-copy">
           <Hint label={plugin.name}><h1 tabIndex={0}>{plugin.name}</h1></Hint>
-          {!plugin.enabled && <span className="plugin-detail-state">已停用</span>}
+          <span className="plugin-detail-state">{plugin.enabled ? '已启用' : '已停用'}</span>
         </div>
         <div className="plugin-detail-actions">
           <Menu position="bottom-end" withinPortal width="var(--size-pluginListMenu)">
@@ -60,7 +60,7 @@ export function PluginDetail({ plugin, skills, servers, busy, error, onBack, onM
           disabled={busy || !plugin.enabled || !skill.enabled} onClick={() => onTry(skill, prompt)} aria-label={`试用 ${skill.name}`}>
           <ComponentIcon kind="skill" />
           <span className="plugin-detail-example-copy">{prompt}</span>
-          <span className="plugin-detail-example-arrow"><Icon name="arrow-right" size="sm" /></span>
+          <Icon name="chevron-right" size="sm" />
         </UnstyledButton>;
       })}
     </section>}

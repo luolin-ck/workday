@@ -45,6 +45,23 @@ it('keeps space for chat, clamps the draggable panel and uses the full area in a
   expect(splitWidth(669, 320, 350, 400)).toBeNull();
 });
 
+it.each([
+  [null, false, '新聊天'],
+  ['empty', false, '已保存的空对话'],
+  ['history', true, '已有消息']
+] as const)('keeps only the browser toggle until %s has visible messages', async (conversationId, hasMessages, title) => {
+  const { ProjectBrowser } = await import('../../src/renderer/projects/ProjectBrowser');
+  const props = {
+    scope: { projectId: null, conversationId, draftKey: 'draft' },
+    title, hasMessages, visible: true, canGrant: true, onQuote: () => false, children: null
+  };
+  const html = render(createElement(ProjectBrowser, props));
+  const header = html.match(/<div class="browser-header"[^>]*>.*?<\/div>/s)?.[0];
+  expect(header).toContain('aria-label="打开浏览器"');
+  expect(header?.includes(title)).toBe(hasMessages);
+  expect(header?.includes('<strong')).toBe(hasMessages);
+});
+
 it('shows distinct controls for tabs, navigation and releasing AI control', async () => {
   const { BrowserToolbar } = await import('../../src/renderer/projects/ProjectBrowser');
   const tab = { id: 'web', kind: 'web' as const, title: '测试页', url: 'https://example.com', loading: false, back: true, forward: false, granted: true, busy: false };

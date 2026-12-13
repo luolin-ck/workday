@@ -1,13 +1,38 @@
-.task-row .task-quick-action {
-  opacity: 0;
+/* Share the title's last grid track. Revealing actions never reflows the title. */
+.task-actions, .task-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.task-actions {
+  position: relative;
+  grid-area: 1 / 3;
+  justify-self: end;
   pointer-events: none;
+  padding-inline-start: var(--size-taskAction);
+  background: linear-gradient(90deg, transparent, var(--surface) var(--size-taskAction));
 }
-.task-row:is(:hover, :focus-within) .task-quick-action {
-  opacity: 1;
-  pointer-events: auto;
+.task-actions > * { pointer-events: auto }
+.task-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .task-actions {
+  background: linear-gradient(90deg, transparent, var(--day-card-hover) var(--size-taskAction));
 }
-@media (hover: none) {
-  .task-row .task-quick-action { opacity: 1; pointer-events: auto }
+/* While editing, keep the caret and any validation error clear of the overlay. */
+.task-row[data-task-id] .task-title:is(:focus-within, :has(.mantine-InputWrapper-error)) {
+  grid-column: 2;
+}
+.task-title:is(:focus-within, :has(.mantine-InputWrapper-error)) + .task-actions {
+  padding-inline-start: 0;
+}
+@media (hover: hover) {
+  .task-row:not(:hover, :focus-within, :has([aria-expanded="true"])) .task-actions [data-reveal] {
+    position: absolute;
+    inset-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .task-row:not(:hover, :focus-within, :has([aria-expanded="true"])) .task-actions:not(:has(> :not([data-reveal]))) {
+    padding-inline-start: 0;
+  }
 }
 
 .agenda-plan-copy {

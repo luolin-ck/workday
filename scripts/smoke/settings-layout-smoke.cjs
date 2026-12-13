@@ -57,6 +57,11 @@ async function main() {
           globalThis.__settingsExternalOperations.push(operation);
           throw new Error('External operations disabled in settings layout fixture');
         }
+        if (operation === 'sources.usage' && globalThis.__settingsUsageSourceId) {
+          return {ok:true,value:[{sourceId:globalThis.__settingsUsageSourceId, days:[
+            {date:new Intl.DateTimeFormat('sv-SE').format(new Date()), input:1, output:2, total:3}
+          ]}]};
+        }
         return original(event, operation, input);
       });
     });
@@ -89,42 +94,45 @@ async function main() {
 
     const groups = page.locator('.source-selected-models');
     assert.deepEqual(await groups.evaluateAll(rows => rows.map(row => row.getAttribute('aria-label'))),
-      ['对话模型','生图模型','视频模型','音频模型'], 'Model groups should include video and audio after image');
+      ['对话模型','生图模型'], 'Only chat and image models are configured in source details');
     const add = label => page.getByRole('combobox', {name:'添加' + label + '模型', exact:true});
     const optionsFor = async label => page.locator('[id=' + JSON.stringify(await add(label).getAttribute('aria-controls')) + ']');
     const remove = (label, model) => page.getByRole('button', {name:'移除' + label + '模型 ' + model.name, exact:true});
-    await selectDropdown(add('视频'), models[1].id);
-    await remove('视频', models[1]).waitFor();
-    await selectDropdown(add('视频'), models[2].id);
-    await remove('视频', models[2]).waitFor();
-    await selectDropdown(add('音频'), models[1].id);
-    await remove('音频', models[1]).waitFor();
-    await remove('视频', models[1]).click();
-    await remove('视频', models[1]).waitFor({state:'detached'});
-    await add('音频').click();
-    assert.equal(await (await optionsFor('音频')).getByRole('option',{name:models[1].name,exact:true}).count(),0);
+    await selectDropdown(add('生图'), models[1].id);
+    await remove('生图', models[1]).waitFor();
+    await add('生图').click();
+    assert.equal(await (await optionsFor('生图')).getByRole('option',{name:models[1].name,exact:true}).count(),0);
     await page.keyboard.press('Escape');
-    await page.reload();
-    await page.getByRole('navigation',{name:'全局导航'}).waitFor();
-    await openSettings();
-    await remove('视频', models[2]).waitFor();
-    await remove('音频', models[1]).waitFor();
     const persisted = await sourceById(sourceA.id);
-    assert.deepEqual(persisted.videoModelIds,[models[2].id]);
-    assert.deepEqual(persisted.audioModelIds,[models[1].id]);
     assert.deepEqual(persisted.chatModelIds,[models[12].id]);
-    assert.deepEqual(persisted.imageModelIds ?? [],[]);
+    assert.deepEqual(persisted.imageModelIds,[models[1].id]);
     await page.locator('.source-select').filter({hasText:'Source B'}).click();
-    assert.equal(await remove('视频', models[2]).count(),0);
-    assert.equal(await remove('音频', models[1]).count(),0);
+    assert.equal(await remove('生图', models[1]).count(),0);
     await page.locator('.source-select').filter({hasText:longName}).click();
-    await remove('音频', models[1]).scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(output,'media-models.png'),animations:'disabled'});
-    record('Video and audio selections are independent, deduplicated, scoped to each source and preserved on reload');
+    await remove('生图', models[1]).scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,'selected-models.png'),animations:'disabled'});
+    record('Chat and image selections remain independent, deduplicated and scoped to each source');
 
     const activity = page.getByRole('region', { name: 'Token 活动' });
+    const checkActivityDivider = async () => {
+      const aligned = await activity.evaluate(section => {
+        const test = section.parentElement.querySelector('.source-test').getBoundingClientRect();
+        const rect = section.getBoundingClientRect();
+        return getComputedStyle(section).borderTopWidth === '1px' &&
+          Math.abs(test.left - rect.left) <= 1 && Math.abs(test.right - rect.right) <= 1;
+      });
+      assert.ok(aligned, 'Token activity divider should match the connection test row');
+    };
     await activity.getByText('近 53 周暂无用量记录').waitFor();
+    await checkActivityDivider();
     const slider = activity.getByRole('slider');
+    assert.equal(await slider.count(), 0);
+    assert.equal(await activity.getByRole('group').count(), 0);
+    await app.evaluate((_, id) => { globalThis.__settingsUsageSourceId = id; }, sourceA.id);
+    await page.reload();
+    await openSettings();
+    await remove('生图', models[1]).waitFor();
+    await slider.waitFor();
     const dayCount = await slider.locator('.activity-cell').count();
     assert.ok(dayCount >= 365 && dayCount <= 371);
     await slider.press('Home');
@@ -138,9 +146,8 @@ async function main() {
     }
     record('Token activity supports calendar navigation, empty history and both weekly views');
 
-    for (const theme of ['mono', 'custom', 'blue']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await page.getByRole('navigation', { name: '全局导航' }).waitFor(); await openSettings();
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       for (const width of [1440, 1000, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(width, 980), width);
         await page.waitForFunction(width => innerWidth === width, width);
@@ -159,8 +166,9 @@ async function main() {
               titleWeight: headingStyle.fontWeight, titleLineHeight: headingStyle.lineHeight };
           }));
         }
-        await openSettings(); await catalog.waitFor(); await resetScroll();
-        for (const label of ['视频','音频']) {
+        await openSettings(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
+        await checkActivityDivider();
+        for (const label of ['对话','生图']) {
           assert.ok(await add(label).evaluate(el=>{
             const group=el.closest('.source-selected-models');
             return group.scrollWidth<=group.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth;
@@ -171,6 +179,9 @@ async function main() {
           const rect = element.getBoundingClientRect(), listRect = list.getBoundingClientRect(), detailRect = detail.getBoundingClientRect();
           const catalogRect = catalog.getBoundingClientRect(), cardRects = [...catalog.querySelectorAll('.model-card')].map(card => card.getBoundingClientRect());
           const activity = detail.querySelector('.source-activity').getBoundingClientRect();
+          const chart = detail.querySelector('.activity-grid').getBoundingClientRect();
+          const layout = element.querySelector('.settings-layout'), layoutRect = layout.getBoundingClientRect();
+          const defaults = element.querySelector('.default-models').getBoundingClientRect();
           const input = element.querySelector('.test-connection select').getBoundingClientRect();
           const button = element.querySelector('.test-connection button').getBoundingClientRect();
           const headingElement = element.querySelector('h1'), heading = headingElement.getBoundingClientRect(), tabs = element.querySelector('.tabs').getBoundingClientRect();
@@ -184,7 +195,12 @@ async function main() {
             pagePaddingLeft: style.paddingLeft, pagePaddingRight: style.paddingRight,
             workspaceWidth: workspaceRect.width, pageToWorkspaceRatio: rect.width / workspaceRect.width,
             sidebarWidth: listRect.width, catalogTop: catalogRect.top,
-            activityHeight: activity.height, activityAfterSettings: activity.top >= detail.querySelector('.source-preferences').getBoundingClientRect().bottom && activity.bottom <= detailRect.bottom + 1,
+            detailWidth: detailRect.width, activityHeight: activity.height,
+            activityAfterSettings: activity.top >= detail.querySelector('.source-test').getBoundingClientRect().bottom && activity.bottom <= detailRect.bottom + 1,
+            chartWidth: chart.width, activityWidth: activity.width,
+            defaultsAfterDetail: defaults.top >= detailRect.bottom - 1, defaultsWidth: defaults.width,
+            defaultsDividerAligned: getComputedStyle(layout).borderBottomWidth === '1px' &&
+              Math.abs(layoutRect.left - tabs.left) <= 1 && Math.abs(layoutRect.right - tabs.right) <= 1,
             catalogColumns: cardRects.filter(card => Math.abs(card.top - cardRects[0].top) <= 1).length,
             catalogRowGap: catalogStyle.rowGap, catalogColumnGap: catalogStyle.columnGap,
             documentOverflow: document.documentElement.scrollWidth > innerWidth + 1,
@@ -197,6 +213,9 @@ async function main() {
           };
         });
         assert.ok(!bounds.documentOverflow && !bounds.workspaceOverflow && !bounds.pageOverflow && !bounds.catalogOverflowX && bounds.childrenContained && bounds.cardsContained, JSON.stringify(bounds));
+        assert.ok(bounds.detailWidth <= 760 && bounds.defaultsAfterDetail, 'Default models should follow the width-limited source details');
+        assert.ok(bounds.defaultsDividerAligned && bounds.defaultsWidth <= 760, 'Default model divider should span the tabs while controls stay within 760px');
+        assert.ok(Math.abs(bounds.chartWidth - Math.min(bounds.activityWidth, 635)) <= 1, 'Compact activity chart should use up to 635px');
         assert.ok(bounds.activityAfterSettings && bounds.activityHeight > 0 && bounds.activityHeight < 260, 'Token activity should follow the model controls');
         assert.ok(bounds.controlHeightDelta <= 1 && bounds.controlTopDelta <= 1, 'Test input and button should align: ' + JSON.stringify(bounds));
         assert.ok(bounds.headingGap >= 8 && bounds.headingLeftDelta <= 1, 'Settings title should occupy its own row above the category tabs: ' + JSON.stringify(bounds));
@@ -230,19 +249,19 @@ async function main() {
         await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), animations: 'disabled' });
       }
     }
-    record('Three themes at 1440, 1000 and 660 pixels match standard page width and titles; responsive cards contain long names and all 13 models remain reachable');
+    record('Three appearance modes at 1440, 1000 and 660 pixels match standard page width and titles; responsive cards contain long names and all 13 models remain reachable');
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(660, 620));
     await page.waitForFunction(() => innerWidth === 660 && innerHeight <= 620);
-    for (const label of ['视频','音频']) {
+    for (const label of ['对话','生图']) {
       await add(label).click();
       const list = await optionsFor(label);
       await list.getByRole('option',{name:models[3].name,exact:true}).waitFor();
       await page.keyboard.press('Escape');
     }
-    await remove('音频',models[1]).scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(output,'media-narrow.png'),animations:'disabled'});
-    record('Both media pickers open in the minimum window');
+    await remove('生图',models[1]).scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,'models-narrow.png'),animations:'disabled'});
+    record('Chat and image pickers open in the minimum window');
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(1440, 980));
     await page.waitForFunction(() => innerWidth === 1440); await resetScroll();
@@ -276,10 +295,12 @@ async function main() {
     assert.equal(await storedModelValue(page.locator('.default-model').getByRole('combobox')), JSON.stringify([model.sourceId, model.modelId]));
     record('Source switching, enable/disable and the new-chat default model continue to save correctly across reload');
 
-    for (const name of ['生图', '系统', '数据与备份', '模型源']) {
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['模型', '系统', '数据与连接']);
+    for (const name of ['系统', '数据与连接', '模型']) {
       const tab = page.getByRole('tab', { name, exact: true }); await tab.click();
       assert.equal(await tab.getAttribute('aria-selected'), 'true');
       assert.equal(await page.getByRole('tabpanel').count(), 1);
+      if (name !== '模型') assert.ok(await page.locator('.system-settings,.data-settings').evaluate(el => el.getBoundingClientRect().width <= 760));
     }
     assert.equal(await page.getByRole('list', { name: '可选模型列表', exact: true }).locator('.model-card').count(), 13);
     assert.deepEqual(await app.evaluate(() => globalThis.__settingsExternalOperations), []);

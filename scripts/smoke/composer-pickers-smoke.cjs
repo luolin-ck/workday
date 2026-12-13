@@ -52,8 +52,9 @@ function prepare(root) {
     page.setDefaultTimeout(6000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.getByRole('button', { name: 'Home', exact: true }).waitFor();
-    const project = () => page.locator('.composer-project').getByRole('combobox', { name: '所属项目', exact: true });
-    const harness = () => page.getByRole('combobox', { name: '选择工作流', exact: true });
+    const footer = page.locator('.composer-input > .composer-footer');
+    const project = () => footer.getByRole('combobox', { name: '所属项目', exact: true });
+    const harness = () => footer.getByRole('combobox', { name: '选择工作流', exact: true });
     for (const name of ['甲','用于验证动态宽度的很长项目名称'.repeat(5)]) {
       const directory = await fs.mkdtemp(path.join(data,'project-'));
       const saved = await page.evaluate(input=>window.workday.call('projects.save',input),{name,description:'',directory});
@@ -91,14 +92,30 @@ function prepare(root) {
     }
     async function geometry() {
       return page.evaluate(() => {
-        const p = document.querySelector('.composer-project .project-picker input[role=combobox]'), h = document.querySelector('.composer-harness input[role=combobox]');
-        const rect = el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, right: r.right, height: r.height }; };
-        return { project: rect(p), harness: rect(h), input: rect(document.querySelector('.composer-input')), calendar: document.querySelector('.composer-calendar') ? rect(document.querySelector('.composer-calendar')) : null, sharedContentWidth: p.closest('.dropdown').classList.contains('dropdown-content') && h.closest('.dropdown').classList.contains('dropdown-content'), inputStyles: [p, h].map(el => { const s = getComputedStyle(el); return [s.height, s.padding, s.fontSize, s.borderWidth, s.backgroundColor]; }), overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+        const input = document.querySelector('.composer-input'), footer = input.querySelector('.composer-footer');
+        const p = footer.querySelector('.project-picker input[role=combobox]'), h = footer.querySelector('.harness-picker input[role=combobox]');
+        const rect = el => {
+          if (!el) return null;
+          const {x, y, width, height, right, bottom} = el.getBoundingClientRect();
+          return {x, y, width, height, right, bottom};
+        };
+        return {
+          project: rect(p), harness: rect(h), input: rect(input), send: rect(footer.querySelector('.send')),
+          plus: rect(footer.querySelector('.composer-context')), model: rect(footer.querySelector('.composer-model-controls')),
+          calendar: rect(document.querySelector('.composer-meta .composer-calendar')),
+          sharedContentWidth: [p, h].every(el => el.closest('.dropdown-content')),
+          icons: [...footer.querySelectorAll('.composer-picker > .icon')].map(el => rect(el).width),
+          inputStyles: [p, h].map(el => {
+            const s = getComputedStyle(el);
+            return [s.height, s.padding, s.fontSize, s.borderWidth, s.textOverflow];
+          }),
+          overflow: input.scrollWidth > input.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1
+        };
       });
     }
-    for (const theme of ['blue', 'mono']) {
+    for (const theme of ['dark', 'mono']) {
       await setFixtureTheme(page, theme);
-      if (theme==='blue') {
+      if (theme==='dark') {
         await page.getByRole('button',{name:'设置',exact:true}).click();
         await page.getByRole('tab',{name:'系统',exact:true}).click();
         const density = page.getByRole('group',{name:'界面密度',exact:true});
@@ -109,8 +126,14 @@ function prepare(root) {
         await app.evaluate(({ BrowserWindow }, width) => { for (const w of BrowserWindow.getAllWindows()) if (w.getSize()[0] > 400) w.setSize(width, width===660 ? 620 : 980); }, width);
         for (const surface of ['Home', '项目']) {
           await page.getByRole('button', { name: surface, exact: true }).click();
+          const field = page.getByRole('textbox',{name:'消息输入',exact:true});
+          async function changeProject(id) {
+            await selectDropdown(project(), id);
+            if (surface === 'Home') await field.focus();
+          }
+          if (surface === 'Home') await field.focus();
           await project().scrollIntoViewIfNeeded();
-          await selectDropdown(project(), state.projects[0].id);
+          await changeProject(state.projects[0].id);
           await selectDropdown(harness(), '');
           const short = await geometry();
           await checkWorkflowMenu();
@@ -121,7 +144,6 @@ function prepare(root) {
           assert.ok(flow.project.width>=short.project.width-1,'A long ComfyUI label must not hide a short project name');
           assert.equal(await page.getByRole('button',{name:'添加上下文',exact:true}).count(),0);
           assert.equal(await page.getByRole('combobox',{name:'选择模型与模型源'}).count(),0);
-          const field = page.getByRole('textbox',{name:'消息输入',exact:true});
           await field.fill('生成图片');
           assert.ok(await page.getByRole('button',{name:'发送消息',exact:true}).isEnabled());
           await page.screenshot({path:path.join(output,[theme,width,surface,'comfy.png'].join('-')),animations:'disabled'});
@@ -130,15 +152,22 @@ function prepare(root) {
           assert.ok(await page.getByRole('button',{name:'添加上下文',exact:true}).isVisible());
           assert.ok(Math.abs(short.project.y - short.harness.y) < 1, 'Project and Harness share one row: ' + JSON.stringify(short));
           assert.equal(short.sharedContentWidth, true); assert.deepEqual(short.inputStyles[0], short.inputStyles[1]);
-          await selectDropdown(project(), state.projects[1].id); await selectDropdown(harness(), longRef);
+          await changeProject(state.projects[1].id); await selectDropdown(harness(), longRef);
           const long = await geometry();
           assert.ok(Math.abs(long.project.y - long.harness.y) < 1); assert.ok(long.project.right <= long.harness.x); assert.ok(long.harness.right <= long.input.right + 1);
-          assert.equal(long.overflow, false); if (long.calendar) assert.ok(long.harness.right <= long.calendar.x && long.calendar.right <= long.input.right + 1);
-          assert.ok(long.harness.width > short.harness.width, 'Harness expands with its label');
+          assert.equal(long.overflow, false);
+          assert.deepEqual(long.icons, [14, 14]);
+          assert.deepEqual(long.inputStyles[0].slice(2), ['12px', '0px', 'ellipsis']);
+          assert.ok(long.project.width <= 160 && long.harness.width <= 160);
+          assert.ok(long.plus.right <= long.project.x && long.harness.right <= long.model.x && long.send.right <= long.input.right);
+          assert.deepEqual([long.send.width, long.send.height], [28, 28]);
+          assert.equal(!!long.calendar, surface === 'Home');
+          if (long.calendar) assert.ok(long.calendar.bottom <= long.input.y && long.calendar.right <= long.input.right + 1);
+          if (width === 1500) assert.ok(long.harness.width > short.harness.width, 'Harness expands with its label');
           await harness().click(); const menu = page.locator('.dropdown-menu:visible');
           const box = await menu.boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
           await page.keyboard.press('Escape');
-          await selectDropdown(project(), state.projects[0].id); await selectDropdown(harness(), '');
+          await changeProject(state.projects[0].id); await selectDropdown(harness(), '');
           assert.ok(Math.abs((await geometry()).harness.width - short.harness.width) < 1, 'Harness shrinks back');
           result.geometry.push({ theme, width, surface, short, long, flow });
           await page.screenshot({ path: path.join(output, theme + '-' + width + '-' + (surface === 'Home' ? 'home' : 'chat') + '.png') });
@@ -149,7 +178,7 @@ function prepare(root) {
     assert.equal(await page.getByRole('listbox').count(), 0); assert.deepEqual(errors, []);
     result.guard = await app.evaluate(() => ({ ...globalThis.__pickerGuard, credential: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(result.guard, { child: 0, network: 0, model: 0, credential: 0 });
-    result.checks.push('Home and chat: single row, shared sizing/styles, expands and shrinks, long labels truncate, calendar preserved, menu bounded at 1500/660px in blue/mono', 'keyboard dropdown opens and closes');
+    result.checks.push('Home and chat: single row, shared sizing/styles, expands and shrinks, long labels truncate, calendar preserved, menu bounded at 1500/660px in dark/mono', 'keyboard dropdown opens and closes');
     result.checks.push('ComfyUI: group labels align with options before and after scrolling, text-only mode enables send, switching back restores context controls');
     result.passed = true;
   } catch (error) {

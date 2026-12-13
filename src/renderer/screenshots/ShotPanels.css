@@ -1,15 +1,10 @@
-[data-mantine-color-scheme=dark] .shot-panel {--shot-ink:#82b7ff}
 .shot-panel {
- --shot-blue:#1677ff;
- --shot-ink:#0965dc;
- --shot-tint:color-mix(in srgb,var(--shot-blue) 11%,var(--surface));
- --shot-line:color-mix(in srgb,var(--text) 12%,transparent);
  display:flex;
  height:100%;
  overflow:hidden;
  background:var(--surface);
  color:var(--text);
- border:var(--border-width-thin) solid var(--shot-line);
+ border:var(--border-width-thin) solid var(--border);
  border-radius:var(--radius-panel);
 }
 .shot-panel button,.shot-panel h2,.shot-panel footer,.shot-preview header,.shot-zoom,.shot-tracking {
@@ -30,21 +25,21 @@
  -webkit-app-region:no-drag;
 }
 .shot-panel button:hover:not(:disabled) {background:var(--button-hover);color:var(--text)}
-.shot-panel button:focus-visible {outline-color:var(--shot-blue);outline-offset:var(--space-1)}
-.shot-panel button[aria-pressed=true] {background:var(--shot-tint);color:var(--shot-ink)}
+.shot-panel button:focus-visible {outline-color:var(--shot-line);outline-offset:var(--space-1)}
+.shot-panel button[aria-pressed=true],.shot-panel button[aria-pressed=true]:hover:not(:disabled) {background:var(--surface-selected);color:var(--accent-text)}
 .shot-panel button.primary {
- color:white;
- background:var(--shot-blue);
+ color:var(--accent-ink);
+ background:var(--accent);
  box-shadow:none;
  padding-inline:var(--space-14);
 }
-.shot-panel button.primary:hover:not(:disabled) {background:#0965dc;color:white}
+.shot-panel button.primary:hover:not(:disabled) {background:var(--accent-hover);color:var(--accent-ink)}
 .shot-panel .shot-icon {width:var(--size-settingsControl);padding:0}
 .shot-panel .shot-rule {
  flex:none;
  width:var(--border-width-thin);
  height:var(--icon-default);
- background:var(--shot-line);
+ background:var(--border);
  margin-inline:var(--space-4);
 }
 .shot-panel .shot-symbol {
@@ -54,21 +49,21 @@
  width:var(--size-button);
  height:var(--size-button);
  border-radius:var(--radius-control);
- color:var(--shot-ink);
- background:var(--shot-tint);
+ color:var(--accent-text);
+ background:var(--surface-selected);
 }
 .shot-preview,.shot-error {flex-direction:column}
-.shot-preview {background:color-mix(in srgb,var(--surface) 96%,var(--text))}
+.shot-preview {background:var(--surface-subtle)}
 .shot-preview header {
  flex:none;
  gap:var(--space-12);
  padding:var(--space-8) var(--space-10) var(--space-8) var(--space-16);
  background:var(--surface);
- border-bottom:var(--border-width-thin) solid var(--shot-line);
+ border-bottom:var(--border-width-thin) solid var(--border);
  -webkit-app-region:drag;
 }
 .shot-preview h2 {font-size:var(--text-content);white-space:nowrap}
-.shot-preview h2 .icon {color:var(--shot-ink)}
+.shot-preview h2 .icon {color:var(--accent-text)}
 .shot-dimensions {
  margin-right:auto;
  overflow:hidden;
@@ -92,7 +87,7 @@
  margin:auto;
  height:auto;
  max-width:none;
- outline:var(--border-width-thin) solid var(--shot-line);
+ outline:var(--border-width-thin) solid var(--border);
  box-shadow:var(--shadow-tooltip);
 }
 .shot-preview footer {
@@ -104,10 +99,10 @@
  margin-bottom:var(--space-16);
  padding:var(--space-6);
  gap:var(--space-4);
- border:var(--border-width-thin) solid var(--shot-line);
+ border:var(--border-width-thin) solid var(--border);
  border-radius:var(--radius-card);
  background:var(--surface);
- box-shadow:0 3px 12px #10294f12;
+ box-shadow:var(--shadow-panel);
 }
 .shot-zoom {gap:var(--space-2)}
 .shot-panel .shot-percent {min-width:4em;padding-inline:var(--space-4)}
@@ -152,6 +147,6 @@
  flex:none;
  justify-content:flex-end;
  padding-top:var(--space-16);
- border-top:var(--border-width-thin) solid var(--shot-line);
+ border-top:var(--border-width-thin) solid var(--border);
 }
 .shot-error button:not(.primary) {background:var(--surface-soft)}

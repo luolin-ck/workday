@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
-import {Button,Menu,Modal,UnstyledButton} from '@mantine/core';
+import {Menu,Modal,UnstyledButton} from '@mantine/core';
 import {Icon} from '../shared/icons';
+import {ModalFooter} from '../shared/ui';
 import type {ShotKind} from '../../shared/screenshots';
 import {canCaptureChat,captureChat} from './chat';
 import {shotShortcut} from './shortcut';
@@ -63,8 +64,10 @@ export function ShotMenu(){
     <Menu.Item disabled={!chat} title={chat?'截取本对话的消息记录':'请先打开有消息的聊天'} onClick={()=>void begin('chat')} leftSection={<Icon name="messages-square" size="sm"/>}>对话长截图</Menu.Item>
    </Menu.Dropdown>
   </Menu>
-  <Modal opened={!!error} title="截图未完成" onClose={()=>setError('')} centered closeButtonProps={{'aria-label':'关闭'}}>
-   <p>{error}</p><Button onClick={()=>setError('')}>知道了</Button>
+  <Modal opened={!!error} title="截图未完成" onClose={()=>setError('')} centered closeButtonProps={{'aria-label':'关闭'}}
+   classNames={{content:'modal',header:'modal-header',body:'modal-container'}}>
+   <div className="modal-body"><p>{error}</p></div>
+   <ModalFooter closeLabel="知道了" onClose={()=>setError('')}/>
   </Modal>
  </>;
 }

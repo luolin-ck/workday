@@ -42,7 +42,7 @@ async function main() {
     const value = await pending(day).evaluate((element, priority) => {
       const style = getComputedStyle(element), svg = element.querySelector('svg'), iconStyle = getComputedStyle(svg);
       const rect = element.getBoundingClientRect(), iconRect = svg.getBoundingClientRect(), owner = element.closest('.day'), ownerRect = owner.getBoundingClientRect();
-      const probe = document.createElement('span'); probe.style.color = `var(--priority-${priority.toLowerCase()}-text)`; element.append(probe);
+      const probe = document.createElement('span'); probe.style.color = priority === 'P2' ? 'var(--muted)' : `var(--priority-${priority.toLowerCase()}-text)`; element.append(probe);
       const expected = getComputedStyle(probe).color; probe.remove();
       return { color: style.color, iconColor: iconStyle.color, stroke: iconStyle.stroke, expected, background: style.backgroundColor, image: style.backgroundImage,
         padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft], border: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
@@ -84,9 +84,8 @@ async function main() {
     await save('已完成 P0 不染色', dates[1], 'P0', { completed: true, completedDate: dates[1] });
     const removed = await save('已删除 P0 不染色', dates[1], 'P0'); await call('tasks.delete', { id: removed.id, expectedVersion: removed.version });
     await save('只有完成记录', dates[3], 'P0', { completed: true, completedDate: dates[3] });
-    for (const theme of ['mono', 'custom', 'blue']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme); await page.getByRole('navigation', { name: '全局导航' }).waitFor(); await openMonth();
-      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
       const layouts = [];
       for (const [index, priority, count] of [[0, 'P0', 3], [1, 'P1', 2], [2, 'P2', 1]]) {
         await cell(dates[4]).click(); await page.mouse.move(0, 0); await settle();
@@ -105,22 +104,22 @@ async function main() {
       await page.locator('.calendar').screenshot({ path: path.join(output, `${theme}-calendar.png`), animations: 'disabled' });
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
     }
-    record('Three themes show the day’s highest pending priority in one shared circle/number color, without badges or layout changes, including hover, selection and deadline stripes');
+    record('Three appearance modes show the day’s highest pending priority in one shared circle/number color, without badges or layout changes, including hover, selection and deadline stripes');
     record('Completed/deleted P0 tasks and higher-priority tasks on other dates do not affect the day; omitted priority defaults to P2');
-    const before = await inspect(dates[0], 'P0', 3, 'blue', 'before-update');
+    const before = await inspect(dates[0], 'P0', 3, 'dark', 'before-update');
     top = await update(top, { priority: 'P2' });
-    const after = await inspect(dates[0], 'P1', 3, 'blue', 'priority-lowered');
+    const after = await inspect(dates[0], 'P1', 3, 'dark', 'priority-lowered');
     for (const key of ['width', 'height', 'iconWidth', 'iconHeight', 'leftInset', 'bottomInset']) assert.ok(Math.abs(before[key] - after[key]) <= 1, 'Priority-only updates must not move or resize counts');
-    await inspect(dates[1], 'P1', 2, 'blue', 'other-day-unchanged');
+    await inspect(dates[1], 'P1', 2, 'dark', 'other-day-unchanged');
     middle = await update(middle, { completed: true, completedDate: dates[0] });
-    await inspect(dates[0], 'P2', 2, 'blue', 'highest-completed');
+    await inspect(dates[0], 'P2', 2, 'dark', 'highest-completed');
     await call('tasks.delete', { id: low.id, expectedVersion: low.version });
-    await inspect(dates[0], 'P2', 1, 'blue', 'one-pending-left');
+    await inspect(dates[0], 'P2', 1, 'dark', 'one-pending-left');
     await call('tasks.delete', { id: top.id, expectedVersion: top.version });
     await pending(dates[0]).waitFor({ state: 'hidden' });
     assert.equal(await cell(dates[0]).locator('.done-count').textContent(), '1');
-    await inspect(dates[1], 'P1', 2, 'blue', 'other-day-still-unchanged');
-    await inspect(dates[2], 'P2', 1, 'blue', 'default-priority-unchanged');
+    await inspect(dates[1], 'P1', 2, 'dark', 'other-day-still-unchanged');
+    await inspect(dates[2], 'P2', 1, 'dark', 'default-priority-unchanged');
     record('Changing priority or completing the highest item immediately lowers the day’s color; deleting the last pending item hides its count while preserving completed records and other dates');
     assert.deepEqual(await app.evaluate(() => globalThis.__calendarPriorityBlocked), []); assert.deepEqual(errors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, kind, checks, measurements, dates, dataDirectory: data, executable: await app.evaluate(() => process.execPath), personalData: false, modelRequests: 0, nativeNotifications: false }, null, 2));

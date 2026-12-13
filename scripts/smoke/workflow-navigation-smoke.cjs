@@ -97,7 +97,7 @@ async function run() {
     await btn('聊天操作 周报整理').waitFor();
     console.log('Direct compose, task/project/chat search and archive recovery passed');
     await nav('知识库');
-    assert.equal(await page.getByRole('button',{name:/我的资料/}).getAttribute('aria-expanded'),'true');
+    await page.getByRole('tab',{name:/^我的资料/,selected:true}).waitFor();
     await btn('新建资料').click();
     await page.locator('[role=dialog] input[data-autofocus]:focus').waitFor();
     await role('textbox','资料名称').fill('迭代要求');
@@ -114,6 +114,9 @@ async function run() {
     assert.equal(doc.projectId,p.id);
     assert.equal(doc.content,'评审完成标准');
     await role('textbox','搜索资料').fill('评审');
+    await page.getByRole('tab',{name:/^项目经验/}).click();
+    await page.getByRole('tab',{name:/^我的资料\s*1$/}).click();
+    assert.equal(await role('textbox','搜索资料').inputValue(),'评审');
     await win.evaluate(w=>w.setContentSize(660,620));
     await screenshot('knowledge-small');
     const toolbar=page.locator('.reference-toolbar');

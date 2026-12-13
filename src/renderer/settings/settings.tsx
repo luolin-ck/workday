@@ -1,17 +1,15 @@
-import { customThemeFields, defaultCustomTheme, parseCustomTheme } from '../shared/theme';
-import { ActionIcon, Button, Checkbox, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
+import { themeConfig } from '../shared/theme';
+import { ActionIcon, Button, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Model, ModelRef, Source, WeatherPreference } from '../../shared/types';
 import type { ModelProtocol } from '../../shared/cowork';
 import { isOfficialOpenAI, OPENAI_API_KEYS_URL, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL_ID } from '../../shared/openai-source';
-import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValue, parseModel, stamp, useAction, useApp } from '../shared/ui';
-import { readBackground, themes, type Appearance, type AppearancePatch } from '../shared/appearance';
+import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValue, parseModel, stamp, useAction, useApp, type SettingsTarget } from '../shared/ui';
+import { themes, type Appearance, type AppearancePatch } from '../shared/appearance';
 import { WeatherSettings } from '../weather/weather';
-import { ExecutionPolicies } from './ExecutionPolicies';
 import { GitLinks } from './git-links';
 import { SourceActivity } from './SourceActivity';
-import backgroundPlaceholderArt from '../../../assets/illustrations/empty-states/background.png';
 const officialModel: Model = { id: OPENAI_DEFAULT_MODEL_ID, name: OPENAI_DEFAULT_MODEL_ID, supportsTools: false };
 
 function availableSourceName(sources: Source[], baseName: string) {
@@ -109,16 +107,11 @@ function SourceEditor({ source, onSaved, onClose }: {
 }
 function SourceDelete({ source, onClose }: { source: Source; onClose: () => void }) {
   const { call } = useApp();
-  const [step, setStep] = useState(1);
-  const advance = useRef(false);
-  return step === 1 ? <Modal key="first" title="删除模型源？" submit="继续删除" confirmation onSubmit={async () => { advance.current = true; }} onClose={() => { if (advance.current) setStep(2); else onClose(); }}>
-    <p className="break">将删除模型源「{source.name}」{source.protocol === 'codex-cli' ? '。' : '及其保存的 API Key。'}</p>
-    <p className="muted">继续后还需要再次确认。</p>
-  </Modal> : <Modal key="second" title="再次确认删除" submit="确认删除" confirmation onClose={onClose} onSubmit={async () => {
+  return <Modal title="删除模型源？" submit="删除" confirmation onClose={onClose} onSubmit={async () => {
     await call('sources.delete', { id: source.id, expectedVersion: source.version });
   }}>
-    <p className="break">确认删除「{source.name}」？此操作无法撤销。</p>
-    <p>关联的默认模型将清空，使用此模型源的定时任务将暂停。历史对话和生成内容保留，继续对话时需要选择其他模型。</p>
+    <p className="break">将删除模型源「{source.name}」{source.protocol === 'codex-cli' ? '。' : '及其保存的 API Key。'}</p>
+    <p>关联的默认模型将清空，使用此模型源的定时任务将暂停。历史对话和生成内容保留，继续对话时需要选择其他模型。此操作无法撤销。</p>
   </Modal>;
 }
 function SourceConnectionTest({ source, disabled }: { source: Source; disabled: boolean }) {
@@ -166,8 +159,8 @@ function SourceConnectionTest({ source, disabled }: { source: Source; disabled: 
     </div>
   </>;
 }
-const modelKinds = ['chat', 'image', 'video', 'audio'] as const;
-const modelLabels = { chat: '对话模型', image: '生图模型', video: '视频模型', audio: '音频模型' };
+const modelKinds = ['chat', 'image'] as const;
+const modelLabels = { chat: '对话模型', image: '生图模型' };
 
 function SourceSelectedModels({ source, busy, run, kind }: {
   source: Source;
@@ -186,8 +179,6 @@ function SourceSelectedModels({ source, busy, run, kind }: {
     switch (kind) {
       case 'chat': return call('sources.chatModels', { ...target, chatModelIds: ids });
       case 'image': return call('sources.imageModels', { ...target, imageModelIds: ids });
-      case 'video': return call('sources.videoModels', { ...target, videoModelIds: ids });
-      case 'audio': return call('sources.audioModels', { ...target, audioModelIds: ids });
     }
   });
   return <section className={`source-selected-models source-${kind}-models`} aria-label={label} aria-busy={busy}>
@@ -239,11 +230,12 @@ function ImageGenerationSettings() {
     maxDropdownHeight: 'var(--size-modelMenuMaxHeight)', nothingFoundMessage: '暂无可用生图模型'
   };
   return <div className="image-settings" aria-busy={busy}>
-    <Field label="默认生图模型">
+    <div className="field">
+      <h3>默认生图模型</h3>
       <Dropdown {...pickerProps} aria-label="默认生图模型" value={modelValue(policy.primary) || null}
         placeholder="选择生图模型" clearable clearButtonProps={{ 'aria-label': '清空默认生图模型', 'aria-hidden': false, tabIndex: 0 }} data={options(policy.primary)}
         onChange={value => void run(async () => { const primary = parseModel(value ?? ''); await save(primary, same(primary, policy.fallback) ? null : policy.fallback); })} />
-    </Field>
+    </div>
     {showFallback ? <div className="image-fallback-row">
       <Field label="备选模型">
         <Dropdown {...pickerProps} aria-label="备选生图模型" value={modelValue(policy.fallback) || null}
@@ -259,70 +251,48 @@ function ImageGenerationSettings() {
     {!sources.length && <p className="muted">先在模型源中添加生图模型。</p>}
   </div>;
 }
-function AppearanceSettings({ appearance, backgroundUrl, disabled, onChange }: { appearance: Appearance; backgroundUrl: string | null; disabled: boolean; onChange: (patch: AppearancePatch) => Promise<void> }) {
-  const [error,setError]=useState('');
+const appearanceThemes = [...themes, { id: 'system' as const, name: '跟随系统', description: '随系统切换浅色和深色' }];
+
+function ThemePreview({ theme }: { theme: Appearance['theme'] }) {
+  return <span className="theme-preview" aria-hidden="true">
+    {themes.filter(({ id }) => theme === 'system' || theme === id).map(({ id }) => {
+      const { palette } = themeConfig.themes[id];
+      return <span key={id} style={{
+        '--preview-frame': palette['app-surface'], '--preview-card': palette.surface, '--preview-ink': palette.text
+      } as CSSProperties} />;
+    })}
+  </span>;
+}
+
+function AppearanceSettings({ appearance, disabled, onChange }: { appearance: Appearance; disabled: boolean; onChange: (patch: AppearancePatch) => Promise<void> }) {
+  const [error, setError] = useState('');
   const { busy, run } = useAction(setError);
-  const mounted = useRef(true);
-  const input = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<Record<string, string | number>>({ ...appearance.custom });
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => setDraft({ ...appearance.custom }), [appearance.custom]);
   const locked = disabled || busy;
-  async function applyCustom(reset = false) {
-    const custom = reset ? { ...defaultCustomTheme } : parseCustomTheme(draft);
-    if (!custom) throw new InputError('自定义主题变量无效，请检查颜色或数值范围');
-    await onChange({ custom });
-    if (mounted.current) setDraft({ ...custom });
-  }
   return <div className="appearance-settings" aria-busy={locked}>
-    {error&&<p className="error" role="alert">{error}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
     <div className="system-appearance-controls">
-      <NativeSelect label="主题" value={appearance.theme} disabled={locked}
-        data={themes.map(theme => ({ value: theme.id, label: theme.name }))}
-        onChange={event => {
-          const theme = event.currentTarget.value as Appearance['theme'];
-          void run(() => onChange({ theme }));
-        }} />
+      <div className="theme-setting">
+        <strong>主题</strong>
+        <div role="group" aria-label="主题">
+          {appearanceThemes.map(({ id, name, description }) => <UnstyledButton key={id} type="button"
+            data-theme-option={id} title={description} aria-pressed={appearance.theme === id} disabled={locked}
+            onClick={() => { if (appearance.theme !== id) void run(() => onChange({ theme: id })); }}>
+            <ThemePreview theme={id} />
+            {name}
+          </UnstyledButton>)}
+        </div>
+      </div>
       <div className="density-setting">
         <strong>界面密度</strong>
         <div role="group" aria-label="界面密度">
           {(['compact', 'standard'] as const).map(density => <UnstyledButton key={density} type="button"
             aria-pressed={appearance.density === density} disabled={locked}
-            onClick={() => { if (appearance.density !== density) void run(() => onChange({density})); }}>
+            onClick={() => { if (appearance.density !== density) void run(() => onChange({ density })); }}>
             {density === 'compact' ? '紧凑' : '标准'}
           </UnstyledButton>)}
         </div>
       </div>
     </div>
-    <details className="appearance-details">
-      <summary>更多外观设置</summary>
-      {appearance.theme === 'custom' && <form className="custom-theme-editor" onSubmit={event => { event.preventDefault(); void run(() => applyCustom()); }}>
-        <h3>公共变量</h3>
-        <div className="custom-theme-fields">
-          {customThemeFields.map(field => <div className={`custom-theme-field ${field.type}`} key={field.key}>
-            <label htmlFor={`theme-${field.key}`}>{field.label}</label>
-            <div className="custom-theme-value">
-              {field.type === 'color' && <input type="color" aria-label={`${field.label}取色`} disabled={locked} value={/^#[0-9a-f]{6}$/i.test(String(draft[field.key])) ? String(draft[field.key]) : field.default} onChange={event => setDraft({ ...draft, [field.key]: event.currentTarget.value })} />}
-              <TextInput id={`theme-${field.key}`} aria-label={field.label} type={field.type === 'number' ? 'number' : 'text'} disabled={locked} value={draft[field.key]} {...(field.type === 'number' ? { min: field.min, max: field.max, step: field.step } : { maxLength: 7, spellCheck: false })} onChange={event => setDraft({ ...draft, [field.key]: field.type === 'number' && event.currentTarget.value !== '' ? Number(event.currentTarget.value) : event.currentTarget.value })} />
-            </div>
-          </div>)}
-        </div>
-        <div className="actions"><Button type="submit" disabled={locked}>应用</Button><Button type="button" disabled={locked} onClick={() => void run(() => applyCustom(true))}>恢复默认</Button></div>
-      </form>}
-      <div className="background-settings">
-        {backgroundUrl ? <img className="background-preview" src={backgroundUrl} alt="当前背景图片预览" /> : <img className="background-placeholder" src={backgroundPlaceholderArt} alt="" aria-hidden="true" draggable={false} />}
-        <span className="background-title">背景图片</span>
-        <input ref={input} type="file" hidden aria-label="上传背景图片" accept="image/png,image/jpeg,image/webp" disabled={locked} onChange={event => {
-          const file = event.currentTarget.files?.[0]; event.currentTarget.value = '';
-          if (file) void run(async () => {
-            const background = await readBackground(file);
-            if (mounted.current) await onChange({ background });
-          });
-        }} />
-        <Button type="button" disabled={locked} onClick={() => input.current?.click()}>{appearance.background ? '更换图片' : '上传图片'}</Button>
-        {appearance.background && <Hint label="移除背景图片"><ActionIcon type="button" aria-label="移除背景图片" disabled={locked} onClick={() => void run(() => onChange({ background: null }))}><Icon name="x" /></ActionIcon></Hint>}
-      </div>
-    </details>
   </div>;
 }
 function CredentialImport() {
@@ -342,18 +312,18 @@ function CredentialImport() {
  </section>;
 }
 
-export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'models' }: {
+export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'models' }: {
   appearance: Appearance;
-  backgroundUrl: string | null;
   appearanceDisabled: boolean;
   onAppearanceChange: (patch: AppearancePatch) => Promise<void>;
   weatherPreference: WeatherPreference;
   onWeatherChange: (value: WeatherPreference) => void;
-  initialTab?: 'models' | 'system' | 'links';
+  initialTab?: SettingsTarget;
 }) {
   const { state, call, report } = useApp();
-  const [tab, setTab] = useState<'models' | 'images' | 'system' | 'data' | 'links'>(initialTab);
-  useEffect(() => setTab(initialTab), [initialTab]);
+  const requestedTab = initialTab === 'weather' ? 'system' : initialTab === 'links' ? 'data' : initialTab;
+  const [tab, setTab] = useState<'models' | 'system' | 'data'>(requestedTab);
+  useEffect(() => setTab(requestedTab), [requestedTab]);
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<Source | true | null>(null);
   const [deleting, setDeleting] = useState<Source | null>(null);
@@ -379,11 +349,9 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
           </div>
         </Group>
       <Tabs.List className="tabs" aria-label="设置分类">
-        <Tabs.Tab type="button" value="models">模型源</Tabs.Tab>
-        <Tabs.Tab type="button" value="images">生图</Tabs.Tab>
+        <Tabs.Tab type="button" value="models">模型</Tabs.Tab>
         <Tabs.Tab type="button" value="system">系统</Tabs.Tab>
-        <Tabs.Tab type="button" value="data">数据与备份</Tabs.Tab>
-        <Tabs.Tab type="button" value="links">关联</Tabs.Tab>
+        <Tabs.Tab type="button" value="data">数据与连接</Tabs.Tab>
       </Tabs.List>
       </header>
       <Tabs.Panel value="models"><CredentialImport /><div className="settings-layout">
@@ -440,29 +408,29 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
             </ul>
             {!source.models.length && <p className="muted model-empty">{local ? '暂无模型，请获取模型。' : '暂无模型，获取模型或在编辑配置中添加。'}</p>}
             {modelKinds.filter(kind => !local || kind === 'chat').map(kind => <SourceSelectedModels key={source.id + ':' + kind} source={source} busy={busy} run={run} kind={kind} />)}
+            <div className="source-test"><SourceConnectionTest key={`${source.id}:${source.configVersion}`} source={source} disabled={busy} /></div>
+            <SourceActivity sourceId={source.id} />
           </> : <Empty art="models" title="还没有模型源">点击「模型源」旁的加号添加。</Empty>}
-          <div className="source-preferences">
-            {source && <div className="source-test"><SourceConnectionTest key={`${source.id}:${source.configVersion}`} source={source} disabled={busy} /></div>}
-            <div className="default-model">
-              <Field label="新聊天默认模型">
-                <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
-                  await call('settings.defaultModel', { model });
-                })} />
-              </Field>
-              <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
-            </div>
-          </div>
-          {source && <SourceActivity sourceId={source.id} />}
         </div>
-      </div></Tabs.Panel>
-      <Tabs.Panel value="images"><ImageGenerationSettings /></Tabs.Panel>
+      </div>
+      <section className="default-models">
+        <h2>默认模型</h2>
+        <div className="default-model">
+          <Field label="新聊天默认模型">
+            <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
+              await call('settings.defaultModel', { model });
+            })} />
+          </Field>
+          <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
+        </div>
+        <ImageGenerationSettings />
+      </section></Tabs.Panel>
       <Tabs.Panel value="system"><div className="system-settings">
-        <AppearanceSettings appearance={appearance} backgroundUrl={backgroundUrl} disabled={appearanceDisabled} onChange={onAppearanceChange} />
+        <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
         <section className="system-weather">
           <h2>天气位置</h2>
           <WeatherSettings preference={weatherPreference} onChange={onWeatherChange} />
         </section>
-        <ExecutionPolicies />
       </div></Tabs.Panel>
       <Tabs.Panel value="data"><div className="data-settings">
       <article className="entry-card">
@@ -516,8 +484,8 @@ export function Settings({ appearance, backgroundUrl, appearanceDisabled, onAppe
           <Button type="button" disabled={busy} onClick={()=>void run(()=>call('data.openDirectory',{}))}>打开数据文件夹</Button>
         </div>}
       </article>
+      <GitLinks />
     </div></Tabs.Panel>
-      <Tabs.Panel value="links"><GitLinks /></Tabs.Panel>
     </Tabs>
     {deleting && <SourceDelete source={deleting} onClose={() => setDeleting(null)} />}
     {edit && <SourceEditor source={edit === true ? undefined : edit} onSaved={setSelected} onClose={() => setEdit(null)} />}

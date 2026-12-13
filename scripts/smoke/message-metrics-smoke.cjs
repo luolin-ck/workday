@@ -1,3 +1,4 @@
+const { assertBackground } = require('../fixtures/appearance-fixture.cjs');
 // Isolated Electron acceptance: localhost SSE -> service -> persisted history -> actual UI.
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
@@ -7,6 +8,7 @@ const event=value=>'data: '+JSON.stringify(value)+'\n\n';
 const known={input_tokens:222031,output_tokens:10866,total_tokens:232897,input_tokens_details:{cached_tokens:222025,cache_write_tokens:81536}};
 const normalized={inputTokens:222031,outputTokens:10866,totalTokens:232897,cachedInputTokens:222025,cacheWriteTokens:81536};
 async function fingerprint(directory){const files=[];async function visit(rel=''){for(const item of (await fs.readdir(path.join(directory,rel),{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){const name=path.join(rel,item.name);if(item.isDirectory())await visit(name);else if(item.isFile())files.push({path:name,sha256:createHash('sha256').update(await fs.readFile(path.join(directory,name))).digest('hex')})}}await visit();return{sha256:createHash('sha256').update(JSON.stringify(files)).digest('hex'),fileCount:files.length}}
+const checkInfoColor = locator => assertBackground(locator, 'color-mix(in srgb,var(--message-info-background) var(--material-popup),transparent)');
 async function main(){
  const root=path.resolve(__dirname,'../..'),kind=process.env.WORKDAY_ELECTRON_EXECUTABLE?'stage':'source';
  const output=process.env.WORKDAY_SMOKE_OUTPUT?path.resolve(process.env.WORKDAY_SMOKE_OUTPUT):path.join(root,'output/playwright/message-metrics-'+kind);
@@ -57,11 +59,12 @@ async function main(){
    if(fixture==='MISSING'||fixture==='PARTIAL'){assert.equal(shown['总 Token'],'未提供');assert.equal(shown['输入'],'未提供');assert.equal(shown['缓存命中'],undefined)}
    else if(fixture==='ZERO'){assert.equal(shown['总 Token'],'0');assert.equal(shown['输入'],'0');assert.equal(shown['输出'],'0');assert.equal(shown['缓存命中'],undefined)}
    else{const suffix=fixture==='PARTIAL'?'部分统计':'';assert.equal(shown['总 Token'],'232,897'+suffix);assert.equal(shown['输入'],'222,031'+suffix);assert.equal(shown['输出'],'10,866'+suffix);assert.equal(shown['缓存命中'],'222,025'+suffix);assert.equal(shown['缓存写入'],'81,536'+suffix)}
-   assert.equal(await tooltip.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(32, 34, 38)');
+   await checkInfoColor(tooltip);
    await frame(fixture.toLowerCase()+'-focus.png');observed.push({fixture,status:assistant.status,metrics,shown});checks.push(fixture+': actual localhost Responses turn, persisted metrics and focused UI values agree');
    if(fixture==='KNOWN'){
     const info=page.locator('article[data-message-id="'+assistant.id+'"]').getByRole('button',{name:'消息详情',exact:true});await info.press('Enter');await dialog.waitFor();await tooltip.waitFor({state:'detached'});assert.deepEqual(await values(dialog),shown);
-    assert.equal(await dialog.locator('.message-info-dialog-header').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(32, 34, 38)');
+    await checkInfoColor(dialog.locator('.message-info-dialog-header'));
+    assert.deepEqual(await dialog.locator('.modal-footer button').allTextContents(),['关闭']);
     await page.waitForFunction(()=>{let e=document.querySelector('[role="dialog"]');if(!e)return false;for(;e;e=e.parentElement)if(Number(getComputedStyle(e).opacity)<1)return false;return true});await frame('known-dialog.png');await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});saved={chat,id:assistant.id,metrics,shown};checks.push('Enter detail shows same provider values as focus and Escape closes it');
    }
   }

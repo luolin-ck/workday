@@ -68,7 +68,7 @@ async function main(){
     const win=await app.browserWindow(page);
     await win.evaluate(w=>{w.webContents.setBackgroundThrottling(false);w.setContentSize(1150,820);w.showInactive();});
     const role=(kind,name)=>page.getByRole(kind,{name,exact:true}),button=name=>role('button',name);
-    const input=role('textbox','消息输入'),picker=role('combobox','所属项目');
+    const input=role('textbox','消息输入'),picker=page.locator('.composer-footer').getByRole('combobox',{name:'所属项目',exact:true});
     const nav=name=>role('navigation','全局导航').getByRole('button',{name,exact:true}).click();
     const call=async(op,payload={})=>{
       const result=await page.evaluate(([op,payload])=>window.workday.call(op,payload),[op,payload]);
@@ -95,8 +95,9 @@ async function main(){
     const task=await makeTask('核对活动安排',a.id);
     await makeTask('隐藏同项目事项',a.id);
     await makeTask('隐藏其他项目事项',b.id);
+    await input.focus();
     await button('总结全天').waitFor();
-    await until(async()=>/当天全部 3 项待办。未引用待办/.test(await page.locator('.composer-calendar').getAttribute('aria-label')),'unshared daily count');
+    await until(async()=>/当天全部 3 项待办。未引用待办/.test(await page.locator('.composer-meta .composer-calendar').getAttribute('aria-label')),'unshared daily count');
     await input.fill('仅检查初始范围');await button('发送消息').click();
     await page.getByRole('alert').filter({hasText:'已拦截初始范围检查'}).waitFor();
     const initial=await app.evaluate(()=>globalThis.chatWorkflow.initialContext);
@@ -139,12 +140,12 @@ async function main(){
     const dialog=role('dialog','选择待办');
     await dialog.getByRole('checkbox',{name:/隐藏同项目事项/}).check();
     assert.equal(await dialog.getByRole('checkbox',{name:/隐藏其他项目事项/}).count(),0);
-    await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await dialog.locator('.modal-footer').getByRole('button',{name:'完成',exact:true}).click();
     await button('移除上下文 隐藏同项目事项').waitFor();
     console.log('PASS ordinary conversation: task picker scoped to project');
     await nav('Home');
     const handoff=button('交给 AI 核对活动安排');
-    await handoff.locator('xpath=ancestor::*[contains(@class,"task-row")][1]').hover();
+    await role('checkbox','完成 核对活动安排').locator('xpath=ancestor::*[contains(@class,"task-row")][1]').hover();
     await handoff.click();await button('移除上下文 核对活动安排').waitFor();
     assert.equal(await storedDropdownValue(picker),a.id);
     assert.equal(await app.evaluate(()=>globalThis.chatWorkflow.sendCount),0);

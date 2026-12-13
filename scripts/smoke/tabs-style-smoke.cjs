@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
 async function main() {
@@ -26,15 +26,16 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: process.env.WORKDAY_ELECTRON_EXECUTABLE ? [] : [root], env, timeout: 30000
     }, { mockHolidays: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(10000);
+    page = await getMainFixturePage(app); page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ BrowserWindow, ipcMain }) => {
-      const w = BrowserWindow.getAllWindows()[0]; w.hide(); w.webContents.setBackgroundThrottling(false);
+    const win = await app.browserWindow(page);
+    await win.evaluate(w => { w.showInactive(); w.webContents.setBackgroundThrottling(false); });
+    await app.evaluate(({ ipcMain }) => {
       const original = ipcMain._invokeHandlers.get('workday:call');
       globalThis.__tabsExternalCalls = [];
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, input) => {
-        if (['chat.send', 'sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call'].includes(op)) {
+        if (['comfy.open', 'comfy.load', 'chat.send', 'sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call'].includes(op)) {
           globalThis.__tabsExternalCalls.push(op); throw new Error('External calls blocked in tab fixture');
         }
         return original(event, op, input);
@@ -46,17 +47,24 @@ async function main() {
         models: Array.from({ length: 8 }, (_, i) => ({ id: `model-${i + 1}`, name: `model-${i + 1}`, supportsTools: false })) });
       if (!result.ok) throw new Error('Could not create isolated source fixture');
     });
-    for (const theme of ['mono', 'blue', 'custom']) {
+    for (const theme of ['mono', 'system', 'dark']) {
       await setFixtureTheme(page, theme);
-      for (const width of [1440, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 900), width);
+      for (const width of [1440, 1100, 660]) {
+        await win.evaluate((w, width) => w.setContentSize(width, 900), width);
         await page.waitForFunction(width => innerWidth === width, width);
         const pages = [];
-        for (const [name, label] of [['设置', '设置分类'], ['插件', '插件类型']]) {
-          await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
-          const list = page.getByRole('tablist', { name: label });
-          const tabs = list.getByRole('tab');
-          await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
+        const go = name => page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
+        const heading = name => page.getByRole('heading', { name, level: 1, exact: true }).boundingBox();
+        await go('定时任务');
+        const reference = await heading('定时任务');
+        for (const [name, label] of [['设置', '设置分类'], ['插件', '插件类型'], ['知识库', '知识库分类'], ['工作流', '工作流视图']]) {
+          await go(name);
+          const title = await heading(name);
+          assert.ok(Math.abs(title.x - reference.x) < 1 && Math.abs(title.y - reference.y) < 1, name + ' title position');
+          const workflow = name === '工作流';
+          const list = page.getByRole(workflow ? 'group' : 'tablist', { name: label });
+          const tabs = list.getByRole(workflow ? 'button' : 'tab');
+          assert.equal(await tabs.count(), 3);
           await tabs.first().click(); await page.mouse.move(0, 0);
           const selected = await styleOf(tabs.first()), idle = await styleOf(tabs.nth(1));
           await tabs.first().hover();
@@ -64,57 +72,61 @@ async function main() {
           await page.mouse.move(0, 0);
           const bounds = await list.evaluate(element => {
             const s = getComputedStyle(element), r = element.getBoundingClientRect();
-            const rects = [...element.children].filter(e => e.getAttribute('role') === 'tab').map(e => e.getBoundingClientRect());
+            const rects = [...element.children].map(e => e.getBoundingClientRect());
+            const active = element.querySelector('[data-active],[aria-pressed=true]');
+            const panel = document.getElementById(active.getAttribute('aria-controls'));
             return { gap: s.gap, padding: s.padding, background: s.backgroundColor, radius: s.borderRadius,
-              border: s.borderWidth, before: getComputedStyle(element, '::before').borderBottomWidth,
+              divider: s.borderBottomWidth, before: getComputedStyle(element, '::before').display,
+              overlap: active.getBoundingClientRect().bottom - r.bottom,
+              panelBorder: panel ? getComputedStyle(panel).borderTopWidth : null,
               fits: r.left >= 0 && r.right <= innerWidth && element.scrollWidth <= element.clientWidth + 1,
               sameRow: rects.every(t => Math.abs(t.top - rects[0].top) <= 1),
               pageOverflow: element.closest('.page').scrollWidth > element.closest('.page').clientWidth + 1 };
           });
           await tabs.nth(1).hover();
-          await page.waitForFunction(() => {
-            const tab = document.querySelector('.tabs [role=tab]:hover:not([data-active])');
-            if (!tab) return false;
-            const expected = getComputedStyle(document.documentElement).getPropertyValue('--button-hover').trim();
-            const hex = /^#([a-f\d]{6})$/i.exec(expected);
-            const rgb = hex && `rgb(${[0, 2, 4].map(i => parseInt(hex[1].slice(i, i + 2), 16)).join(', ')})`;
-            return getComputedStyle(tab).backgroundColor === (rgb || expected);
-          });
           const hover = await styleOf(tabs.nth(1));
-          assert.notEqual(hover.background, idle.background, 'Hover must show the shared hover surface');
+          assert.equal(hover.background, idle.background, 'Hover preserves the flat tab strip');
+          assert.notEqual(hover.color, idle.color, 'Hover should emphasize the label');
           assert.equal(hover.height, idle.height, 'Hover must not shift the row');
           await page.mouse.move(0, 0); await tabs.first().focus();
-          await page.keyboard.press('ArrowRight');
-          assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true', 'ArrowRight must select the next tab');
-          assert.equal(await tabs.nth(1).evaluate(e => document.activeElement === e), true);
-          const focus = await tabs.nth(1).evaluate(e => ({ visible: e.matches(':focus-visible'), width: getComputedStyle(e).outlineWidth }));
-          assert.ok(focus.visible && parseFloat(focus.width) > 0, 'Keyboard focus must remain visible');
-          await page.keyboard.press('ArrowLeft');
-          assert.equal(await tabs.first().getAttribute('aria-selected'), 'true', 'ArrowLeft must select the previous tab');
-          for (let i = 0; i < await tabs.count(); i++) {
-            await tabs.nth(i).click();
-            const panel = page.getByRole('tabpanel');
-            assert.equal(await panel.count(), 1);
-            assert.equal(await panel.getAttribute('id'), await tabs.nth(i).getAttribute('aria-controls'));
+          if (workflow) {
+            await tabs.nth(1).press('Enter');
+            assert.equal(await tabs.nth(1).getAttribute('aria-pressed'), 'true');
+            await page.locator('.comfy-list').waitFor();
+          } else {
+            await page.keyboard.press('ArrowRight');
+            assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true', 'ArrowRight must select the next tab');
+            assert.equal(await tabs.nth(1).evaluate(e => document.activeElement === e), true);
+            const focus = await tabs.nth(1).evaluate(e => ({ visible: e.matches(':focus-visible'), width: getComputedStyle(e).outlineWidth }));
+            assert.ok(focus.visible && parseFloat(focus.width) > 0, 'Keyboard focus must remain visible');
+            await page.keyboard.press('ArrowLeft');
+            assert.equal(await tabs.first().getAttribute('aria-selected'), 'true', 'ArrowLeft must select the previous tab');
+            for (let i = 0; i < await tabs.count(); i++) {
+              await tabs.nth(i).click();
+              const panel = page.getByRole('tabpanel');
+              assert.equal(await panel.count(), 1);
+              assert.equal(await panel.getAttribute('id'), await tabs.nth(i).getAttribute('aria-controls'));
+            }
           }
           await tabs.first().click(); await page.mouse.move(0, 0);
           pages.push({ name, selected, idle, hover, bounds });
           if (theme === 'mono') {
             await page.screenshot({ path: path.join(output, `${name}-${width}.png`), animations: 'disabled' });
           }
-          await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-        }
-        for (const state of ['selected', 'idle', 'hover']) {
-          assert.deepEqual(pages[0][state], pages[1][state], `Settings and plugins must share ${state} tab styling`);
         }
         for (const p of pages) {
+          for (const state of ['selected', 'idle', 'hover']) {
+            assert.deepEqual(p[state], pages[0][state], p.name + ' should share tab styling for ' + state);
+          }
           assert.ok(p.bounds.fits && p.bounds.sameRow && !p.bounds.pageOverflow, JSON.stringify(p.bounds));
-          assert.equal(parseFloat(p.selected.border), 0, 'Selected tabs should not have an underline');
-          assert.equal(parseFloat(p.bounds.border), 0, 'The tab strip should not draw a full-width divider');
-          assert.equal(parseFloat(p.bounds.before), 0, 'Mantine must not add another divider');
-          assert.ok(parseFloat(p.selected.radius) > 0 && parseFloat(p.bounds.radius) > 0, 'Tabs should have shared rounded surfaces');
-          assert.ok(parseFloat(p.idle.padding.split(' ').at(-1)) > 0, 'Tab labels need horizontal breathing room');
-          assert.notEqual(p.selected.background, p.idle.background, 'Selection must be visible without an underline');
+          assert.equal(p.bounds.divider, '1px');
+          assert.equal(p.bounds.before, 'none', 'Mantine must not add another divider');
+          if (p.name !== '工作流') assert.equal(p.bounds.panelBorder, '0px');
+          assert.ok(Math.abs(p.bounds.overlap) < 0.5, 'Active underline must overlap the divider');
+          assert.match(p.selected.shadow, /inset/);
+          assert.equal(p.idle.shadow, 'none');
+          assert.equal(p.selected.background, p.idle.background);
+          assert.ok(Number(p.selected.weight) > Number(p.idle.weight));
         }
         checks.push({ theme, width, pages }); console.log(JSON.stringify({ passed: true, theme, width }));
       }

@@ -12,7 +12,7 @@ it('shows the installed WorkDay version and a single check action in the setting
     call: vi.fn(), report: vi.fn()
   } as unknown as Runtime;
   const settings = createElement(Settings, {
-    appearance: defaultAppearance(), backgroundUrl: null, appearanceDisabled: false,
+    appearance: defaultAppearance(), appearanceDisabled: false,
     onAppearanceChange: vi.fn(), weatherPreference: { mode: 'auto' }, onWeatherChange: vi.fn()
   });
   const html = renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',

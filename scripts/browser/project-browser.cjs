@@ -14,7 +14,7 @@ import { RuntimeContext } from '../../src/renderer/shared/ui';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { defaultAppearance, applyAppearance } from '../../src/renderer/shared/appearance';
 import '../../src/renderer/style.css';
-applyAppearance(document.documentElement, { ...defaultAppearance(), theme: 'blue' });
+applyAppearance(document.documentElement, { ...defaultAppearance(), theme: 'dark' });
 const listeners = new Set();
 const tab = { id: 'page', url: 'https://example.invalid/', title: '示例页面', kind: 'web', back: false, forward: false, loading: false, busy: false, granted: true };
 window.trace = [];
@@ -30,12 +30,12 @@ function quote(text) { document.querySelector('textarea').value += text; return 
 function Demo() {
   const [saved, save] = useState(false), [modal, show] = useState(false), [visible, setVisible] = useState(true);
   const scope = { projectId: 'project', draftKey: saved ? 'next' : 'first', conversationId: saved ? 'first' : null };
-  return <WorkDayProvider appearance="blue"><RuntimeContext.Provider value={{}}>
+  return <WorkDayProvider appearance="dark"><RuntimeContext.Provider value={{}}>
     <div className="app-shell"><button onClick={() => setVisible(v => !v)}>切换页面</button>
       <main className="workspace projects"><div className="workspace-surface panel"><div className="workspace-content">
         <div className="project-sidebar">合成项目</div>
         <aside className="conversation-column" hidden={!visible}>
-          <ProjectBrowser title={saved ? '已保存对话' : '新聊天'} scope={scope} visible={visible} canGrant onQuote={quote}>
+          <ProjectBrowser title={saved ? '已保存对话' : '新聊天'} hasMessages={saved} scope={scope} visible={visible} canGrant onQuote={quote}>
             <div className="chat"><button onClick={() => save(true)}>发送首条消息</button>
               <button onClick={() => show(true)}>查看详情</button>
               <Modal opened={modal} onClose={() => show(false)} title="测试浮层" transitionProps={{duration:0}}>对话详情</Modal>

@@ -72,11 +72,14 @@ async function main(){
   async function detail(name){await page.getByRole('button',{name:'查看 '+name,exact:true}).click();await page.locator('.plugin-detail-page').waitFor();assert.equal(await page.getByRole('dialog').count(),0);}
   async function closeModal(){await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});}
   async function chat(){await page.getByRole('textbox',{name:'消息输入'}).waitFor();}
+  const picker=page.getByRole('dialog',{name:'选择插件组件',exact:true});
+  const addSelected=picker.locator('.modal-footer').getByRole('button',{name:'添加所选组件',exact:true});
+  const configure=picker.locator('.context-plugin-components .context-config-link');
   async function noSend(){assert.equal(await page.evaluate(()=>__fixture.calls().filter(c=>/send|grant|mcp\.|attachments/.test(c.op)).length),0);}
   async function verifyProjectReturn(){
    await fresh();await page.evaluate(()=>__fixture.openChat('project-chat'));await chat();assert.equal(await page.evaluate(()=>__fixture.route().projectId),'project-one');
    await page.getByRole('button',{name:'添加上下文',exact:true}).click();await page.getByRole('menuitem',{name:'插件',exact:true}).click();
-   await page.locator('.context-choice-button').filter({hasText:'MCP Only'}).click();await page.getByRole('button',{name:'前往插件页配置'}).click();await page.getByRole('dialog',{name:'管理 · MCP Only'}).waitFor();
+   await page.locator('.context-choice-button').filter({hasText:'MCP Only'}).click();await configure.click();await page.getByRole('dialog',{name:'管理 · MCP Only'}).waitFor();
    await page.getByRole('button',{name:'查看 Fixture MCP',exact:true}).click();assert.ok(await page.locator('select').evaluateAll(els=>els.some(e=>e.value==='project-chat')));
    await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.getByRole('dialog',{name:'管理 · MCP Only'}).waitFor({state:'detached'});await chat();
    const result=await page.evaluate(()=>({route:__fixture.route(),pickerOpen:!![...document.querySelectorAll('[role="dialog"]')].find(d=>d.textContent.includes('选择插件组件')),creates:__fixture.calls().filter(c=>c.op==='conversations.create').length}));
@@ -96,13 +99,16 @@ async function main(){
   let c=await page.evaluate(()=>__fixture.state().conversations.at(-1));assert.deepEqual(c.context.skillRef,{id:'one-s',version:4});assert.deepEqual(c.context.pluginRefs,[{id:'one',version:7,skillId:'one-s',mcpRefs:[]}]);await noSend();
   log('PASS single Skill trial uses actual plugin/skill versions, no send');
   await fresh();await detail('Multiple Skills');await page.getByRole('button',{name:'立即试用',exact:true}).click();await chat();await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();
-  assert.equal(await page.locator('.context-choice.selected').innerText().then(x=>x.includes('Multiple Skills')),true);c=await page.evaluate(()=>__fixture.state().conversations.at(-1));assert.equal((c.context.pluginRefs||[]).length,0);assert.equal(await page.getByRole('button',{name:'添加所选组件'}).isDisabled(),true);
-  await page.getByRole('checkbox',{name:'many-a skill · 依赖未验证',exact:true}).check();await page.getByRole('button',{name:'添加所选组件'}).click();await page.getByRole('dialog').waitFor({state:'detached'});assert.equal(await page.getByLabel('已选上下文').innerText().then(x=>x.includes('Multiple Skills')),true);
+  assert.equal(await page.locator('.context-choice.selected').innerText().then(x=>x.includes('Multiple Skills')),true);c=await page.evaluate(()=>__fixture.state().conversations.at(-1));assert.equal((c.context.pluginRefs||[]).length,0);
+  assert.equal(await addSelected.isDisabled(),true);
+  assert.equal(await picker.locator('button[type=submit]').count(),1);
+  await page.getByRole('checkbox',{name:'many-a skill · 依赖未验证',exact:true}).check();await addSelected.click();await page.getByRole('dialog').waitFor({state:'detached'});assert.equal(await page.getByLabel('已选上下文').innerText().then(x=>x.includes('Multiple Skills')),true);
   await page.evaluate(()=>__fixture.remount());await chat();assert.equal(await page.getByRole('dialog').count(),0);await noSend();
   log('PASS multiple Skills opens correct plugin once, no empty ref, explicit selection produces chip; remount does not reopen');
-  await fresh();await detail('MCP Only');await page.getByRole('button',{name:'立即试用',exact:true}).click();await chat();await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();assert.equal(await page.getByRole('button',{name:'添加所选组件'}).isDisabled(),true);
+  await fresh();await detail('MCP Only');await page.getByRole('button',{name:'立即试用',exact:true}).click();await chat();await picker.waitFor();assert.equal(await addSelected.isDisabled(),true);
   const zeroId=await page.evaluate(()=>__fixture.route().id);c=await page.evaluate(()=>__fixture.state().conversations.at(-1));assert.equal((c.context.pluginRefs||[]).length,0);await noSend();
-  await page.getByRole('button',{name:'前往插件页配置'}).click();await page.getByRole('dialog',{name:'管理 · MCP Only'}).waitFor();assert.equal(await page.locator('.plugin-detail-page').count(),1);await noSend();
+  assert.equal(await configure.innerText(),'前往插件页配置');
+  await configure.click();await page.getByRole('dialog',{name:'管理 · MCP Only'}).waitFor();assert.equal(await page.locator('.plugin-detail-page').count(),1);await noSend();
   await page.getByRole('button',{name:'查看 Fixture MCP',exact:true}).click();
   const selects=await page.locator('select').evaluateAll(els=>els.map(e=>({value:e.value,labels:Array.from(e.labels||[]).map(l=>l.innerText)})));assert.ok(selects.some(s=>s.value===zeroId),'MCP management keeps trial conversation');await page.getByRole('button',{name:'关闭对话框',exact:true}).click();await page.getByRole('dialog',{name:'选择插件组件'}).waitFor();assert.equal(await page.evaluate(()=>__fixture.route().id),zeroId);assert.equal(await page.evaluate(()=>__fixture.calls().filter(c=>c.op==='conversations.create').length),1);await noSend();
   log('PASS zero Skill/MCP chooser has no empty ref/automatic grant; management and return keep exact trial conversation without creating another');
@@ -115,10 +121,14 @@ async function main(){
   log('PASS context save failure retries the original created conversation');
   await fresh();await detail('Disabled Plugin');assert.equal(await page.getByRole('button',{name:'立即试用',exact:true}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'试用 off-s skill',exact:true}).isDisabled(),true);await noSend();
   log('PASS disabled plugin disables trial and examples');
-  for(const theme of ['mono','blue'])for(const width of [1500,660]){
+  for(const theme of ['mono','dark'])for(const width of [1500,660]){
    await page.setViewportSize({width,height:1000});await fresh(theme);await page.getByRole('button',{name:/^查看 非常长/}).click();await page.locator('.plugin-detail-page').waitFor();
    const metrics=await page.evaluate(()=>{const a=document.querySelector('.plugin-detail-actions').getBoundingClientRect();const h=document.querySelector('.plugin-detail-heading-copy').getBoundingClientRect();const b=document.querySelector('.plugin-detail-back'),bs=getComputedStyle(b);return {width:innerWidth,scroll:document.documentElement.scrollWidth,back:{height:b.getBoundingClientRect().height,minHeight:bs.minHeight,maxHeight:bs.maxHeight,display:bs.display,heightCss:bs.height,buttonHeight:bs.getPropertyValue('--button-height')},actions:{x:a.x,right:a.right,width:a.width},heading:{x:h.x,right:h.right,width:h.width},buttons:[...document.querySelectorAll('.plugin-detail-actions button')].map(b=>({text:b.textContent,width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height}))};});
-   assert.ok(metrics.scroll<=width+1,JSON.stringify(metrics));assert.ok(metrics.back.height>=28&&metrics.back.height<60,JSON.stringify(metrics));assert.ok(metrics.actions.right<=width,JSON.stringify(metrics));assert.ok(metrics.buttons.filter(b=>b.text).every(b=>b.width>=65&&b.height>=28),JSON.stringify(metrics));
+   const controlHeight=await page.locator('.plugin-detail-actions').evaluate(el=>parseFloat(getComputedStyle(el).getPropertyValue('--size-inlineInput')));
+   assert.ok(metrics.scroll<=width+1,JSON.stringify(metrics));assert.ok(metrics.back.height>=28&&metrics.back.height<60,JSON.stringify(metrics));
+   assert.ok(metrics.heading.right<=metrics.actions.x && metrics.actions.right<=width,JSON.stringify(metrics));
+   assert.ok(metrics.buttons.every(b=>b.height===controlHeight&&b.width>=controlHeight),JSON.stringify(metrics));
+   assert.ok(await page.locator('.plugin-detail-actions button').evaluateAll(controls=>controls.every(b=>b.scrollWidth<=b.clientWidth+1)));
    await page.screenshot({path:path.join(output,theme+'-'+width+'-long.png'),fullPage:true});log('PASS '+theme+' '+width+'px long content layout '+JSON.stringify(metrics));
   }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);log('PASS zero browser errors and zero external network attempts; only synthetic IPC used');

@@ -1,9 +1,10 @@
 import {captureLimits} from '../../shared/screenshots';
+import {themeConfig} from '../shared/theme';
 
 const padding=16;
 
 // Only transfer the layout and paint properties used by chat. In particular,
-// URL-valued backgrounds, masks, list images and custom theme assets stay out.
+// URL-valued backgrounds, masks and list images stay out.
 const chatStyles=`
  display position top right bottom left z-index box-sizing width height min-width min-height max-width max-height
  margin padding border-top border-right border-bottom border-left border-radius border-collapse border-spacing
@@ -55,7 +56,7 @@ export async function captureChat():Promise<Uint8Array>{
   if(!content.innerText.trim()&&!content.querySelector('img'))throw Error('当前对话没有可截图的内容。');
   const pixelRatio=window.devicePixelRatio>=2&&fits(2)?2:1;
   const theme=getComputedStyle(content);
-  const backgroundColor=theme.getPropertyValue('--surface').trim()||(theme.colorScheme==='dark'?'#202124':'#fff');
+  const backgroundColor=theme.getPropertyValue('--surface').trim()||themeConfig.themes[theme.colorScheme==='dark'?'dark':'mono'].palette.surface;
   const requireCurrent=()=>{
     if(visibleTranscript()!==content||content.querySelector('article.message')!==first)throw Error('对话已切换，请重新截图。');
   };

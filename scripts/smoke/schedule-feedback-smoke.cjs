@@ -31,7 +31,7 @@ function prepare(root){
   await call('schedules.save',{name:'每周图像检查',prompt:'测试',projectId:null,harness:flow.ref,model,
    context:{date:null,taskIds:[],knowledgeRefs:[],mcpRefs:[],skillRef:null},spec:{kind:'daily',time:'09:15',timezone:'America/Los_Angeles'}});
   const win=await app.browserWindow(page);
-  for(const [theme,width,failed] of [['mono',1450,false],['blue',660,true]]){
+  for(const [theme,width,failed] of [['mono',1450,false],['dark',660,true]]){
    await setFixtureTheme(page,theme);await win.evaluate((w,width)=>w.setContentSize(width,680),width);
    await button('定时任务').click();await button('立即运行').click();
    await button('执行中…').first().waitFor();

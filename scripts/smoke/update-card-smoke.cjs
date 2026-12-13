@@ -1,3 +1,4 @@
+const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -146,20 +147,9 @@ async function main() {
     await win.evaluate(w=>w.setSize(660,620));
     await page.waitForFunction(()=>innerWidth===660);
     await snapshot('compact-narrow');
-    for (const [theme, custom] of [['blue',{}],['custom',{canvas:'#101820',surface:'#18222d',text:'#f4f7fa',muted:'#b5c3cf',border:'#435361',accent:'#b2dfdb',card:'#23313e'}]]) {
-      await page.evaluate(({theme,custom})=>new Promise((resolve,reject)=>{
-        const request=indexedDB.open('workday-appearance',1);
-        request.onsuccess=()=>{
-          const db=request.result,tx=db.transaction('appearance','readwrite');
-          tx.objectStore('appearance').put({schemaVersion:1,theme,density:'standard',custom,background:null},'current');
-          tx.oncomplete=()=>{db.close();resolve();};
-          tx.onabort=()=>reject(tx.error);
-        };
-        request.onerror=()=>reject(request.error);
-      }),{theme,custom});
-      await page.reload();
+    for (const theme of ['mono', 'dark']) {
+      await setFixtureTheme(page, theme, 'standard');
       await ready();
-      await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
       await snapshot('standard-narrow-'+theme);
     }
     const actions = await app.evaluate(()=>globalThis.__card.actions);

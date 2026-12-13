@@ -7,6 +7,7 @@ const { deflateSync } = require('node:zlib');
 const { createHash } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { assertBackground } = require('../fixtures/appearance-fixture.cjs');
 
 function png() {
   function crc(bytes) { let n = 0xffffffff; for (const b of bytes) { n ^= b; for (let i = 0; i < 8; i++) n = (n >>> 1) ^ (n & 1 ? 0xedb88320 : 0); } return (n ^ 0xffffffff) >>> 0; }
@@ -56,6 +57,12 @@ async function main(){
   const userElement=page.locator('article[data-message-id="'+user.id+'"]');await userElement.locator('.sent-attachment-image img').waitFor();assert.equal(await userElement.locator('.sent-attachment-image img').getAttribute('src'),preview);assert.equal(await userElement.locator('.sent-attachment-file').count(),1);assert.equal(await page.locator('.message-meta').count(),0);await page.getByRole('heading',{name:'已整理',exact:true}).waitFor();
   const wire=JSON.stringify(requests[0]);assert.match(wire,/CHAT_STYLE_FILE_SENTINEL/);assert.doesNotMatch(wire,/PASTE_METADATA_REMOVE/);assert.equal(requests[0].input.flatMap(m=>Array.isArray(m.content)?m.content:[]).filter(p=>p.type==='input_image').length,1);checks.push('UI picker imports normalized image and file, real localhost send consumes token, message-bound endpoint recovers exactly normalized image');
   assert.equal(await userElement.locator('.message-actions').count(),0,'User input must not render a message action bar');assert.equal(await page.locator('article.assistant .message-actions').count(),1);checks.push('user input has no action bar; assistant actions remain available');
+  const bubble=userElement.locator('.message-content');
+  await assertBackground(bubble,'var(--message-background)');
+  assert.ok(await bubble.evaluate(node=>{
+    const style=getComputedStyle(node);
+    return style.borderTopWidth==='0px'&&style.borderRadius===style.getPropertyValue('--radius-card').trim();
+  }));
   const bounds=await userElement.evaluate(e=>{const a=e.querySelector('.message-attachments').getBoundingClientRect(),b=e.querySelector('.message-content').getBoundingClientRect();return{ar:a.right,br:b.right}});assert.ok(Math.abs(bounds.ar-bounds.br)<2);await frame('sent-attachments-wide.png');checks.push('actual renderer groups sent file/image and user bubble on the right; assistant Markdown is semantic');
   for(const inputValue of [{conversationId:other.id,messageId:user.id},{conversationId:chat.id,messageId:assistant.id},{conversationId:chat.id,messageId:user.id,path:picturePath}])assert.equal((await rawCall('messages.attachments.preview',inputValue)).ok,false);checks.push('cross-conversation, assistant role and extra path are rejected over real IPC');
   await page.reload();await page.getByRole('navigation',{name:'全局导航'}).waitFor();await page.getByRole('button',{name:'项目',exact:true}).click();await choose(chat.title);await userElement.locator('.sent-attachment-image img').waitFor();assert.equal(await userElement.locator('.sent-attachment-image img').getAttribute('src'),preview);assert.deepEqual(await call('messages.attachments.preview',{conversationId:chat.id,messageId:user.id}),saved);await frame('history-reload.png');checks.push('persisted history reload retains same image without owner token or original path');

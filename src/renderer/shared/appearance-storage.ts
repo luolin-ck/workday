@@ -1,11 +1,14 @@
+import type { Appearance } from './appearance';
+
 export interface AppearanceStorage {
   read(): Promise<unknown>;
-  write(value: unknown): Promise<void>;
+  write(value: Appearance & { schemaVersion: 2 }): Promise<void>;
 }
 
 export function createAppearanceStorage(factory: IDBFactory = indexedDB): AppearanceStorage {
   async function open(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
+      // The object store is unchanged. Only the record schema advances to v2.
       const request = factory.open('workday-appearance', 1);
       let failed = false;
       const fail = () => { failed = true; reject(new Error('外观存储无法打开，请检查本机存储空间')); };

@@ -57,7 +57,7 @@ function prepare(root){
   await selectDropdown(page.getByRole('combobox',{name:'对话流程版本'}),'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
   result.checks.push('Real Registry changes refresh the viewer while immutable historical versions remain browsable');
 
-  await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-project').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.getByRole('combobox',{name:'选择工作流',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-footer').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
   await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:true});await page.waitForTimeout(100);await picker.click();assert.equal(await page.getByRole('option',{name:/对话创建的流程/}).count(),0);await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:false});await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');result.checks.push('Composer Harness picker refreshes after create, archive and restore');
@@ -71,12 +71,8 @@ function prepare(root){
    assert.equal(size.width,width);assert.deepEqual(size.content,[size.width,size.height]);return size;
   };
   result.normalViewport=await resize(1380,780);
-  for(const theme of ['blue','dark']){
-   await setFixtureTheme(page,theme==='dark'?'custom':theme);
-   if(theme==='dark'){
-    await page.evaluate(()=>new Promise((resolve,reject)=>{const request=indexedDB.open('workday-appearance',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction('appearance','readwrite');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('appearance').put({schemaVersion:1,theme:'custom',custom:{canvas:'#111318',surface:'#20242c',text:'#f2f4f8',muted:'#b4becd',accent:'#7aabff',border:'#434b59',card:'#292f39'},background:null},'current');};}));
-    await page.reload();await page.getByRole('navigation',{name:'全局导航'}).waitFor();await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--color-scheme').trim()==='dark');
-   }
+  for(const theme of ['mono','dark']){
+   await setFixtureTheme(page,theme);
    await openConversationFlows(page);await page.getByRole('button',{name:/对抗评审 内置模板/}).click();
    await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 3 轮',{exact:true}).waitFor();
    await checkInspector();
@@ -88,7 +84,7 @@ function prepare(root){
   assert.ok(scopeBox.width>100&&scopeBox.y+scopeBox.height<=firstBox.y,'Project picker must occupy its own row above narrow catalog items');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Narrow view must not overflow the window');
   await page.screenshot({path:path.join(output,'viewer-narrow.png')});
-  await page.locator('.harness-properties').scrollIntoViewIfNeeded();await checkInspector();await page.screenshot({path:path.join(output,'viewer-narrow-details.png')});result.checks.push('Blue and dark themes plus 720px window show only the static node inspector, with no execution limits');
+  await page.locator('.harness-properties').scrollIntoViewIfNeeded();await checkInspector();await page.screenshot({path:path.join(output,'viewer-narrow-details.png')});result.checks.push('Light and dark themes plus 720px window show only the static node inspector, with no execution limits');
   assert.deepEqual(errors,[]);result.guard=await app.evaluate(()=>({child:globalThis.__registrySmoke.child,network:globalThis.__registrySmoke.network,model:globalThis.__registrySmoke.model,credential:globalThis.__credentialFixture.credentialCalls,isolated:globalThis.__registryFixture.globalRootsDisabled}));assert.deepEqual(result.guard,{child:0,network:0,model:0,credential:0,isolated:true});result.passed=true;
  }catch(error){result.error=error.stack;if(page){result.snapshot=await page.locator('body').ariaSnapshot().catch(()=>null);await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});}throw error;}
  finally{if(app)await app.close();await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2)+'\n');await fs.rm(data,{recursive:true,force:true});}
