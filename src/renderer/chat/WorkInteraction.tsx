@@ -1,9 +1,51 @@
-import { ActionIcon, Button, Textarea, TextInput } from '@mantine/core';
-import { useState } from 'react';
+import { ActionIcon, Button, Menu, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { WorkSession } from '../../shared/cowork';
 import type { Conversation } from '../../shared/types';
 import { Icon } from '../shared/icons';
-import { useAction, useApp } from '../shared/ui';
+import { Hint, useAction, useApp } from '../shared/ui';
+
+export function WorkControls({work,hasText,busy,onQueue,onControl}:{
+  work:WorkSession;hasText:boolean;busy:boolean;onQueue:()=>void;
+  onControl:(action:'work.pause'|'work.resume'|'work.stop')=>void;
+}) {
+  const question=work.status==='waiting_user' ? work.question : undefined;
+  const running=work.status==='running';
+  const resume=!running&&!question;
+  const primary=hasText?'排队发送':resume?'继续生成':'停止';
+  const hint=hasText?(question?'排队发送（Enter）':'排队发送（Enter） · 直接引导（⌘ / Ctrl + Enter）'):primary;
+  function focusQuestion(){
+    const card=document.getElementById('work-question-'+work.id);
+    card?.scrollIntoView({block:'nearest'});
+    card?.focus({preventScroll:true});
+  }
+  return <>
+    <div className="context-controls">
+      <Menu position="top-start" withinPortal>
+        <Menu.Target>
+          <UnstyledButton type="button" className="composer-context" aria-label="更多操作" title="更多操作" disabled={busy}><Icon name="ellipsis"/></UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {question&&<Menu.Item leftSection={<Icon name="info" size="sm"/>} onClick={focusQuestion}>
+            {question.kind==='browser_login'?'查看登录提示':'回答问题'}
+          </Menu.Item>}
+          {!question&&<Menu.Item leftSection={<Icon name={running?'pause':'arrow-right'} size="sm"/>}
+            onClick={()=>onControl(running?'work.pause':'work.resume')}>{running?'暂停生成':'继续生成'}</Menu.Item>}
+          <Menu.Item leftSection={<Icon name="square" size="sm"/>} onClick={()=>onControl('work.stop')}>停止</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    </div>
+    <div className="composer-model-controls">
+      <span className="work-model" title={work.model.modelId}>{work.model.modelId}</span>
+      <Hint position="top-end" label={hint}><span className="hint-target">
+        <ActionIcon key={primary} type="button" className="primary send" aria-label={primary} disabled={busy}
+          onClick={hasText?onQueue:()=>onControl(resume?'work.resume':'work.stop')}>
+          {busy?<Icon name="loader-circle"/>:hasText?<Icon name="arrow-up"/>:resume?<Icon name="arrow-right"/>:<span className="stop-square" aria-hidden="true"/>}
+        </ActionIcon>
+      </span></Hint>
+    </div>
+  </>;
+}
 
 export function WorkQuestion({workId,question}:{workId:string;question:NonNullable<WorkSession['question']>}) {
   const {call}=useApp();
@@ -26,17 +68,27 @@ export function WorkQuestion({workId,question}:{workId:string;question:NonNullab
 }
 
 type RestoredDraft=NonNullable<Conversation['restoredDrafts']>[number];
-export function QueuedMessages({conversation,canSend,onSendDraft}:{conversation:Conversation;canSend:boolean;onSendDraft?:(draft:RestoredDraft)=>Promise<void>}) {
+export function QueuedMessages({conversation,canSend,steerWorkId,onSendDraft}:{conversation:Conversation;canSend:boolean;steerWorkId?:string;onSendDraft?:(draft:RestoredDraft)=>Promise<void>}) {
   const {call}=useApp();
   const {busy,run}=useAction();
   const [edit,setEdit]=useState<{id:string;original:string;text:string}|null>(null);
   const entries=conversation.queuedMessages;
   const drafts=conversation.restoredDrafts;
+  const list=useRef<HTMLOListElement>(null);
+  const tail=entries?.at(-1)?.id;
+  const previous=useRef(entries);
+  useLayoutEffect(()=>{
+    if(list.current&&tail&&!previous.current?.some(entry=>entry.id===tail))list.current.scrollTop=list.current.scrollHeight;
+    previous.current=entries;
+  },[entries,tail]);
   if(!entries?.length&&!drafts?.length)return null;
   return <>{!!entries?.length&&<section className="composer-queue" aria-label="待发送消息">
     <h4>待发送 <span>{entries.length}</span></h4>
-    <ol>{entries.map((entry,index)=><li key={entry.id}>
+    <ol ref={list}>{entries.map((entry,index)=><li key={entry.id}>
       <div><span className="queued-text" title={entry.text}>{entry.text}</span>{entry.error&&<small>{entry.error}</small>}</div>
+      {steerWorkId&&<UnstyledButton type="button" className="queue-steer" aria-label={'引导：'+entry.text}
+        title="将这条消息交给当前任务，不再排队发送" disabled={busy}
+        onClick={()=>void run(()=>call('chat.steerQueued',{conversationId:conversation.id,workId:steerWorkId,inputId:entry.id}))}>引导</UnstyledButton>}
       {canSend&&index===0&&<Button type="button" size="compact-xs" variant="subtle" disabled={busy} onClick={()=>void run(()=>call('chat.sendQueued',{conversationId:conversation.id,inputId:entry.id}))}>发送队首</Button>}
       <ActionIcon type="button" variant="subtle" size="sm" aria-label={'撤回：'+entry.text} title="撤回" disabled={busy}
         onClick={()=>void run(()=>call('chat.dequeue',{conversationId:conversation.id,inputId:entry.id}))}><Icon name="x" size="xs"/></ActionIcon>

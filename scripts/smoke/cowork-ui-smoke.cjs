@@ -94,7 +94,7 @@ async function installControlledIPC(app) {
 async function main() {
   const root = path.resolve(__dirname, '../..');
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-cowork-ui-')));
-  const output = path.join(root, 'output/playwright/cowork-ui');
+  const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/cowork-ui');
   const checks = [], errors = [], browserRequests = [];
   let app, page, result;
   await fs.mkdir(output, { recursive: true });
@@ -109,7 +109,9 @@ async function main() {
   try {
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' };
     delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas());
+    const exe=process.env.WORKDAY_ELECTRON_EXECUTABLE;
+    const appRoot=exe?path.resolve(path.dirname(exe),'../Resources/app'):root;
+    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas('',appRoot));
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) { if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } } return false; }, 'main application bridge');
     page.setDefaultTimeout(7000);
@@ -177,17 +179,23 @@ async function main() {
     assert.match(reply, /已整理工作报告。/);
     assert.doesNotMatch(reply, /读取待办和项目资料|检查并交付报告/);
     assert.ok((reply.match(/整理 HTML 报告/g) ?? []).length <= 1, 'Running step should appear at most once');
-    await page.getByRole('textbox', { name: '消息输入', exact: true }).fill('请在报告中突出未完成事项');
-    await page.getByRole('button', { name: '立即引导', exact: true }).click();
+    const field=page.getByRole('textbox', { name: '消息输入', exact: true });
+    await field.fill('请在报告中突出未完成事项');
+    await field.press('Control+Enter');
     await page.waitForFunction(() => document.querySelector('[aria-label="消息输入"]').value === '');
+    const guidance=page.locator('.message.user.work-guidance .message-content');
+    await guidance.waitFor();
+    assert.deepEqual(await guidance.allTextContents(),['请在报告中突出未完成事项']);
     const steering = await app.evaluate(() => globalThis.__coworkUI.calls.filter(call => call.op === 'work.steer'));
     assert.equal(steering.length, 1); assert.match(steering[0].input.inputId, /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i);
     assert.equal(steering[0].input.interrupt,true);
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.modelRequests), 0);
-    await page.locator('.composer-footer').getByRole('button', { name: '暂停生成', exact: true }).click();
+    await page.locator('.composer-footer').getByRole('button', { name: '更多操作', exact: true }).click();
+    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    await page.locator('.composer-footer').getByRole('button', { name: '继续生成', exact: true }).waitFor();
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.works[0].status), 'paused');
     await page.locator('.composer-footer').getByRole('button', { name: '继续生成', exact: true }).click();
-    await page.locator('.composer-footer').getByRole('button', { name: '暂停生成', exact: true }).waitFor();
+    await page.locator('.composer-footer').getByRole('button', { name: '停止', exact: true }).waitFor();
     // Archived replies use the local sandboxed dialog instead of an active project browser.
     await app.evaluate((_electron,id)=>{globalThis.__coworkUI.archivedId=id;globalThis.__coworkUI.emit();},conversation.id);
     await page.getByRole('button',{name:'恢复聊天',exact:true}).waitFor();
@@ -237,7 +245,7 @@ async function main() {
     await page.locator('.composer-footer').getByRole('button', { name: '停止', exact: true }).click();
     await page.getByRole('button', { name: '发送消息', exact: true }).waitFor();
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.works[0].status), 'stopped');
-    assert.equal(await page.getByRole('button', { name: '补充工作', exact: true }).count(), 0);
+    assert.equal(await page.locator('.composer-footer').getByRole('button', { name: '更多操作', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: '发送消息', exact: true }).count(), 1);
     record('Light/dark and 1400px/660×620 layouts stay within the workspace; stopping restores regular send');
     assert.deepEqual(errors, []); assert.deepEqual(browserRequests, [], 'Generated preview must not dispatch network requests'); assert.deepEqual(await app.evaluate(() => globalThis.__coworkUI.external), []);

@@ -62,6 +62,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'messages.attachments.preview':object({conversationId:id,messageId:id}),
  'media.read':object({messageId:id,artifactId:id}),'media.open':object({messageId:id,artifactId:id,directory:z.boolean().optional()}),
  'chat.enqueue':object({workId:id,inputId:id,text:text(30000).trim().min(1)}),
+ 'chat.steerQueued':object({conversationId:id,workId:id,inputId:id}),
  'chat.editRestoredDraft':object({conversationId:id,id,expectedText:text(30000).min(1),text:text(30000).trim().min(1).nullable()}),
  'chat.dequeue':object({conversationId:id,inputId:id}),
  'chat.sendQueued':object({conversationId:id,inputId:id}),

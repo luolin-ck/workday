@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { WorkArtifact, WorkSession, WorkStatus } from '../../shared/cowork';
+import type { WorkArtifact, WorkInput, WorkSession, WorkStatus } from '../../shared/cowork';
 import type { Message } from '../../shared/types';
 import { useApp } from '../shared/ui';
 
@@ -44,7 +44,9 @@ export function WorkFileContents({name,mime,text}:{name:string;mime:string;text:
 export function groupReplyWork(messages:Message[],works:WorkSession[]) {
   const owners=new Map<string,Message|null>();
   const replyIds=new Set<string>();
+  const userTurns=new Map<string,string>();
   for (const message of messages) {
+    if (message.role==='user') userTurns.set(message.id,message.conversationId);
     if (message.role!=='assistant') continue;
     replyIds.add(message.id);
     owners.set(message.requestId,owners.has(message.requestId)?null:message);
@@ -52,7 +54,15 @@ export function groupReplyWork(messages:Message[],works:WorkSession[]) {
   const workForReply=new Map<string,WorkSession>();
   const artifactsForReply=new Map<string,WorkArtifact[]>();
   const unboundArtifacts:WorkArtifact[]=[];
+  // A retry can replace the assistant row. Keep guidance on the stable user turn
+  // without creating a second prompt, a retry target or another jump marker.
+  const inputs=new Map<string,Map<string,WorkInput>>();
   for (const work of works) {
+    if (work.inbox?.length && userTurns.get(work.userMessageId)===work.conversationId) {
+      const turn=inputs.get(work.userMessageId)??new Map<string,WorkInput>();
+      for(const input of work.inbox) if(!turn.has(input.id)) turn.set(input.id,input);
+      inputs.set(work.userMessageId,turn);
+    }
     const live=owners.get(work.requestId);
     const replyId=replyIds.has(work.assistantMessageId) ? work.assistantMessageId :
       live?.id==='stream-'+work.requestId ? live.id : undefined;
@@ -63,5 +73,9 @@ export function groupReplyWork(messages:Message[],works:WorkSession[]) {
       artifactsForReply.set(replyId,previous ? [...previous,...work.artifacts] : work.artifacts);
     }
   }
-  return {owners,workForReply,artifactsForReply,unboundArtifacts};
+  const guidanceByUser=new Map<string,WorkInput[]>();
+  for (const [user,turn] of inputs) {
+    guidanceByUser.set(user,[...turn.values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.revision-b.revision));
+  }
+  return {owners,workForReply,artifactsForReply,unboundArtifacts,guidanceByUser};
 }

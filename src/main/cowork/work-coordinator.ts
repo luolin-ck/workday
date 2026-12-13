@@ -81,9 +81,24 @@ export class WorkCoordinator {
  }
  async update(id:string,fn:(w:WorkRecord)=>void){const result=await this.store.transaction(()=>{const w=this.get(id);fn(w);w.updatedAt=now();this.store.put('workSessions',w);return w;});this.changed();return result;}
  event(w:WorkRecord,type:string,message:string,extra:Record<string,unknown>={}){w.events.push({seq:(w.events.at(-1)?.seq??0)+1,at:now(),type,message,...extra});if(w.events.length>1000)w.events=w.events.slice(-1000);}
- async steer(id:string,inputId:string,text:string,interrupt=false){const updated=await this.update(id,w=>{requireThat(!['completed','stopped'].includes(w.status),'工作已经结束');const existing=w.inbox.find(i=>i.id===inputId);if(existing){requireThat(existing.text===text,'补充输入 ID 已用于不同内容','CONFLICT');return;}requireThat(w.inbox.length<100,'补充输入已达上限','LIMIT');const requested=inferDeliverable(text);if(!w.runtime.deliverableLocked&&requested.required)w.deliverable=requested;w.revision++;w.inbox.push({id:inputId,text,revision:w.revision,createdAt:now(),applied:false});this.event(w,'input','收到补充要求');});
+ async steer(id:string,inputId:string,input:string|((work:WorkRecord)=>string),interrupt=false){
+  let added=false;
+  const updated=await this.update(id,w=>{
+   // A queued input is claimed inside this same transaction. Abort only after commit.
+   const text=typeof input==='string'?input:input(w);
+   const existing=w.inbox.find(i=>i.id===inputId);
+   if(existing){requireThat(existing.text===text,'补充输入 ID 已用于不同内容','CONFLICT');return;}
+   requireThat(!['completed','stopped'].includes(w.status),'工作已经结束');
+   requireThat(w.inbox.length<100,'补充输入已达上限','LIMIT');
+   const requested=inferDeliverable(text);
+   if(!w.runtime.deliverableLocked&&requested.required)w.deliverable=requested;
+   w.revision++;
+   w.inbox.push({id:inputId,text,revision:w.revision,createdAt:now(),applied:false});
+   this.event(w,'input','收到补充要求');
+   added=true;
+  });
   const turn=this.modelTurns.get(id);
-  if(interrupt&&turn&&!turn.accepted.includes(inputId))turn.controller.abort();
+  if(added&&interrupt&&turn&&!turn.accepted.includes(inputId))turn.controller.abort();
   return updated;
  }
  async prepareResume(id:string,commit?:()=>void,response?:{questionId:string;answer:string}){return this.update(id,w=>{const legacyStop=this.canResumeTimeLimit(w);requireThat(legacyStop||['paused','interrupted','failed','waiting_user'].includes(w.status),'此状态不能继续');// A previous binary recognizes only the read-only marker. It must not replay v2 checkpoints.

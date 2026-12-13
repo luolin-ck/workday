@@ -142,16 +142,18 @@ async function createModelServer() {
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
+  const exe = process.env.WORKDAY_ELECTRON_EXECUTABLE;
+  const appRoot=exe?path.resolve(path.dirname(exe),'../Resources/app'):root;
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-cowork-api-')));
-  const output = path.join(root, 'output/playwright/cowork-api'), evidence = path.join(root, 'test-results/cowork-api');
+  const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/cowork-api'), evidence = path.join(root, 'test-results/cowork-api');
   await fs.mkdir(output, { recursive: true }); await fs.mkdir(evidence, { recursive: true });
   const checks = [], pageErrors = [], browserRequests = [], evidenceWorks = [], evidenceMetrics = [];
   let app, page, mock, result, buildBefore;
   async function builtSnapshot() {
     const files = [];
-    async function visit(directory) { for (const item of await fs.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await visit(file); else if (item.isFile()) files.push({ path: path.relative(root, file), sha256: createHash('sha256').update(await fs.readFile(file)).digest('hex') }); } }
-    await visit(path.join(root, 'dist'));
-    for (const name of ['project-files', 'chat-attachments', 'image-gif']) { const file = path.join(root, 'native', name); try { files.push({ path: path.relative(root, file), sha256: createHash('sha256').update(await fs.readFile(file)).digest('hex') }); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
+    async function visit(directory) { for (const item of await fs.readdir(directory, { withFileTypes: true })) { const file = path.join(directory, item.name); if (item.isDirectory()) await visit(file); else if (item.isFile()) files.push({ path: path.relative(appRoot, file), sha256: createHash('sha256').update(await fs.readFile(file)).digest('hex') }); } }
+    await visit(path.join(appRoot, 'dist'));
+    for (const name of ['project-files', 'chat-attachments', 'image-gif']) { const file = path.join(appRoot, 'native', name); try { files.push({ path: path.relative(appRoot, file), sha256: createHash('sha256').update(await fs.readFile(file)).digest('hex') }); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     files.sort((a, b) => a.path.localeCompare(b.path)); return { sha256: createHash('sha256').update(JSON.stringify(files)).digest('hex'), files };
   }
   const record = message => { checks.push(message); console.log(message); };
@@ -185,7 +187,7 @@ async function main() {
     buildBefore = await builtSnapshot(); await fs.writeFile(path.join(evidence, 'build-manifest.json'), JSON.stringify(buildBefore, null, 2));
     mock = await createModelServer();
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: require('electron'), args: [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas(`require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`));
+    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas(`require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`,appRoot));
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } return false; }, 'main application bridge');
     page.setDefaultTimeout(10000); page.on('pageerror', error => pageErrors.push(error.message));
@@ -302,10 +304,20 @@ async function main() {
     await sendViaUI(pauseChat, '读取待办后整理摘要 [E2E_PAUSE]', standardRef, authorModel);
     await until(() => mock.control.pauseHeld, 'delayed real HTTP request'); const beforePause = await readWork(pauseChat.id);
     assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
-    const composer = page.locator('.composer-footer'); await composer.getByRole('button', { name: '暂停生成', exact: true }).click(); await composer.getByRole('button', { name: '继续生成', exact: true }).waitFor();
-    await page.getByRole('textbox', { name: '消息输入', exact: true }).fill('也列出逾期事项'); await page.getByRole('button', { name: '补充工作', exact: true }).click();
+    const composer = page.locator('.composer-footer');
+    await composer.getByRole('button', { name: '更多操作', exact: true }).click();
+    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    await composer.getByRole('button', { name: '继续生成', exact: true }).waitFor();
+    const supplement=page.getByRole('textbox', { name: '消息输入', exact: true });
+    await supplement.fill('也列出逾期事项');
+    await supplement.press('Enter');
+    const queue=page.getByRole('region',{name:'待发送消息',exact:true});
+    await queue.getByRole('button',{name:'引导：也列出逾期事项',exact:true}).click();
+    await queue.waitFor({state:'hidden'});
+    await page.locator('.message.user.work-guidance .message-content').filter({hasText:'也列出逾期事项'}).waitFor();
     await until(async () => (await readWork(pauseChat.id)).inbox.length === 1, 'steer persisted');
     const paused = await readWork(pauseChat.id); assert.equal(paused.id, beforePause.id); assert.match(paused.inbox[0].id, /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i);
+    assert.equal(paused.status,'paused','Steering must not resume a paused job');
     await composer.getByRole('button', { name: '继续生成', exact: true }).click();
     await until(async () => (await readWork(pauseChat.id)).epoch > paused.epoch, 'resume committed a new work epoch');
     const resumed = await settled(pauseChat.id);

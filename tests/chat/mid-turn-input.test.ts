@@ -83,6 +83,175 @@ it('interrupts a pending model call and applies the input once in the same work'
   expect(f.store.list<any>('messages').find(m=>m.role==='assistant').content).toBe('updated');
  }finally{release();}
 });
+it('moves only the chosen queued message into the current work once, then drains the remaining queue',async()=>{
+ let release!:()=>void,signal:AbortSignal|undefined;
+ const gate=new Promise<void>(r=>release=r),turns:string[]=[];
+ const f=await fixture(withBootstrap(async turn=>{
+  if(!signal){await turn.onDelta?.('old draft');signal=turn.signal;await gate;return reply('stale');}
+  await turn.onDelta?.('updated');
+  turns.push(JSON.stringify(turn.nativeHistory));return reply('updated');
+ }));
+ try{
+  const conversationId=f.chat.id;
+  const stream:string[]=[];
+  f.service.subscribe(event=>{
+   if(event.type==='chatDelta')stream.push(event.text??'');
+   if(event.type==='chatReplan')stream.push('reset');
+  });
+  await f.service.call('chat.send',{conversationId,text:'first',model:f.model,context:emptyContext()});
+  await vi.waitFor(()=>expect(signal).toBeDefined());
+  const workId=f.store.list<any>('workSessions')[0].id,inputId=randomUUID(),text='QUEUE_MARKER\n请保留第二行';
+  for(const [id,value] of [[randomUUID(),'second'],[inputId,text],[randomUUID(),'third']]){
+   await f.service.call('chat.enqueue',{workId,inputId:id,text:value});
+  }
+  const snapshots:{queued:boolean;steered:boolean}[]=[];
+  const off=f.service.subscribe(event=>{
+   if(event.type!=='stateChanged')return;
+   const queued=f.store.get<any>('conversations',conversationId).queuedMessages.some((m:any)=>m.id===inputId);
+   const steered=f.store.get<any>('workSessions',workId).inbox.some((m:any)=>m.id===inputId);
+   snapshots.push({queued,steered});
+  });
+  const promote=()=>f.service.call('chat.steerQueued',{conversationId,workId,inputId});
+  const [work]=await Promise.all([promote(),promote()]);
+  off();
+  expect(snapshots[0]).toEqual({queued:false,steered:true});
+  expect(work.inbox).toEqual([expect.objectContaining({id:inputId,text})]);
+  expect(signal!.aborted).toBe(true);
+  await vi.waitFor(()=>expect(f.store.list<any>('requests').map(r=>r.status)).toEqual(['complete','complete','complete']),{timeout:5000});
+  expect(turns[0].match(/QUEUE_MARKER/g)).toHaveLength(1);
+  expect(stream.slice(0,3)).toEqual(['old draft','reset','updated']);
+  expect(f.store.conversationMessages(conversationId).filter(m=>m.role==='user').map(m=>m.content)).toEqual(['first','second','third']);
+  const [persisted]=await f.service.call('work.list',{conversationId});
+  expect(persisted.inbox).toEqual([expect.objectContaining({id:inputId,text,applied:true})]);
+  const backup=await f.service.backup();
+  expect(backup.rows.workSessions[0].inbox).toEqual(persisted.inbox);
+  await (f.service as any).validateBackup(backup);
+  expect(f.store.get<any>('conversations',conversationId).queuedMessages).toEqual([]);
+ }finally{release();}
+});
+it('lets the next turn take an earlier queue entry but never redirects a stale click to that turn',async()=>{
+ let release!:()=>void,signal:AbortSignal|undefined,first=true;
+ const gate=new Promise<void>(r=>release=r);
+ const f=await fixture(withBootstrap(async turn=>{
+  if(first){first=false;await gate;}
+  else if(!signal){signal=turn.signal;await new Promise<void>(r=>turn.signal.addEventListener('abort',()=>r(),{once:true}));}
+  return reply('ok');
+ }));
+ const conversationId=f.chat.id;
+ try{
+  await f.service.call('chat.send',{conversationId,text:'one',model:f.model,context:emptyContext()});
+  const workId=f.store.list<any>('workSessions')[0].id,inputId=randomUUID();
+  await f.service.call('chat.enqueue',{workId,inputId:randomUUID(),text:'two'});
+  await f.service.call('chat.enqueue',{workId,inputId,text:'three'});
+  release();
+  await vi.waitFor(()=>expect(signal).toBeDefined(),{timeout:5000});
+  await expect(f.service.call('chat.steerQueued',{conversationId,workId,inputId})).rejects.toThrow();
+  const next=f.store.list<any>('workSessions')[1];
+  await f.service.call('chat.steerQueued',{conversationId,workId:next.id,inputId});
+  expect(signal!.aborted).toBe(true);
+  await done(f,{requestId:next.requestId});
+  expect((await f.service.call('work.get',{id:next.id})).inbox).toEqual([expect.objectContaining({id:inputId,text:'three',applied:true})]);
+  expect(f.store.get('messages',inputId)).toBeFalsy();
+ }finally{release();}
+});
+it('retains settled tool history while replacing a streamed draft after guidance',async()=>{
+ let count=0,release!:()=>void,streaming=false;
+ const gate=new Promise<void>(r=>release=r);
+ const f=await fixture(async turn=>{
+  if(++count===1){
+   const call={id:'clock',name:'workday_time',arguments:'{}'};
+   return {text:'',calls:[call],nativeOutput:[{role:'assistant',content:null,tool_calls:[{type:'function',id:call.id,function:{name:call.name,arguments:call.arguments}}]}]};
+  }
+  if(count===2){await turn.onDelta?.('abandoned');streaming=true;await gate;return reply('stale');}
+  expect(turn.nativeHistory.some(i=>i.tool_call_id==='clock')).toBe(true);
+  await turn.onDelta?.('new draft');return reply('new draft');
+ });
+ try{
+  await f.service.call('knowledge.setAutoMemory',{enabled:false});
+  const source=await f.service.call('sources.save',{protocol:'codex-cli',name:'Clock fixture',baseUrl:'',models:[]});
+  const conversationId=f.chat.id,model={sourceId:source.id,modelId:'codex-default'};
+  const sent=await f.service.call('chat.send',{conversationId,model,text:'time',context:emptyContext()});
+  await vi.waitFor(()=>expect(streaming).toBe(true));
+  const workId=f.store.list<any>('workSessions')[0].id,inputId=randomUUID();
+  await f.service.call('chat.enqueue',{workId,inputId,text:'include the date'});
+  await f.service.call('chat.steerQueued',{conversationId,workId,inputId});
+  await done(f,sent);
+  const rows=f.store.conversationMessages(conversationId);
+  expect(rows.filter(m=>m.toolCallId==='clock')).toHaveLength(1);
+  expect(rows.find(m=>m.role==='assistant')?.parts).toEqual([{type:'tool',id:'clock'},{type:'text',text:'new draft'}]);
+ }finally{release();}
+});
+it('refuses stale, foreign or withdrawn queue entries and keeps the queue intact on a failed transfer',async()=>{
+ let release!:()=>void;
+ const gate=new Promise<void>(r=>release=r);
+ const f=await fixture(withBootstrap(async()=>{await gate;return reply('ok');}));
+ try{
+  const conversationId=f.chat.id;
+  await f.service.call('chat.send',{conversationId,text:'first',model:f.model,context:emptyContext()});
+  const workId=f.store.list<any>('workSessions')[0].id,inputId=randomUUID(),text='carry me';
+  const args={conversationId,workId,inputId};
+  const withdrawn=randomUUID();
+  await f.service.call('chat.enqueue',{workId,inputId:withdrawn,text:'withdrawn'});
+  await f.service.call('chat.dequeue',{conversationId,inputId:withdrawn});
+  await expect(f.service.call('chat.steerQueued',{...args,inputId:withdrawn})).rejects.toThrow();
+  await f.service.call('chat.enqueue',{workId,inputId,text});
+  await expect(f.service.call('chat.steerQueued',{...args,conversationId:randomUUID()})).rejects.toThrow();
+  await expect(f.service.call('chat.steerQueued',{...args,text:'replace text'})).rejects.toThrow();
+  const queue=()=>f.store.get<any>('conversations',conversationId).queuedMessages;
+  expect(queue()).toEqual([{id:inputId,workId,text}]);
+  await f.service.call('work.stop',{id:workId});
+  await expect(f.service.call('chat.steerQueued',args)).rejects.toThrow();
+  const other=await f.service.call('sources.save',{name:'Other source',baseUrl:'https://other.invalid/v1',models:[{id:'plain',name:'Plain',supportsTools:false}]});
+  await f.service.call('chat.send',{conversationId,text:'different source',model:{...f.model,sourceId:other.id},context:emptyContext()});
+  const next=f.store.list<any>('workSessions').at(-1);
+  await expect(f.service.call('chat.steerQueued',{...args,workId:next.id})).rejects.toThrow('排队时的模型或工作流已变化');
+  await f.service.call('work.stop',{id:next.id});
+  expect(queue()).toEqual([{id:inputId,workId,text}]);
+  expect((await f.service.call('work.get',{id:workId})).inbox).toEqual([]);
+ }finally{release();}
+});
+it('rolls back the queue claim and leaves the running model alone if inbox insertion fails',async()=>{
+ let release!:()=>void,signal:AbortSignal|undefined;
+ const gate=new Promise<void>(r=>release=r);
+ const f=await fixture(withBootstrap(async turn=>{signal=turn.signal;await gate;return reply('ok');}));
+ const conversationId=f.chat.id;
+ try{
+  await f.service.call('chat.send',{conversationId,text:'one',model:f.model,context:emptyContext()});
+  await vi.waitFor(()=>expect(signal).toBeDefined());
+  const work=f.store.list<any>('workSessions')[0],workId=work.id,inputId=randomUUID();
+  await f.service.call('chat.enqueue',{workId,inputId,text:'pending'});
+  const full=Array.from({length:100},(_,i)=>({id:randomUUID(),text:String(i),applied:true,revision:i+2,createdAt:work.createdAt}));
+  await f.store.transaction(()=>f.store.put('workSessions',{...work,inbox:full,revision:101}));
+  await expect(f.service.call('chat.steerQueued',{conversationId,workId,inputId})).rejects.toThrow('补充输入已达上限');
+  expect(f.store.get<any>('conversations',conversationId).queuedMessages).toEqual([{workId,id:inputId,text:'pending'}]);
+  expect(signal!.aborted).toBe(false);
+  await f.service.call('work.stop',{id:workId});
+ }finally{release();}
+});
+it('saves queued guidance on paused work for the next resume and ignores duplicate enqueue retries',async()=>{
+ let release!:()=>void,started=false;
+ const gate=new Promise<void>(r=>release=r);
+ const f=await fixture(withBootstrap(async()=>{
+  if(!started){started=true;await gate;}
+  return reply('done');
+ }));
+ const conversationId=f.chat.id;
+ try{
+  const send=await f.service.call('chat.send',{conversationId,text:'one',model:f.model,context:emptyContext()});
+  await vi.waitFor(()=>expect(started).toBe(true));
+  const workId=f.store.list<any>('workSessions')[0].id,inputId=randomUUID(),text='more';
+  await f.service.call('work.pause',{id:workId});
+  await f.service.call('chat.enqueue',{workId,inputId,text});
+  const work=await f.service.call('chat.steerQueued',{conversationId,workId,inputId});
+  expect(work.status).toBe('paused');
+  expect(work.inbox).toEqual([expect.objectContaining({id:inputId,text,applied:false})]);
+  await f.service.call('chat.enqueue',{workId,inputId,text});
+  expect(f.store.get<any>('conversations',conversationId).queuedMessages).toEqual([]);
+  await f.service.call('work.resume',{id:workId});
+  await done(f,send);
+  expect((await f.service.call('work.get',{id:workId})).inbox).toEqual([expect.objectContaining({id:inputId,text,applied:true})]);
+ }finally{release();}
+});
 it('holds queued turns until completion, supports removal and submits each remaining turn in order',async()=>{
  let release!:()=>void,first=true;
  const gate=new Promise<void>(resolve=>release=resolve);
@@ -139,6 +308,8 @@ it('keeps new turns queued while a question is open and resumes FIFO after the a
  const [work]=await f.service.call('work.list',{conversationId});
  const inputId=randomUUID();
  await f.service.call('chat.enqueue',{inputId,workId:work.id,text:'later'});
+ await expect(f.service.call('chat.steerQueued',{inputId,workId:work.id,conversationId})).rejects.toThrow();
+ expect((await f.service.call('work.get',{id:work.id})).inbox).toEqual([]);
  await expect(f.service.call('chat.sendQueued',{inputId,conversationId})).rejects.toThrow();
  await expect(send('out of order')).rejects.toThrow();
  expect(f.store.list<any>('requests')).toHaveLength(1);

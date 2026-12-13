@@ -410,6 +410,7 @@ export class AppService {
    case 'messages.attachments.preview':{this.get<Conversation>('conversations',p.conversationId);const message=this.get<Message>('messages',p.messageId);requireThat(message.conversationId===p.conversationId&&message.role==='user','附件不属于该用户消息','PERMISSION');const request=this.store.get<Request>('requests',message.requestId);if(!request){result={};break;}requireThat(request.id===message.requestId&&request.conversationId===message.conversationId&&request.userMessageId===message.id,'请求不属于该用户消息','PERMISSION');result=sentAttachmentPreviews(message,request);break;}
    case 'media.read':case 'media.open':{const message=this.get<Message>('messages',p.messageId);const artifact=message.media?.find(m=>m.id===p.artifactId);requireThat(artifact&&message.imageJobId===artifact.jobId&&message.role==='assistant','媒体不属于该消息','PERMISSION');const bytes=await this.images.read(artifact);if(operation==='media.read')result={dataUrl:`data:${artifact.mime};base64,${bytes.toString('base64')}`};else {if(p.directory)await this.dialogs.openDirectory(path.join(this.directory,'image-jobs',artifact.jobId));else {requireThat(this.dialogs.openFile,'当前版本不支持打开媒体');await this.dialogs.openFile(path.join(this.directory,artifact.relativePath));}result=true;}break;}
    case 'chat.enqueue':result=await this.enqueueChat(p);break;
+   case 'chat.steerQueued':result=await this.steerQueued(p);break;
    case 'chat.editRestoredDraft':result=await this.change(()=>{
     const c=this.get<Conversation>('conversations',p.conversationId);
     requireThat(!c.archived,'聊天已归档，请先恢复');
@@ -954,6 +955,8 @@ export class AppService {
    const work=this.works.get(workId),c=this.get<Conversation>('conversations',work.conversationId);
    const queue=c.queuedMessages??[],existing=queue.find(m=>m.id===inputId);
    if(existing){requireThat(existing.workId===workId&&existing.text===text,'队列消息 ID 已用于其他内容','CONFLICT');return true;}
+   const steered=work.inbox.find(item=>item.id===inputId);
+   if(steered){requireThat(steered.text===text,'消息 ID 已使用','CONFLICT');return true;}
    const sent=this.store.get<Message>('messages',inputId);
    if(sent){requireThat(sent.conversationId===c.id&&sent.content===text&&this.store.get<Request>('requests',sent.requestId)?.queuedFrom===workId,'消息 ID 已使用','CONFLICT');return true;}
    const request=this.get<Request>('requests',work.requestId);
@@ -963,12 +966,47 @@ export class AppService {
    this.store.put('conversations',{...c,queuedMessages:[...queue,{id:inputId,workId,text}]});return true;
   });
  }
+ private async steerQueued({conversationId,workId,inputId}:Operations['chat.steerQueued']['input']){
+  const updated=await this.works.steer(workId,inputId,work=>{
+   const c=this.get<Conversation>('conversations',conversationId);
+   requireThat(!c.archived&&work.conversationId===c.id&&work.projectId===c.projectId,'聊天或项目已变化','CONFLICT');
+   const queue=c.queuedMessages??[],entry=queue.find(m=>m.id===inputId);
+   const previous=work.inbox.find(i=>i.id===inputId);
+   if(!entry&&previous)return previous.text;
+   requireThat(entry&&!this.store.get('messages',inputId),'排队消息已发送或撤回','CONFLICT');
+   const request=this.get<Request>('requests',work.requestId);
+   const active=work.status==='running'&&c.activeRequestId===request.id;
+   const resumable=!c.activeRequestId&&['paused','interrupted','waiting_user'].includes(work.status)&&
+    !this.works.uncertain(work)&&this.latestAttempt(request);
+   requireThat(request.workId===work.id&&request.scopeType==='conversation'&&(active||resumable),'当前工作已变化','CONFLICT');
+   const pending=this.works.waiting(work);
+   requireThat(!c.waitingRequestId&&(!pending||pending.answer),'请先回答当前问题','CONFLICT');
+   // Once the author checkpoint is closed there may be no further model call.
+   const node=work.runtime.failedNodeRunId;
+   requireThat(!active||!node||!work.runtime.agents[node]?.completed,'本轮正在完成，请等待排队消息发送','CONFLICT');
+   const origin=entry.workId===work.id?work:this.works.get(entry.workId);
+   this.verifyQueueOrigin(c,origin);
+   if(origin.id!==work.id){
+    this.projectGuard(request,active);
+    requireThat(origin.model.sourceId===work.model.sourceId&&origin.model.modelId===work.model.modelId&&
+     origin.sourceVersion===work.sourceVersion&&origin.harness.ref.hash===work.harness.ref.hash&&
+     hash(origin.runtime.routes)===hash(work.runtime.routes),'排队时的模型或工作流已变化，请重新发送','CONFLICT');
+   }
+   this.store.put('conversations',{...c,queuedMessages:queue.filter(m=>m.id!==inputId)});
+   return entry.text;
+  },true);
+  return this.works.public(updated);
+ }
  private queueAvailable(c:Conversation){
   return !this.disposed&&!c.activeRequestId&&!c.archived&&!this.store.hasUnfinishedWork(c.id);
  }
  private verifyQueueHead(c:Conversation,head:QueuedMessage){
   requireThat(this.queueAvailable(c)&&c.queuedMessages?.[0].id===head.id&&!this.store.get('messages',head.id),'队列或当前工作已变化','CONFLICT');
   const origin=this.works.get(head.workId);
+  this.verifyQueueOrigin(c,origin);
+  return origin;
+ }
+ private verifyQueueOrigin(c:Conversation,origin:WorkRecord){
   this.projectGuard(this.get<Request>('requests',origin.requestId),false);
   requireThat(origin.conversationId===c.id&&origin.projectId===c.projectId,'会话项目已变化，请移除后重新发送','CONFLICT');
   for(const route of Object.values(origin.runtime.routes)){
@@ -980,8 +1018,7 @@ export class AppService {
   const c=this.get<Conversation>('conversations',conversationId),head=c.queuedMessages?.[0];
   requireThat(head&&head.id===inputId,'请按顺序发送队首消息','CONFLICT');
   try{
-   this.verifyQueueHead(c,head);
-   const origin=this.works.get(head.workId),request=this.get<Request>('requests',origin.requestId);
+   const origin=this.verifyQueueHead(c,head),request=this.get<Request>('requests',origin.requestId);
    await this.send({conversationId,text:head.text,model:request.model,harness:origin.harness.ref,context:{...this.persistentContext(request.context),conversationRefs:[]}},'conversation',conversationId,head);
    return true;
   }catch(error){

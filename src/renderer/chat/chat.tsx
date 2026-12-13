@@ -10,7 +10,7 @@ import {COMFY_MODEL,isComfy} from '../../shared/comfy';
 import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
 import { UnboundWorkFiles } from './MessageArtifacts';
-import { QueuedMessages, WorkQuestion } from './WorkInteraction';
+import { QueuedMessages, WorkControls, WorkQuestion } from './WorkInteraction';
 import {isImageRequest} from '../../shared/image-request';
 import {MessageBody,MessageActions,SentAttachments,messageRole} from './ChatMessageContent';
 import { createChatDeltaBuffer } from './chat-delta-buffer';
@@ -28,7 +28,7 @@ import type {ContextOwner} from '../../shared/chat-context';
 import { taskCalendarDate } from '../../shared/dates';
 import { ActionIcon, Button, Checkbox, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type FileDraft, type Message, type ModelRef } from '../../shared/types';
 import { Empty, Hint, Modal, ModelPicker, ProjectPicker, RuntimeContext, useAction, useApp, type Call } from '../shared/ui';
 import {createFeedbackStore} from '../shared/feedback';
@@ -546,10 +546,15 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     const inputId=crypto.randomUUID();
     if(mode==='queue')await call('chat.enqueue',{workId:activeWork.id,inputId,text});
     else await call('work.steer', { id:activeWork.id,inputId,text,...(workRunning?{interrupt:true}:{}) });
-    if (currentId.current === conversationId && inputDrafts.get(pendingKey)===text) changeInput('');
+    if (currentId.current === conversationId && inputDrafts.get(pendingKey)===text) {
+      changeInput('');
+      requestAnimationFrame(()=>{
+        if(document.activeElement===document.body) inputRef.current?.focus({preventScroll:true});
+      });
+    }
   }
   function submitInput(interrupt=false) {
-    if (activeWork) void run(()=>submitWork((workRunning||asked)&&!interrupt?'queue':'steer'));
+    if (activeWork) void run(()=>submitWork(interrupt?'steer':'queue'));
     else runRequest(send);
   }
   async function send(isCurrent: () => boolean) {
@@ -582,7 +587,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     }
     if (isCurrent()) await history(id);
   }
-  const {owners,workForReply,artifactsForReply,unboundArtifacts}=groupReplyWork(visibleMessages,works);
+  const {owners,workForReply,artifactsForReply,unboundArtifacts,guidanceByUser}=groupReplyWork(visibleMessages,works);
   const extras = new Map<string, ReactNode[]>();
   const unboundExtras: ReactNode[] = [];
   function addExtra(messageId: string | undefined, element: ReactNode) {
@@ -615,14 +620,23 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       {showEmpty&&<Empty art="chat" title="想先处理什么？" />}
       {visibleMessages.map(m => {
         const original=userForMessage(m);
-        return <MessageRow key={m.role === 'assistant' && owners.get(m.requestId) ? 'reply-' + m.requestId : m.id} m={m} work={workForReply.get(m.id)} model={messageModel(m.snapshot ?? original?.snapshot,state.sources)}
+        return <Fragment key={m.role === 'assistant' && owners.get(m.requestId) ? 'reply-' + m.requestId : m.id}>
+        <MessageRow m={m} work={workForReply.get(m.id)} model={messageModel(m.snapshot ?? original?.snapshot,state.sources)}
           waitingApproval={state.pendingSkillRuns?.some(p=>p.conversationId===conversationId&&p.requestId===m.requestId)}
           artifacts={artifactsForReply.get(m.id)} archived={conversation?.archived}
           showRetry={!workForReply.get(m.id)?.canResumeTimeLimit&&m.role==='assistant'&&(m.status==='complete'||(!conversation?.archived&&['failed','cancelled'].includes(m.status)))&&canRetryMessage(m)}
           retryReason={m.role==='assistant'?retryDisabledReason(m):undefined}
           showContinue={!!(!workForReply.get(m.id)?.canResumeTimeLimit&&!conversation?.archived&&m.status==='cancelled'&&m.continuable&&original?.id===latestUser?.id&&historyModel(m)?.sourceId!==COMFY_MODEL.sourceId)}
           continueDisabled={!!(busy||running||workForReply.get(m.id)?.canResumeTimeLimit&&activeWork)} retryMessage={onRowRetry}
-          resumeTimeLimit={workForReply.get(m.id)?.canResumeTimeLimit?id=>void run(()=>call('work.resume',{id})):undefined}>{extras.get(m.id)}</MessageRow>;
+          resumeTimeLimit={workForReply.get(m.id)?.canResumeTimeLimit?id=>void run(()=>call('work.resume',{id})):undefined}>{extras.get(m.id)}</MessageRow>
+        {m.role==='user'&&guidanceByUser.get(m.id)?.map(item=>
+          <article key={item.id} className="message user work-guidance" aria-label="本轮引导">
+            <div className="message-group">
+              <div className="guidance-label">引导</div>
+              <div className="message-content">{item.text}</div>
+            </div>
+          </article>)}
+        </Fragment>;
       })}
       {historyLoadedId === conversationId && unboundExtras}
       {historyLoadedId === conversationId && <UnboundWorkFiles artifacts={unboundArtifacts} archived={conversation?.archived}/>}
@@ -633,14 +647,14 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         await call('conversations.archive', {id: conversation.id, expectedVersion: conversation.version, archived: false});
       })}>恢复聊天</Button>
     </div> : <div className="composer">
-      {!managerChat && <div className="composer-project">
+      {!managerChat && !activeWork && <div className="composer-project">
         <div className="composer-picker">
           <Icon name="folder" size="folder" />
           <ProjectPicker width="content" disabled={projectDisabled} value={projectId} onChange={changeProject} />
         </div>
         <div className="composer-picker composer-harness">
           <Icon name="brain" size="sm" />
-          <HarnessPicker projectId={projectId} width="content" value={activeWork?.harness.ref ?? harness} disabled={commandsDisabled} onChange={value => {
+          <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled} onChange={value => {
             if(isComfy(value)&&context.attachmentRefs?.length){report('ComfyUI 只接收文字。请先移除附件。');return;}
             setShareChoice(null);setHarness(value); pendingHarnesses.set(pendingKey,value);
           }} />
@@ -686,6 +700,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         <ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭错误提示" onClick={() => dismissError(composerError)}><Icon name="x" size="sm" /></ActionIcon>
       </div>}
       {conversation&&!comfy&&<QueuedMessages key={conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
+        steerWorkId={!asked?activeWork?.id:undefined}
         onSendDraft={validModel&&(!managerChat||componentReady)?async draft=>{
           await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,model,context:emptyContext(),harness:managerChat?null:harness});
         }:undefined}/>}
@@ -693,7 +708,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         {shareKey&&destinationName&&!managerChat&&!imageRequest&&!activeWork&&!running&&<Checkbox size="xs" m="xs" checked={shareChoice===shareKey} disabled={busy||!!conversation?.archived} onChange={e=>setShareChoice(e.currentTarget.checked?shareKey:null)}
           label={`本次向「${destinationName}」带入「${previousName}」的聊天文字`} description="仅含本聊天最近的提问和完整回复，最多 20 条。"/>}
         {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} error={attachments.error} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
-        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':workRunning?'输入后续消息，或立即引导当前工作…':activeWork ? '补充要求，继续同一项工作…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
+        <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={2} maxRows={8} placeholder={comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':activeWork?'输入后续消息，回车排队…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
           onPaste={e=>{attachments.paste(e,(text,start,end)=>{const field=e.currentTarget,next=field.value.slice(0,start)+text+field.value.slice(end);changeInput(next);requestAnimationFrame(()=>{if(inputRef.current===field&&field.value===next)field.setSelectionRange(start+text.length,start+text.length);});});}}
           onChange={e=>{changeInput(e.currentTarget.value);suggestions.detect(e.currentTarget);}}
           onClick={e=>suggestions.detect(e.currentTarget)}
@@ -719,28 +734,21 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
           }}/>
         {suggestions.menu}
         <div className="composer-footer">
-          {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running||!!activeWork} onUpload={attachments.upload}/>}
-          <div className="composer-model-controls">
-          {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
-          : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy || !!activeWork} />}
-          {activeWork && <>
-            {!asked&&<Hint label={workRunning ? '暂停生成' : '继续生成'}><span className="hint-target"><ActionIcon type="button" aria-label={workRunning ? '暂停生成' : '继续生成'} disabled={busy} onClick={() => void run(() => call(workRunning ? 'work.pause' : 'work.resume', { id: activeWork.id }))}><Icon name={workRunning ? 'pause' : 'arrow-right'} /></ActionIcon></span></Hint>}
-            <Hint label="停止"><span className="hint-target"><ActionIcon type="button" aria-label="停止" disabled={busy} onClick={() => void run(() => call('work.stop', { id: activeWork.id }))}><Icon name="square" /></ActionIcon></span></Hint>
+          {activeWork ? <WorkControls work={activeWork} hasText={!!input.trim()} busy={busy} onQueue={()=>submitInput()}
+            onControl={action=>void run(()=>call(action,{id:activeWork.id}))}/> : <>
+            {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}/>}
+            <div className="composer-model-controls">
+            {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
+            : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy} />}
+            {running ? <Hint label={busy?'正在停止…':'停止'}><span className="hint-target"><ActionIcon type="button" className="primary send stop" aria-label="停止" disabled={busy} onClick={() => void run(async () => {
+              await call('chat.cancel', { requestId: running });
+            })}>
+              {busy?<Icon name="loader-circle" />:<span className="stop-square" aria-hidden="true" />}
+            </ActionIcon></span></Hint> : <Hint position="top-end" label="发送（Enter） · 换行（Option + Enter）"><span className="hint-target" tabIndex={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext ? 0 : undefined}><ActionIcon type="button" className="primary send" aria-label="发送消息" disabled={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext} onClick={()=>submitInput()}>
+              <Icon name={busy ? 'loader-circle' : 'arrow-up'} />
+            </ActionIcon></span></Hint>}
+            </div>
           </>}
-          {activeWork ? (asked||workRunning?<div className="composer-work-actions">
-            {asked?<Button type="button" size="compact-sm" variant="subtle" onClick={()=>{
-              const card=document.getElementById('work-question-'+activeWork.id);card?.scrollIntoView({block:'nearest'});card?.focus({preventScroll:true});
-            }}>{asked.kind==='browser_login'?'查看登录提示':'回答问题'}</Button>:
-              <Button size="compact-sm" type="button" variant="subtle" title="立即引导当前工作（⌘ / Ctrl + Enter）" disabled={busy||!input.trim()} onClick={()=>submitInput(true)}>立即引导</Button>}
-            <Button size="compact-sm" type="button" title="当前工作完成后发送（Enter）" disabled={busy||!input.trim()} onClick={()=>submitInput()}>排队发送</Button>
-          </div>:<Hint label="补充到当前工作"><span className="hint-target"><ActionIcon type="button" className="primary send" aria-label="补充工作" disabled={busy || !input.trim()} onClick={()=>submitInput()}><Icon name={busy ? 'loader-circle' : 'arrow-up'} /></ActionIcon></span></Hint>) : running ? <Hint label={busy?'正在停止…':'停止'}><span className="hint-target"><ActionIcon type="button" className="primary send stop" aria-label="停止" disabled={busy} onClick={() => void run(async () => {
-            await call('chat.cancel', { requestId: running });
-          })}>
-            {busy?<Icon name="loader-circle" />:<span className="stop-square" aria-hidden="true" />}
-          </ActionIcon></span></Hint> : <Hint position="top-end" label="发送（Enter） · 换行（Option + Enter）"><span className="hint-target" tabIndex={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext ? 0 : undefined}><ActionIcon type="button" className="primary send" aria-label="发送消息" disabled={busy || uploading || materialBusy || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || blockedContext} onClick={()=>submitInput()}>
-            <Icon name={busy ? 'loader-circle' : 'arrow-up'} />
-          </ActionIcon></span></Hint>}
-          </div>
         </div>
       </div>
     </div>}

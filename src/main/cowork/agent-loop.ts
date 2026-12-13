@@ -169,13 +169,17 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
      boundary();streamed=true;await options.onDelta!(text);boundary();
     }:undefined
    }),modelSignal);
-   if(steering.signal.aborted)continue;
+   steering.signal.throwIfAborted();
    // Reject an entire proposed batch before it can enter the checkpoint or dispatch loop.
    validateToolBatch(result.calls,sentTools);
   }
   catch(error){
    boundary();
-   if(steering.signal.aborted)continue;
+   if(steering.signal.aborted){
+    // The next turn replaces the interrupted tail, including while it streams.
+    if(streamed)await options.onRejectedDraft?.();
+    continue;
+   }
    const unavailable=error instanceof ToolInputMismatch||error instanceof AppError&&(error.code==='TOOL_NOT_OFFERED'||(cli&&error.code==='CLI_TOOL_NOT_OFFERED'));
    if(unavailable&&!answerOnly){
     modelActive=false;

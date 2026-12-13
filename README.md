@@ -19,6 +19,7 @@ These features are still evolving. Their presence in the source does not imply t
 
 ## Everyday shortcuts
 
+- While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
 - Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
 - On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.

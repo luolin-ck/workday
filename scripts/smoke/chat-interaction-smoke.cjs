@@ -21,6 +21,7 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-chat-interaction-'));
   await fs.mkdir(output, {recursive:true});
   const errors = [], prompts = [], stages = [];
+  const guidance='改用简洁清单\n保留每项的完成时间';
   let app, page, originalClosed = false, site;
   const login = http.createServer((req, res) => {
     res.setHeader('Content-Type','text/html;charset=utf-8');
@@ -40,7 +41,10 @@ async function main() {
         assert.match(user,/整理合成任务/); res.once('close',()=>{originalClosed=true;});
         return {text:'已开始整理',hold:true};
       case 1:
-        assert.match(wire,/改用简洁清单/); return question('approach','合成任务按什么顺序展示？');
+        assert.equal(wire.split('改用简洁清单').length-1,1);
+        assert.match(wire,/保留每项的完成时间/);
+        assert.doesNotMatch(wire,/第一条后续|第二条后续|撤回的后续/);
+        return question('approach','合成任务按什么顺序展示？');
       case 2:
         assert.match(wire,/按优先级/); return {text:'已按优先级整理。'};
       case 3:
@@ -95,6 +99,11 @@ async function main() {
     await field.fill('整理合成任务'); await button('发送消息').click();
     await page.getByText('已开始整理',{exact:true}).waitFor();
     await field.fill('测试换行'); await button('排队发送').waitFor();
+    const footer=page.locator('.composer-footer');
+    assert.equal(await footer.getByRole('button',{name:'立即引导',exact:true}).count(),0,'Steering belongs on each queued row');
+    assert.equal(await button('排队发送').innerText(),'','Queue action should be icon-only');
+    assert.equal(await footer.getByRole('button',{name:'暂停生成',exact:true}).count(),0);
+    assert.equal(await footer.getByRole('button',{name:'停止',exact:true}).count(),0);
     await field.press('Alt+Enter'); assert.equal(await field.inputValue(),'测试换行\n');
     await field.dispatchEvent('keydown',{key:'Enter',isComposing:true});
     assert.equal(await field.inputValue(),'测试换行\n');
@@ -103,24 +112,60 @@ async function main() {
     await field.press('Enter');
     const queue=page.getByRole('region',{name:'待发送消息'});
     await queue.getByText('第一条后续',{exact:true}).waitFor();
+    await field.fill(guidance); await field.press('Enter');
+    const steer=queue.getByRole('button',{name:/^引导：改用简洁清单/});
+    await steer.waitFor();
+    assert.equal((await steer.innerText()).trim(),'引导');
     await field.fill('撤回的后续'); await button('排队发送').click();
     await field.fill('第二条后续'); await button('排队发送').click();
-    await until(async()=>await queue.locator('li').count()===3,'third message queued');
+    await until(async()=>await queue.locator('li').count()===4,'fourth message queued');
     await queue.getByRole('button',{name:'撤回：撤回的后续',exact:true}).click();
-    await until(async()=>await queue.locator('li').count()===2,'withdraw queue item');
-    assert.deepEqual(await queue.locator('li .queued-text').allTextContents(),['第一条后续','第二条后续']);
+    await until(async()=>await queue.locator('li').count()===3,'withdraw queue item');
+    assert.deepEqual(await queue.locator('li .queued-text').allTextContents(),['第一条后续',guidance,'第二条后续']);
     assert.equal(stages.length,1);
-    await page.screenshot({path:path.join(output,'queue.png')});
-    await field.fill('改用简洁清单'); await field.press('Control+Enter');
+    const before=(await call('state.get')).conversations.find(c=>c.id===chat.id);
+    const target=before.queuedMessages[1];
+    await page.screenshot({path:path.join(output,'queue.png'),scale:'css'});
+    const win=await app.browserWindow(page);
+    const originalSize=await win.evaluate(w=>w.getContentSize());
+    await win.evaluate(w=>w.setContentSize(660,620));
+    await page.waitForFunction(()=>innerWidth===660&&innerHeight===620);
+    const layout=await queue.evaluate(region=>{
+      const rows=Array.from(region.querySelectorAll('li'),row=>{
+        const text=row.querySelector('.queued-text').getBoundingClientRect();
+        const buttons=Array.from(row.querySelectorAll('button'),el=>el.getBoundingClientRect());
+        return {left:text.left,right:buttons.at(-1).right,steer:buttons[0].left,overlap:text.right>buttons[0].left+1};
+      });
+      return {rows,overflow:region.scrollWidth>region.clientWidth+1 || document.documentElement.scrollWidth>innerWidth+1};
+    });
+    assert.equal(layout.overflow,false);
+    assert.ok(layout.rows.every(row=>!row.overlap&&['left','right','steer'].every(key=>Math.abs(row[key]-layout.rows[0][key])<1)));
+    await field.fill('保留这条尚未发送的草稿');
+    await page.screenshot({path:path.join(output,'queue-narrow.png'),scale:'css'});
+    await steer.click();
     const card=page.getByRole('group',{name:'工作问询'});
     await card.getByText('合成任务按什么顺序展示？').waitFor();
     assert(originalClosed);
+    assert.equal(await field.inputValue(),'保留这条尚未发送的草稿');
+    const guided=page.locator('.message.user.work-guidance .message-content');
+    await guided.waitFor();
+    assert.deepEqual(await guided.allTextContents(),[guidance]);
+    assert.deepEqual(await queue.locator('li .queued-text').allTextContents(),['第一条后续','第二条后续']);
+    assert.equal(await queue.getByRole('button',{name:/^引导：/}).count(),0);
+    const [work]=await call('work.list',{conversationId:chat.id});
+    assert.equal(work.id,target.workId);
+    assert.deepEqual(work.inbox.map(item=>[item.id,item.text]),[[target.id,guidance]]);
+    await win.evaluate((w,size)=>w.setContentSize(...size),originalSize);
+    await page.screenshot({path:path.join(output,'guidance.png'),scale:'css'});
     await field.fill('问询期间的独立消息');await field.press('Meta+Enter');
     assert.equal(await field.inputValue(),'问询期间的独立消息');assert.equal(await queue.locator('li').count(),2);
     await field.press('Enter');await queue.getByText('问询期间的独立消息',{exact:true}).waitFor();
-    await page.screenshot({path:path.join(output,'question.png')});
+    await page.screenshot({path:path.join(output,'question.png'),scale:'css'});
     await page.reload();await button('项目').click();await button(chat.title).click();
     await card.getByText('合成任务按什么顺序展示？').waitFor();
+    await guided.waitFor();
+    assert.deepEqual(await guided.allTextContents(),[guidance]);
+    assert.equal(await queue.getByRole('button',{name:/^引导：/}).count(),0);
     assert.deepEqual(await queue.locator('li .queued-text').allTextContents(),['第一条后续','第二条后续','问询期间的独立消息']);
     await queue.getByRole('button',{name:'撤回：问询期间的独立消息'}).click();
     await until(async()=>await queue.locator('li').count()===2,'withdraw during question');
@@ -132,6 +177,8 @@ async function main() {
     await page.getByText('第二条后续已处理。',{exact:true}).waitFor();
     const history=await call('conversations.history',{id:chat.id});
     assert.deepEqual(history.filter(m=>m.role==='user').map(m=>m.content),['整理合成任务','第一条后续','第二条后续']);
+    assert.deepEqual(await guided.allTextContents(),[guidance]);
+    assert.equal((await call('work.list',{conversationId:chat.id})).length,3,'Steering must not create a fourth turn');
     assert.equal(await queue.count(),0);
     await app.evaluate(({dialog})=>{
       globalThis.fixtureLoginPrompts=[];
@@ -168,7 +215,7 @@ async function main() {
     await page.getByText('已跳过网页读取',{exact:true}).waitFor();
     assert.equal(await page.getByText('等待网页登录',{exact:true}).count(),0);
     assert.deepEqual(errors,[]);assert.equal(stages.length,12);
-    console.log(JSON.stringify({passed:true,isolated:true,modelCalls:stages.length,steerInterrupted:true,queueFIFO:true,withdrawn:true,queueDuringQuestion:true,questionChoice:true,customAnswer:true,loginResumed:true,loginSkipped:true,loginPermissions:prompts.length,reloaded:true,ime:true,manualHead:true,output}));
+    console.log(JSON.stringify({passed:true,isolated:true,modelCalls:stages.length,steerInterrupted:true,queuedSteering:true,guidanceAfterReload:true,queueFIFO:true,withdrawn:true,queueDuringQuestion:true,questionChoice:true,customAnswer:true,loginResumed:true,loginSkipped:true,loginPermissions:prompts.length,reloaded:true,ime:true,manualHead:true,output}));
   } catch(error) {
     if(page) await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});
     throw error;

@@ -25,7 +25,7 @@ function prepare(root) {
       const work = fixture.works.find(work => work.id === input.id);
       if (!work) throw new Error('Unknown fixture work');
       fixture.controls.push({ op, input });
-      if (op === 'work.steer') work.inbox.push({ id: input.inputId, text: input.text, applied: false });
+      if (op === 'work.steer') work.inbox.push({ id: input.inputId, text: input.text, applied: false, revision: ++work.revision, createdAt: now });
       else work.status = { 'work.pause': 'paused', 'work.resume': 'running', 'work.stop': 'stopped' }[op];
       for (const window of require('electron').BrowserWindow.getAllWindows()) window.webContents.send('workday:event', { type: 'stateChanged' });
       return work;
@@ -45,12 +45,13 @@ function prepare(root) {
   const root = path.resolve(__dirname, '../..'), data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-panel-'));
   await fs.chmod(data, 0o700);
   const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/cowork-panel'); await fs.mkdir(output, { recursive: true });
-  const stage = process.env.WORKDAY_STAGE_APP || resolveLiveApp(root), fixtureRoot = path.join(stage, 'Contents/Resources/app');
+  const exe = process.env.WORKDAY_ELECTRON_EXECUTABLE || path.join(process.env.WORKDAY_STAGE_APP || resolveLiveApp(root), 'Contents/MacOS/Electron');
+  const fixtureRoot = path.resolve(path.dirname(exe),'../Resources/app');
   const env = { ...process.env, WORKDAY_DATA_DIR: data };
   for (const key of Object.keys(env)) if (/TOKEN|SECRET|API_KEY|PASSWORD/.test(key) || key === 'ELECTRON_RUN_AS_NODE') delete env[key];
   let app, page; const result = { passed: false, checks: [], errors: [] };
   try {
-    app = await launchWithWeatherFixture(_electron, { executablePath: path.join(stage, 'Contents/MacOS/Electron'), args: [], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, '(' + prepare.toString() + ')(' + JSON.stringify(fixtureRoot) + ')');
+    app = await launchWithWeatherFixture(_electron, { executablePath: exe, args: [], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, '(' + prepare.toString() + ')(' + JSON.stringify(fixtureRoot) + ')');
     page = await getMainFixturePage(app);
     page.setDefaultTimeout(10000); page.on('pageerror', error => result.errors.push(error.stack));
     await page.getByRole('button', { name: '项目', exact: true }).click();
@@ -65,38 +66,56 @@ function prepare(root) {
         for (const w of BrowserWindow.getAllWindows()) w.webContents.send('workday:event', { type: 'stateChanged' });
       }, { status, artifact });
     }
+    const composer = page.locator('.composer-footer');
+    const control = name => composer.getByRole('button', { name, exact: true });
+    const field = page.getByRole('textbox', { name: '消息输入', exact: true });
     for (const theme of ['blue', 'mono']) {
       await setFixtureTheme(page, theme);
       await page.getByRole('button', { name: '项目', exact: true }).click();
       await page.getByRole('button', { name: '合成面板验收', exact: true }).click();
       for (const width of [1500, 660]) {
-        await app.evaluate(({ BrowserWindow }, width) => { for (const w of BrowserWindow.getAllWindows()) if (w.getSize()[0] > 400) w.setSize(width, 900); }, width);
+        await (await app.browserWindow(page)).evaluate((w,width)=>w.setContentSize(width,width===660?620:900),width);
+        await page.waitForFunction(width=>innerWidth===width,width);
         for (const status of ['running', 'completed']) {
           await setWork(status);
-          await page.getByRole('button', { name: status === 'running' ? '暂停生成' : '发送消息', exact: true }).waitFor();
+          await control(status === 'running' ? '更多操作' : '发送消息').waitFor();
           assert.equal(await outputs.count(), 0);
           assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
           await page.getByText('合成回复，内容保留。', { exact: true }).waitFor();
           assert.equal(await page.getByText('合成工作目标', { exact: true }).count(), 0);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
           if (status === 'running') {
-            const boxes = await Promise.all(['暂停生成', '停止', '立即引导', '排队发送'].map(name => page.locator('.composer-footer').getByRole('button', { name, exact: true }).boundingBox()));
-            assert.ok(boxes.every(box => box && Math.abs(box.y + box.height / 2 - boxes[2].y - boxes[2].height / 2) < 2), 'Execution controls must share the bottom composer row');
+            assert.equal(await composer.getByRole('button',{name:/^(暂停生成|立即引导|排队发送)$/}).count(),0);
+            const stop = await control('停止').boundingBox();
+            await field.fill('运行中输入后续消息');
+            const queue = await control('排队发送').boundingBox();
+            const more = await control('更多操作').boundingBox();
+            assert.ok(stop && queue && more && Math.abs(stop.x-queue.x)<2 && Math.abs(more.y+more.height/2-queue.y-queue.height/2)<2, 'Queue and Stop occupy one stable slot on the bottom composer row');
+            assert.equal(await control('停止').count(),0);
+            assert.ok(await page.locator('.composer-input').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            await field.fill('');
+            await control('停止').waitFor();
           }
           await page.screenshot({ path: path.join(output, theme + '-' + width + '-' + status + '.png') });
         }
       }
     }
     await setWork('running');
-    const composer = page.locator('.composer-footer');
-    await composer.getByRole('button', { name: '暂停生成', exact: true }).click();
-    await composer.getByRole('button', { name: '继续生成', exact: true }).waitFor();
-    await page.getByRole('textbox', { name: '消息输入', exact: true }).fill('合成补充要求');
-    await composer.getByRole('button', { name: '补充工作', exact: true }).click();
-    await composer.getByRole('button', { name: '继续生成', exact: true }).click();
-    await composer.getByRole('button', { name: '暂停生成', exact: true }).waitFor();
-    await composer.getByRole('button', { name: '停止', exact: true }).click();
-    await composer.getByRole('button', { name: '发送消息', exact: true }).waitFor();
+    await control('更多操作').click();
+    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    await control('继续生成').waitFor();
+    await field.fill('合成补充要求');
+    await control('排队发送').waitFor();
+    await field.press('Meta+Enter');
+    await page.locator('.message.user.work-guidance .message-content').filter({hasText:'合成补充要求'}).waitFor();
+    await control('继续生成').click();
+    await control('停止').waitFor();
+    await field.fill('保留停止前的草稿');
+    await control('更多操作').click();
+    await page.getByRole('menuitem', { name: '停止', exact: true }).click();
+    await control('发送消息').waitFor();
+    assert.equal(await field.inputValue(),'保留停止前的草稿');
+    await field.fill('');
     assert.deepEqual(await app.evaluate(() => globalThis.__panelFixture.controls.map(call => [call.op, call.input.id])), [['work.pause', 'work'], ['work.steer', 'work'], ['work.resume', 'work'], ['work.stop', 'work']]);
     for (const status of ['paused', 'waiting_user', 'interrupted', 'failed', 'budget_exhausted', 'stopped']) {
       await setWork(status);

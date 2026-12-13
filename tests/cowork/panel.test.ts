@@ -63,3 +63,13 @@ it('shows files from earlier turns alongside new running work without a work-rec
   expect(html).toContain('第二份报告.html');
   expect(html).not.toContain('查看工作记录');
 });
+
+it('keeps each steering message with its original user turn when a retry replaces the reply',()=>{
+  const user:Message={id:work.userMessageId,requestId:work.requestId,conversationId:work.conversationId,role:'user',content:'任务',status:'complete',createdAt:work.createdAt};
+  const first={id:'s1',text:'补充\n原文',revision:2,createdAt:work.createdAt,applied:true};
+  const second={...first,id:'s2',createdAt:'2026-11-12T00:03:00Z',applied:false};
+  const attempts=[{...work,id:'retry',requestId:'retry',inbox:[first,second]},{...work,inbox:[first]},
+    {...work,conversationId:'other',inbox:[{...first,id:'unrelated'}]}];
+  const {guidanceByUser}=groupReplyWork([user],attempts);
+  expect(guidanceByUser.get(user.id)).toEqual([first,second]);
+});
