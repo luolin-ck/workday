@@ -263,11 +263,11 @@ export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, o
   useLayoutEffect(() => {
     if (!visible) return;
     function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || document.querySelector('[role="dialog"]')) return;
+      if (event.defaultPrevented || event.metaKey === event.ctrlKey || event.altKey || document.querySelector('[role="dialog"]')) return;
       const key = event.key.toLowerCase();
       if (key === 't' && !event.shiftKey) { event.preventDefault(); show(); send({ type: 'new' }); }
       if (key === 'b' && event.shiftKey) { event.preventDefault(); toggle(); }
-      if (shown && key === 'l') { event.preventDefault(); root.current?.querySelector<HTMLInputElement>('.browser-address input')?.select(); }
+      if (shown && key === 'l' && !event.shiftKey) { event.preventDefault(); root.current?.querySelector<HTMLInputElement>('.browser-address input')?.select(); }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);

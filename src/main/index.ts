@@ -1,6 +1,6 @@
 import {registerUpdates} from './updates/desktop';
 import {confirmUpdateReady} from './updates/swap';
-import {registerRegionShortcut} from './screenshots/global-shortcut';
+import {openShortcuts} from './screenshots/global-shortcut';
 import {trustedCapture} from './screenshots/geometry';
 import {createScreenshots} from './screenshots/controller';
 import {ComfyCloudWindow} from './comfy/cloud-window';
@@ -102,6 +102,11 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   });
   function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:17}}:{}),backgroundColor:nativeTheme.shouldUseDarkColors ? '#111214' : '#f3f3f0',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
    const canvas=new WorkflowCanvas(window);service!.comfy.canvas=canvas;
+   window.on('blur',stopRecording);
+   window.on('hide',stopRecording);
+   window.on('closed',stopRecording);
+   window.webContents.on('did-start-loading',stopRecording);
+   window.webContents.on('render-process-gone',stopRecording);
    window.webContents.on('did-start-loading',()=>canvas.viewport(null));
    window.webContents.on('render-process-gone',()=>canvas.viewport(null));
    window.on('closed',()=>{canvas.dispose();if(service?.comfy.canvas===canvas)service.comfy.canvas=undefined;});
@@ -112,12 +117,37 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
   screenshots=createScreenshots({renderer,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
    page:async()=>{if(!browser)throw Error('请先打开项目中的网页。');return browser.captureFullPage();}});
-  const shotKey=registerRegionShortcut(globalShortcut,()=>screenshots?.desktop('region'),process.platform,process.env.WORKDAY_DATA_DIR);
+  const shortcuts=await openShortcuts(path.join(directory,'shortcuts.json'),globalShortcut,()=>screenshots?.desktop('region'),process.platform,process.env.WORKDAY_DATA_DIR);
+  let recording=false;
+  function stopRecording(){
+   if(!recording)return;
+   recording=false;
+   shortcuts.recording(false);
+   if(window&&!window.isDestroyed()&&!window.webContents.isDestroyed())window.webContents.setIgnoreMenuShortcuts(false);
+  }
+  ipcMain.handle('workday:shortcuts',(event,action,input)=>{
+   requireThat(window&&!window.isDestroyed()&&trustedCapture(window.webContents,event,allowedUrl),'调用来源无效','ORIGIN');
+   if(action==='get')return shortcuts.get();
+   if(action==='save'){
+    stopRecording();
+    return shortcuts.save(input);
+   }
+   requireThat(action==='recording'&&typeof input==='boolean','快捷键操作无效');
+   if(!input)return stopRecording();
+   requireThat(window.isFocused(),'请在 WorkDay 主窗口中录入快捷键。');
+   window.webContents.setIgnoreMenuShortcuts(true);
+   recording=true;
+   shortcuts.recording(true);
+  });
   ipcMain.handle('workday:shot:shortcut',event=>{
    if(!window||window.isDestroyed()||!trustedCapture(window.webContents,event,allowedUrl))return 'local';
-   return shotKey.ensure();
+   return shortcuts.get().regionStatus;
   });
-  app.once('before-quit',()=>{ipcMain.removeHandler('workday:shot:shortcut');shotKey.dispose();});
+  app.once('before-quit',()=>{
+   ipcMain.removeHandler('workday:shot:shortcut');
+   ipcMain.removeHandler('workday:shortcuts');
+   shortcuts.dispose();
+  });
   createMainWindow=createWindow;createWindow();
 if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot:kind=>screenshots?.desktop(kind),preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
   notifications=new DesktopTaskNotifications(Notification,()=>showMain());

@@ -6,6 +6,7 @@ import { Settings } from '../../src/renderer/settings/settings';
 import { SourceActivity } from '../../src/renderer/settings/SourceActivity';
 import { defaultAppearance } from '../../src/renderer/shared/appearance';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
+import { ShortcutProvider } from '../../src/renderer/shared/ShortcutProvider';
 import { useSourceUsage } from '../../src/renderer/shared/source-usage';
 import { localDate, RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
 
@@ -27,7 +28,7 @@ function settings(initialTab: 'models' | 'links' | 'system' | 'weather' = 'model
     onAppearanceChange: vi.fn(), weatherPreference: { mode: 'auto' }, onWeatherChange: vi.fn()
   });
   return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',
-    children: createElement(RuntimeContext.Provider, { value: runtime }, page) }));
+    children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(ShortcutProvider, { children: page })) }));
 }
 
 it('limits settings navigation to models, system and data with connections', () => {
@@ -45,16 +46,22 @@ it('opens weather in system', () => {
   expect(settings('weather').includes('天气位置')).toBe(true);
 });
 
-it('keeps appearance and weather in system without execution policies', () => {
+it('shows shortcut settings between appearance and weather in the system panel', () => {
   const system = settings('system');
   expect(system).toContain('天气位置');
   expect(system).toContain('界面密度');
+  const shortcuts = system.indexOf('aria-label="快捷键"');
+  expect(shortcuts).toBeGreaterThan(system.indexOf('界面密度'));
+  expect(shortcuts).toBeLessThan(system.indexOf('天气位置'));
+  for (const name of ['快速打开', '区域截图', '滚动截图']) {
+    expect(system).toContain('aria-label="修改' + name + '快捷键"');
+  }
   expect(system.includes('默认执行策略')).toBe(false);
 });
 
 it('shows two accessible appearance rows with preview buttons and no hidden editor', () => {
   const system = settings('system');
-  const controls = system.slice(system.indexOf('class="appearance-settings"'), system.indexOf('天气位置'));
+  const controls = system.slice(system.indexOf('class="appearance-settings"'), system.indexOf('class="shortcut-settings"'));
   expect(controls).not.toMatch(/<details|type="file"|type="color"/);
   expect(controls).toContain('aria-label="主题"');
   expect(controls).toContain('aria-label="界面密度"');

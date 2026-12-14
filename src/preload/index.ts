@@ -12,6 +12,11 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ shortcuts:{
+  get:()=>ipcRenderer.invoke('workday:shortcuts','get'),
+  save:bindings=>ipcRenderer.invoke('workday:shortcuts','save',bindings),
+  recording:active=>ipcRenderer.invoke('workday:shortcuts','recording',active)
+ },
  updates:{
   state:()=>ipcRenderer.invoke('workday:update','state'),
   check:()=>ipcRenderer.invoke('workday:update','check'),

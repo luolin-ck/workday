@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { expect, it, vi } from 'vitest';
 import { SkillDetail } from '../../src/renderer/skill/SkillDetail';
 import { QuickOpen } from '../../src/renderer/shared/QuickOpen';
+import { ShortcutProvider } from '../../src/renderer/shared/ShortcutProvider';
 import { ShotMenu } from '../../src/renderer/screenshots/ShotMenu';
 import { MessageActions, SentAttachments } from '../../src/renderer/chat/ChatMessageContent';
 import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
@@ -26,7 +27,7 @@ it.each([
   ['image preview', createElement(SentAttachments, { message }), ['关闭']]
 ] as const)('keeps %s dialog actions together in one footer', (_, element, actions) => {
   const html = renderToStaticMarkup(createElement(MantineProvider, { children: createElement(RuntimeContext.Provider,
-    { value: { state: { plugins: [] } } as unknown as Runtime }, element) }));
+    { value: { state: { plugins: [] } } as unknown as Runtime }, createElement(ShortcutProvider, { children: element })) }));
   const parts = html.split(/<div class="[^"]*\bmodal-footer\b[^"]*">/);
   expect(parts).toHaveLength(2);
   const footer = parts[1].split('</div>')[0];

@@ -3,6 +3,8 @@ import {ActionIcon,Modal,TextInput,UnstyledButton} from '@mantine/core';
 import {Hint,ModalFooter,useApp} from './ui';
 import {Icon,type IconName} from './icons';
 import {pageLinks} from './navigation';
+import {ariaShortcuts, shortcutLabel, shortcutMatches} from '../../shared/shortcuts';
+import {useShortcuts} from './ShortcutProvider';
 import {quickIndex,quickResults,type QuickResult} from './quick-results';
 import './quick-open.css';
 
@@ -15,6 +17,7 @@ const composing=(event:KeyboardEvent)=>event.isComposing||event.keyCode===229;
 
 export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
   const {state}=useApp();
+  const {bindings}=useShortcuts();
   const [opened,setOpened]=useState(false);
   const [query,setQuery]=useState('');
   const [selected,setSelected]=useState('');
@@ -29,13 +32,13 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
   }
   useEffect(()=>{
     const shortcut=(event:KeyboardEvent)=>{
-      if(event.defaultPrevented||composing(event)||event.repeat||event.shiftKey||event.altKey||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='k')return;
+      if(!shortcutMatches(event,'quickOpen',bindings))return;
       if(document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="combobox"][aria-expanded="true"]'))return;
       event.preventDefault();show();
     };
     window.addEventListener('keydown',shortcut);
     return ()=>window.removeEventListener('keydown',shortcut);
-  },[]);
+  },[bindings]);
   const index=useMemo(()=>opened?quickIndex(state):[],[opened,state.projects,state.conversations,state.tasks,state.schedules,state.comfyWorkflows]);
   const matches=useMemo(()=>quickResults(index,query),[index,query]);
   // Background updates can reorder chats. Preserve the keyboard selection by identity.
@@ -59,8 +62,8 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
     choice.current=null;previous.current=null;
   }
   return <>
-    <UnstyledButton className="quick-open" aria-label="快速打开" aria-keyshortcuts="Meta+k Control+k" onClick={show}>
-      <Icon name="search" size="sm"/>快速打开 <kbd>⌘ K</kbd>
+    <UnstyledButton className="quick-open" aria-label="快速打开" aria-keyshortcuts={ariaShortcuts('quickOpen',bindings.quickOpen)} onClick={show}>
+      <Icon name="search" size="sm"/>快速打开 <kbd>{shortcutLabel(bindings.quickOpen)}</kbd>
     </UnstyledButton>
     <Modal opened={opened} onClose={()=>setOpened(false)} onExitTransitionEnd={finish} title="快速打开" centered returnFocus={false}
       closeOnEscape={false} onKeyDown={event=>{

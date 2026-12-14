@@ -5,13 +5,16 @@ import {ModalFooter} from '../shared/ui';
 import type {ShotKind} from '../../shared/screenshots';
 import {canCaptureChat,captureChat} from './chat';
 import {shotShortcut} from './shortcut';
+import {ariaShortcuts, shortcutLabel} from '../../shared/shortcuts';
+import {useShortcuts} from '../shared/ShortcutProvider';
 import './menu.css';
 
 export function ShotMenu(){
  const [opened,setOpened]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
- const [shortcutUnavailable,setShortcutUnavailable]=useState(false);
+ const {bindings,regionStatus,refresh}=useShortcuts();
+ const regionKey=shortcutLabel(bindings.region);
  const lock=useRef(false);
  async function begin(kind:ShotKind){
   if(lock.current)return;
@@ -27,26 +30,21 @@ export function ShotMenu(){
  }
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
-   const kind=shotShortcut(e);
+   const kind=shotShortcut(e,bindings);
    if(!kind||document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
    e.preventDefault();void begin(kind);
   };
   window.addEventListener('keydown',onKey);
   return ()=>window.removeEventListener('keydown',onKey);
- },[]);
- useEffect(()=>{
-  if(!opened||!window.workday.screenshotShortcut)return;
-  let current=true;
-  void window.workday.screenshotShortcut().then(status=>{
-   if(current)setShortcutUnavailable(status==='unavailable');
-  }).catch(()=>{if(current)setShortcutUnavailable(true);});
-  return ()=>{current=false;};
- },[opened]);
+ },[bindings]);
  const chat=opened&&canCaptureChat();
  return <>
-  <Menu opened={opened} onChange={setOpened} position="bottom-end" transitionProps={{duration:0}} width="var(--size-modelMenu)" withinPortal>
+  <Menu opened={opened} onChange={open=>{
+   setOpened(open);
+   if(open&&regionStatus==='unavailable')void refresh();
+  }} position="bottom-end" transitionProps={{duration:0}} width="var(--size-modelMenu)" withinPortal>
    <Menu.Target>
-    <UnstyledButton className="shot-launch" aria-label="截图" title="截图 (⌘⇧A)" disabled={busy}>
+    <UnstyledButton className="shot-launch" aria-label="截图" title={`截图 (${regionKey})`} disabled={busy}>
      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="5.5" cy="5.5" r="3.2"/><circle cx="5.5" cy="18.5" r="3.2"/>
       <path d="M8 8l12 12M8 16 20 4"/>
@@ -54,9 +52,9 @@ export function ShotMenu(){
     </UnstyledButton>
    </Menu.Target>
    <Menu.Dropdown className="shot-menu">
-    {shortcutUnavailable&&<Menu.Label>⌘⇧A 已被占用或无法注册，可点击截图</Menu.Label>}
-    <Menu.Item aria-label="区域截图" leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>⌘⇧A</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
-    <Menu.Item aria-label="滚动截图" leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>⌘⇧L</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>
+    {regionStatus==='unavailable'&&<Menu.Label>{regionKey} 已被占用或无法注册，可点击截图</Menu.Label>}
+    <Menu.Item aria-label="区域截图" aria-keyshortcuts={ariaShortcuts('region',bindings.region)} leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>{regionKey}</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
+    <Menu.Item aria-label="滚动截图" aria-keyshortcuts={ariaShortcuts('scroll',bindings.scroll)} leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.scroll)}</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>
     <Menu.Divider/>
     <Menu.Label>应用内截图</Menu.Label>
     <Menu.Item onClick={()=>void begin('window')} leftSection={<Icon name="panel-right" size="sm"/>}>WorkDay 窗口</Menu.Item>

@@ -8,6 +8,7 @@ import { isOfficialOpenAI, OPENAI_API_KEYS_URL, OPENAI_BASE_URL, OPENAI_DEFAULT_
 import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValue, parseModel, stamp, useAction, useApp, type SettingsTarget } from '../shared/ui';
 import { themes, type Appearance, type AppearancePatch } from '../shared/appearance';
 import { WeatherSettings } from '../weather/weather';
+import { ShortcutSettings } from './ShortcutSettings';
 import { GitLinks } from './git-links';
 import { SourceActivity } from './SourceActivity';
 const officialModel: Model = { id: OPENAI_DEFAULT_MODEL_ID, name: OPENAI_DEFAULT_MODEL_ID, supportsTools: false };
@@ -427,6 +428,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
       </section></Tabs.Panel>
       <Tabs.Panel value="system"><div className="system-settings">
         <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
+        <ShortcutSettings />
         <section className="system-weather">
           <h2>天气位置</h2>
           <WeatherSettings preference={weatherPreference} onChange={onWeatherChange} />

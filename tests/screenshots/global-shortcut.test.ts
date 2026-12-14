@@ -1,5 +1,8 @@
 import {describe,expect,it,vi} from 'vitest';
-import {registerRegionShortcut} from '../../src/main/screenshots/global-shortcut';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {openShortcuts,registerRegionShortcut} from '../../src/main/screenshots/global-shortcut';
 
 function fixture(){
  const trigger=vi.fn();
@@ -8,6 +11,22 @@ function fixture(){
 }
 
 describe('region screenshot accelerator',()=>{
+ it('uses the configured key, releasing it only while recording',()=>{
+  const {shortcuts,trigger}=fixture();
+  const hotkey=registerRegionShortcut(shortcuts,trigger,'darwin',undefined,'Command+Shift+J');
+  expect(shortcuts.register).toHaveBeenCalledExactlyOnceWith('Command+Shift+J',expect.any(Function));
+  hotkey.recording(true);
+  expect(hotkey.ensure()).toBe('local');
+  shortcuts.register.mock.calls[0][1]();
+  expect(trigger).not.toHaveBeenCalled();
+  expect(shortcuts.unregister).toHaveBeenCalledExactlyOnceWith('Command+Shift+J');
+  hotkey.recording(false);
+  hotkey.recording(false);
+  expect(shortcuts.register).toHaveBeenCalledTimes(2);
+  shortcuts.register.mock.calls[1][1]();
+  expect(trigger).toHaveBeenCalledTimes(1);
+  hotkey.dispose();
+ });
  it('binds only Command+Shift+A on macOS and releases its own binding on disposal',()=>{
   const {shortcuts,trigger}=fixture();
   const hotkey=registerRegionShortcut(shortcuts,trigger,'darwin',undefined);
@@ -58,5 +77,60 @@ describe('region screenshot accelerator',()=>{
   hotkey.dispose();
   expect(shortcuts.register).not.toHaveBeenCalled();
   expect(shortcuts.unregister).not.toHaveBeenCalled();
+ });
+});
+
+describe('local shortcut preferences',()=>{
+ const defaults={quickOpen:'Command+K',region:'Command+Shift+A',scroll:'Command+Shift+L'};
+ const custom={quickOpen:'Command+Shift+P',region:'Command+Shift+J',scroll:'Command+Shift+G'};
+ async function temporaryFile(cleanup:(fn:()=>Promise<void>)=>void){
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'workday-shortcuts-'));
+  cleanup(()=>fs.rm(directory,{recursive:true,force:true}));
+  return path.join(directory,'shortcuts.json');
+ }
+ it('persists all three bindings, replacing only the region key and never registering in isolation',async({onTestFinished})=>{
+  const file=await temporaryFile(onTestFinished);
+  const {shortcuts,trigger}=fixture();
+  const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
+  expect(prefs.get()).toEqual({bindings:defaults,regionStatus:'global'});
+  expect(await prefs.save(custom)).toEqual({bindings:custom,regionStatus:'global'});
+  expect(shortcuts.register.mock.calls.map(([key])=>key)).toEqual([defaults.region,custom.region]);
+  expect(shortcuts.unregister).toHaveBeenCalledExactlyOnceWith(defaults.region);
+  shortcuts.register.mock.calls[0][1]();
+  expect(trigger).not.toHaveBeenCalled();
+  shortcuts.register.mock.calls[1][1]();
+  expect(trigger).toHaveBeenCalledTimes(1);
+  prefs.dispose();
+  const isolated=await openShortcuts(file,shortcuts,trigger,'darwin','isolated');
+  expect(isolated.get()).toEqual({bindings:custom,regionStatus:'local'});
+  expect(await isolated.save(defaults)).toEqual({bindings:defaults,regionStatus:'local'});
+  expect(shortcuts.register).toHaveBeenCalledTimes(2);
+  isolated.dispose();
+ });
+ it('keeps the previous binding on an occupied key, duplicate assignment, or failed write',async({onTestFinished})=>{
+  const file=await temporaryFile(onTestFinished);
+  const {shortcuts,trigger}=fixture();
+  const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
+  shortcuts.register.mockImplementation(key=>key!==custom.region);
+  expect(await prefs.save(custom)).toMatchObject({bindings:defaults,error:expect.any(String)});
+  expect(await prefs.save({...custom,scroll:custom.quickOpen})).toMatchObject({bindings:defaults,error:expect.any(String)});
+  expect(shortcuts.unregister).not.toHaveBeenCalled();
+  await fs.mkdir(file);
+  shortcuts.register.mockReturnValue(true);
+  expect(await prefs.save(custom)).toMatchObject({bindings:defaults,error:expect.any(String)});
+  expect(shortcuts.unregister).toHaveBeenCalledExactlyOnceWith(custom.region);
+  shortcuts.register.mock.calls[0][1]();
+  expect(trigger).toHaveBeenCalledTimes(1);
+  prefs.dispose();
+ });
+ it('falls back safely on damaged preferences and allows repairing them',async({onTestFinished})=>{
+  const file=await temporaryFile(onTestFinished);
+  await fs.writeFile(file,'{"region":"Space"}');
+  const {shortcuts,trigger}=fixture();
+  const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
+  expect(prefs.get().bindings).toEqual(defaults);
+  expect(await fs.readFile(file,'utf8')).toBe('{"region":"Space"}');
+  expect(await prefs.save(custom)).toEqual({bindings:custom,regionStatus:'global'});
+  prefs.dispose();
  });
 });

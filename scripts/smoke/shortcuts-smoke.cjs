@@ -1,0 +1,163 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
+const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
+
+const root = path.resolve(__dirname, '../..');
+const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
+const output = path.join(root, 'output/playwright/shortcuts', executable ? 'packaged' : 'source');
+const defaults = { quickOpen: 'Command+K', region: 'Command+Shift+A', scroll: 'Command+Shift+L' };
+const custom = { quickOpen: 'Command+Shift+P', region: 'Command+Shift+J', scroll: 'Command+Shift+Y' };
+const labels = { quickOpen: '快速打开', region: '区域截图', scroll: '滚动截图' };
+
+async function main() {
+  await fs.mkdir(output, { recursive: true });
+  const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-shortcuts-')));
+  const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/nonexistent/workday-shortcuts' };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const errors = [], layouts = [];
+  let app, page;
+  const button = name => page.getByRole('button', { name, exact: true });
+  const section = () => page.getByRole('region', { name: '快捷键', exact: true });
+  const edit = action => button('修改' + labels[action] + '快捷键');
+  const picker = () => page.getByRole('combobox', { name: '快速搜索' });
+  const read = () => page.evaluate(() => window.workday.shortcuts.get());
+  const screenshot = name => page.screenshot({ path: path.join(output, name + '.png'), scale: 'css', animations: 'disabled' });
+
+  async function start() {
+    app = await launchWithWeatherFixture(_electron, {
+      executablePath: executable || require('electron'), args: executable ? [] : [root], env, timeout: 30000
+    }, { credentials: true, mockHolidays: true, meetings: { status: 'ready', meetings: [] } });
+    page = await getMainFixturePage(app);
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', error => errors.push(error.message));
+    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), data);
+    // Exercise the real shortcuts and bridge without capturing the desktop.
+    await app.evaluate(({ ipcMain }) => {
+      globalThis.__shortcutShots = [];
+      ipcMain.removeHandler('workday:shot:start');
+      ipcMain.handle('workday:shot:start', (_, request) => { globalThis.__shortcutShots.push(request.kind); });
+    });
+    await button('设置').click();
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('heading', { name: '天气位置' }).waitFor();
+    await section().waitFor();
+    await edit('quickOpen').waitFor();
+    assert.equal((await read()).regionStatus, 'local');
+  }
+
+  try {
+    console.log('Started', new Date().toISOString(), executable || 'source');
+    await start();
+    assert.deepEqual((await read()).bindings, defaults);
+    await edit('quickOpen').click();
+    await edit('quickOpen').getByText('请按组合键').waitFor();
+    await screenshot('recording');
+    await page.keyboard.press('p');
+    assert.match(await section().getByRole('alert').innerText(), /功能键/);
+    assert.deepEqual((await read()).bindings, defaults);
+    for (const action of ['quickOpen', 'region']) {
+      await edit(action).click();
+      if (action === 'quickOpen') await page.keyboard.press('Escape');
+      else await section().getByRole('heading', { name: '快捷键' }).click();
+      assert.equal(await section().getByRole('alert').count(), 0, 'A new recording clears the previous validation error');
+      await page.keyboard.press('Meta+k');
+      await picker().waitFor();
+      await picker().press('Escape');
+      await picker().waitFor({ state: 'hidden' });
+      assert.deepEqual((await read()).bindings, defaults);
+    }
+
+    await edit('scroll').click();
+    await page.keyboard.press('Meta+k');
+    await section().getByRole('alert').filter({ hasText: /快速打开/ }).waitFor();
+    assert.equal(await picker().count(), 0);
+    assert.deepEqual((await read()).bindings, defaults);
+    await screenshot('conflict');
+
+    for (const action of Object.keys(custom)) {
+      await edit(action).click();
+      await page.keyboard.press('Meta+Shift+' + custom[action].at(-1).toLowerCase());
+      await edit(action).getByText('⌘⇧' + custom[action].at(-1), { exact: true }).waitFor();
+      assert.equal((await read()).bindings[action], custom[action]);
+    }
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), []);
+    await app.close();
+    app = undefined;
+    page = undefined;
+    await start();
+    assert.deepEqual((await read()).bindings, custom);
+    assert.equal(await button('快速打开').locator('kbd').innerText(), '⌘⇧P');
+    await page.keyboard.press('Meta+k');
+    assert.equal(await picker().count(), 0);
+    await page.keyboard.press('Meta+Shift+p');
+    await picker().waitFor();
+    await picker().press('Escape');
+    await picker().waitFor({ state: 'hidden' });
+    await button('截图').click();
+    for (const action of ['region', 'scroll']) {
+      const item = page.getByRole('menuitem', { name: labels[action], exact: true });
+      assert.equal(await item.locator('kbd').innerText(), '⌘⇧' + custom[action].at(-1));
+    }
+    await button('截图').click();
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    for (const key of ['j', 'y']) {
+      await page.keyboard.press('Meta+Shift+' + key);
+      await page.waitForFunction(() => !document.querySelector('.shot-launch').disabled);
+    }
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll']);
+
+    const win = await app.browserWindow(page);
+    for (const density of ['紧凑', '标准']) {
+      if (density === '标准') await chooseTheme(page, 'system');
+      const choices = page.getByRole('group', { name: '界面密度' });
+      await choices.getByRole('button', { name: density }).click();
+      await choices.getByRole('button', { name: density, pressed: true, disabled: false }).waitFor();
+      for (const width of [1320, 660]) {
+        await win.evaluate((w, size) => w.setContentSize(size, size === 660 ? 620 : 820), width);
+        await page.waitForFunction(size => innerWidth === size, width);
+        await section().scrollIntoViewIfNeeded();
+        const layout = await section().evaluate(element => {
+          const rows = [...element.querySelectorAll('button[aria-label^="修改"]')].map(button => {
+            const { top, right, bottom, height } = button.getBoundingClientRect();
+            return { top, right, bottom, height };
+          });
+          return { rows, fits: element.scrollWidth <= element.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 };
+        });
+        assert.equal(layout.rows.length, 3);
+        assert.ok(layout.fits && layout.rows.every((row, i, rows) =>
+          Math.abs(row.right - rows[0].right) <= 1 && Math.abs(row.height - rows[0].height) <= 1 &&
+          row.right <= width && row.height > 0 && (!i || row.top >= rows[i - 1].bottom)), JSON.stringify(layout));
+        layouts.push({ density, width, ...layout });
+        await screenshot(density + '-' + width);
+      }
+    }
+    await section().getByRole('button', { name: '恢复默认', exact: true }).click();
+    await edit('quickOpen').getByText('⌘K', { exact: true }).waitFor();
+    assert.deepEqual((await read()).bindings, defaults);
+    await page.keyboard.press('Meta+k');
+    await picker().waitFor();
+    await picker().press('Escape');
+    await picker().waitFor({ state: 'hidden' });
+    await chooseTheme(page, 'dark');
+    await edit('region').click();
+    await edit('region').getByText('请按组合键').waitFor();
+    await screenshot('dark-recording');
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await read()).bindings, defaults);
+    assert.deepEqual(errors, []);
+    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ isolated: true, custom, defaults, layouts }, null, 2));
+    console.log('Passed shortcut editing, cancellation, conflicts, restart, actions, layout and reset', output);
+  } catch (error) {
+    if (page) await screenshot('failure').catch(() => {});
+    throw error;
+  } finally {
+    if (app) await app.close();
+    await fs.rm(data, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

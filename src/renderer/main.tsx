@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import {ShotMenu} from './screenshots/ShotMenu';
 import {ShotWindow} from './screenshots/ShotWindow';
 import { QuickOpen } from './shared/QuickOpen';
+import { ShortcutProvider } from './shared/ShortcutProvider';
 import type { QuickResult } from './shared/quick-results';
 import { pages, pageLinks } from './shared/navigation';
 import { requestCompose } from './shared/compose-intent';
@@ -229,7 +230,7 @@ function App() {
     </Hint>;
   }
   return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
-    <div className="app-shell">
+    <ShortcutProvider><div className="app-shell">
       <header className="titlebar">
         <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
         <QuickOpen onOpen={quickOpen} />
@@ -270,7 +271,7 @@ function App() {
         </div>
       </main>
       <AppUpdates currentVersion={state.appVersion} />
-    </div>
+    </div></ShortcutProvider>
   </RuntimeContext.Provider></WorkDayProvider>;
 }
 createRoot(document.getElementById('root')!).render(window.workdayShot ? <ShotWindow/> : window.workdayMenubar ? <MenubarApp /> : <App />);
