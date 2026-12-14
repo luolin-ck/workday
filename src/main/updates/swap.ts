@@ -25,6 +25,14 @@ interface SwapOperations {
 function validLive(live: string) {
   return live === '/Applications/WorkDay.app' || live === path.join(os.homedir(), 'Applications/WorkDay.app');
 }
+
+// WorkDay keeps the executable name Electron, so app.isPackaged can be false in a release.
+export function installedBundle(appPath: string) {
+  if (process.platform !== 'darwin' || process.env.WORKDAY_DATA_DIR || !validLive(bundle)) return;
+  if (process.execPath === path.join(bundle, executable) &&
+      appPath === path.join(bundle, 'Contents/Resources/app')) return bundle;
+}
+
 async function identity(dir: string, privateDir = false) {
   const info = await fs.lstat(dir, {bigint:true});
   if (!info.isDirectory() || await fs.realpath(dir) !== dir ||

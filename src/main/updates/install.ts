@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { download, safeEntry, UpdateError, type FetchUpdate, type Progress, type Release } from './client';
@@ -47,12 +46,6 @@ export async function unpack(archive: string, directory: string, release: Releas
 interface Lock {
   reserveUpdate(): boolean;
   cancelUpdate(): void;
-}
-
-export function installedBundle() {
-  if (process.platform !== 'darwin' || process.env.WORKDAY_DATA_DIR) return;
-  const live = path.resolve(path.dirname(process.execPath), '../..');
-  if (live === '/Applications/WorkDay.app' || live === path.join(os.homedir(),'Applications/WorkDay.app')) return live;
 }
 
 export async function stageUpdate(

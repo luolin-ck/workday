@@ -3,8 +3,8 @@ import { trustedCapture } from '../screenshots/geometry';
 import type { AppService } from '../service';
 import { appVersion } from '../version';
 import { readRelease, UpdateClient, type FetchUpdate } from './client';
-import { installedBundle, stageUpdate } from './install';
-import { confirmUpdateExit } from './swap';
+import { stageUpdate } from './install';
+import { confirmUpdateExit, installedBundle } from './swap';
 
 function registerUpdateMenu(main: () => BrowserWindow | null, url: string, showMain: () => void) {
   const menu = Menu.getApplicationMenu() ?? Menu.buildFromTemplate([
@@ -39,7 +39,7 @@ function registerUpdateMenu(main: () => BrowserWindow | null, url: string, showM
 
 export function registerUpdates(main: () => BrowserWindow | null, url: string, service: AppService, showMain: () => void) {
   if (process.platform === 'darwin') registerUpdateMenu(main, url, showMain);
-  const live = app.isPackaged ? installedBundle() : undefined;
+  const live = installedBundle(app.getAppPath());
   const abort = new AbortController();
   const request: FetchUpdate = (resource, init) => net.fetch(resource, {
     ...init, signal:AbortSignal.any([abort.signal, ...(init.signal ? [init.signal] : [])]),
