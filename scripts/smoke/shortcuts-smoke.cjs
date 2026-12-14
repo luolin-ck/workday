@@ -8,7 +8,7 @@ const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
 const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
-const output = path.join(root, 'output/playwright/shortcuts', executable ? 'packaged' : 'source');
+const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/shortcuts', executable ? 'packaged' : 'source');
 const defaults = { quickOpen: 'Command+K', region: 'Command+Shift+A', scroll: 'Command+Shift+L' };
 const custom = { quickOpen: 'Command+Shift+P', region: 'Command+Shift+J', scroll: 'Command+Shift+Y' };
 const labels = { quickOpen: '快速打开', region: '区域截图', scroll: '滚动截图' };
@@ -100,25 +100,41 @@ async function main() {
     page = undefined;
     await start();
     assert.deepEqual((await read()).bindings, custom);
-    assert.equal(await button('快速打开').locator('kbd').innerText(), '⌘⇧P');
+    const title = page.locator('.titlebar');
+    const menu = button('WorkDay 菜单');
+    assert.equal((await menu.innerText()).trim(), 'WorkDay');
+    assert.equal(await title.locator('.today-summary').innerText(), '今日剩余待办 0 项，留一点时间给自己');
+    assert.equal(await title.getByRole('button').count(), 1);
     await page.keyboard.press('Meta+k');
     assert.equal(await picker().count(), 0);
     await page.keyboard.press('Meta+Shift+p');
     await picker().waitFor();
     await picker().press('Escape');
     await picker().waitFor({ state: 'hidden' });
-    await button('截图').click();
-    for (const action of ['region', 'scroll']) {
+    await menu.click();
+    for (const action of Object.keys(custom)) {
       const item = page.getByRole('menuitem', { name: labels[action], exact: true });
       assert.equal(await item.locator('kbd').innerText(), '⌘⇧' + custom[action].at(-1));
     }
-    await button('截图').click();
-    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('menuitem', { name: '对话长截图' }).isDisabled(), true);
+    await page.getByRole('menuitem', { name: '快速打开' }).click();
+    await picker().waitFor();
+    await page.locator('.quick-picker input:focus').waitFor();
+    await picker().press('Escape');
+    await picker().waitFor({ state: 'hidden' });
+    await page.locator('.title-menu:focus').waitFor();
+    await menu.press('Enter');
+    for (const name of ['WorkDay 窗口', '网页长截图']) {
+      if (name === '网页长截图') await menu.click();
+      await page.getByRole('menuitem', { name }).click();
+      await page.getByRole('menu').waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
+    }
     for (const key of ['j', 'y']) {
       await page.keyboard.press('Meta+Shift+' + key);
-      await page.waitForFunction(() => !document.querySelector('.shot-launch').disabled);
+      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
     }
-    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll']);
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['window', 'page', 'region', 'scroll']);
 
     const win = await app.browserWindow(page);
     for (const density of ['紧凑', '标准']) {
@@ -129,6 +145,9 @@ async function main() {
       for (const width of [1320, 660]) {
         await win.evaluate((w, size) => w.setContentSize(size, size === 660 ? 620 : 820), width);
         await page.waitForFunction(size => innerWidth === size, width);
+        const brand = await menu.boundingBox();
+        assert.equal(brand.x, 80);
+        assert.ok(Math.abs(brand.y + brand.height/2 - (await title.boundingBox()).height/2) <= 1);
         await section().scrollIntoViewIfNeeded();
         const layout = await section().evaluate(element => {
           const rows = [...element.querySelectorAll('button[aria-label^="修改"]')].map(button => {
@@ -157,6 +176,20 @@ async function main() {
     await screenshot('dark-recording');
     await page.keyboard.press('Escape');
     assert.deepEqual((await read()).bindings, defaults);
+    await button('Home').click();
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(output, 'title-dark.png'), clip: {x:0,y:0,width:660,height:112} });
+    await button('设置').click();
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await chooseTheme(page, 'mono');
+    await button('Home').click();
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(output, 'title-light.png'), clip: {x:0,y:0,width:660,height:112} });
+    await menu.click();
+    await page.getByRole('menuitem', { name: '快速打开' }).waitFor();
+    assert.ok(Math.abs((await page.getByRole('menu').boundingBox()).x - (await menu.boundingBox()).x) <= 1);
+    await screenshot('workday-menu');
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ isolated: true, custom, defaults, layouts }, null, 2));
     console.log('Passed shortcut editing, cancellation, conflicts, restart, actions, layout and reset', output);

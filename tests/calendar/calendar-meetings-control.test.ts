@@ -12,13 +12,17 @@ function render(status: MeetingsResult['status'], loading = false) {
   return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono', children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(Calendar, { date: '2026-10-15', onDate: () => {}, meetings, meetingsLoading: loading, onMeetingsRefresh: async () => {} })) }));
 }
 
-describe('month heading calendar connection control', () => {
+describe('one calendar refresh control for the calendar and meetings', () => {
   it.each([
-    ['notDetermined', '连接钉钉日历'],
-    ['ready', '同步钉钉日历'],
-    ['denied', '重试同步钉钉日历'],
-    ['error', '重试同步钉钉日历'],
-  ] as const)('keeps %s control after refresh in the month heading', (status, label) => {
+    ['notDetermined', '申请读取钉钉会议'],
+    ['ready', '同步钉钉会议'],
+    ['denied', '合成连接状态'],
+    ['restricted', '合成连接状态'],
+    ['notFound', '合成连接状态'],
+    ['ambiguous', '合成连接状态'],
+    ['unsupported', '合成连接状态'],
+    ['error', '合成连接状态'],
+  ] as const)('keeps the same refresh and today actions when meetings are %s', (status, description) => {
     const html = render(status);
     const heading = html.slice(html.indexOf('class="calendar-title"'), html.indexOf('class="weekdays"'));
     const split = heading.indexOf('class="actions"');
@@ -27,24 +31,20 @@ describe('month heading calendar connection control', () => {
     expect(month).toContain('aria-label="上个月"');
     expect(month).toContain('aria-label="下个月"');
     const actions = heading.slice(split);
-    const refresh = actions.indexOf('aria-label="刷新日历"');
-    expect(refresh).toBeGreaterThan(0);
-    expect(actions.indexOf(`aria-label="${label}"`)).toBeGreaterThan(refresh);
-    expect(actions).toContain(`data-state="${status}"`);
-    if (status !== 'ready') expect(actions).toContain('合成连接状态');
+    expect(actions.match(/<button\b/g)).toHaveLength(2);
+    const button = actions.match(/<button[^>]*aria-label="刷新日历"[^>]*>/)?.[0];
+    expect(button).toContain(`data-state="${status}"`);
+    expect(button).toContain('aria-description=');
+    expect(button).toContain(description);
+    expect(button).not.toContain('disabled');
+    expect(actions.indexOf('今天')).toBeGreaterThan(actions.indexOf('刷新日历'));
   });
-  it('disables the control during synchronization', () => {
+  it('prevents another click while meetings are synchronizing', () => {
     const html = render('ready', true);
-    const control = html.match(/<button[^>]*aria-label="正在同步钉钉日历"[^>]*>/)?.[0];
+    const control = html.match(/<button[^>]*aria-label="刷新日历"[^>]*>/)?.[0];
     expect(control).toBeDefined();
     expect(control).toContain('disabled');
     expect(control).toContain('aria-busy="true"');
-  });
-  it('keeps unsupported platform information accessible without offering an unusable action', () => {
-    const html = render('unsupported');
-    const control = html.match(/<button[^>]*aria-label="钉钉日历不可用"[^>]*>/)?.[0];
-    expect(control).toBeDefined();
-    expect(control).toContain('disabled');
-    expect(html).toContain('合成连接状态');
+    expect(control).toContain('data-state="loading"');
   });
 });

@@ -141,6 +141,24 @@ function holidayDescription(mark: HolidayMark) {
   return `${mark.name}，${mark.kind === 'rest' ? '放假休息' : '调休上班'}`;
 }
 
+export function TodaySummary() {
+  const { state } = useApp();
+  const [today, setToday] = useState(localDate);
+  useEffect(() => {
+    const refresh = () => setToday(localDate());
+    const midnight = DateTime.local().plus({ days: 1 }).startOf('day').toMillis();
+    const timer = window.setTimeout(refresh, Math.max(1, midnight - Date.now()));
+    window.addEventListener('focus', refresh);
+    return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); };
+  }, [today]);
+  const remaining = useMemo(() => state.tasks.filter(task =>
+    task.date === today && !task.completed && !task.deletedAt
+  ).length, [state.tasks, today]);
+  return <span className="today-summary">
+    {remaining ? `今日还有 ${remaining} 项待办，慢慢来` : '今日剩余待办 0 项，留一点时间给自己'}
+  </span>;
+}
+
 export function CalendarDayHeading({ day, today, lunar, annotation, holiday }: {
   day: Date;
   today: boolean;
@@ -192,7 +210,12 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   const visibleYears = [...new Set(days.map(day => day.getFullYear()))].sort((a, b) => a - b);
   const yearsKey = visibleYears.join(',');
   const holidayMarks = new Map(visibleYears.flatMap(year => holidayResults[year]?.data?.days ?? []).map(mark => [mark.date, mark]));
-  const loading = visibleYears.some(year => loadingYears.has(year));
+  const refreshing = busy || !!meetingsLoading || visibleYears.some(year => loadingYears.has(year));
+  const requestAccess = meetings?.status === 'notDetermined';
+  const refreshHint = refreshing ? '刷新中…'
+    : requestAccess ? '刷新日历并申请读取钉钉会议'
+    : meetings?.message ? `刷新日历 · ${meetings.message}`
+    : onMeetingsRefresh ? '刷新日历并同步钉钉会议' : '刷新日历';
   const tasks = useMemo(() => groupedTasks(state.tasks), [state.tasks]);
   const meetingDays = groupedMeetings(meetings);
   const { month: scheduleGrid, timezone } = useScheduleMonth(days);
@@ -257,12 +280,21 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
         </ActionIcon>
       </div>
       <div className="actions">
-        <Hint label={busy || loading ? '刷新中…' : '刷新日历'}><span className="hint-target" tabIndex={busy || loading ? 0 : undefined}><ActionIcon type="button" className="calendar-refresh" aria-label="刷新日历" disabled={busy || loading} aria-busy={busy || loading} onClick={() => void run(async () => {
-          await Promise.all([refresh(), onMeetingsRefresh?.(), ...visibleYears.map(year => queryYear(year, true))]);
-        })}>
-          <Icon name={busy || loading ? 'loader-circle' : 'refresh-cw'} size="md" />
-        </ActionIcon></span></Hint>
-        {onMeetingsRefresh && <CalendarMeetingsControl result={meetings} loading={meetingsLoading} busy={busy} refresh={onMeetingsRefresh} />}
+        <Hint label={refreshHint}>
+          <span className="hint-target" tabIndex={refreshing ? 0 : undefined}>
+            <ActionIcon type="button" className="calendar-refresh" aria-label="刷新日历" aria-description={refreshHint}
+              data-state={refreshing ? 'loading' : meetings?.status} disabled={refreshing} aria-busy={refreshing}
+              onClick={() => void run(async () => {
+                await Promise.all([
+                  refresh(),
+                  onMeetingsRefresh?.(requestAccess),
+                  ...visibleYears.map(year => queryYear(year, true)),
+                ]);
+              })}>
+              <Icon name={refreshing ? 'loader-circle' : 'refresh-cw'} size="md" />
+            </ActionIcon>
+          </span>
+        </Hint>
         <Button type="button" variant="subtle" onClick={() => selectDate(today)}>今天</Button>
         {onToggleMonth && <Button type="button" variant="subtle" aria-expanded={!weekView} onClick={onToggleMonth}>月历</Button>}
       </div>
@@ -340,22 +372,6 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
       </div>
     </>}
   </section>;
-}
-function CalendarMeetingsControl({ result, loading, busy, refresh }: {
-  result?: MeetingsResult | null;
-  loading?: boolean;
-  busy: boolean;
-  refresh: (requestAccess?: boolean) => Promise<void>;
-}) {
-  const status = result?.status;
-  const label = loading ? '正在同步钉钉日历' : status === 'notDetermined' ? '连接钉钉日历' : status === 'unsupported' ? '钉钉日历不可用' : status && status !== 'ready' ? '重试同步钉钉日历' : '同步钉钉日历';
-  const description = loading ? label : status === 'ready' ? `已连接 · ${label}` : result?.message ? `${result.message} · ${label}` : label;
-  const disabled = busy || loading || status === 'unsupported';
-  return <Hint label={description}><span className="hint-target" tabIndex={disabled ? 0 : undefined} aria-label={disabled ? description : undefined}>
-    <ActionIcon type="button" className="calendar-refresh calendar-meetings-control" data-state={loading ? 'loading' : status ?? 'idle'} aria-label={label} aria-description={description} aria-busy={!!loading} disabled={disabled} onClick={() => void refresh(status === 'notDetermined')}>
-      <Icon name={loading ? 'loader-circle' : 'presentation'} size="md" />
-    </ActionIcon>
-  </span></Hint>;
 }
 
 type TaskReceipt = { task: Task } & ({ kind: 'delete' } | { kind: 'move'; previous: string } | { kind: 'rolled' });

@@ -2,6 +2,7 @@
 // No running installation, network connection, or personal data is needed.
 const {readRelease,download}=require('../../dist/main/updates/client.js');
 const {unpack}=require('../../dist/main/updates/install.js');
+const {readReleaseNotes}=require('../release/check-release-notes.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {createReadStream}=require('node:fs');
@@ -18,6 +19,8 @@ async function main(){
     };
     const release=await readRelease(process.arch,fromDisk);
     assert.equal(release.version,require('../../package.json').version);
+    const notes=await readReleaseNotes(path.resolve(__dirname,'../..'),release.version);
+    assert.equal(release.notes,notes.trim(),'更新清单与本版说明不一致');
     const archive=path.join(temp,'update.zip');
     let last=0;
     await download(release,archive,fromDisk,percent=>{assert.ok(percent>last);last=percent;});

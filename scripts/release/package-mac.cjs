@@ -5,6 +5,49 @@ const {execFileSync}=require('node:child_process');
 const {buildProjectFiles}=require('../build/build-project-files.cjs');
 const {buildChatAttachments}=require('../build/build-chat-attachments.cjs');
 const {buildImageGif}=require('../build/build-image-gif.cjs');
+const appId='local.workday.desktop';
+const calendarId=appId+'.calendar';
+const nativeDir='Contents/Resources/app/native';
+const helpers=['calendar-events','project-files','chat-attachments','image-gif'];
+
+function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/security',['find-identity','-v','-p','codesigning'],{encoding:'utf8'})){
+ if(!team)return null;
+ if(!/^[A-Z0-9]{10}$/.test(team))throw Error('WorkDay 的 Apple Team ID 格式无效');
+ const identities=lookup().matchAll(/^\s*\d+\) ([A-Fa-f0-9]{40}) "Developer ID Application: [^"\n]+ \(([A-Z0-9]{10})\)"/gm);
+ const match=Array.from(identities).find(identity=>identity[2]===team);
+ if(!match)throw Error('未找到指定团队的 Developer ID Application 签名证书，已停止打包');
+ const calendar=path.join(app,nativeDir,'calendar-events');
+ const jit='com.apple.security.cs.allow-jit',events='com.apple.security.personal-information.calendars';
+ return {
+  app,platform:'darwin',type:'distribution',identity:match[1].toUpperCase(),
+  preAutoEntitlements:false,preEmbedProvisioningProfile:false,
+  // Resource files (including SQLite WASM) are sealed by the bundle signature.
+  ignore:[file=>file.startsWith(path.join(app,'Contents/Resources/'))&&!file.startsWith(path.join(app,nativeDir)+'/')],
+  optionsForFile(file){
+   if(file===calendar)return {entitlements:[events],additionalArguments:['--identifier',calendarId]};
+   if(file===app)return {entitlements:[jit,events]};
+   return {entitlements:file.endsWith('.app')?[jit]:[]};
+  }
+ };
+}
+
+async function signStage(destination,team,options){
+ const native=path.join(destination,nativeDir);
+ const codesign=(...args)=>execFileSync('/usr/bin/codesign',args,{stdio:'inherit'});
+ if(options){
+  const {sign}=await import('@electron/osx-sign');
+  await sign(options);
+  // Check both privacy clients without overriding Apple's designated requirements.
+  for(const [file,id] of [[destination,appId],[path.join(native,'calendar-events'),calendarId]]){
+   codesign('--verify','--strict','-R=anchor apple generic and identifier "'+id+'" and certificate leaf[subject.OU] = "'+team+'"',file);
+  }
+ }else{
+  for(const helper of helpers)codesign('--force','--sign','-',path.join(native,helper));
+  codesign('--force','--deep','--sign','-',destination);
+ }
+ codesign('--verify','--deep','--strict',destination);
+}
+
 function validateStage(root,destination,processes=''){
  const release=path.join(root,'release'),resolved=path.resolve(destination);
  if(destination!==resolved||path.dirname(resolved)!==release||!/^WorkDay(?:-[a-z0-9]+)*-stage\.app$/.test(path.basename(resolved)))throw new Error('只能生成 release 下的 WorkDay-*-stage.app，不能覆盖 live 或回滚包');
@@ -16,6 +59,8 @@ async function main(){
  const root=await fs.realpath(path.resolve(__dirname,'../..'));
  if(process.argv.length>3)throw new Error('用法：node scripts/release/package-mac.cjs [release 中的 stage 绝对路径]');
  const destination=validateStage(root,process.argv[2]??path.join(root,'release','WorkDay-meetings-stage.app'),execFileSync('/bin/ps',['-axo','command='],{encoding:'utf8'}));
+ const team=process.env.WORKDAY_MAC_TEAM_ID;
+ const signing=developerSigningOptions(destination,team);
  const release=path.dirname(destination),icon=path.join(root,'assets','branding','workday.icns');
  await fs.mkdir(release,{recursive:true});
  if(await fs.realpath(release)!==release)throw new Error('release 不能是符号链接');
@@ -45,15 +90,13 @@ async function main(){
   const dirs=output.trim().split('\n').filter(p=>p.startsWith(path.join(root,'node_modules')+path.sep));
   for(const dir of dirs){const relative=path.relative(root,dir);await fs.mkdir(path.dirname(path.join(resource,relative)),{recursive:true});await fs.cp(dir,path.join(resource,relative),{recursive:true,verbatimSymlinks:true});}
   const plist=path.join(destination,'Contents/Info.plist');
-  for(const [key,value] of Object.entries({CFBundleName:'WorkDay',CFBundleDisplayName:'WorkDay',CFBundleIdentifier:'local.workday.desktop',CFBundleShortVersionString:pkg.version,CFBundleVersion:pkg.version,CFBundleIconFile:'workday.icns'}))execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :${key} ${value}`,plist]);
+  for(const [key,value] of Object.entries({CFBundleName:'WorkDay',CFBundleDisplayName:'WorkDay',CFBundleIdentifier:appId,CFBundleShortVersionString:pkg.version,CFBundleVersion:pkg.version,CFBundleIconFile:'workday.icns'}))execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :${key} ${value}`,plist]);
   const permission='只读取「我的日历（钉钉）」中的会议，显示在 WorkDay 月历中。不会修改日历或发送给 AI。';
   for(const key of ['NSCalendarsFullAccessUsageDescription','NSCalendarsUsageDescription'])execFileSync('/usr/libexec/PlistBuddy',['-c',`Add :${key} string ${permission}`,plist]);
   await fs.rm(path.join(destination,'Contents/Resources/default_app.asar'),{force:true});
-  for(const helper of ['calendar-events','project-files','chat-attachments','image-gif'])execFileSync('/usr/bin/codesign',['--force','--sign','-',path.join(resource,'native',helper)],{stdio:'inherit'});
-  execFileSync('/usr/bin/codesign',['--force','--deep','--sign','-',destination],{stdio:'inherit'});
-  execFileSync('/usr/bin/codesign',['--verify','--deep','--strict',destination],{stdio:'inherit'});
-  console.log('macOS stage 已生成：'+destination+'（临时签名，未商业签名或公证）');
+  await signStage(destination,team,signing);
+  console.log('macOS stage 已生成：'+destination+(signing?'（Developer ID 签名，未公证）':'（临时签名，未公证）'));
  }finally{await fs.rm(temporary,{recursive:true,force:true});}
 }
-module.exports={validateStage};
+module.exports={validateStage,developerSigningOptions};
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});

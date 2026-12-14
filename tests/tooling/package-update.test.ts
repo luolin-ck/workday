@@ -23,8 +23,21 @@ it('publishes from version tags only after both macOS architectures have passed 
   expect(build.strategy.matrix.include.map((item:{arch:string})=>item.arch).sort()).toEqual(['arm64','x64']);
   expect(publish.needs).toBe('build');
   expect(publish.permissions.contents).toBe('write');
-  const steps=publish.steps.map((step:{run?:string})=>step.run).join('\n');
-  for (const flag of ['gh release create', '--verify-tag', '--generate-notes', 'docs/releases/', 'WorkDay-mac-arm64.json', 'WorkDay-mac-x64.json']) {
+  const commands = (job:typeof build) => job.steps.map((step:{run?:string})=>step.run).join('\n');
+  const buildSteps=commands(build);
+  // Both architectures must run the real versioned notes check below, then check the packaged notes.
+  expect(buildSteps).toMatch(/npm test -- [^\n]*tests\/tooling\/package-update\.test\.ts[\s\S]*npm run build[\s\S]*node scripts\/release\/package-update\.cjs[\s\S]*node scripts\/smoke\/update-package-smoke\.cjs/);
+  const upload=build.steps.findIndex((step:{uses?:string})=>step.uses?.startsWith('actions/upload-artifact@'));
+  const verify=build.steps.findIndex((step:{run?:string})=>step.run?.includes('node scripts/smoke/update-package-smoke.cjs'));
+  expect(upload).toBeGreaterThan(verify);
+  const steps=commands(publish);
+  if (steps.includes('--notes-file')) {
+    expect(steps).toContain('--notes-file "docs/releases/$version.md"');
+    expect(steps).not.toContain('--generate-notes');
+  } else {
+    expect(steps).toMatch(/file="docs\/releases\/\$version\.md"[\s\S]*--notes "\$\(cat "\$file"\)"[\s\S]*gh release create/);
+  }
+  for (const flag of ['gh release create', '--verify-tag', 'WorkDay-mac-arm64.json', 'WorkDay-mac-x64.json']) {
     expect(steps).toContain(flag);
   }
 });
@@ -41,6 +54,35 @@ it('requires a canonical release tag matching the app and a supported architectu
   expect(()=>assetName('v1.2.3','1.2.3','ia32')).toThrow();
 });
 
+describe('release notes',()=>{
+  const loadNotes = () => createRequire(import.meta.url)('../../scripts/release/check-release-notes.cjs');
+  it('validates the current version and preserves one to three highlights, notices and optional details',async()=>{
+    const {readReleaseNotes,validateReleaseNotes}=loadNotes();
+    const root=path.resolve(import.meta.dirname,'../..');
+    const {version}=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
+    expect(await readReleaseNotes(root,version)).toBe(await fs.readFile(path.join(root,'docs/releases',version+'.md'),'utf8'));
+    for (const notes of ['- '+ '新'.repeat(20)+'🎉', '一\n二\n三\n\n注意：保留本地文件\n\n'+ '文'.repeat(80),
+      '• 一\r\n\r\n'+ '文'.repeat(120), '一\n\n'+ '文'.repeat(997)]) {
+      expect(()=>validateReleaseNotes(notes)).not.toThrow();
+    }
+  });
+
+  it.each([
+    ['  \n', /摘要/], ['注意：提醒', /摘要/], ['- ', /第 1 行/],
+    ['- 一\n- 二\n- 三\n- 四', /第 4 行.*3/],
+    ['一\n- '+ '长'.repeat(22), /第 2 行.*21/],
+    ['一\n\n注意： ', /第 3 行.*注意/], ['一\n注意:先备份', /第 2 行.*注意：/],
+    ['一\n\n详情。注意：先备份', /第 3 行.*注意：/],
+    ['一\n\n'+ '文'.repeat(998), /1000/]
+  ] as const)('rejects malformed notes %#',(notes,error)=>{
+    expect(()=>loadNotes().validateReleaseNotes(notes)).toThrow(error);
+  });
+
+  it('fails on missing notes with the exact versioned path',async()=>{
+    await expect(loadNotes().readReleaseNotes(import.meta.dirname,'1.2.3')).rejects.toThrow('docs/releases/1.2.3.md');
+  });
+});
+
 describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
   const roots:string[]=[];
   afterEach(async()=>{for (const root of roots.splice(0)) await fs.rm(root,{recursive:true,force:true});});
@@ -53,6 +95,8 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     await fs.mkdir(path.join(contents,'Resources/app'),{recursive:true});
     const pkg=JSON.stringify({name:'workday',version:'1.2.3'});
     await fs.writeFile(path.join(root,'package.json'),pkg);
+    await fs.mkdir(path.join(root,'docs/releases'),{recursive:true});
+    await fs.writeFile(path.join(root,'docs/releases/1.2.3.md'),'- 支持快捷键\n');
     await fs.writeFile(path.join(contents,'Resources/app/package.json'),pkg);
     await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0"?><plist version="1.0"><dict>
       <key>CFBundleIdentifier</key><string>local.workday.desktop</string>
@@ -74,7 +118,7 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     expect(zip).toBe(path.join(root,'release/WorkDay-1.2.3-mac-'+process.arch+'.zip'));
     const manifest=JSON.parse(await fs.readFile(path.join(root,'release','WorkDay-mac-'+process.arch+'.json'),'utf8'));
     const bytes=await fs.readFile(zip);
-    expect(manifest).toEqual({version:'1.2.3',arch:process.arch,notes:'',size:bytes.length,
+    expect(manifest).toEqual({version:'1.2.3',arch:process.arch,notes:'- 支持快捷键\n',size:bytes.length,
       sha256:createHash('sha256').update(bytes).digest('hex')});
     const check=path.join(root,'unpacked');
     execFileSync('/usr/bin/ditto',['-x','-k',zip,check]);
@@ -85,16 +129,19 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     }
   });
 
-  it('emits up to 1,000 characters of notes in the stable per-architecture manifest',async()=>{
+  it('rejects invalid notes before archiving and publishes all 1,000 characters at the limit',async()=>{
     const {packageUpdate}=load();
     const {root,stage}=await fixture();
-    const notes='新版说明'.repeat(300);
-    await fs.mkdir(path.join(root,'docs/releases'),{recursive:true});
-    await fs.writeFile(path.join(root,'docs/releases/1.2.3.md'),notes);
+    const notes='一\n\n'+'文'.repeat(997);
+    const notesPath=path.join(root,'docs/releases/1.2.3.md');
+    await fs.writeFile(notesPath,notes+'长');
+    await expect(packageUpdate(root,'v1.2.3',stage)).rejects.toThrow('1000');
+    expect(await fs.readdir(path.join(root,'release'))).toEqual([path.basename(stage)]);
+    await fs.writeFile(notesPath,notes);
     await packageUpdate(root,'v1.2.3',stage);
     const file=path.join(root,'release','WorkDay-mac-'+process.arch+'.json');
     const manifest=JSON.parse(await fs.readFile(file,'utf8'));
-    expect(manifest.notes).toBe(notes.slice(0,1000));
+    expect(manifest.notes).toBe(notes);
     await expect(packageUpdate(root,'v1.2.3',stage)).rejects.toMatchObject({code:'EEXIST'});
     expect(JSON.parse(await fs.readFile(file,'utf8'))).toEqual(manifest);
   });
@@ -103,6 +150,7 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     const {packageUpdate}=load();
     const {root,stage}=await fixture();
     await fs.writeFile(path.join(root,'package.json'),JSON.stringify({version:'1.2.4'}));
+    await fs.writeFile(path.join(root,'docs/releases/1.2.4.md'),'新版本');
     await expect(packageUpdate(root,'v1.2.4',stage)).rejects.toThrow();
     await fs.writeFile(path.join(root,'package.json'),JSON.stringify({version:'1.2.3'}));
     await fs.appendFile(path.join(stage,'Contents/Resources/app/package.json'),' ');

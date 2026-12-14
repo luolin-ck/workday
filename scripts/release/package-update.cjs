@@ -4,6 +4,7 @@ const {createHash} = require('node:crypto');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {validateStage} = require('./package-mac.cjs');
+const {readReleaseNotes} = require('./check-release-notes.cjs');
 
 function assetName(tag, version, arch) {
   if (typeof version !== 'string' || !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version) || tag !== 'v' + version) {
@@ -25,19 +26,12 @@ async function verifyBundle(app, version) {
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], {stdio:'pipe'});
 }
 
-async function writeManifest(root, archive, version) {
+async function writeManifest(archive, version, notes) {
   const digest = createHash('sha256');
   let size = 0;
   for await (const chunk of createReadStream(archive)) {
     digest.update(chunk);
     size += chunk.length;
-  }
-  const notesFile = path.join(root, 'docs/releases', version + '.md');
-  let notes = '';
-  try {
-    notes = (await fs.readFile(notesFile, 'utf8')).slice(0, 1000).replace(/[\uD800-\uDBFF]$/, '');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
   }
   const manifest = {version, arch: process.arch, sha256: digest.digest('hex'), size, notes};
   const file = path.join(path.dirname(archive), 'WorkDay-mac-' + process.arch + '.json');
@@ -49,6 +43,7 @@ async function packageUpdate(root, tag, source) {
   if (process.platform !== 'darwin') throw new Error('更新包仅支持在 macOS 上构建');
   const {version} = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   const name = assetName(tag, version, process.arch);
+  const notes = await readReleaseNotes(root, version);
   if (!source) throw new Error('请指定 release 中的 stage 应用绝对路径');
   const stage = validateStage(root, source);
   if (await fs.realpath(stage) !== stage) throw new Error('stage 路径不能包含符号链接');
@@ -69,7 +64,7 @@ async function packageUpdate(root, tag, source) {
     const entries = await fs.readdir(restored);
     if (entries.length !== 1 || entries[0] !== 'WorkDay.app') throw new Error('更新包根目录必须仅包含 WorkDay.app');
     await verifyBundle(path.join(restored, 'WorkDay.app'), version);
-    const manifest = await writeManifest(root, archive, version);
+    const manifest = await writeManifest(archive, version, notes);
     // Publish only the checked bytes, refusing to overwrite an existing release of the same version.
     await fs.link(archive, dest);
     try {

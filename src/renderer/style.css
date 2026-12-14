@@ -121,7 +121,7 @@ svg {
   isolation:isolate;
   display:grid;
   grid-template-columns:var(--size-navigationExpanded) minmax(0,1fr);
-  grid-template-rows:49px minmax(0,1fr);
+  grid-template-rows:44px minmax(0,1fr);
   height:100dvh;
   min-height:550px;
   background:var(--app-surface)
@@ -140,36 +140,38 @@ svg {
   grid-column:1/-1;
   display:flex;
   align-items:center;
+  padding-left:80px;
   gap:var(--space-6);
-  padding:0 var(--space-workspaceGutter) 0 80px;
   user-select:none;
   -webkit-app-region:drag
 }
+.titlebar .title-menu {
+  -webkit-app-region:no-drag;
+  display:flex;
+  align-items:center;
+  min-height:var(--size-navButton);
+  padding:0 var(--space-12) 0 var(--space-6);
+  border:0;
+  background:transparent;
+  color:var(--text)
+}
+.titlebar .title-menu:is(:hover,[aria-expanded=true]) {background:var(--nav-selected)}
 .wordmark {
   display:inline-flex;
   align-items:center;
   gap:var(--space-6);
-  flex-shrink:0;
   font-size:var(--text-content);
   letter-spacing:var(--tracking-heading);
-  font-weight:var(--weight-semibold)
+  font-weight:var(--weight-semibold);
+  line-height:var(--line-tight)
 }
-.wordmark-logo {width:18px;height:18px;flex:none}
-.titlebar :is(.quick-open,.shot-launch) {
-  -webkit-app-region:no-drag;
-  display:inline-flex;
-  align-items:center;
-  flex:none;
-  gap:var(--space-6);
-  min-height:var(--size-navButton);
-  padding:var(--space-4) var(--space-8);
-  border:0;
-  border-radius:var(--radius-control);
-  background:transparent;
+.wordmark-logo {width:28px;height:28px}
+.today-summary {
   color:var(--muted);
-  font-size:var(--text-sm)
+  font-size:var(--text-xs);
+  line-height:var(--line-tight);
+  white-space:nowrap
 }
-.titlebar :is(.quick-open,.shot-launch):is(:hover,[aria-expanded=true]) {background:var(--button-hover);color:var(--text)}
 .status-dot {
   height:7px;
   width:7px;
@@ -181,7 +183,7 @@ svg {
   grid-row:2;
   display:flex;
   flex-direction:column;
-  padding:var(--space-10) var(--space-10) var(--space-16);
+  padding:calc(var(--space-10) - var(--space-workspaceGutter)) var(--space-10) var(--space-16);
   gap:var(--space-18)
 }
 .brand-mark {
@@ -225,7 +227,6 @@ svg {
 .nav-items button[data-section-start] {margin-top:calc(var(--space-16) - var(--space-6))}
 @media(max-width:1160px) {
   .app-shell {grid-template-columns:var(--size-navigationWidth) minmax(0,1fr)}
-  .titlebar {padding-left:max(80px,calc(var(--size-navigationWidth) + var(--space-workspaceGutter)))}
   /* Center icons between the window edge and the inset workspace. */
   .navigation {align-items:center;padding-inline:var(--space-workspaceGutter) 0}
   .navigation button {width:var(--size-navButton);padding:0;justify-content:center}
@@ -249,7 +250,7 @@ svg {
   grid-template-rows:minmax(0,1fr);
   min-height:0;
   min-width:0;
-  margin:var(--space-workspaceGutter);
+  margin:0 var(--space-workspaceGutter) var(--space-workspaceGutter);
   overflow:hidden;
   border:var(--border-width-thin) solid var(--border);
   border-radius:var(--radius-panel);
@@ -359,10 +360,7 @@ svg {
   background:var(--button-hover);
   border-color:transparent
 }
-.calendar-meetings-control[data-state=ready] {
-  color:var(--soft-text)
-}
-.calendar-meetings-control:is([data-state=error],[data-state=denied],[data-state=restricted],[data-state=notFound],[data-state=ambiguous]) {
+.calendar-refresh:is([data-state=error],[data-state=denied],[data-state=restricted],[data-state=notFound],[data-state=ambiguous]) {
   color:var(--danger)
 }
 .weekdays {

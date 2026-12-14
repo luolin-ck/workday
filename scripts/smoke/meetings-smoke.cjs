@@ -9,7 +9,7 @@ async function main(){
  const root=path.resolve(__dirname,'../..'),kind=process.env.WORKDAY_ELECTRON_EXECUTABLE?'packaged':'source';
  const data=path.join(root,'test-data','meetings-'+kind),output=path.join(root,'output/playwright/meetings',kind);
  await fs.rm(data,{recursive:true,force:true});await fs.mkdir(data,{recursive:true});await fs.mkdir(output,{recursive:true});await fs.rm(path.join(output,'result.json'),{force:true});
- const env={...process.env,WORKDAY_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
+ const env={...process.env,WORKDAY_DATA_DIR:data,WORKDAY_CODEX_CLI:'/nonexistent/workday-meetings'};delete env.ELECTRON_RUN_AS_NODE;
  const checks=[],measurements=[],errors=[];let app,page;
  const meeting=(id,start,end,extra={})=>({id,title:'合成会议 '+id,start,end,allDay:false,startDate:null,endDate:null,...extra});
  const title='合成会议：用于验证单行省略和完整悬浮说明的非常长的会议标题';
@@ -18,39 +18,61 @@ async function main(){
  const nav=name=>page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name,exact:true});
  const control=value=>app.evaluate((_,value)=>Object.assign(globalThis.__meetingsFixture,value),value);
  const call=(op,input)=>page.evaluate(async({op,input})=>{const r=await window.workday.call(op,input);if(!r.ok)throw new Error(r.error.message);return r.value;},{op,input});
- const idle=()=>page.waitForFunction(()=>document.querySelector('.calendar-meetings-control')?.getAttribute('aria-busy')==='false');
- const sync=async()=>{await page.getByRole('button',{name:'刷新日历',exact:true}).click();await page.getByRole('button',{name:'刷新日历',exact:true}).click({trial:true});await idle();};
+ const actions=()=>page.locator('.calendar .section-heading .actions');
+ const refresh=()=>actions().getByRole('button',{name:'刷新日历',exact:true});
+ const idle=()=>actions().locator('.calendar-refresh[aria-busy="false"]').waitFor();
+ const sync=async()=>{await refresh().click();await idle();};
+ const screenshot=name=>page.screenshot({path:path.join(output,name+'.png'),animations:'disabled',scale:'css'});
+ async function checkActions(label, narrow=false) {
+  await idle();
+  assert.equal(await actions().locator('.calendar-refresh').count(),1,label+': one refresh control');
+  assert.deepEqual(await actions().getByRole('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')||button.innerText.trim())),
+   narrow?['刷新日历','今天','月历']:['刷新日历','今天'],label+': no separate meeting action');
+  const a=await refresh().boundingBox(),b=await actions().getByRole('button',{name:'今天',exact:true}).boundingBox();
+  assert.ok(a.x+a.width<=b.x&&Math.abs((a.y+a.height/2)-(b.y+b.height/2))<=1,label+': refresh aligns with Today');
+ }
+ async function checkHint(status) {
+  assert.equal(await refresh().getAttribute('data-state'),status);
+  await page.mouse.move(0,0);
+  await page.getByRole('tooltip').waitFor({state:'hidden'});
+  await refresh().hover();
+  await page.getByRole('tooltip').filter({hasText:'合成日历状态：'+status}).waitFor();
+  await page.mouse.move(0,0);
+ }
  async function month(year,number){const current=(await page.locator('.calendar h1').textContent()).match(/(\d+)年\s*(\d+)月/),offset=(year-Number(current[1]))*12+number-Number(current[2]);for(let i=0;i<Math.abs(offset);i++)await page.getByRole('button',{name:offset>0?'下个月':'上个月',exact:true}).click();}
  try{
   app=await launchWithWeatherFixture(_electron,{executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE||require('electron'),args:kind==='source'?[root]:[],env},{mockHolidays:true});
-  page=await getMainFixturePage(app);const mainWindow=await app.browserWindow(page);page.on('pageerror',error=>errors.push(error.message));await nav('Home').waitFor();
-  await page.getByRole('button',{name:'连接钉钉日历',exact:true}).waitFor();
-  assert.equal(await page.locator('.calendar .section-heading .actions').getByRole('button',{name:'连接钉钉日历',exact:true}).count(),1);
+  page=await getMainFixturePage(app);page.setDefaultTimeout(8000);const mainWindow=await app.browserWindow(page);page.on('pageerror',error=>errors.push(error.message));await nav('Home').waitFor();
+  assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
+  await actions().locator('.calendar-refresh[data-state="notDetermined"]').waitFor();
+  await checkActions('initial');
   assert.equal(await page.locator('.day-meetings').count(),0,'unconnected calendar must not show a meeting category');
   assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.installedBeforeEntry),true);
   assert.ok((await app.evaluate(()=>globalThis.__meetingsFixture.calls)).every(call=>!call.requestAccess));
-  await control({status:'notDetermined',meetings:[],queued:[{status:'ready',meetings:fixtures,delayMs:400}]});await page.getByRole('button',{name:'连接钉钉日历',exact:true}).click();
-  assert.equal(await page.getByRole('button',{name:'正在同步钉钉日历',exact:true}).isDisabled(),true);
+  await control({status:'notDetermined',meetings:[],queued:[{status:'ready',meetings:fixtures,delayMs:400}]});await refresh().click();
+  await actions().locator('.calendar-refresh[data-state="loading"][aria-busy="true"]').waitFor();
+  assert.equal(await refresh().isDisabled(),true);
   assert.equal(await page.locator('.day-meetings').count(),0,'loading stays in the month header');
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await page.waitForTimeout(550);
-  assert.equal(await page.getByRole('button',{name:'连接钉钉日历',exact:true}).count(),0,'focus while granting must not replace the authorization result with a stale unapproved query');
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await idle();
+  assert.equal(await refresh().getAttribute('data-state'),'ready','focus during authorization must not overwrite the result');
   await control({status:'ready',meetings:fixtures});
   await idle();await month(2026,10);await sync();
   const requests=await app.evaluate(()=>globalThis.__meetingsFixture.calls);assert.equal(requests.filter(call=>call.requestAccess).length,1);assert.ok(requests.some(call=>call.startDate==='2026-09-27'&&call.endDate==='2026-11-08'));
   await cell('2026-10-15').click();assert.equal(await cell('2026-10-15').locator('.meeting-count').textContent(),'2');assert.equal(await cell('2026-10-16').locator('.meeting-count').textContent(),'1');assert.equal(await cell('2026-10-17').locator('.meeting-count').count(),0);
   assert.equal(await page.locator('.day-meetings .meeting-row').count(),2);assert.equal(await page.locator('.day-meetings input,.day-meetings button').count(),0);
   await page.locator('.meeting-title').filter({hasText:title}).hover();await page.getByRole('tooltip').filter({hasText:title}).waitFor();await page.mouse.move(0,0);
-  checks.push('only explicit connect requests access; focus during grant preserves its result; 42-day range, independent meeting counts, all-day end exclusion, read-only single-line details and full tooltip');
+  checks.push('only manual refresh before the first decision requests access; focus during grant preserves its result; 42-day range, independent meeting counts, all-day end exclusion, read-only single-line details and full tooltip');
   const priorSync=await app.evaluate(()=>globalThis.__meetingsFixture.calls.length);
-  await page.locator('.calendar .section-heading .actions').getByRole('button',{name:'同步钉钉日历',exact:true}).click();await idle();
-  assert.ok((await app.evaluate(()=>globalThis.__meetingsFixture.calls.length))>priorSync);
+  await sync();
+  assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.calls.length),priorSync+1,'one meeting query per refresh');
   assert.ok(!(await app.evaluate(()=>globalThis.__meetingsFixture.calls.at(-1))).requestAccess);
-  checks.push('calendar connection and sync live in the month heading; loading disables the entry; ordinary sync never requests permission');
+  checks.push('one refresh control handles meetings and calendar; loading disables the control; ordinary sync never requests permission');
 
   await control({status:'notDetermined',meetings:[]});await sync();
   const november=[meeting('after-grant','2026-11-15T09:00:00+08:00','2026-11-15T10:00:00+08:00')];
   await control({status:'ready',meetings:november,queued:[{status:'ready',meetings:fixtures,delayMs:400}]});
-  await page.getByRole('button',{name:'连接钉钉日历',exact:true}).click();await page.getByRole('button',{name:'下个月',exact:true}).click();
+  assert.equal(await refresh().getAttribute('data-state'),'notDetermined');
+  await refresh().click();await page.getByRole('button',{name:'下个月',exact:true}).click();
   await cell('2026-11-15').locator('.meeting-count').waitFor();assert.equal(await cell('2026-11-15').locator('.meeting-count').textContent(),'1');
   assert.equal((await app.evaluate(()=>globalThis.__meetingsFixture.calls.at(-1))).startDate,'2026-11-01');
   await control({meetings:fixtures});await page.getByRole('button',{name:'上个月',exact:true}).click();await cell('2026-10-15').locator('.meeting-count').waitFor();
@@ -63,9 +85,13 @@ async function main(){
   assert.equal(await page.locator('.day-items .day-group-heading').textContent(),'事项0');
   await control({meetings:fixtures});await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await cell('2026-10-15').locator('.meeting-count').waitFor();
   await control({status:'error'});await sync();assert.equal(await page.locator('.meeting-count,.meeting-row,.day-meetings').count(),0);
-  const retry=page.locator('.calendar .section-heading .actions').getByRole('button',{name:'重试同步钉钉日历',exact:true});
-  await retry.hover();await page.getByRole('tooltip').filter({hasText:'合成日历状态：error'}).waitFor();await page.mouse.move(0,0);
-  await control({status:'denied'});await retry.click();await idle();assert.equal(await retry.getAttribute('data-state'),'denied');assert.equal(await page.locator('.day-meetings').count(),0);assert.ok(!(await app.evaluate(()=>globalThis.__meetingsFixture.calls.at(-1))).requestAccess);
+  await checkHint('error');
+  await control({status:'denied'});await sync();await checkHint('denied');
+  await sync();assert.equal(await page.locator('.day-meetings').count(),0);
+  await control({status:'unsupported'});await sync();
+  assert.equal(await refresh().getAttribute('data-state'),'unsupported');
+  assert.ok(await refresh().isEnabled(),'calendar refresh stays available without meeting support');
+  assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.calls.filter(call=>call.requestAccess).length),2,'only the two manual refreshes in notDetermined request access');
   await control({status:'ready',meetings:fixtures});await nav('项目').click();await nav('Home').click();await cell('2026-10-15').locator('.meeting-count').waitFor();
   checks.push('stale response ignored after month changes; fresh deletion/error clears; focus and return Home refresh; denied retry never requests access');
 
@@ -74,20 +100,29 @@ async function main(){
   await call('tasks.save',{title:'合成完成',notes:'',date:'2027-05-01',dueDate:null,projectId:null,completed:true,completedDate:'2027-05-01'});
   await call('tasks.save',{title:'合成间距样例',notes:'',date:'2027-05-02',dueDate:null,projectId:null,completed:true,completedDate:'2027-05-02'});
   const schedule=await call('schedules.save',{name:'合成远期计划',prompt:'Synthetic fixture, never execute',projectId:null,model,context:{date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]},spec:{kind:'once',date:'2027-05-01',time:'09:00',timezone:'Asia/Shanghai'}});await call('schedules.toggle',{id:schedule.id,expectedVersion:schedule.version,enabled:true});
-  await control({meetings:[meeting('layout','2027-05-01T09:00:00+08:00','2027-05-01T10:00:00+08:00',{title}),meeting('spacing','2027-05-02T09:00:00+08:00','2027-05-02T10:00:00+08:00')]});
+  const layoutMeetings=[meeting('layout','2027-05-01T09:00:00+08:00','2027-05-01T10:00:00+08:00',{title}),meeting('spacing','2027-05-02T09:00:00+08:00','2027-05-02T10:00:00+08:00')];
+  await control({meetings:layoutMeetings});
   const before=await call('state.get',{});assert.ok(!JSON.stringify(before).includes(title));
   await setFixtureTheme(page, 'mono');await nav('Home').waitFor();await month(2027,5);await cell('2027-05-01').click();await cell('2027-05-01').locator('.meeting-count').waitFor();
-  for(const [width,height] of [[1500,980],[1100,620],[971,700],[660,620]]){
+  for(const [width,height] of [[1320,780],[1100,620],[971,700],[660,620]]){
    await mainWindow.evaluate((window,{width,height})=>window.setSize(width,height),{width,height});await page.waitForFunction(width=>innerWidth===width,width);
    if(width<=970){
     await page.locator('.week-strip .week-day[aria-pressed="true"][aria-label^="2027-05-01"] .week-dot').waitFor();
+    await checkActions('week '+width,true);
+    await control({meetings:[]});await sync();
+    assert.equal(await page.locator('.day-meetings').count(),0);
+    await control({meetings:layoutMeetings});await sync();
+    await page.locator('.week-day[aria-pressed="true"][aria-label^="2027-05-01"][aria-label*="1项会议"]').waitFor();
+    await page.locator('.day-meetings .meeting-title').filter({hasText:title}).waitFor();
+    assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.calls.filter(call=>call.requestAccess).length),2);
+    await page.mouse.move(0,0);await screenshot('week-'+width);
     await page.locator('.calendar button[aria-expanded="false"]').click();
    }
    await cell('2027-05-01').locator('.meeting-count').waitFor();
+   await checkActions('month '+width,width<=970);
+   if(width===1320){await page.mouse.move(0,0);await screenshot('month-'+width);}
    await cell('2027-05-01').scrollIntoViewIfNeeded();
    await page.locator('.calendar').screenshot({path:path.join(output,`spacing-${width}.png`)});
-   const refreshBounds=await page.getByRole('button',{name:'刷新日历',exact:true}).boundingBox(),syncBounds=await page.locator('.calendar-meetings-control').boundingBox();
-   assert.ok(syncBounds.x>=refreshBounds.x+refreshBounds.width,`${width}: meeting sync sits right of refresh`);assert.equal(syncBounds.height,refreshBounds.height);assert.equal(syncBounds.y,refreshBounds.y);
    const simple=await cell('2027-05-02').evaluate(el=>[...el.querySelectorAll('.day-summary span')].map(node=>{const r=node.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,fontSize:getComputedStyle(node).fontSize,icon:node.querySelector('svg').getBoundingClientRect().width};}));
    assert.equal(simple.length,2);assert.equal(simple[0].top,simple[1].top,`${width}: meeting and completed counts should share one row`);assert.equal(simple[0].fontSize,simple[1].fontSize);assert.equal(simple[0].icon,simple[1].icon);
    const geometry=await cell('2027-05-01').evaluate(el=>{const rect=node=>{const r=node.getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom};};return{cell:rect(el),heading:rect(el.querySelector('.day-heading')),events:rect(el.querySelector('.day-events')),counts:[...el.querySelectorAll('.day-summary span')].map(rect),tasks:rect(el.querySelector('.day-tasks')),overflow:document.documentElement.scrollWidth>innerWidth};});
@@ -124,8 +159,8 @@ async function main(){
    await list.evaluate(el=>{el.scrollTop=0;});await page.locator('.day-panel').screenshot({path:path.join(output,`groups-${width}.png`)});
    measurements.push({width,height,...geometry,groups});
   }
-  checks.push('four viewport widths preserve date/deadline, meeting row and bottom task counts without horizontal overflow; details ellipsize');
-  await mainWindow.evaluate(window=>window.setSize(1500,980));await page.waitForFunction(()=>innerWidth===1500);
+  checks.push('refresh aligns with Today across four widths; week refresh removes and restores meetings without a new grant; no overlapping counts and details ellipsize');
+  await mainWindow.evaluate(window=>window.setSize(1320,780));await page.waitForFunction(()=>innerWidth===1320);
   await page.getByRole('button',{name:'新增待办',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'新增待办内容',exact:true});await draft.waitFor();assert.equal(await draft.evaluate(el=>el===document.activeElement),true);
   const newBounds=await draft.boundingBox(),listBounds=await page.locator('.task-list').boundingBox();assert.ok(newBounds.y>=listBounds.y&&newBounds.y+newBounds.height<=listBounds.y+listBounds.height);
@@ -141,7 +176,20 @@ async function main(){
   await page.getByRole('alert').waitFor();
   const captured=await app.evaluate(()=>globalThis.__meetingChatPayload);assert.ok(captured);assert.ok(!JSON.stringify(captured).includes(title));assert.equal(captured.context.date,'2026-10-15');assert.equal(captured.context.calendarTasks,false);assert.deepEqual(captured.context.taskIds,[]);assert.ok(!('meetings'in captured.context));assert.ok(!JSON.stringify((await call('state.get',{})).conversations).includes(title));
   checks.push('initial Home payload retains only the selected date, with no meeting or task data; model send blocked by fixture');
-  assert.deepEqual(errors,[]);await page.screenshot({path:path.join(output,'verified.png'),fullPage:true});await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,checks,measurements,personalData:false,nativeCalendarQueries:0,modelRequests:0},null,2));console.log(JSON.stringify({passed:true,kind,checks:checks.length,output}));
+  await screenshot('verified');
+  await setFixtureTheme(page,'dark','standard');
+  await checkActions('standard dark month');
+  await mainWindow.evaluate(window=>window.setSize(660,620));
+  await page.locator('.week-strip').waitFor();
+  await checkActions('standard dark week',true);
+  const beforeEnter=await app.evaluate(()=>globalThis.__meetingsFixture.calls.length);
+  await refresh().focus();await page.keyboard.press('Enter');await idle();
+  assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.calls.length),beforeEnter+1);
+  assert.equal(await refresh().getAttribute('data-state'),'ready');
+  assert.equal(await app.evaluate(()=>globalThis.__meetingsFixture.calls.filter(call=>call.requestAccess).length),2);
+  await screenshot('dark-week-660');
+  checks.push('standard density and dark theme retain the single action and keyboard refresh');
+  assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,checks,measurements,personalData:false,nativeCalendarQueries:0,modelRequests:0},null,2));console.log(JSON.stringify({passed:true,kind,checks:checks.length,output}));
  }catch(error){if(page&&!page.isClosed())await page.screenshot({path:path.join(output,'failure.png'),fullPage:true}).catch(()=>{});throw error;}finally{if(app)await app.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

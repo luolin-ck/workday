@@ -6,14 +6,24 @@
 
 安装版启动约 4 秒后检查一次，运行中约每 4 小时检查一次。唤醒时会补查。0.2.1 起，在「设置」页右上角或 macOS 的「WorkDay」菜单中选择「检查更新」。仍在使用 0.2.0 时，可点标题栏 WorkDay 手动检查。检查仅向 GitHub 请求对应架构的公开版本清单，GitHub 能看到网络地址和请求信息。无需 GitHub 登录，也不会上传工作区数据。
 
-发现新版会从窗口右下角浮出更新卡片。点「稍后」可收起，本次运行不再重复提醒该版本。随时可以手动检查并重新打开。「立即更新」重新查询最新稳定版，下载并验证更新，正常退出后替换并重启。下载持续有进度时没有总时限，连续 90 秒未收到数据会提示重试。开发环境和隔离测试目录不会自动检查或安装。应用目录需可写。若有任务执行中，请在任务结束后重试。
+发现新版时，右下角的卡片会显示版本变化和更新要点。长说明可点「查看详情」展开。点「稍后」后，本次运行不再重复提醒该版本，仍可手动检查。点「更新并重启 WorkDay」（旧版为「立即更新」）后，应用会重新查询最新稳定版，下载并验证更新，正常退出后替换并重启。下载持续有进度时没有总时限，连续 90 秒未收到数据会提示重试。开发环境和隔离测试目录不会自动检查或安装。应用目录需可写。若有任务执行中，请在任务结束后重试。
 
 ## 维护者发版
 
-1. 在 main 上通过 `npm version X.Y.Z --no-git-tag-version` 更新两个包文件，在 `docs/releases/X.Y.Z.md` 写面向用户的说明。更新卡片展示前 1000 个字符的纯文本。
+1. 在 main 上通过 `npm version X.Y.Z --no-git-tag-version` 更新两个包文件，按[更新说明规范](../AGENTS.md#每次发版的更新说明)编写 `docs/releases/X.Y.Z.md`。第一段写 1 至 3 条摘要，每行最多 21 个字。用空行隔开详情，升级提醒单独一行以「注意：」开头。全文最多 1000 个字符。参考 [0.2.5 示例](releases/0.2.5.md)。运行 `npm run check:release-notes`，修正所有报错并核对实际改动后再提交。
 2. 运行类型检查、测试和构建，提交代码和说明。给同一提交打 `vX.Y.Z` 标签，推送 main 与该标签。日常提交跳过发布。若已有标签未触发构建，可用 Actions 的 Run workflow 输入原标签，或向 main 推送首行严格为 `Publish existing tag vX.Y.Z` 的提交。两个入口都会检出该标签的代码。
-3. [发布流程](../.github/workflows/release.yml) 在两台不同架构的 macOS 运行器上构建，校验版本、解包及签名。两份 ZIP 和两份清单齐备才发布。检查 [Actions](https://github.com/luolin-ck/workday/actions) 与 Release 资产。请勿挪动已发布的标签，修复时递增版本。
+3. [发布流程](../.github/workflows/release.yml) 在两台不同架构的 macOS 运行器上构建，校验版本、解包及签名。两个架构都会在构建前的发布测试和生成更新包时校验说明，上传前再用客户端读取清单，核对说明与版本文件一致。任一检查失败都会阻止发布。两份 ZIP 和两份清单齐备后，核对 GitHub Release 正文与版本文件。若 GitHub 附加了变更记录或比较链接，执行 `gh release edit vX.Y.Z --notes-file docs/releases/X.Y.Z.md`，再读取正文确认一致。检查 [Actions](https://github.com/luolin-ck/workday/actions) 与 Release 资产。请勿挪动已发布的标签，修复时递增版本。
 4. 客户端按 [GitHub 最新版本固定链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) 读取 `WorkDay-mac-<arch>.json`。下载地址由版本及架构在本地拼出，文件名为 `WorkDay-X.Y.Z-mac-<arch>.zip`。开发机可在打包后用 `node scripts/smoke/update-package-smoke.cjs` 验证客户端完整解包路径。
+
+## 更新后保留屏幕录制和日历授权
+
+WorkDay 把快捷键保存在应用包外的 `shortcuts.json`。屏幕录制与日历访问由 macOS 管理。临时签名只标识当前构建，更新后系统可能再次询问。切换到正式签名时也可能需要重新授权一次。后续版本要沿用同一个开发者团队、应用标识和日历助手标识。[Apple 对应用签名身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
+
+本地打包可在已有 Developer ID Application 签名身份的构建机上设置 `WORKDAY_MAC_TEAM_ID`。当前 GitHub 工作流未接入证书导入，仍使用临时签名。后续启用正式签名时，需要由具备工作流写权限的维护者在两个构建任务中导入证书并把 `WORKDAY_MAC_TEAM_ID` 传给打包步骤。证书和密码只存放在 Actions Secrets。使用受信任的发布标签。不要把证书或密码放进仓库、日志或聊天中。[构建机导入签名证书](https://github.com/Apple-Actions/import-codesign-certs)
+
+两种架构共用团队设置。打包时校验主应用 `local.workday.desktop` 和日历助手 `local.workday.desktop.calendar`。指定团队后，缺证书、团队不匹配或签名失败都会终止打包。未设置团队时沿用临时签名。正式发版后应保留团队设置，证书到期时更换同团队证书。此流程不包含 Apple 公证。
+
+首次验证需要在同一安装路径连续安装两份同团队签名的版本，分别测试主动截图与刷新日历。已授权时应能直接读取，用户拒绝或受系统策略限制时仍以系统设置为准。不要重置系统权限或复制授权数据库。
 
 ## 校验与恢复
 

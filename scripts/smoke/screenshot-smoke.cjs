@@ -64,7 +64,7 @@ async function run(){
   const open=async name=>{
    if(name.startsWith('Meta'))await page.keyboard.press(name);
    else{
-    await btn('截图').click();
+    await btn('WorkDay 菜单').click();
     await page.getByRole('menuitem',{name,exact:true}).click();
    }
    for(let i=0;i<100;i++){
@@ -89,7 +89,7 @@ async function run(){
     await image.waitFor();
     return image.evaluate(async img=>{await img.decode();return {width:img.naturalWidth,height:img.naturalHeight};});
   };
-  await btn('截图').click();
+  await btn('WorkDay 菜单').click();
   await page.getByRole('menuitem',{name:'滚动截图'}).waitFor();
   await page.screenshot({path:path.join(output,'menu.png'),scale:'css'});
   await page.keyboard.press('Escape');

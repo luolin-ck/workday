@@ -36,7 +36,7 @@ In chat or a scheduled task, open **选择工作流** and choose **ComfyUI → �
 
 ## Screenshots and scrolling capture
 
-On macOS, press **⌘⇧A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌘⇧L** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. The **截图** menu also captures the WorkDay window, an embedded web page or a chat.
+On macOS, press **⌘⇧A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌘⇧L** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. Click **WorkDay** on the left of the title bar for Quick Open (**⌘K**) and all capture modes, including the WorkDay window, embedded pages and chats.
 
 Only desktop selections need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
 
@@ -161,7 +161,7 @@ The first version is unfinished. Compatibility with arbitrary model endpoints an
 
 There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits. The desktop app commits SQLite changes directly to disk.
 
-Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. In 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **立即更新** to download, verify, and restart. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
+Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
 
 ## Source guide and contributing
 

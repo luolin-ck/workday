@@ -212,9 +212,9 @@ async function main() {
         await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
       }
     }
-    const titlebar = await page.locator('.titlebar').evaluate(el => ({ height: el.getBoundingClientRect().height, left: getComputedStyle(el).paddingLeft }));
-    assert.equal(titlebar.height, 49); assert.ok(parseFloat(titlebar.left) >= 80);
-    assert.deepEqual(await mainWindow.evaluate(window=>({ min: window.getMinimumSize()[0], traffic: window.getWindowButtonPosition() })), { min: 660, traffic: { x: 12, y: 17 } });
+    const titlebar = await page.locator('.titlebar').evaluate(el => ({ height: el.getBoundingClientRect().height, label: el.querySelector('.wordmark').innerText.trim() }));
+    assert.equal(titlebar.height, 44); assert.equal(titlebar.label,'WorkDay');
+    assert.deepEqual(await mainWindow.evaluate(window=>({ min: window.getMinimumSize()[0], traffic: window.getWindowButtonPosition() })), { min: 660, traffic: { x: 12, y: 15 } });
     checks.push('three appearance modes at 1500/760/660 pixels, weather art beside unobstructed text, no horizontal overflow, compact titlebar and native traffic lights');
     assert.deepEqual(errors, []);
     const fixture = await app.evaluate(() => ({ installedBeforeEntry: globalThis.__weatherFixture.installedBeforeEntry, ipCalls: globalThis.__weatherFixture.ipCalls, forecastCalls: globalThis.__weatherFixture.forecastCalls, searchCalls: globalThis.__weatherFixture.searchCalls }));

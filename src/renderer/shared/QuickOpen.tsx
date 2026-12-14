@@ -1,9 +1,9 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ActionIcon,Modal,TextInput,UnstyledButton} from '@mantine/core';
 import {Hint,ModalFooter,useApp} from './ui';
 import {Icon,type IconName} from './icons';
 import {pageLinks} from './navigation';
-import {ariaShortcuts, shortcutLabel, shortcutMatches} from '../../shared/shortcuts';
+import {shortcutMatches} from '../../shared/shortcuts';
 import {useShortcuts} from './ShortcutProvider';
 import {quickIndex,quickResults,type QuickResult} from './quick-results';
 import './quick-open.css';
@@ -15,7 +15,10 @@ const icons:Record<Exclude<QuickResult['kind'],'页面'>,IconName>={
 const keyFor=(item:QuickResult)=>item.kind+':'+item.id;
 const composing=(event:KeyboardEvent)=>event.isComposing||event.keyCode===229;
 
-export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
+export function QuickOpen({onOpen,children}:{
+  onOpen:(item:QuickResult)=>void;
+  children:(show:(returnTo:HTMLElement|null)=>void)=>ReactNode;
+}){
   const {state}=useApp();
   const {bindings}=useShortcuts();
   const [opened,setOpened]=useState(false);
@@ -25,8 +28,8 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
   const choice=useRef<QuickResult|null>(null);
   const previous=useRef<HTMLElement|null>(null);
 
-  function show(){
-    previous.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  function show(returnTo:HTMLElement|null){
+    previous.current=returnTo;
     choice.current=null;
     setQuery('');setSelected('');setOpened(true);
   }
@@ -34,7 +37,8 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
     const shortcut=(event:KeyboardEvent)=>{
       if(!shortcutMatches(event,'quickOpen',bindings))return;
       if(document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="combobox"][aria-expanded="true"]'))return;
-      event.preventDefault();show();
+      event.preventDefault();
+      show(document.activeElement instanceof HTMLElement?document.activeElement:null);
     };
     window.addEventListener('keydown',shortcut);
     return ()=>window.removeEventListener('keydown',shortcut);
@@ -62,9 +66,7 @@ export function QuickOpen({onOpen}:{onOpen:(item:QuickResult)=>void}){
     choice.current=null;previous.current=null;
   }
   return <>
-    <UnstyledButton className="quick-open" aria-label="快速打开" aria-keyshortcuts={ariaShortcuts('quickOpen',bindings.quickOpen)} onClick={show}>
-      <Icon name="search" size="sm"/>快速打开 <kbd>{shortcutLabel(bindings.quickOpen)}</kbd>
-    </UnstyledButton>
+    {children(show)}
     <Modal opened={opened} onClose={()=>setOpened(false)} onExitTransitionEnd={finish} title="快速打开" centered returnFocus={false}
       closeOnEscape={false} onKeyDown={event=>{
         if(event.key==='Escape'&&!composing(event.nativeEvent)){event.preventDefault();setOpened(false);}

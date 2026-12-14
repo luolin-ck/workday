@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Menu,Modal,UnstyledButton} from '@mantine/core';
 import {Icon} from '../shared/icons';
 import {ModalFooter} from '../shared/ui';
@@ -9,7 +9,8 @@ import {ariaShortcuts, shortcutLabel} from '../../shared/shortcuts';
 import {useShortcuts} from '../shared/ShortcutProvider';
 import './menu.css';
 
-export function ShotMenu(){
+export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:(returnTo:HTMLElement|null)=>void}){
+ const trigger=useRef<HTMLButtonElement>(null);
  const [opened,setOpened]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -42,16 +43,15 @@ export function ShotMenu(){
   <Menu opened={opened} onChange={open=>{
    setOpened(open);
    if(open&&regionStatus==='unavailable')void refresh();
-  }} position="bottom-end" transitionProps={{duration:0}} width="var(--size-modelMenu)" withinPortal>
+  }} position="bottom-start" transitionProps={{duration:0}} width="var(--size-modelMenu)" withinPortal>
    <Menu.Target>
-    <UnstyledButton className="shot-launch" aria-label="截图" title={`截图 (${regionKey})`} disabled={busy}>
-     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="5.5" cy="5.5" r="3.2"/><circle cx="5.5" cy="18.5" r="3.2"/>
-      <path d="M8 8l12 12M8 16 20 4"/>
-     </svg>{busy?'处理中…':'截图'}
+    <UnstyledButton ref={trigger} className="title-menu" aria-label="WorkDay 菜单" title="WorkDay 菜单" disabled={busy}>
+     {children}
     </UnstyledButton>
    </Menu.Target>
    <Menu.Dropdown className="shot-menu">
+    <Menu.Item aria-label="快速打开" aria-keyshortcuts={ariaShortcuts('quickOpen',bindings.quickOpen)} leftSection={<Icon name="search" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.quickOpen)}</kbd>} onClick={()=>onQuickOpen(trigger.current)}>快速打开</Menu.Item>
+    <Menu.Divider/>
     {regionStatus==='unavailable'&&<Menu.Label>{regionKey} 已被占用或无法注册，可点击截图</Menu.Label>}
     <Menu.Item aria-label="区域截图" aria-keyshortcuts={ariaShortcuts('region',bindings.region)} leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>{regionKey}</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
     <Menu.Item aria-label="滚动截图" aria-keyshortcuts={ariaShortcuts('scroll',bindings.scroll)} leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.scroll)}</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>

@@ -41,9 +41,10 @@ function measure() {
   const active = find('.navigation [aria-current="page"]');
   const collapsed = innerWidth <= 1160;
   const titlebar = {
-    brand:rect(wordmark), logo:rect(find('.wordmark-logo')), text:textRect(brandText),
+    logo:rect(find('.wordmark-logo')), text:textRect(brandText),
     logoGap:parseFloat(style.getPropertyValue('--space-6')),
-    actions:[rect(find('.quick-open')),rect(find('.shot-launch'))],
+    trigger:rect(find('.title-menu')), label:wordmark.innerText.trim(),
+    summary:textRect(find('.today-summary')), summaryText:find('.today-summary').innerText,
     collapsed, iconCenters:Array.from(document.querySelectorAll('.navigation button .icon'), icon => {
       const bounds = rect(icon);
       return (bounds.left + bounds.right) / 2;
@@ -121,21 +122,29 @@ async function main() {
     assert.equal(m.card.color, m.theme === 'dark' ? 'rgb(24, 25, 28)' : 'rgb(255, 255, 255)');
     assert.equal(m.card.shadow.includes('inset'), m.theme === 'dark', name + ' inset highlight only in dark mode');
     assert.equal(m.selectedShadow, 'none', name + ' flat navigation selection');
-    const {brand,logo,text,actions,collapsed,iconCenters,labels,activeInset,activeRightPadding,sectionGap,expectedGap} = m.titlebar;
-    near(m.parts['.titlebar'].rect.bottom,49,name + ' titlebar height');
-    assert.ok(brand.left >= 80 && brand.right < actions[0].left && actions[0].right <= actions[1].left);
+    const {trigger,logo,text,collapsed,iconCenters,labels,activeInset,activeRightPadding,sectionGap,expectedGap} = m.titlebar;
+    const bar = m.parts['.titlebar'].rect;
+    near(bar.bottom,44,name + ' titlebar height');
+    near(m.box.top,bar.bottom,name + ' content starts at the titlebar edge');
+    assert.equal(m.titlebar.label,'WorkDay');
+    const {summary,summaryText} = m.titlebar;
+    assert.equal(summaryText,'今日还有 4 项待办，慢慢来');
+    near(trigger.left,80,name + ' left title clear of window controls');
+    assert.ok(summary.left >= trigger.right && summary.right < bar.right, name + ' task summary beside the title menu');
+    for (const part of [trigger,logo,text,summary]) near((part.top+part.bottom)/2,bar.bottom/2,name + ' vertically centered title');
+    if (process.platform === 'darwin') {
+      const lights = await mainWindow.evaluate(win=>win.getWindowButtonPosition());
+      near(lights.y+7,bar.bottom/2,name + ' macOS window buttons');
+    }
     assert.ok(logo.right < text.left && text.right > text.left, name + ' logo precedes WorkDay');
     near(text.left - logo.right,m.titlebar.logoGap,name + ' wordmark spacing');
-    assert.equal(logo.right - logo.left,18,name + ' logo width');
-    assert.equal(logo.bottom - logo.top,18,name + ' logo height');
-    near(actions[1].right,m.box.right,name + ' titlebar controls end at the card edge');
+    assert.equal(logo.right - logo.left,28,name + ' logo width');
+    assert.equal(logo.bottom - logo.top,28,name + ' logo height');
     near(sectionGap,expectedGap,name + ' navigation section gap');
     assert.equal(iconCenters.length,7);
     if (collapsed) {
-      near(brand.left,Math.max(80,m.box.left),name + ' collapsed wordmark');
       iconCenters.forEach(x => near(x, m.box.left / 2, name + ' centered navigation icon'));
     } else {
-      assert.ok(brand.right <= m.box.left + 1,name + ' wordmark fits above expanded navigation');
       assert.equal(labels.length,7);
       near(Math.max(...iconCenters),Math.min(...iconCenters),name + ' aligned navigation icons');
       near(Math.max(...labels),Math.min(...labels),name + ' aligned navigation labels');
@@ -145,7 +154,7 @@ async function main() {
     await assertBackground(page.locator('.navigation [aria-current="page"]'), 'var(--nav-selected)');
     assert.ok(m.standalone && m.contained && !m.overflow, name + ': main contents sit inside the card and chrome outside, without horizontal overflow');
     assert.ok(m.gutterToken > 0);
-    m.gutters.forEach((value, i) => near(value, m.gutterToken, name + ' gutter ' + i));
+    m.gutters.forEach((value, i) => near(value, i === 0 ? 0 : m.gutterToken, name + ' gutter ' + i));
     assert.ok(parseFloat(m.card.radius) > 0 && m.clip.every(v => ['clip','hidden','auto'].includes(v)), name + ': rounded clipped card');
     if (m.seam) {
       const seam = m.seam, left = m.parts['.project-sidebar'].rect, right = m.parts['.conversation-column'];
@@ -185,6 +194,9 @@ async function main() {
       assert.equal(inner.image, 'none', name + ' no inner card gradient ' + selector);
     }
     await frame(name);
+    if (name === 'mono-home' || name === 'dark-home') {
+      await page.screenshot({ path:path.join(output, name + '-title.png'), clip:{x:0,y:0,width:540,height:78} });
+    }
     return m;
   };
   const scrollToEnd = async (last, name) => {
@@ -234,10 +246,28 @@ async function main() {
     }
     await setFixtureTheme(page, 'mono');
     await size(1500, 800);
-    const date = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()));
-    for (const title of ['核对版本说明', '整理验收记录'])
+    const titlebar = page.locator('.titlebar');
+    assert.ok((await titlebar.innerText()).includes('今日剩余待办 0 项，留一点时间给自己'), 'Empty day retains the title description');
+    const [date, tomorrow] = await page.evaluate(() => {
+      const now = new Date(), format = new Intl.DateTimeFormat('sv-SE');
+      return [format.format(now), format.format(now.setDate(now.getDate()+1))];
+    });
+    const removed = await call('tasks.save', { title:'已移除事项', date, notes:'', completed:false, projectId:null });
+    await call('tasks.delete', { id:removed.id, expectedVersion:removed.version });
+    await call('tasks.save', { title:'明日事项', date:tomorrow, notes:'', completed:false, projectId:null });
+    for (const title of ['核对版本说明', '整理验收记录', '更新设计稿', '确认交付时间'])
       await call('tasks.save', { title, date, notes:'', dueDate:null, priority:'P2', completed:false, projectId:null });
-    await page.locator('.task-row[data-task-id]').first().waitFor();
+    const four = titlebar.getByText('今日还有 4 项待办，慢慢来', { exact:true });
+    await four.waitFor();
+    const task = page.getByRole('checkbox',{name:'完成 核对版本说明'});
+    await task.click();
+    await titlebar.getByText('今日还有 3 项待办，慢慢来', { exact:true }).waitFor();
+    await task.click();
+    await four.waitFor();
+    await page.locator('.month-grid .day[aria-pressed=false]').first().click();
+    assert.ok(await four.isVisible(), 'Selecting a different day keeps today’s count');
+    await button('今天').click();
+    check('Today’s summary follows edits and stays on today when selecting another day.');
     assert.equal(await page.locator('.workspace-surface').count(), 1, 'Home should contain one shared main surface for calendar and schedule');
     const surface = await page.locator('.workspace-surface').elementHandle();
     const source = await call('sources.save', { name:'工作区示例', baseUrl:'http://127.0.0.1:1/v1', models:[{id:'offline',name:'离线模型',supportsTools:false}] });
@@ -368,6 +398,10 @@ async function main() {
     await capture('dark-standard-home');
     await size(1160,800); await capture('dark-standard-collapsed');
     check('Official model dialog, settings tabs and all three appearance modes work in the same shell.');
+    await page.clock.setFixedTime(new Date(tomorrow + 'T09:00:00'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await titlebar.getByText('今日还有 1 项待办，慢慢来', { exact:true }).waitFor();
+    check('On focus after a date change the title reads the new day from the same task snapshot.');
     const isolation=await app.evaluate(()=>({blocked:globalThis.__surfaceFixture.blocked,native:globalThis.__credentialFixture.nativeCalls,credentials:globalThis.__credentialFixture.credentialCalls}));
     assert.deepEqual(isolation,{blocked:[],native:0,credentials:0}); assert.deepEqual(errors,[]);
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,runtime,checks,frames,layouts,isolation,errors},null,2));

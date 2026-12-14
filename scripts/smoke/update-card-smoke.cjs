@@ -12,7 +12,7 @@ async function main() {
   const output = path.join(root, 'output/playwright/update-card', exe ? 'packaged' : 'source');
   await fs.mkdir(output, {recursive:true});
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-update-card-')));
-  const env = {...process.env, WORKDAY_DATA_DIR:data};
+  const env = {...process.env, WORKDAY_DATA_DIR:data, WORKDAY_CODEX_CLI:'/nonexistent/workday-update-card'};
   delete env.ELECTRON_RUN_AS_NODE;
   let app, page;
   const errors = [], layouts = [];
@@ -71,7 +71,8 @@ async function main() {
       });
       assert.ok(layout.right>=8 && layout.right<=40 && layout.bottom>=8 && layout.bottom<=40 && layout.fits && layout.visible && layout.headerFits, JSON.stringify(layout));
       layouts.push({label,...layout});
-      await page.screenshot({path:path.join(output,label+'.png'), animations:'disabled'});
+      await page.screenshot({path:path.join(output,label+'.png'), animations:'disabled', scale:'css'});
+      await card.screenshot({path:path.join(output,label+'-card.png'), animations:'disabled'});
     };
     await win.evaluate(w=>w.setSize(1320,820));
     await page.reload();
@@ -106,8 +107,8 @@ async function main() {
       fixture.finish({status:'available',currentVersion:'0.1.0',version:'0.2.0'});
     });
     await button('Home').click();
-    const available = {status:'available', currentVersion:'0.2.0', version:'0.2.1',
-      notes:'更新提示移至窗口右下角。\n可从设置或 WorkDay 菜单检查更新。\n优化了慢速网络下的更新包下载。'};
+    const available = {status:'available', currentVersion:'0.2.4', version:'0.2.5',
+      notes:await fs.readFile(path.join(root,'docs/releases/0.2.5.md'),'utf8')};
     const composer = page.getByRole('textbox',{name:'消息输入',exact:true});
     await composer.fill('测试草稿');
     assert.equal(await card.count(),0,'a dismissed manual check must stay closed when its result arrives');
@@ -115,23 +116,46 @@ async function main() {
     await card.waitFor();
     assert.equal(await composer.evaluate(el=>el===document.activeElement), true);
     await snapshot('compact-wide');
+    const highlights = card.getByRole('listitem');
+    const notice = card.getByText(/自定义配色和背景图/);
+    const checkSummary = async () => {
+      assert.equal(await highlights.count(),3);
+      assert.ok(await notice.isVisible());
+      assert.ok(await highlights.evaluateAll(rows => rows.every(row =>
+        row.offsetLeft===rows[0].offsetLeft && row.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(row).lineHeight)))), 'one line per highlight');
+      assert.ok(await card.evaluate(el => {
+        const buttons = [...el.querySelectorAll('.update-actions button')];
+        return buttons.every(button => button.offsetTop===buttons[0].offsetTop) && el.scrollHeight<=el.clientHeight;
+      }), 'all actions on one row');
+    };
+    await checkSummary();
+    await button('查看详情').focus();
+    await page.keyboard.press('Enter');
+    await button('收起详情').waitFor();
+    assert.match(await card.innerText(),/按 Esc 取消/);
+    assert.ok(await notice.isVisible());
+    await snapshot('compact-expanded');
+    assert.ok(await card.getByRole('list').evaluate(el => el.scrollHeight<=el.clientHeight),'release details fit at desktop height');
     await button('稍后').click();
     await hidden();
     await push(available);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     assert.equal(await card.count(),0);
     await menuCheck();
+    await button('查看详情').waitFor();
     await button('稍后').focus();
     await page.keyboard.press('Escape');
     await hidden();
     await menuCheck();
     await card.waitFor();
-    await button('立即更新').click();
+    await button('更新并重启 WorkDay').click();
     await card.getByText('43%').waitFor();
     assert.equal(await card.getByRole('progressbar').getAttribute('value'),'43');
-    assert.equal(await button('立即更新').count(),0);
+    assert.equal(await button('更新并重启 WorkDay').count(),0);
+    await snapshot('downloading');
     await push({...available,status:'error',error:'下载中断，请重试。'});
     await card.getByText('下载中断，请重试。').waitFor();
+    await snapshot('retry');
     await button('重试更新').click();
     await card.getByRole('progressbar').waitFor();
     await push({...available,status:'installing'});
@@ -139,18 +163,31 @@ async function main() {
     assert.equal(await composer.inputValue(),'测试草稿');
     await button('收起').click();
     await hidden();
-    const newer = {...available,version:'0.2.2',notes:'<img src=x>\n'+'测试长版本说明'.repeat(80)};
+    const newer = {...available,version:'0.2.6',notes:'<img src=x>\n'+'测试长版本说明'.repeat(80)+'结尾'};
     await push(newer);
     await card.waitFor();
     assert.equal(await card.locator('img').count(),0);
-    assert.match(await card.innerText(),/0\.2\.2/);
+    assert.match(await card.innerText(),/0\.2\.6/);
     await win.evaluate(w=>w.setSize(660,620));
     await page.waitForFunction(()=>innerWidth===660);
     await snapshot('compact-narrow');
+    await button('查看详情').click();
+    assert.match(await card.innerText(),/结尾/);
+    assert.equal(await card.locator('img').count(),0);
+    await snapshot('compact-narrow-expanded');
+    await card.getByRole('list').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await card.getByRole('list').evaluate(el => el.scrollTop>0),'long notes scroll independently');
+    await button('收起详情').click();
+    assert.doesNotMatch(await card.innerText(),/结尾/);
+    await push(available);
     for (const theme of ['mono', 'dark']) {
       await setFixtureTheme(page, theme, 'standard');
       await ready();
       await snapshot('standard-narrow-'+theme);
+      await checkSummary();
+      await button('查看详情').click();
+      await snapshot('standard-expanded-'+theme);
+      assert.ok(await card.getByRole('list').evaluate(el => el.scrollHeight<=el.clientHeight),'release details fit at narrow height');
     }
     const actions = await app.evaluate(()=>globalThis.__card.actions);
     assert.deepEqual(actions.filter(x=>x!=='state'),['check','check','check','check','check','check','install','install']);

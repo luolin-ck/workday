@@ -15,7 +15,7 @@ import { batchRefresh, mergeTasks } from './shared/task-sync';
 import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/types';
 import { RuntimeContext, Hint, localDate, type Page, type SettingsTarget } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
-import { Calendar, DayTasks } from './calendar/calendar';
+import { Calendar, DayTasks, TodaySummary } from './calendar/calendar';
 import { Chat } from './chat/chat';
 import { Projects } from './projects/projects';
 import { ProjectSidebar } from './projects/ProjectSidebar';
@@ -231,11 +231,14 @@ function App() {
   }
   return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <ShortcutProvider><div className="app-shell">
-      <header className="titlebar">
-        <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
-        <QuickOpen onOpen={quickOpen} />
-        <ShotMenu />
-      </header>
+      <QuickOpen onOpen={quickOpen}>{show =>
+        <header className="titlebar">
+          <ShotMenu onQuickOpen={show}>
+            <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
+          </ShotMenu>
+          <TodaySummary />
+        </header>}
+      </QuickOpen>
       <nav className="navigation" aria-label="全局导航">
         <div className="nav-items">{navigation.map(navButton)}</div>
         {navButton('设置')}

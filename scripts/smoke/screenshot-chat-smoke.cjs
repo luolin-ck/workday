@@ -116,7 +116,7 @@ async function main(){
         return {top:el.scrollTop,viewport:el.clientHeight,width:Math.ceil(rect.width),height:Math.max(Math.ceil(rect.height),content.scrollHeight)};
       });
       assert.ok(dimensions.top>dimensions.viewport&&dimensions.height>dimensions.viewport*3);
-      await button('截图').click();
+      await button('WorkDay 菜单').click();
       await page.getByRole('menuitem',{name:/^对话长截图/}).click();
       const preview=await previewWindow(app);
       preview.on('pageerror',error=>errors.push(error.message));

@@ -52,7 +52,7 @@ async function main() {
         const range = document.createRange(); range.selectNodeContents(node);
         return center(range) - center(grid.children[i].querySelector('.day-number'));
       });
-      return { frame: [frame.borderWidth,frame.borderColor,frame.borderRadius,frame.overflow], weekdayOffsets,
+      return { titleBottom: bounds(document.querySelector('.titlebar')).bottom, frame: [frame.borderWidth,frame.borderColor,frame.borderRadius,frame.overflow], weekdayOffsets,
         toolbar: bounds(calendar.querySelector('.section-heading')), viewport: [innerWidth, innerHeight], panel: bounds(calendar), heading: bounds(calendar.querySelector('h1')), refresh: bounds(calendar.querySelector('button[aria-label="刷新日历"]')), grid: bounds(calendar.querySelector('.month-grid')), cells: [...calendar.querySelectorAll('.day')].map(cell => {
         const style = getComputedStyle(cell);
         return { ...bounds(cell), number:bounds(cell.querySelector('.day-number')),
@@ -101,7 +101,7 @@ async function main() {
     assert.equal(await last.getAttribute('aria-pressed'), 'true', label + ': last row can be selected');
     await last.evaluate(element => element.scrollIntoView({ block: 'nearest', inline: 'nearest' })); await settle();
     const lastBounds = await last.boundingBox();
-    assert.ok(lastBounds.y >= 49 && lastBounds.y + lastBounds.height <= await page.evaluate(() => innerHeight) + 1, label + ': last row fully reachable ' + JSON.stringify(lastBounds) + ' viewport=' + await page.evaluate(() => innerHeight));
+    assert.ok(lastBounds.y >= geometry.titleBottom && lastBounds.y + lastBounds.height <= await page.evaluate(() => innerHeight) + 1, label + ': last row fully reachable ' + JSON.stringify(lastBounds) + ' viewport=' + await page.evaluate(() => innerHeight));
     await page.mouse.move(0, 0); await page.screenshot({ path: path.join(output, label + '.png'), fullPage: true, animations: 'disabled' });
     const result = { label, viewport: geometry.viewport, cellHeight: heights[0], minHeight: Math.min(...heights), maxHeight: Math.max(...heights), gridHeight: geometry.grid.height, panelHeight: geometry.panel.height, lastDate: (await last.getAttribute('aria-label')).slice(0, 10) };
     measurements.push(result); return result;
@@ -289,7 +289,7 @@ async function main() {
     const panelLayout = () => column.evaluate(column => {
       const bounds = element => { const r = element.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
       const list = column.querySelector('.task-list');
-      return { viewport: innerHeight, header: bounds(column.querySelector('.day-heading')), list: bounds(list), add: bounds(column.querySelector('.task-add')), composer: bounds(column.querySelector('.composer')), input: bounds(column.querySelector('textarea')), scrollTop: list.scrollTop, clientHeight: list.clientHeight, scrollHeight: list.scrollHeight, outerScroll: [scrollY, document.querySelector('.workspace').scrollTop, column.querySelector('.daily-wrapper').scrollTop] };
+      return { titleBottom: bounds(document.querySelector('.titlebar')).bottom, viewport: innerHeight, header: bounds(column.querySelector('.day-heading')), list: bounds(list), add: bounds(column.querySelector('.task-add')), composer: bounds(column.querySelector('.composer')), input: bounds(column.querySelector('textarea')), scrollTop: list.scrollTop, clientHeight: list.clientHeight, scrollHeight: list.scrollHeight, outerScroll: [scrollY, document.querySelector('.workspace').scrollTop, column.querySelector('.daily-wrapper').scrollTop] };
     });
     const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
     function fixedPanel(before, after, label) {
@@ -304,7 +304,7 @@ async function main() {
       assert.ok(gap >= 16 && gap <= 40, label + ': add footer stays close to the composer, got ' + gap);
       assert.ok(layout.add.top >= layout.list.bottom - 1 && layout.add.top - layout.list.bottom <= 8 && layout.add.height >= 28, label + ': list extends to the fixed add footer without a large gap');
       assert.ok(layout.list.height > 40 && layout.header.bottom <= layout.list.top + 1, label + ': list has bounded space below the header');
-      assert.ok(layout.header.top >= 49 && layout.composer.bottom <= layout.viewport + 1, label + ': header and composer remain reachable in the viewport');
+      assert.ok(layout.header.top >= layout.titleBottom && layout.composer.bottom <= layout.viewport + 1, label + ': header and composer remain reachable in the viewport');
     }
     for (const [width, height] of [[1500, 980], [1100, 620], [900, 700], [660, 620]]) {
       await resize(width, height); await month(2027, 5);

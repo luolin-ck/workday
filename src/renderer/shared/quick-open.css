@@ -1,6 +1,4 @@
-.titlebar .quick-open {margin-inline-start:auto}
 .quick-choice:hover {background:var(--button-hover)}
-.quick-open kbd {font:inherit;color:var(--faint-text);padding-inline:var(--space-4);border:var(--border-width-thin) solid var(--border);border-radius:var(--radius-compact)}
 .quick-picker {container-type:inline-size;padding:var(--space-12) var(--space-16) var(--space-16)}
 .quick-list {max-height:min(46vh,var(--size-modelMenuMaxHeight));overflow:auto;margin-top:var(--space-8)}
 .quick-list .quick-choice {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-8);padding:var(--space-8);width:100%;border-radius:var(--radius-control);font-size:var(--text-md)}

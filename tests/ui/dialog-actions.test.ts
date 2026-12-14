@@ -21,8 +21,8 @@ const skill = { name: '写作', enabled: true, content: '说明', description: '
 const message = { role: 'user', content: '消息', snapshot: { attachments: [{ name: '图.png', mime: 'image/png', size: 42 }] } } as Message;
 it.each([
   ['Skill', createElement(SkillDetail, { skill, onClose: vi.fn() }), ['关闭', '立即试用']],
-  ['quick open', createElement(QuickOpen, { onOpen: vi.fn() }), ['关闭']],
-  ['capture error', createElement(ShotMenu), ['知道了']],
+  ['quick open', createElement(QuickOpen, { onOpen: vi.fn(), children:()=>null }), ['关闭']],
+  ['capture error', createElement(ShotMenu, { onQuickOpen:vi.fn(), children:'WorkDay' }), ['知道了']],
   ['message details', createElement(MessageActions, { message, model: '' }), ['关闭']],
   ['image preview', createElement(SentAttachments, { message }), ['关闭']]
 ] as const)('keeps %s dialog actions together in one footer', (_, element, actions) => {

@@ -87,9 +87,11 @@ describe('day panel weather without a forecast', () => {
   });
 });
 
-it('keeps weather in the day panel and leaves the title bar for branding and quick actions', () => {
+it('keeps weather in the day panel and today’s summary beside the WorkDay menu', () => {
   const main = readFileSync(new URL('../../src/renderer/main.tsx', import.meta.url), 'utf8');
   const bar = main.match(/<header className="titlebar">([\s\S]*?)<\/header>/)?.[1];
-  expect(bar?.match(/<[A-Z]\w+/g)).toEqual(['<WorkDayMark', '<QuickOpen', '<ShotMenu']);
+  expect(bar).toContain('className="wordmark"');
+  expect(bar).toMatch(/<\/ShotMenu>\s*<TodaySummary\s*\/>/);
+  expect(bar).not.toMatch(/快速打开|截图|<QuickOpen\b/);
   expect(main).toMatch(/<DayTasks .*weatherPreference=\{weatherPreference\}/);
 });
