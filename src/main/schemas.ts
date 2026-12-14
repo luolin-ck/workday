@@ -18,6 +18,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'comfy.setNetwork':object({network:comfyNetworkSchema}),
  'comfy.openCloud':object({}),
  'comfy.open':object({}),
+ 'comfy.install':object({}),
  'comfy.load':object({ref:harnessRefSchema}),
  'comfy.viewport':object({bounds:object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive()}).nullable()}),
  'comfy.save':object({name:text(100).min(1),json:z.string().max(2*1024*1024).optional()}),

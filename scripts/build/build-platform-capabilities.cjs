@@ -2,6 +2,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 async function build() {
  const root = path.resolve(__dirname, '../..');
+ await fs.mkdir(path.join(root,'dist/main/comfy'),{recursive:true});
+ await fs.copyFile(path.join(root,'src/main/comfy/macos-arm64.lock'),path.join(root,'dist/main/comfy/macos-arm64.lock'));
  const packages = {skill:['skill-creator','skill-installer'],mcp:['mcp-manager'],plugin:['plugin-manager']};
  for (const [kind,names] of Object.entries(packages)) {
   const relative = `${kind}/capability`;

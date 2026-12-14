@@ -324,9 +324,17 @@ export class AppService {
     break;
    }
    case 'comfy.load':await this.comfy.load(p.ref);result=true;break;
+   case 'comfy.install':{
+    requireThat(this.comfy.canvas,'请在 WorkDay 桌面版中打开画布');
+    await this.comfy.install();result=true;break;
+   }
    case 'comfy.open':{
-    const canvas=this.comfy.canvas;requireThat(canvas,'请在 WorkDay 桌面版中打开画布');
-    await this.comfy.connect();await canvas.open();result=true;break;
+    try{await this.comfy.load();}
+    catch(error){
+     if(!(error instanceof AppError)||error.code!=='COMFY_SETUP')throw error;
+     result=this.comfy.canInstall?'setup':'external';break;
+    }
+    result=true;break;
    }
    case 'comfy.viewport':this.comfy.canvas?.viewport(p.bounds);result=true;break;
    case 'comfy.save':{
@@ -1947,6 +1955,6 @@ export class AppService {
   if(backup.version>=3)await validateImages(backup.rows.messages,backup.images);else requireThat(!backup.rows.messages.some((m:Message)=>m.media?.length),'旧版备份不接受媒体引用');
   backup.sha256=hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})});
  }
- async dispose(){this.disposed=true;this.memoryShutdown.abort();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);this.comfy.dispose();await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await this.store.settled();}
+ async dispose(){this.disposed=true;this.memoryShutdown.abort();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);await this.comfy.dispose();await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await this.store.settled();}
 }
 function strictUtf8Large(bytes:Uint8Array){let value:string;try{value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('INVALID','备份编码无效');}requireThat(!value.includes('\0'),'备份包含二进制');return value;}

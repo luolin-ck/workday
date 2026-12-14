@@ -28,7 +28,7 @@ These features are still evolving. Their presence in the source does not imply t
 
 ## Local ComfyUI workflows
 
-Open **工作流** in the sidebar to see **对话流程** by default. Select **画布** to connect to a separately installed ComfyUI server at `127.0.0.1:8188`. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**, above the built-in example.
+On Apple silicon with macOS 14 or later, open **工作流 → 画布** and choose **安装并启动** to install ComfyUI. The initial download requires internet access. WorkDay keeps the runtime across updates. Supply your own models. WorkDay first checks for an existing ComfyUI server at `127.0.0.1:8188`, which also works on Intel Macs. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**, above the built-in example.
 
 ComfyUI starts in local-only mode. The editor, chats and schedules work without a Comfy account. To use Comfy Cloud separately, open the globe menu, choose the system network or a local HTTP proxy, save and click **打开云端**. These [network settings](docs/comfyui.md#本机和云端) apply only to the isolated cloud window. WorkDay does not automatically upload local workflows.
 

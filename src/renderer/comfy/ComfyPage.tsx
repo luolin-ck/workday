@@ -63,11 +63,12 @@ function NetworkActions(){
 const tabs=['对话流程','生图工作流','画布'] as const;
 type Tab=typeof tabs[number];
 type SaveDialog={name:string;file?:File};
+type CanvasPhase='opening'|'setup'|'external'|'installing'|'ready'|'failed';
 export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
  const {state,call}=useApp();
  const [tab,setTab]=useState<Tab>(initialFlowHash?'生图工作流':'对话流程');
- const [retry,setRetry]=useState(0);
- const [ready,setReady]=useState(false);
+ const [phase,setPhase]=useState<CanvasPhase>('opening');
+ const ready=phase==='ready';
  const [error,setError]=useState('');
  const [save,setSave]=useState<SaveDialog>();
  const [canvasName,setCanvasName]=useState('');
@@ -76,19 +77,26 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
  const [remove,setRemove]=useState<ComfyFlow>();
  const input=useRef<HTMLInputElement>(null);
  useEffect(()=>{
-  if(tab!=='画布'){setReady(false);return;}
-  if(ready&&!error)return;
+  if(tab!=='画布'){setPhase('opening');return;}
+  if(phase!=='opening'&&phase!=='installing')return;
   let alive=true;
-  setReady(false);setError('');
-  void call('comfy.open',{}).then(()=>{if(alive)setReady(true);})
-   .catch(e=>{if(alive)setError(e.message);});
+  setError('');
+  const installing=phase==='installing';
+  const pending=installing?call('comfy.install',{}):call('comfy.open',{});
+  void pending.then(result=>{
+   if(alive)setPhase(installing?'opening':result===true?'ready':result);
+  }).catch(reason=>{
+   if(!alive)return;
+   setError(reason instanceof Error?reason.message:installing?'安装失败，请重试。':'无法连接本机 ComfyUI，请重试。');
+   setPhase(installing?'setup':'failed');
+  });
   return ()=>{alive=false;};
- },[call,retry,tab]);
+ },[call,phase,tab]);
  const resize=useCallback((command:BrowserCommand)=>{
   const bounds=command.type==='bounds'?{x:command.x,y:command.y,width:command.width,height:command.height}:null;
-  void call('comfy.viewport',{bounds}).catch(e=>{if(bounds)setError(e.message);});
+  void call('comfy.viewport',{bounds}).catch(e=>{if(bounds){setError(e.message);setPhase('failed');}});
  },[call]);
- const canvas=useViewport(tab==='画布'&&ready&&!error?'canvas':undefined,false,resize);
+ const canvas=useViewport(tab==='画布'&&ready?'canvas':undefined,false,resize);
  const flows=state.comfyWorkflows??[];
  async function publish(){
   if(!save)return;
@@ -104,7 +112,7 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
   try{
    await call('comfy.load',{ref:detail.ref});
    setCanvasName(detail.builtin?'':detail.name);
-   setReady(true);
+   setPhase('ready');
    setError('');
    setTab('画布');
   }catch(reason){
@@ -130,8 +138,23 @@ export function ComfyPage({initialFlowHash}:{initialFlowHash?:string}={}){
    </div>}
   </header>
   {tab==='画布'&&<div className="comfy-canvas" ref={canvas} aria-label="ComfyUI 画布">
-   {error?<div className="comfy-loading"><p role="alert">{error}</p><Button onClick={()=>setRetry(v=>v+1)}>重试</Button></div>:
-    !ready&&<div className="comfy-loading" role="status"><Loader size="sm"/><p>正在连接本机 ComfyUI…</p></div>}
+   {phase==='setup'&&<div className="comfy-loading">
+    <h2><Icon name="workflow"/>本机 ComfyUI 画布</h2>
+    <p>首次使用需联网下载约 350 MB，模型需另行准备。<br/>安装后自动启动，更新 WorkDay 时保留。</p>
+    {error&&<p role="alert">{error}</p>}
+    <div className="comfy-setup-actions">
+     <Button variant="subtle" onClick={()=>setPhase('opening')}>重新连接</Button>
+     <Button className="primary" onClick={()=>setPhase('installing')}>{error?'重试安装':'安装并启动'}</Button>
+    </div>
+   </div>}
+   {(phase==='external'||phase==='failed')&&<div className="comfy-loading">
+    {phase==='external'?<p>请在本机启动 ComfyUI 服务（127.0.0.1:8188），然后重试。</p>:<p role="alert">{error}</p>}
+    <Button onClick={()=>setPhase('opening')}>重试</Button>
+   </div>}
+   {(phase==='opening'||phase==='installing')&&<div className="comfy-loading" role="status">
+    <Loader size="sm"/>
+    <p>{phase==='installing'?'正在下载并安装 ComfyUI，可先使用其他页面。':'正在连接本机 ComfyUI…'}</p>
+   </div>}
   </div>}
   {tab==='生图工作流'&&<div className="comfy-list">
    <p className="muted">在聊天或定时任务中选择以下工作流即可运行。将 <code>{'{{prompt}}'}</code> 填入节点的文本框，运行时会替换为本次提示词。</p>
