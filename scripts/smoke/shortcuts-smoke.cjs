@@ -23,6 +23,17 @@ async function main() {
   const button = name => page.getByRole('button', { name, exact: true });
   const section = () => page.getByRole('region', { name: '快捷键', exact: true });
   const edit = action => button('修改' + labels[action] + '快捷键');
+  async function beginRecording(action) {
+    // Playwright can click a background window. Native shortcut recording requires focus.
+    const win = await app.browserWindow(page);
+    if (!await win.evaluate(w => w.isFocused())) {
+      await app.evaluate(({ app }) => app.focus({ steal: true }));
+      await win.evaluate(w => { w.show(); w.focus(); });
+    }
+    assert.ok(await win.evaluate(w => w.isFocused()), 'The native WorkDay window must have focus');
+    await edit(action).click();
+    await edit(action).getByText('请按组合键').waitFor();
+  }
   const picker = () => page.getByRole('combobox', { name: '快速搜索' });
   const read = () => page.evaluate(() => window.workday.shortcuts.get());
   const screenshot = name => page.screenshot({ path: path.join(output, name + '.png'), scale: 'css', animations: 'disabled' });
@@ -53,14 +64,13 @@ async function main() {
     console.log('Started', new Date().toISOString(), executable || 'source');
     await start();
     assert.deepEqual((await read()).bindings, defaults);
-    await edit('quickOpen').click();
-    await edit('quickOpen').getByText('请按组合键').waitFor();
+    await beginRecording('quickOpen');
     await screenshot('recording');
     await page.keyboard.press('p');
     assert.match(await section().getByRole('alert').innerText(), /功能键/);
     assert.deepEqual((await read()).bindings, defaults);
     for (const action of ['quickOpen', 'region']) {
-      await edit(action).click();
+      await beginRecording(action);
       if (action === 'quickOpen') await page.keyboard.press('Escape');
       else await section().getByRole('heading', { name: '快捷键' }).click();
       assert.equal(await section().getByRole('alert').count(), 0, 'A new recording clears the previous validation error');
@@ -71,7 +81,7 @@ async function main() {
       assert.deepEqual((await read()).bindings, defaults);
     }
 
-    await edit('scroll').click();
+    await beginRecording('scroll');
     await page.keyboard.press('Meta+k');
     await section().getByRole('alert').filter({ hasText: /快速打开/ }).waitFor();
     assert.equal(await picker().count(), 0);
@@ -79,7 +89,7 @@ async function main() {
     await screenshot('conflict');
 
     for (const action of Object.keys(custom)) {
-      await edit(action).click();
+      await beginRecording(action);
       await page.keyboard.press('Meta+Shift+' + custom[action].at(-1).toLowerCase());
       await edit(action).getByText('⌘⇧' + custom[action].at(-1), { exact: true }).waitFor();
       assert.equal((await read()).bindings[action], custom[action]);
@@ -143,8 +153,7 @@ async function main() {
     await picker().press('Escape');
     await picker().waitFor({ state: 'hidden' });
     await chooseTheme(page, 'dark');
-    await edit('region').click();
-    await edit('region').getByText('请按组合键').waitFor();
+    await beginRecording('region');
     await screenshot('dark-recording');
     await page.keyboard.press('Escape');
     assert.deepEqual((await read()).bindings, defaults);
