@@ -22,6 +22,7 @@ These features are still evolving. Their presence in the source does not imply t
 - While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
 - Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
 - On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
+- Click **摇一卦** beside the date on Home to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
 - Import Markdown or TXT files in **知识库 → 我的资料**. Add a reference to the current chat in the same project or open a new chat in the corresponding project. You can review the message before sending it.
@@ -36,9 +37,9 @@ In chat or a scheduled task, open **选择工作流** and choose **ComfyUI → �
 
 ## Screenshots and scrolling capture
 
-On macOS, press **⌘⇧A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌘⇧L** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. Click **WorkDay** on the left of the title bar for Quick Open (**⌘K**) and all capture modes, including the WorkDay window, embedded pages and chats.
+On macOS, press **⌘⇧A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌘⇧L** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. Click **WorkDay** on the left of the title bar for Quick Open (**⌘K**), region capture and scrolling capture.
 
-Only desktop selections need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
+Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
 
 ## Browser and file previews in project chats
 
@@ -103,7 +104,7 @@ In WorkDay, open **设置 → 模型** (Settings → Models) and add a source ma
 | API key | Leave empty |
 | Tools | Enable support explicitly |
 
-After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **默认模型** on the same tab.
+After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **设置 → 系统 → 默认模型** (Settings → System → Default models).
 
 This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
 

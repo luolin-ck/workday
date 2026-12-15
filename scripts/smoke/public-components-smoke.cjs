@@ -203,11 +203,15 @@ async function main() {
 
     await nav('设置').click();
     const modelTab = page.getByRole('tab', {name: '模型', exact: true});
-    await modelTab.focus(); await page.keyboard.press('ArrowRight');
-    await until(() => page.getByRole('tab', {name: '系统', exact: true}).evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
+    const systemTab = page.getByRole('tab', {name: '系统', exact: true});
+    assert.equal(await systemTab.getAttribute('aria-selected'), 'true');
+    await systemTab.focus(); await page.keyboard.press('ArrowRight');
+    await until(() => modelTab.evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
+    await page.keyboard.press('ArrowLeft');
+    await until(() => systemTab.evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard returns to System');
     assert.equal(await page.getByRole('tabpanel', {name: '系统', exact: true}).isVisible(), true);
     assert.equal(await page.getByRole('tabpanel', {name: '模型', exact: true}).count(), 0);
-    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
     await page.getByRole('button', {name: '添加模型源', exact: true}).click(); modal = dialog('添加模型源');
     await modal.getByText('自定义兼容源', {exact: true}).click();
     await modal.getByLabel('源名称', {exact: true}).fill('仅表单测试');

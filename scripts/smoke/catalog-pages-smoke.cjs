@@ -41,14 +41,34 @@ async function verify() {
       { title: '定时任务', slug: 'schedules', name: schedules[0], detailText: prompt },
     ];
     const measurements = [];
-    for (const [theme, width, density] of [['dark', 1320, 'standard'], ['mono', 660, 'compact']]) {
+    const hoverFrame = async (item, name) => {
+      await item.hover();
+      assert.ok(await item.evaluate(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'));
+      await page.screenshot({ path: path.join(output, name + '.png'), scale: 'css', animations: 'disabled' });
+      await page.mouse.move(0, 0);
+    };
+    for (const [theme, width, density] of [['mono', 1320, 'compact'], ['dark', 1320, 'standard'], ['mono', 660, 'compact']]) {
       await window.evaluate((w, width) => w.setSize(width, 820), width);
       await setFixtureTheme(page, theme, density);
+      const prefix = theme + '-' + width;
+      await nav.getByRole('button', { name: '工作流', exact: true }).click();
+      const flows = page.locator('.harness-catalog-item');
+      await flows.nth(1).waitFor();
+      await hoverFrame(flows.nth(1), prefix + '-flows-hover');
+      assert.ok(await page.locator('.harness-catalog').evaluate(el => {
+        const project = el.querySelector('[role=combobox]').getBoundingClientRect();
+        const [selected, next] = [...el.querySelectorAll('.harness-catalog-item')];
+        const a = selected.getBoundingClientRect(), b = next.getBoundingClientRect();
+        const gap = parseFloat(getComputedStyle(el).getPropertyValue('--space-6'));
+        return selected.classList.contains('selected') && a.top - project.bottom >= gap &&
+          (innerWidth <= 760 ? b.left - a.right : b.top - a.bottom) >= gap;
+      }), 'Leave space below the project selector and between selection and hover');
       await nav.getByRole('button', { name: '插件', exact: true }).click();
       await page.getByRole('tab', { name: 'Skill', exact: true }).click();
       measurements.push({ title: 'Skill', theme, width, density,
         layout: await checkCatalogLayout(page.getByRole('list', { name: 'Skill 列表' })) });
       const original = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: '查看 设计评审', exact: true }) });
+      await hoverFrame(original, prefix + '-skills-hover');
       await original.getByRole('button', { name: '更多操作 设计评审', exact: true }).press('Enter');
       await page.getByRole('menuitem', { name: '查看 / 编辑', exact: true }).waitFor();
       await page.keyboard.press('Escape');
@@ -61,7 +81,8 @@ async function verify() {
         const surface = await page.locator('.workspace-surface').boundingBox();
         const list = total ? await page.locator('.page .plugin-list').boundingBox() : null;
         const clip = list ? { ...surface, height: Math.min(surface.height, Math.ceil(list.y + list.height - surface.y + 24)) } : surface;
-        await page.screenshot({ path: path.join(output, theme + '-' + slug + '.png'), clip, animations: 'disabled' });
+        await page.screenshot({ path: path.join(output, prefix + '-' + slug + '.png'), clip, animations: 'disabled' });
+        await hoverFrame(rows.first(), prefix + '-' + slug + '-hover');
         if (total !== 4) { errors.push(title + ' compact items: expected 4, got ' + total); continue; }
         const layout = await checkCatalogLayout(page.locator('.page .schedule-list'));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
@@ -116,7 +137,7 @@ async function verify() {
         await detail.getByText(detailText, { exact: false }).last().waitFor();
         if (title === '定时任务') assert.equal(await detail.getByText('下次执行', { exact: true }).count(), 0);
         assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-        await page.locator('.workspace-surface').screenshot({ path: path.join(output, theme + '-' + slug + '-detail.png'), animations: 'disabled' });
+        await page.locator('.workspace-surface').screenshot({ path: path.join(output, prefix + '-' + slug + '-detail.png'), animations: 'disabled' });
         await detail.getByRole('button', { name: '返回' + title, exact: true }).click();
         await rows.first().waitFor();
         measurements.push({ title, theme, width, density, layout });

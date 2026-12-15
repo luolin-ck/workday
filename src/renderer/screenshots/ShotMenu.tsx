@@ -2,8 +2,6 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Menu,Modal,UnstyledButton} from '@mantine/core';
 import {Icon} from '../shared/icons';
 import {ModalFooter} from '../shared/ui';
-import type {ShotKind} from '../../shared/screenshots';
-import {canCaptureChat,captureChat} from './chat';
 import {shotShortcut} from './shortcut';
 import {ariaShortcuts, shortcutLabel} from '../../shared/shortcuts';
 import {useShortcuts} from '../shared/ShortcutProvider';
@@ -17,14 +15,14 @@ export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:
  const {bindings,regionStatus,refresh}=useShortcuts();
  const regionKey=shortcutLabel(bindings.region);
  const lock=useRef(false);
- async function begin(kind:ShotKind){
+ async function begin(kind:'region'|'scroll'){
   if(lock.current)return;
   lock.current=true;setBusy(true);setOpened(false);
   try{
    // Let the menu unmount and the native website view become visible again.
    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
    if(!window.workday.screenshot)throw Error('此版本暂不支持截图。');
-   const result=await window.workday.screenshot(kind==='chat'?{kind,png:await captureChat()}:{kind});
+   const result=await window.workday.screenshot({kind});
    if(result)setError(result);
   }catch(e){setError(e instanceof Error?e.message:'截图失败，请重试。');}
   finally{lock.current=false;setBusy(false);}
@@ -38,7 +36,6 @@ export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:
   window.addEventListener('keydown',onKey);
   return ()=>window.removeEventListener('keydown',onKey);
  },[bindings]);
- const chat=opened&&canCaptureChat();
  return <>
   <Menu opened={opened} onChange={open=>{
    setOpened(open);
@@ -55,11 +52,6 @@ export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:
     {regionStatus==='unavailable'&&<Menu.Label>{regionKey} 已被占用或无法注册，可点击截图</Menu.Label>}
     <Menu.Item aria-label="区域截图" aria-keyshortcuts={ariaShortcuts('region',bindings.region)} leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>{regionKey}</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
     <Menu.Item aria-label="滚动截图" aria-keyshortcuts={ariaShortcuts('scroll',bindings.scroll)} leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.scroll)}</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>
-    <Menu.Divider/>
-    <Menu.Label>应用内截图</Menu.Label>
-    <Menu.Item onClick={()=>void begin('window')} leftSection={<Icon name="panel-right" size="sm"/>}>WorkDay 窗口</Menu.Item>
-    <Menu.Item onClick={()=>void begin('page')} leftSection={<Icon name="globe" size="sm"/>}>网页长截图</Menu.Item>
-    <Menu.Item disabled={!chat} title={chat?'截取本对话的消息记录':'请先打开有消息的聊天'} onClick={()=>void begin('chat')} leftSection={<Icon name="messages-square" size="sm"/>}>对话长截图</Menu.Item>
    </Menu.Dropdown>
   </Menu>
   <Modal opened={!!error} title="截图未完成" onClose={()=>setError('')} centered closeButtonProps={{'aria-label':'关闭'}}

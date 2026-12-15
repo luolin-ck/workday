@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path'), http = require('node:http'), assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), data = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-connection-result-'));
@@ -22,14 +22,18 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: process.env.WORKDAY_ELECTRON_EXECUTABLE ? [] : [root], env, timeout: 30000
     }, {mockHolidays: true});
-    const page = await app.firstWindow(); page.setDefaultTimeout(8000);
+    const page = await getMainFixturePage(app); page.setDefaultTimeout(8000);
     await app.evaluate(({ipcMain}) => {
       const original = ipcMain._invokeHandlers.get('workday:call'); globalThis.__pendingTests = 0;
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', async (event, op, payload) => {
         if (op !== 'sources.test') return original(event, op, payload);
         globalThis.__pendingTests++;
-        try { return await original(event, op, payload); } finally { globalThis.__pendingTests--; }
+        try {
+          const response = await original(event, op, payload);
+          globalThis.__lastConnectionError = response.error;
+          return response;
+        } finally { globalThis.__pendingTests--; }
       });
     });
     const call = async (op, payload) => { const r = await page.evaluate(({op, payload}) => window.workday.call(op, payload), {op, payload}); assert.equal(r.ok, true, JSON.stringify(r)); return r.value; };
@@ -39,11 +43,10 @@ async function main() {
     const a = await call('sources.save', {name: 'Source A', baseUrl, models});
     await call('sources.save', {name: 'Source B', baseUrl, models});
     await page.getByRole('button', {name: '设置', exact: true}).click();
-    const table = page.getByRole('table');
-    assert.deepEqual((await table.getByRole('columnheader').allTextContents()).map(text => text.trim()), ['模型']);
-    for (const [index, model] of models.entries()) {
-      assert.deepEqual((await table.locator('tbody tr').nth(index).getByRole('cell').allTextContents()).map(text => text.trim()), [model.name]);
-    }
+    await page.getByRole('tab', {name: '模型', exact: true}).click();
+    const catalog = page.getByRole('list', { name: '可选模型列表', exact: true });
+    await catalog.waitFor();
+    assert.deepEqual(await catalog.getByRole('listitem').allTextContents(), models.map(model => model.name));
     checks.push('model catalog avoids duplicate IDs when the model name already equals its ID');
     const result = page.locator('.connection-result'), select = page.getByRole('combobox', {name: '选择测试模型'});
     assert.equal(await result.innerText(), '尚未测试');
@@ -60,15 +63,19 @@ async function main() {
     checks.push('busy locks repeated clicks; success appears inline with actual model; no message toast');
     await select.selectOption('model-b'); assert.match(await result.innerText(), /model-a/);
     mode = 'fail'; await page.getByRole('button', {name: '测试连接', exact: true}).click();
-    await until(async () => (await result.innerText()).includes('HTTP 500'));
+    await until(async () => (await result.innerText()).includes('测试失败，请重试。'));
+    const failure = await app.evaluate(() => globalThis.__lastConnectionError);
+    assert.equal(failure.code, 'REMOTE');
+    assert.match(failure.message, /HTTP 500/);
     assert.equal(await result.getAttribute('role'), 'alert'); assert.match(await result.innerText(), /model-b/);
     assert.equal(await page.getByRole('button', {name: '关闭提示', exact: true}).count(), 0);
     await page.screenshot({path: path.join(output, 'failure.png'), fullPage: true});
     mode = 'hold'; await page.getByRole('button', {name: '测试连接', exact: true}).click(); await until(() => !!release);
-    assert.doesNotMatch(await result.innerText(), /HTTP 500|连接成功/);
+    assert.doesNotMatch(await result.innerText(), /测试失败|HTTP 500|连接成功/);
     release(); release = null; await until(async () => (await result.innerText()).includes('连接成功'));
     checks.push('model switch retains previous result identity; HTTP failure stays inline; retry replaces stale error');
     await page.getByRole('button', {name: 'Home', exact: true}).click(); await page.getByRole('button', {name: '设置', exact: true}).click();
+    await page.getByRole('tab', {name: '模型', exact: true}).click();
     assert.match(await result.innerText(), /上次测试：连接成功/); assert.doesNotMatch(await result.innerText(), /model-a|model-b/);
     await page.screenshot({path: path.join(output, 'success.png'), fullPage: true});
     checks.push('returning to settings shows saved last result without inventing its model identity');

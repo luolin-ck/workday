@@ -49,6 +49,7 @@ async function main() {
     // The built-in skill loader reports 14 tokens before the 1,234-token reply.
     await page.waitForFunction(async()=>{const r=await window.workday.call('sources.usage',{});return r.ok && r.value.some(s=>s.days.some(d=>d.total===1248))});
     await button('设置').click();
+    await page.getByRole('tab',{name:'模型',exact:true}).click();
     await page.locator('.source-select').filter({hasText:'演示模型源'}).click();
     await page.getByText('Token 活动',{exact:true}).first().waitFor();
     await page.getByText('http://127.0.0.1:'+server.address().port+'/v1',{exact:true}).first().waitFor();

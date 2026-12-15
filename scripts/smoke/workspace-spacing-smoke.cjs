@@ -316,6 +316,7 @@ async function main() {
       }
     }
     check('Seven real navigation entries retain the same main card, gutters, material, chrome and clipping.');
+    await tab('模型').click();
     await button('添加模型源').click();
     const dialog = page.getByRole('dialog');
     assert.ok(await dialog.getByRole('radio',{name:'OpenAI 官方 API',exact:true}).isChecked());

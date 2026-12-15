@@ -8,12 +8,12 @@ import { defaultAppearance } from '../../src/renderer/shared/appearance';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { ShortcutProvider } from '../../src/renderer/shared/ShortcutProvider';
 import { useSourceUsage } from '../../src/renderer/shared/source-usage';
-import { localDate, RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
+import { localDate, RuntimeContext, type Runtime, type SettingsTarget } from '../../src/renderer/shared/ui';
 
 vi.mock('../../src/renderer/shared/source-usage', () => ({ useSourceUsage: vi.fn() }));
 const emptyUsage = { usage: [], loading: false, error: null, refresh: vi.fn() };
 
-function settings(initialTab: 'models' | 'links' | 'system' | 'weather' = 'models') {
+function settings(initialTab?: SettingsTarget) {
   vi.mocked(useSourceUsage).mockReturnValue(emptyUsage);
   const source = {
     id: 'test', name: '测试源', enabled: true, baseUrl: 'https://fixture.invalid/v1',
@@ -31,9 +31,10 @@ function settings(initialTab: 'models' | 'links' | 'system' | 'weather' = 'model
     children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(ShortcutProvider, { children: page })) }));
 }
 
-it('limits settings navigation to models, system and data with connections', () => {
+it('opens system first by default, followed by models and data with connections', () => {
   const tabs = settings().match(/<button[^>]*role="tab"[^>]*>.*?<\/button>/g);
-  expect(tabs?.map(tab => tab.replace(/<[^>]+>/g, ''))).toEqual(['模型', '系统', '数据与连接']);
+  expect(tabs?.map(tab => tab.replace(/<[^>]+>/g, ''))).toEqual(['系统', '模型', '数据与连接']);
+  expect(tabs?.[0]).toContain('aria-selected="true"');
 });
 
 it('opens links in data after the backup cards', () => {
@@ -61,7 +62,8 @@ it('shows shortcut settings between appearance and weather in the system panel',
 
 it('shows two accessible appearance rows with preview buttons and no hidden editor', () => {
   const system = settings('system');
-  const controls = system.slice(system.indexOf('class="appearance-settings"'), system.indexOf('class="shortcut-settings"'));
+  const appearance = system.indexOf('class="appearance-settings"');
+  const controls = system.slice(appearance, system.indexOf('<section', appearance));
   expect(controls).not.toMatch(/<details|type="file"|type="color"/);
   expect(controls).toContain('aria-label="主题"');
   expect(controls).toContain('aria-label="界面密度"');
@@ -73,17 +75,27 @@ it('shows two accessible appearance rows with preview buttons and no hidden edit
 });
 
 it('offers only chat and image model sections for a remote source', () => {
-  const labels = [...settings().matchAll(/<section class="source-selected-models [^"]+" aria-label="([^"]+)"/g)];
+  const labels = [...settings('models').matchAll(/<section class="source-selected-models [^"]+" aria-label="([^"]+)"/g)];
   expect(labels.map(match => match[1])).toEqual(['对话模型', '生图模型']);
 });
 
-it('puts chat and image defaults after the selected source, test and usage', () => {
-  const html = settings();
-  const order = ['class="source-detail"', 'aria-label="生图模型列表"', '测试连接', 'Token 活动',
-    '<h2>默认模型</h2>', '新聊天默认模型', '<h3>默认生图模型</h3>', 'aria-label="默认生图模型"', '添加备选模型'];
-  const positions = order.map(text => html.indexOf(text));
+it('puts chat and image defaults after appearance in system', () => {
+  const system = settings();
+  const order = ['界面密度', '<h2>默认模型</h2>', '新聊天默认模型', '<h3>默认生图模型</h3>',
+    'aria-label="默认生图模型"', '添加备选模型', 'aria-label="快捷键"'];
+  const positions = order.map(text => system.indexOf(text));
   expect(positions).not.toContain(-1);
   expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  expect(system.includes('class="source-detail"')).toBe(false);
+});
+
+it('keeps source models, testing and usage in models without duplicating defaults', () => {
+  const models = settings('models');
+  const order = ['class="source-detail"', 'aria-label="生图模型列表"', '测试连接', 'Token 活动'];
+  const positions = order.map(text => models.indexOf(text));
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  expect(models.includes('class="default-models"')).toBe(false);
 });
 
 it('uses one destructive confirmation that explains the impact before deletion', () => {

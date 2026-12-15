@@ -39,6 +39,7 @@ async function main() {
     const picker = page.getByRole('combobox', { name: '选择模型与模型源', exact: true });
     await resize(1100, 820);
     await button(nav, '设置').click();
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
     await button(page, '添加模型源').click();
     await dialog.getByLabel('API Key', { exact: true }).fill('discarded-synthetic-key');
     const switchTo = name => dialog.getByText(name, { exact: true }).click();
@@ -78,8 +79,8 @@ async function main() {
     assert.ok(await button(detail, '测试连接').isDisabled());
     await button(detail, '启用').click();
     await button(detail, '停用').waitFor();
-    await selectModel(picker, JSON.stringify([source.id, 'codex-default']));
     await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await selectModel(picker, JSON.stringify([source.id, 'codex-default']));
     await button(page, '标准').click();
     await page.getByRole('tab', { name: '模型', exact: true }).click();
     await resize(1100, 820);

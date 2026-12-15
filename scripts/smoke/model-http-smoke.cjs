@@ -18,7 +18,7 @@ async function main(){
  async function retainRequests(){requests.push(...await app.evaluate(()=>globalThis.__modelHttpRequests));}
  try{
   await launch();const versions=await app.evaluate(()=>({...process.versions})),executable=await app.evaluate(()=>process.execPath);
-  await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'添加模型源',exact:true}).click();let dialog=page.getByRole('dialog',{name:'添加模型源'});await dialog.waitFor();await dialog.getByText('自定义兼容源',{exact:true}).click();
+  await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('tab',{name:'模型',exact:true}).click();await page.getByRole('button',{name:'添加模型源',exact:true}).click();let dialog=page.getByRole('dialog',{name:'添加模型源'});await dialog.waitFor();await dialog.getByText('自定义兼容源',{exact:true}).click();
   await dialog.getByLabel('源名称',{exact:true}).fill('HTTP 测试模型源');await dialog.getByLabel('Base URL',{exact:false}).fill(originalBase);await dialog.getByLabel(/^API Key/).fill(fake);
   assert.match(await dialog.textContent(),/支持 HTTP \/ HTTPS/);assert.match(await dialog.textContent(),/明文传输 API Key 和对话/);assert.equal(await dialog.getByLabel(/^API Key/).getAttribute('type'),'password');
   await dialog.getByRole('button',{name:'手动添加',exact:true}).click();await dialog.getByLabel('模型 1 名称',{exact:true}).fill('HTTP 模拟');await dialog.getByLabel('模型 1 ID',{exact:true}).fill('workday-mock');await dialog.getByLabel('支持 tools',{exact:true}).check();await page.screenshot({path:path.join(output,'http-editor.png')});

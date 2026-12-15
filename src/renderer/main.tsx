@@ -80,7 +80,7 @@ function App() {
     try { return readWeatherPreference(window.localStorage); }
     catch { return { mode: 'auto' }; }
   });
-  const [settingsTab, setSettingsTab] = useState<SettingsTarget>('models');
+  const [settingsTab, setSettingsTab] = useState<SettingsTarget>();
   const [startError, setStartError] = useState('');
   const sequence = useRef(0);
   const stateRef = useRef(state);
@@ -155,7 +155,7 @@ function App() {
     }
   }
   function go(next: Page, tab?: SettingsTarget, target?: {id?:string}) {
-    if (next === '设置') setSettingsTab(tab ?? 'models');
+    if (next === '设置') setSettingsTab(tab);
     // A second jump to the same result must reopen it even after going back to the list.
     navigate(current => ({page:next, jump:target ? current.jump+1 : current.jump, initialId:target?.id}));
   }

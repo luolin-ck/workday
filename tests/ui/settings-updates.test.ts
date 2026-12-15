@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { Settings } from '../../src/renderer/settings/settings';
 import { defaultAppearance } from '../../src/renderer/shared/appearance';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
+import { ShortcutProvider } from '../../src/renderer/shared/ShortcutProvider';
 import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
 
 it('shows the installed WorkDay version and a single check action in the settings header', () => {
@@ -16,7 +17,7 @@ it('shows the installed WorkDay version and a single check action in the setting
     onAppearanceChange: vi.fn(), weatherPreference: { mode: 'auto' }, onWeatherChange: vi.fn()
   });
   const html = renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',
-    children: createElement(RuntimeContext.Provider, { value: runtime }, settings) }));
+    children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(ShortcutProvider, { children: settings })) }));
   const header = html.match(/<header class="settings-topbar">([\s\S]*?)<\/header>/)?.[1] ?? '';
   expect(header).toContain('aria-label="更新应用"');
   expect(header).toContain('WorkDay 9.12.35');

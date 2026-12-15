@@ -69,7 +69,9 @@ async function main() {
     // Keep background memory extraction separate from chat and connection-test traffic.
     assert.ok((await page.evaluate(() => window.workday.call('knowledge.setAutoMemory', {enabled: false}))).ok);
     const nav = page.getByRole('navigation', { name: '全局导航' });
+    const modelTab = page.getByRole('tab', { name: '模型', exact: true });
     await nav.getByRole('button', { name: '设置', exact: true }).click();
+    await modelTab.click();
     await page.getByRole('button', { name: '添加模型源', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
@@ -171,6 +173,7 @@ async function main() {
     const modelValue = JSON.stringify([official.id, defaultModel]);
     await selectDropdown(page.getByRole('combobox', { name: '添加对话模型', exact: true }), defaultModel);
     await page.getByRole('button', { name: '移除对话模型 ' + defaultModel, exact: true }).waitFor();
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
     await selectModel(picker, modelValue);
     await nav.getByRole('button', {name:'Home', exact:true}).click();
     await page.locator('.new-chat textarea').focus();
@@ -187,6 +190,7 @@ async function main() {
     assert.ok(chatRequest.correctKey && chatRequest.streaming && chatRequest.destination === 'official' && chatRequest.model === defaultModel);
     checks.push('Home sends the first chat with the default selection before any official discovery or probe; SSE reply is committed');
     await nav.getByRole('button', {name:'设置', exact:true}).click();
+    await modelTab.click();
     await page.locator('.source-select').filter({hasText:officialName}).click();
     await page.getByRole('button', { name: '获取模型', exact: true }).click();
     await page.locator('.model-catalog').getByText('gpt-4.1', {exact:true}).waitFor();
@@ -208,8 +212,8 @@ async function main() {
         await page.getByRole('tab', { name: '系统', exact: true }).click();
         await page.getByRole('button', { name: '标准', exact: true }).click();
         await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', { name: '标准', exact: true, pressed: true }).waitFor();
-        await page.getByRole('tab', { name: '模型', exact: true }).click();
       }
+      await modelTab.click();
       await mainWindow.evaluate(w => w.setContentSize(660, 620));
       await page.waitForFunction(() => innerWidth === 660);
       await add.click();

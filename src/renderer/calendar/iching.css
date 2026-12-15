@@ -1,0 +1,151 @@
+button.yi-trigger {
+  display:inline-flex;
+  align-items:center;
+  gap:var(--space-6);
+  min-height:var(--size-settingsControl);
+  font-size:var(--text-md);
+  font-weight:var(--weight-medium);
+  color:var(--soft-text);
+  padding:0 var(--space-8);
+  background:transparent;
+  border:0;
+}
+button.yi-trigger:is(:hover,[aria-expanded=true]) {background:var(--button-hover);color:var(--text)}
+.yi-trigger .yi-lines {width:17px}
+
+.yi-game {
+  --yi-brass:color-mix(in srgb,var(--work-text) 35%,var(--work-background));
+  --yi-ink:color-mix(in srgb,var(--work-text) 78%,var(--text));
+  --yi-size:min(400px,51vh,90vw);
+  --yi-serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  max-width:none;
+  max-height:none;
+  margin:0;
+  padding:44px 0;
+  border:0;
+  background:transparent;
+  color:var(--text);
+  white-space:normal;
+  text-align:center;
+  font-size:var(--text-content);
+  -webkit-app-region:no-drag;
+}
+.yi-game[open] {display:grid;place-items:safe center}
+.yi-game::backdrop {
+  background:radial-gradient(ellipse closest-side,var(--surface-subtle) 12%,color-mix(in srgb,var(--canvas) 72%,transparent));
+  backdrop-filter:blur(5px);
+}
+.yi-game .yi-close {position:fixed;top:var(--space-24);right:var(--space-24);width:32px;height:32px}
+.yi-game>small {position:fixed;bottom:var(--space-24);left:50%;transform:translateX(-50%);letter-spacing:.12em}
+.yi-play,.yi-game header,.yi-message,.yi-reading,.yi-change,.yi-progress {display:grid;justify-items:center}
+.yi-play {gap:clamp(12px,2.4vh,24px);max-width:100%}
+/* Let empty space between the readings dismiss the overlay, just like its outer margins. */
+.yi-play,.yi-result,.yi-reading {pointer-events:none}
+.yi-play :is(button,header,.yi-message,.yi-rules,.yi-reading>*,.yi-change,.yi-static) {pointer-events:auto}
+.yi-game header {gap:var(--space-6)}
+.yi-game header span,.yi-reading span,.yi-change,.yi-static,.yi-progress,.yi-message span:last-child {
+  color:var(--muted);
+  font-size:var(--text-md);
+}
+.yi-game strong {
+  font:700 calc(var(--text-display) + 6px)/1.4 var(--yi-serif);
+  letter-spacing:.18em;
+  text-indent:.18em;
+}
+.yi-game header strong {display:flex;align-items:center;gap:var(--space-16)}
+.yi-game header strong::before,.yi-game header strong::after {content:"";width:32px;height:1px;background:var(--yi-brass)}
+.yi-game .yi-play button {
+  border:0;
+  box-shadow:none;
+  background:transparent;
+  color:var(--soft-text);
+}
+.yi-game button.yi-coins:is(:hover,:active) {background:transparent}
+.yi-game button.yi-coins,.yi-emblem {
+  display:grid;
+  padding:0;
+  position:relative;
+  place-items:center;
+  width:var(--yi-size);
+  aspect-ratio:1;
+  border-radius:50%;
+  user-select:none;
+}
+.yi-compass {position:absolute;inset:0;width:100%;color:var(--work-text);opacity:.62}
+.yi-trio {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:absolute;
+  top:30%;
+  width:100%;
+  color:var(--yi-ink);
+  font-family:var(--yi-serif);
+}
+.yi-coin {width:24%;rotate:-14deg;filter:drop-shadow(0 4px 3px var(--panel-shadow))}
+.yi-coin:nth-child(2) {translate:0 -36%;rotate:6deg}
+.yi-coin:last-child {rotate:17deg}
+.yi-progress {
+  position:absolute;
+  top:57%;
+  gap:var(--space-8);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.08em;
+  width:100%;
+}
+.yi-progress .yi-lines {width:15%;color:var(--text)}
+.yi-game .yi-play button:focus-visible {outline:1.5px solid var(--work-text);outline-offset:3px}
+.yi-message,.yi-rules {min-height:calc(2 * var(--text-lg) * 1.5 + var(--space-6));align-content:center}
+.yi-message {gap:var(--space-6);font-size:var(--text-lg);letter-spacing:.06em}
+.yi-actions,.yi-game .yi-actions button,.yi-game .yi-next {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:var(--space-6);
+}
+.yi-game .yi-actions button,.yi-game button.yi-next {
+  min-height:var(--size-button);
+  padding:0 var(--space-12);
+  font-size:var(--text-content);
+  font-weight:var(--weight-medium);
+}
+.yi-game .yi-actions button+button {position:relative;color:var(--yi-ink)}
+.yi-game .yi-actions button+button::before {
+  content:"";
+  width:1px;
+  height:1em;
+  background:var(--border-strong);
+  position:absolute;
+  left:calc(-.5 * var(--space-6));
+}
+.yi-game .yi-play button:not(.yi-coins):hover {color:var(--yi-ink);background:var(--button-hover)}
+.yi-rules {max-width:90vw;font-size:var(--text-md);color:var(--soft-text);line-height:1.7;text-wrap:balance}
+.yi-result {display:flex;align-items:start;justify-content:center;gap:var(--space-16);margin:4vh 0}
+.yi-reading {width:min(16em,36vw);gap:var(--space-8)}
+.yi-emblem {width:min(180px,23vh,32vw);margin-bottom:var(--space-12)}
+.yi-emblem .yi-lines {width:49%}
+.yi-game .yi-reading p {font-size:var(--text-content);color:var(--soft-text);margin:0;text-wrap:balance}
+.yi-change {gap:var(--space-6);max-width:7em;margin-top:min(70px,9vh,10vw);color:var(--work-text)}
+.yi-result:has(.yi-static) {flex-direction:column;align-items:center}
+@media (prefers-reduced-motion:no-preference) {
+  .yi-play,.yi-result {animation:yi-appear .24s ease-out}
+  .yi-arc {transition:stroke-dashoffset .26s ease-out}
+  .yi-trio {transition:translate var(--motion-fast)}
+  .yi-coins:hover .yi-trio {translate:0 -3px}
+  .yi-coins:active .yi-trio {translate:0 2px}
+  .yi-coins[aria-disabled=true] .yi-coin {animation:yi-toss .46s ease-out}
+  .yi-coins[aria-disabled=true] .yi-coin:nth-child(2) {animation-delay:45ms}
+  .yi-coins[aria-disabled=true] .yi-coin:last-child {animation-delay:90ms}
+}
+@keyframes yi-appear {
+  from {opacity:0}
+}
+@keyframes yi-toss {
+  0% {transform:translateY(0) rotateX(-360deg)}
+  40% {transform:translateY(-54%) rotateX(-185deg)}
+  80% {transform:translateY(4%) rotateX(-15deg)}
+}

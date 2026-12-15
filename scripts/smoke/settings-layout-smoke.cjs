@@ -26,7 +26,11 @@ async function main() {
     assert.equal(result.ok, true, JSON.stringify(result)); return result.value;
   }
   const sourceById = async id => (await call('state.get', {})).sources.find(source => source.id === id);
-  const openSettings = async () => page.getByRole('button', { name: '设置', exact: true }).click();
+  const tab = name => page.getByRole('tab', { name, exact: true });
+  const openSettings = async () => {
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    assert.equal(await tab('系统').getAttribute('aria-selected'), 'true');
+  };
   const resetScroll = async () => page.evaluate(() => {
     for (const element of document.querySelectorAll('*')) {
       if (element.scrollTop) element.scrollTop = 0;
@@ -66,6 +70,11 @@ async function main() {
       });
     });
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
+    await page.getByRole('textbox', { name: '消息输入', exact: true }).click();
+    await page.getByRole('button', {name: '配置模型源', exact: true}).click();
+    assert.equal(await tab('模型').getAttribute('aria-selected'), 'true');
+    await page.getByRole('navigation', {name:'全局导航'}).getByRole('button', {name:'Home',exact:true}).click();
+    record('The model setup action still opens the model sources directly');
     const longName = '合成模型源 · 用于检查很长名称在窄窗口中的整齐排版与省略显示';
     const alias = '自定义显示名称用于验证长模型别名和模型标识均完整保留'.repeat(2);
     const models = Array.from({ length: 13 }, (_, index) => {
@@ -78,6 +87,7 @@ async function main() {
     const sourceB = await call('sources.save', { name: 'Source B', baseUrl: 'https://fixture.invalid/v1', models: [{ id: 'source-b-model', name: 'source-b-model', supportsTools: false }] });
     await openSettings();
     assert.equal(await page.locator('.settings-page').count(), 1, 'Settings should retain its page layout');
+    await tab('模型').click();
     const catalog = page.getByRole('list', { name: '可选模型列表', exact: true });
     await catalog.waitFor();
     const cards = catalog.locator('.model-card');
@@ -131,6 +141,7 @@ async function main() {
     await app.evaluate((_, id) => { globalThis.__settingsUsageSourceId = id; }, sourceA.id);
     await page.reload();
     await openSettings();
+    await tab('模型').click();
     await remove('生图', models[1]).waitFor();
     await slider.waitFor();
     const dayCount = await slider.locator('.activity-cell').count();
@@ -166,7 +177,20 @@ async function main() {
               titleWeight: headingStyle.fontWeight, titleLineHeight: headingStyle.lineHeight };
           }));
         }
-        await openSettings(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
+        await openSettings();
+        const defaults = await page.locator('.system-settings .default-models').evaluate(section => {
+          const appearance = section.parentElement.querySelector('.appearance-settings').getBoundingClientRect();
+          const shortcuts = section.parentElement.querySelector('.shortcut-settings').getBoundingClientRect();
+          const rect = section.getBoundingClientRect();
+          const chat = section.querySelector('.default-model').getBoundingClientRect();
+          const image = section.querySelector('.image-settings').getBoundingClientRect();
+          return { width: rect.width, ordered: appearance.bottom < rect.top && rect.bottom < shortcuts.top,
+            fits: section.scrollWidth <= section.clientWidth && Math.abs(rect.left - appearance.left) <= 1,
+            columns: image.left > chat.left ? 2 : 1 };
+        });
+        assert.ok(defaults.ordered && defaults.fits && defaults.width <= 760, JSON.stringify(defaults));
+        assert.equal(defaults.columns, width <= 740 ? 1 : 2);
+        await tab('模型').click(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
         await checkActivityDivider();
         for (const label of ['对话','生图']) {
           assert.ok(await add(label).evaluate(el=>{
@@ -180,8 +204,6 @@ async function main() {
           const catalogRect = catalog.getBoundingClientRect(), cardRects = [...catalog.querySelectorAll('.model-card')].map(card => card.getBoundingClientRect());
           const activity = detail.querySelector('.source-activity').getBoundingClientRect();
           const chart = detail.querySelector('.activity-grid').getBoundingClientRect();
-          const layout = element.querySelector('.settings-layout'), layoutRect = layout.getBoundingClientRect();
-          const defaults = element.querySelector('.default-models').getBoundingClientRect();
           const input = element.querySelector('.test-connection select').getBoundingClientRect();
           const button = element.querySelector('.test-connection button').getBoundingClientRect();
           const headingElement = element.querySelector('h1'), heading = headingElement.getBoundingClientRect(), tabs = element.querySelector('.tabs').getBoundingClientRect();
@@ -198,9 +220,6 @@ async function main() {
             detailWidth: detailRect.width, activityHeight: activity.height,
             activityAfterSettings: activity.top >= detail.querySelector('.source-test').getBoundingClientRect().bottom && activity.bottom <= detailRect.bottom + 1,
             chartWidth: chart.width, activityWidth: activity.width,
-            defaultsAfterDetail: defaults.top >= detailRect.bottom - 1, defaultsWidth: defaults.width,
-            defaultsDividerAligned: getComputedStyle(layout).borderBottomWidth === '1px' &&
-              Math.abs(layoutRect.left - tabs.left) <= 1 && Math.abs(layoutRect.right - tabs.right) <= 1,
             catalogColumns: cardRects.filter(card => Math.abs(card.top - cardRects[0].top) <= 1).length,
             catalogRowGap: catalogStyle.rowGap, catalogColumnGap: catalogStyle.columnGap,
             documentOverflow: document.documentElement.scrollWidth > innerWidth + 1,
@@ -213,8 +232,8 @@ async function main() {
           };
         });
         assert.ok(!bounds.documentOverflow && !bounds.workspaceOverflow && !bounds.pageOverflow && !bounds.catalogOverflowX && bounds.childrenContained && bounds.cardsContained, JSON.stringify(bounds));
-        assert.ok(bounds.detailWidth <= 760 && bounds.defaultsAfterDetail, 'Default models should follow the width-limited source details');
-        assert.ok(bounds.defaultsDividerAligned && bounds.defaultsWidth <= 760, 'Default model divider should span the tabs while controls stay within 760px');
+        assert.ok(bounds.detailWidth <= 760);
+        assert.equal(await page.locator('.default-models').count(), 0);
         assert.ok(Math.abs(bounds.chartWidth - Math.min(bounds.activityWidth, 635)) <= 1, 'Compact activity chart should use up to 635px');
         assert.ok(bounds.activityAfterSettings && bounds.activityHeight > 0 && bounds.activityHeight < 260, 'Token activity should follow the model controls');
         assert.ok(bounds.controlHeightDelta <= 1 && bounds.controlTopDelta <= 1, 'Test input and button should align: ' + JSON.stringify(bounds));
@@ -243,7 +262,7 @@ async function main() {
           });
           assert.ok(visible, `Model ${index + 1} should remain reachable at ${theme}/${width}`);
         }
-        layouts.push({ theme, width, ...bounds, references });
+        layouts.push({ theme, width, ...bounds, defaults, references });
         await resetScroll(); await page.mouse.move(0, 0);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).showInactive());
         await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), animations: 'disabled' });
@@ -289,13 +308,25 @@ async function main() {
     await page.locator('.source-card').filter({ hasText: longName }).click();
     assert.equal(await cards.count(), 13);
     const model = { sourceId: sourceA.id, modelId: models[12].id };
+    await selectDropdown(add('生图'), models[2].id);
+    await remove('生图', models[2]).waitFor();
+    await tab('系统').click();
     await selectModel(page.locator('.default-model').getByRole('combobox'), JSON.stringify([model.sourceId, model.modelId]));
     await until(async () => JSON.stringify((await call('state.get', {})).defaultModel) === JSON.stringify(model), 'default model saved');
+    const imagePicker = name => page.getByRole('combobox', {name, exact:true});
+    const primary = JSON.stringify([sourceA.id, models[1].id]), fallback = JSON.stringify([sourceA.id, models[2].id]);
+    await selectDropdown(imagePicker('默认生图模型'), primary);
+    await page.getByRole('button', {name:'添加备选模型'}).click();
+    await selectDropdown(imagePicker('备选生图模型'), fallback);
+    await until(async () => (await call('state.get', {})).imageGeneration.fallback?.modelId === models[2].id, 'fallback model saved');
     await page.reload(); await page.getByRole('navigation', { name: '全局导航' }).waitFor(); await openSettings();
     assert.equal(await storedModelValue(page.locator('.default-model').getByRole('combobox')), JSON.stringify([model.sourceId, model.modelId]));
-    record('Source switching, enable/disable and the new-chat default model continue to save correctly across reload');
+    assert.equal(await storedModelValue(imagePicker('默认生图模型')), primary);
+    assert.equal(await storedModelValue(imagePicker('备选生图模型')), fallback);
+    await page.screenshot({path:path.join(output,'system-defaults.png'),animations:'disabled',scale:'css'});
+    record('Source switching and all three system defaults persist across reload');
 
-    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['模型', '系统', '数据与连接']);
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['系统', '模型', '数据与连接']);
     for (const name of ['系统', '数据与连接', '模型']) {
       const tab = page.getByRole('tab', { name, exact: true }); await tab.click();
       assert.equal(await tab.getAttribute('aria-selected'), 'true');

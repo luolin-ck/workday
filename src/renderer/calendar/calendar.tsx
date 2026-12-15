@@ -9,6 +9,7 @@ import './agenda.css';
 import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { WeatherBlock } from '../weather/weather';
+import { IChingGame } from './IChingGame';
 import { EmptyArt } from '../shared/art';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
 const lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -568,19 +569,18 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       setSaving(previous => { const next = new Set(previous); next.delete(key); return next; });
     }
   }
+  const weekday = new Date(`${date}T12:00:00`).toLocaleDateString('zh-CN', { weekday: 'long' });
+  const dayLabel = date === today ? weekday + ' · 今天' : weekday;
   return <section className="day-panel">
     <div className="section-heading day-heading">
       <div className="day-date">
-        <h2>
+        <h2 title={dayLabel}>
           {Number(date.slice(5, 7))}
           月
           {Number(date.slice(8))}
           日
         </h2>
-        <p>
-          {new Date(`${date}T12:00:00`).toLocaleDateString('zh-CN', { weekday: 'long' })}
-          {date === today ? ' · 今天' : ''}
-        </p>
+        <IChingGame key={date} dayLabel={dayLabel} />
       </div>
       <WeatherBlock date={date} preference={weatherPreference} />
     </div>

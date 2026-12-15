@@ -702,7 +702,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       onClick={collapsed ? () => inputRef.current?.focus() : undefined}>
       {!comfy && !validSendModel && !onProjectChange && !activeWork && <div className="composer-model-hint">
         <span>选择模型后即可开始对话</span>
-        <UnstyledButton type="button" className="composer-model-action" onClick={() => go('设置')}>
+        <UnstyledButton type="button" className="composer-model-action" onClick={() => go('设置', 'models')}>
           配置模型源<Icon name="arrow-right" size="sm" />
         </UnstyledButton>
       </div>}
@@ -777,7 +777,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
             </>}
             <div className="composer-model-controls">
             {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
-            : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy} />}
+            : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置', 'models')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy} />}
             {running ? <Hint label={busy?'正在停止…':'停止'}><span className="hint-target"><ActionIcon type="button" className="primary send stop" aria-label="停止" disabled={busy} onClick={() => void run(async () => {
               await call('chat.cancel', { requestId: running });
             })}>

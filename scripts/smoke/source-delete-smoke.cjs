@@ -21,6 +21,7 @@ async function main(){
   await call('settings.defaultModel',{model:{sourceId:a.id,modelId:'model'}});
   const schedule=await call('schedules.save',{name:'Synthetic schedule',prompt:'Synthetic',projectId:null,model:{sourceId:a.id,modelId:'model'},context:{taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[],date:null},spec:{kind:'daily',time:'09:00',timezone:'Asia/Shanghai'}});
   await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'设置',exact:true}).click();
+  await page.getByRole('tab',{name:'模型',exact:true}).click();
   const trash=s=>page.getByRole('button',{name:'删除模型源 '+s.name,exact:true});
   assert.equal(await trash(a).count(),1,'Source row needs a delete action');
   record('Model-source rows expose a named delete action');

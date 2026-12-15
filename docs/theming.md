@@ -87,7 +87,7 @@ WorkDay 每个主窗口只有一张内容卡。首页、项目对话、定时任
 
 **验收。** 在隔离的 Electron 数据目录运行 `scripts/smoke/workspace-spacing-smoke.cjs`，检查分栏、插件详情与设置内页，查看齐边、圆角和单条分隔线。检查 1500px、1100px 以及最小 660×620 窗口，滚动至最后一个操作并调整项目树。覆盖浅色、深色与跟随系统，检查折叠导航的图标中心到窗口左缘、主卡左缘的距离是否相同。
 
-Plugin、Skill、MCP、ComfyUI 和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。行高为 `--size-pluginListRow`（紧凑 52px、标准 64px），相邻行之间用 1px 的 `--border-subtle`。通用列表单列限宽 880px，状态图标和文字紧跟说明，更多菜单在行尾按需显示，触摸设备常显。定时任务的 `.schedule-list` 使用全部可用宽度，名称、执行时间、状态和常显操作分别对齐，窄窗沿用原有换行规则。插件详情沿用组件徽标，示例用列表与右箭头，双列信息的标签用 `--muted`。
+Plugin、Skill、MCP、生图工作流和定时任务共用 [CatalogListItem](../src/renderer/shared/CatalogListItem.tsx)。行高为 `--size-pluginListRow`（紧凑 52px、标准 64px），行间使用 `--space-6` 留白（紧凑 4px、标准 6px），悬停底色带圆角。对话流程目录沿用同样的间距和圆角。通用列表单列限宽 880px，状态图标和文字紧跟说明，更多菜单在行尾按需显示，触摸设备常显。定时任务的 `.schedule-list` 使用全部可用宽度，名称、执行时间、状态和常显操作分别对齐，窄窗沿用原有换行规则。插件详情沿用组件徽标，示例用列表与右箭头，双列信息的标签用 `--muted`。
 
 知识库的「我的资料」「项目经验」「我的工作链路」为同级页签，计数使用 `--muted` 和 `--text-sm`。首个页签直接展示筛选和资料列表。后两页为单列布局，空态复用 `Empty` 的 `knowledge` 插图和 `compact` 模式。
 
@@ -168,7 +168,7 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 对话框遮罩用 `--modal-backdrop` 和 2px 模糊。标题用 `--text-modalTitle` 与 `--weight-semibold`。正文上下两端用随内容滚动的 `--modal-background` 遮盖固定的 `--border-subtle` 阴影，滚动后才露出对应方向的提示。全局操作统一放在 [ModalFooter](../src/renderer/shared/ui.tsx)，顶线用 `--border-subtle`，按钮靠右，先次要后主要，圆角为 `--radius-md`。`submitDisabled` 同步限制按钮与表单提交，取消仍可用。
 
-设置从五个页签合并为「模型」「系统」「数据与连接」。模型源详情在列表右侧单独限宽，和默认模型、系统、数据表单一样最大宽 760px。模型列表下方依次为连接测试、Token 活动，近 53 周无用量时省略网格。详情之后的「默认模型」集中配置聊天与生图主备模型。系统保留外观和天气，移除执行策略界面。GitHub 连接作为数据卡片组的最后一项。
+设置依次为「系统」「模型」「数据与连接」。默认进入「系统」，从上到下为外观、默认模型、快捷键、天气位置。默认模型集中配置新聊天与生图主备模型。模型源详情在列表右侧单独限宽，和默认模型、系统、数据表单一样最大宽 760px。模型列表下方依次为连接测试、Token 活动，近 53 周无用量时省略网格。GitHub 连接作为数据卡片组的最后一项。
 
 模型目录使用自适应卡片网格，`size.settingsModelCardMin` 控制每列最小宽度、`size.settingsModelCardHeight` 控制卡片最小高度、`size.settingsModelList` 控制目录滚动区最大高度；卡片间隔为 `space[8]`，底色与圆角复用 `palette.surface-subtle` 和 `radius.md`。
 

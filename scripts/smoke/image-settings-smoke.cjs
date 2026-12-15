@@ -93,11 +93,13 @@ async function main() {
     ];
     const source = await call('sources.save', { name: '示例模型源', baseUrl: 'https://image-settings.invalid/v1', models });
     await openSettings();
-    assert.equal(await tab('模型').getAttribute('aria-selected'), 'true');
+    assert.equal(await tab('系统').getAttribute('aria-selected'), 'true');
     assert.equal(await tab('生图').count(), 0);
     await page.locator('.default-models').getByRole('heading', { name: '默认生图模型', exact: true }).waitFor();
+    await tab('模型').click();
+    assert.equal(await page.locator('.default-models').count(), 0);
     assert.equal(await page.getByRole('combobox', { name: '添加生图模型', exact: true }).count(), 1, 'Source must have one add-image-model dropdown');
-    record('Image defaults and the compact source dropdown share the model tab');
+    record('Image defaults belong to System and source model selection stays on Models');
     if (process.env.WORKDAY_IMAGE_SETTINGS_RED) { result = { passed: true, checks, errors, layouts }; return; }
     await call('sources.save', { id: source.id, expectedVersion: source.version, name: source.name, baseUrl: source.baseUrl,
       models: models.map(model => model.id === 'demo-image-studio' || model.id === 'demo-image-fast' ? { ...model, supportsChat: false } : model) });
@@ -147,6 +149,7 @@ async function main() {
     assert.equal(cardStyle.matching, true, 'Image models share ordinary model card styling');
     record('Select immediately persists, excludes duplicates, counts all selected models and removes/re-adds cards; image designation keeps chat capability');
 
+    await tab('系统').click();
     const primary = () => page.getByRole('combobox', { name: '默认生图模型', exact: true });
     const fallback = () => page.getByRole('combobox', { name: '备选生图模型', exact: true });
     const primaryRef = { sourceId: source.id, modelId: 'demo-image-studio' };
@@ -178,6 +181,7 @@ async function main() {
         await page.waitForFunction(width => innerWidth === width, width);
         await tab('模型').click(); await page.locator('.source-image-models').scrollIntoViewIfNeeded(); await geometry(theme + '-source-' + width);
         await screenshot(theme + '-source-' + width + '.png');
+        await tab('系统').click();
         await primary().scrollIntoViewIfNeeded(); await geometry(theme + '-image-' + width);
         await screenshot(theme + '-image-' + width + '.png');
       }

@@ -22,7 +22,7 @@ it('shows CLI authentication and chat models in local source settings', () => {
     },
     call: vi.fn(), refresh: vi.fn(), report: vi.fn(), go: vi.fn(), openChat: vi.fn(), browseProject: vi.fn()
   };
-  const settings = createElement(Settings, { appearance: defaultAppearance(), appearanceDisabled: false,
+  const settings = createElement(Settings, { appearance: defaultAppearance(), appearanceDisabled: false, initialTab: 'models',
     onAppearanceChange: vi.fn(), weatherPreference: { mode: 'auto' }, onWeatherChange: vi.fn() });
   const html = renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',
     children: createElement(RuntimeContext.Provider, { value: runtime }, settings) }));

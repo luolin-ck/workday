@@ -16,6 +16,14 @@ function render(tasks: Task[], meetings = ready, loading = false) {
 const headings = (html: string) => (html.match(/<h3\b[^>]*>.*?<\/h3>/g) ?? []).map(value => value.replace(/<[^>]+>/g, ''));
 
 describe('selected day categories', () => {
+  it('offers a closed I Ching game next to the selected date', () => {
+    const html = render([]);
+    const heading = html.slice(html.indexOf('class="day-date"'), html.indexOf('class="task-list"'));
+    expect(heading.replace(/<[^>]+>/g, '')).toContain('5月15日');
+    expect(heading).toContain('摇一卦');
+    expect(heading).toContain('aria-expanded="false"');
+    expect(heading).not.toContain('一键成卦');
+  });
   it('separates meetings and items, counting only the selected day including completed items', () => {
     const html = render([task('open'), task('done', { completed: true }), task('deleted', { deletedAt: '2027-05-15T00:00:00Z' }), task('other', { date: '2027-05-16' })]);
     expect(headings(html)).toEqual(['会议1', '事项2']);

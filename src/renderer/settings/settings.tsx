@@ -313,7 +313,7 @@ function CredentialImport() {
  </section>;
 }
 
-export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'models' }: {
+export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'system' }: {
   appearance: Appearance;
   appearanceDisabled: boolean;
   onAppearanceChange: (patch: AppearancePatch) => Promise<void>;
@@ -350,11 +350,31 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
           </div>
         </Group>
       <Tabs.List className="tabs" aria-label="设置分类">
-        <Tabs.Tab type="button" value="models">模型</Tabs.Tab>
         <Tabs.Tab type="button" value="system">系统</Tabs.Tab>
+        <Tabs.Tab type="button" value="models">模型</Tabs.Tab>
         <Tabs.Tab type="button" value="data">数据与连接</Tabs.Tab>
       </Tabs.List>
       </header>
+      <Tabs.Panel value="system"><div className="system-settings">
+        <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
+        <section className="default-models">
+          <h2>默认模型</h2>
+          <div className="default-model">
+            <Field label="新聊天默认模型">
+              <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
+                await call('settings.defaultModel', { model });
+              })} />
+            </Field>
+            <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
+          </div>
+          <ImageGenerationSettings />
+        </section>
+        <ShortcutSettings />
+        <section className="system-weather">
+          <h2>天气位置</h2>
+          <WeatherSettings preference={weatherPreference} onChange={onWeatherChange} />
+        </section>
+      </div></Tabs.Panel>
       <Tabs.Panel value="models"><CredentialImport /><div className="settings-layout">
         <aside className="source-list" aria-label="模型源">
           <div className="section-heading">
@@ -413,26 +433,6 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
             <SourceActivity sourceId={source.id} />
           </> : <Empty art="models" title="还没有模型源">点击「模型源」旁的加号添加。</Empty>}
         </div>
-      </div>
-      <section className="default-models">
-        <h2>默认模型</h2>
-        <div className="default-model">
-          <Field label="新聊天默认模型">
-            <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
-              await call('settings.defaultModel', { model });
-            })} />
-          </Field>
-          <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
-        </div>
-        <ImageGenerationSettings />
-      </section></Tabs.Panel>
-      <Tabs.Panel value="system"><div className="system-settings">
-        <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
-        <ShortcutSettings />
-        <section className="system-weather">
-          <h2>天气位置</h2>
-          <WeatherSettings preference={weatherPreference} onChange={onWeatherChange} />
-        </section>
       </div></Tabs.Panel>
       <Tabs.Panel value="data"><div className="data-settings">
       <article className="entry-card">

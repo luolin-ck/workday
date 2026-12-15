@@ -48,6 +48,13 @@ async function main(){
   let app;
   const errors=[],checks=[];
   try{
+    // The title menu no longer loads the chat exporter. Exercise it only in this isolated fixture.
+    const {build}=await import('vite');
+    const bundle=await build({root,configFile:false,publicDir:false,logLevel:'error',build:{
+      write:false,lib:{entry:path.join(root,'src/renderer/screenshots/chat.ts'),name:'chatFixture',formats:['iife']},
+      rolldownOptions:{output:{codeSplitting:false}},
+    }});
+    const capture=[bundle].flat()[0].output.find(chunk=>chunk.isEntry).code;
     app=await launchWithWeatherFixture(_electron,{executablePath:executable||require('electron'),args:executable?[]:[root],env,timeout:35000},
       {mockHolidays:true,credentials:true,meetings:{status:'ready',meetings:[]}});
     const page=await getMainFixturePage(app),mainWindow=await app.browserWindow(page);
@@ -116,8 +123,9 @@ async function main(){
         return {top:el.scrollTop,viewport:el.clientHeight,width:Math.ceil(rect.width),height:Math.max(Math.ceil(rect.height),content.scrollHeight)};
       });
       assert.ok(dimensions.top>dimensions.viewport&&dimensions.height>dimensions.viewport*3);
-      await button('WorkDay 菜单').click();
-      await page.getByRole('menuitem',{name:/^对话长截图/}).click();
+      assert.equal(await page.evaluate(`(async()=>{${capture}
+        return window.workday.screenshot({kind:'chat',png:await chatFixture.captureChat()});
+      })()`),undefined);
       const preview=await previewWindow(app);
       preview.on('pageerror',error=>errors.push(error.message));
       const image=preview.locator('img[alt="截图预览"]');

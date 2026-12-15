@@ -15,6 +15,7 @@ async function checkCatalogLayout(list) {
       const actions = box(schedule ? '.plugin-item-actions' : '.plugin-item-more');
       return {
         height: row.height, top: row.top, left: row.left, divider: parseFloat(getComputedStyle(item).borderBottomWidth),
+        radius: parseFloat(getComputedStyle(item).borderRadius),
         title: title.left, description: description.left, status: bounds.left, actions: actions.left,
         statusVisible: !!status.querySelector('svg') && !!status.textContent && status.textContent === status.getAttribute('aria-label') &&
           status.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
@@ -26,15 +27,17 @@ async function checkCatalogLayout(list) {
       };
     });
     return { schedule, rows, width: element.getBoundingClientRect().width,
-      rowHeight: parseFloat(theme.getPropertyValue('--size-pluginListRow')) };
+      rowHeight: parseFloat(theme.getPropertyValue('--size-pluginListRow')),
+      gap: parseFloat(theme.getPropertyValue('--space-6')) };
   });
   const { rows, schedule, rowHeight } = layout;
   assert.ok(rows.length > 1, 'Check adjacent rows');
   if (!schedule) assert.ok(layout.width <= 880);
   for (const [index, row] of rows.entries()) {
     assert.equal(row.height, rowHeight);
-    assert.equal(row.divider, index === rows.length - 1 ? 0 : 1);
-    assert.equal(row.top, rows[0].top + index * rowHeight);
+    assert.equal(row.divider, 0, 'Catalog rows are separated by space, without lines');
+    assert.ok(row.radius > 0, 'Hover and keyboard focus backgrounds have rounded corners');
+    assert.equal(row.top, rows[0].top + index * (rowHeight + layout.gap));
     for (const key of ['left', 'title', 'description', 'actions']) assert.equal(row[key], rows[0][key], key);
     if (schedule) assert.equal(row.status, rows[0].status);
     else assert.equal(row.title, row.description);

@@ -356,7 +356,7 @@ async function main() {
     const imageSource = await call('sources.save', { name: '合成生图配置', baseUrl: mock.url, protocol: 'responses', models: [{ id: 'image-primary', name: '图片主模型', supportsTools: false, supportsChat: false }, { id: 'image-fallback', name: '图片备选模型', supportsTools: false, supportsChat: false }] });
     await call('sources.imageModels', { id: imageSource.id, expectedVersion: imageSource.version, imageModelIds: ['image-primary', 'image-fallback'] });
     const imagePolicy = { primary: { sourceId: imageSource.id, modelId: 'image-primary' }, fallback: { sourceId: imageSource.id, modelId: 'image-fallback' } }; await call('settings.imageGeneration', imagePolicy);
-    await nav('设置').click(); await page.getByRole('tab', { name: '模型', exact: true }).click(); assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).inputValue(), '图片主模型'); assert.equal(await page.getByRole('combobox', { name: '备选生图模型', exact: true }).inputValue(), '图片备选模型'); assert.deepEqual((await call('state.get')).imageGeneration, imagePolicy);
+    await nav('设置').click(); assert.equal(await page.getByRole('tab', { name: '系统', exact: true }).getAttribute('aria-selected'), 'true'); assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).inputValue(), '图片主模型'); assert.equal(await page.getByRole('combobox', { name: '备选生图模型', exact: true }).inputValue(), '图片备选模型'); assert.deepEqual((await call('state.get')).imageGeneration, imagePolicy);
     record('Existing primary/fallback image preferences persist and render on the real service; no image generation is invoked by this UI smoke');
 
     await setFixtureTheme(page, 'dark');

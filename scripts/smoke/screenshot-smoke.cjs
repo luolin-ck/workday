@@ -63,6 +63,9 @@ async function run(){
   const log=()=>app.evaluate(()=>globalThis.shotTest);
   const open=async name=>{
    if(name.startsWith('Meta'))await page.keyboard.press(name);
+   else if(name==='window'||name==='page'){
+    assert.equal(await page.evaluate(kind=>window.workday.screenshot({kind}),name),undefined);
+   }
    else{
     await btn('WorkDay 菜单').click();
     await page.getByRole('menuitem',{name,exact:true}).click();
@@ -178,7 +181,7 @@ async function run(){
     assert.equal((await log()).reads,finalReads);
   }
   console.log('PASS cancel stops sampling, permission denied has a settings path');
-  await open('WorkDay 窗口');const size=await preview();assert.ok(size.width>=1100&&size.height>=700);await press('取消');
+  await open('window');const size=await preview();assert.ok(size.width>=1100&&size.height>=700);await press('取消');
   const scope=await page.evaluate(()=>({projectId:null,conversationId:null,draftKey:crypto.randomUUID()}));
   const browser=async command=>{
    const r=await page.evaluate(([scope,c])=>window.workday.browser(scope,c),[scope,command]);
@@ -193,7 +196,7 @@ async function run(){
    await page.waitForTimeout(100);
   }
   await page.waitForTimeout(450);
-  await open('网页长截图');
+  await open('page');
   const web=await preview();assert.ok(web.height>=2400&&web.height/web.width>4);
   const colors=await shot.locator('img[alt="截图预览"]').evaluate(img=>{
     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;

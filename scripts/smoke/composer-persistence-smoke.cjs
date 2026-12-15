@@ -131,6 +131,7 @@ async function until(read){
    return state.ok&&state.value.sources.some(source=>source.name==='本机密钥测试'&&source.credentialConfigured);
   }),true);
   await button('设置').click();
+  await page.getByRole('tab',{name:'模型',exact:true}).click();
   const notice=page.locator('.credential-import');
   await notice.waitFor();
   const message=await notice.innerText();

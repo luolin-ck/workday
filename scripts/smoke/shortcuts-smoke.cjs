@@ -116,7 +116,6 @@ async function main() {
       const item = page.getByRole('menuitem', { name: labels[action], exact: true });
       assert.equal(await item.locator('kbd').innerText(), '⌘⇧' + custom[action].at(-1));
     }
-    assert.equal(await page.getByRole('menuitem', { name: '对话长截图' }).isDisabled(), true);
     await page.getByRole('menuitem', { name: '快速打开' }).click();
     await picker().waitFor();
     await page.locator('.quick-picker input:focus').waitFor();
@@ -124,8 +123,8 @@ async function main() {
     await picker().waitFor({ state: 'hidden' });
     await page.locator('.title-menu:focus').waitFor();
     await menu.press('Enter');
-    for (const name of ['WorkDay 窗口', '网页长截图']) {
-      if (name === '网页长截图') await menu.click();
+    for (const name of [labels.region, labels.scroll]) {
+      if (name === labels.scroll) await menu.click();
       await page.getByRole('menuitem', { name }).click();
       await page.getByRole('menu').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
@@ -134,7 +133,7 @@ async function main() {
       await page.keyboard.press('Meta+Shift+' + key);
       await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
     }
-    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['window', 'page', 'region', 'scroll']);
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll', 'region', 'scroll']);
 
     const win = await app.browserWindow(page);
     for (const density of ['紧凑', '标准']) {
@@ -148,6 +147,18 @@ async function main() {
         const brand = await menu.boundingBox();
         assert.equal(brand.x, 80);
         assert.ok(Math.abs(brand.y + brand.height/2 - (await title.boundingBox()).height/2) <= 1);
+        await menu.click();
+        const dropdown = page.locator('.shot-menu');
+        await dropdown.waitFor();
+        const entries = await dropdown.getByRole('menuitem').evaluateAll(items => items.map(item => ({
+          label: item.getAttribute('aria-label'),
+          left: item.querySelector('.mantine-Menu-itemLabel').getBoundingClientRect().left,
+          right: item.querySelector('kbd').getBoundingClientRect().right,
+        })));
+        assert.deepEqual(entries.map(item => item.label), Object.values(labels));
+        assert.ok(entries.every(item => Math.abs(item.left - entries[0].left) <= 1 && Math.abs(item.right - entries[0].right) <= 1));
+        await dropdown.getByRole('menuitem').first().press('Escape');
+        await dropdown.waitFor({ state: 'hidden' });
         await section().scrollIntoViewIfNeeded();
         const layout = await section().evaluate(element => {
           const rows = [...element.querySelectorAll('button[aria-label^="修改"]')].map(button => {
@@ -160,7 +171,7 @@ async function main() {
         assert.ok(layout.fits && layout.rows.every((row, i, rows) =>
           Math.abs(row.right - rows[0].right) <= 1 && Math.abs(row.height - rows[0].height) <= 1 &&
           row.right <= width && row.height > 0 && (!i || row.top >= rows[i - 1].bottom)), JSON.stringify(layout));
-        layouts.push({ density, width, ...layout });
+        layouts.push({ density, width, entries, ...layout });
         await screenshot(density + '-' + width);
       }
     }

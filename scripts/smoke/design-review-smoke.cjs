@@ -152,7 +152,12 @@ async function main() {
           assert.equal(await footer.locator('.model-picker').count(), 1);
           assert.equal(await page.locator('.composer-meta').count(), 0);
         }
-        if (name === '设置') await page.locator('.model-card').first().waitFor();
+        if (name === '设置') {
+          const tabs = page.getByRole('tablist', {name:'设置分类'}).getByRole('tab');
+          assert.deepEqual(await tabs.allTextContents(), ['系统','模型','数据与连接']);
+          assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+          await page.locator('.system-settings .default-models').waitFor();
+        }
         if (!['Home','项目'].includes(name)) {
           const heading = page.getByRole('heading',{name,level:1,exact:true});
           await heading.waitFor();
@@ -262,9 +267,12 @@ async function main() {
           await capture(prefix + '-references.png');
         }
         if (name === '设置') {
+          await page.getByRole('tab', {name:'模型',exact:true}).click();
+          await page.locator('.model-card').first().waitFor();
+          await capture(prefix + '-models.png');
           const y = selector => page.locator(selector).evaluate(node => node.getBoundingClientRect().top);
           assert.ok(await y('.source-heading') < await y('.source-test') && await y('.source-test') < await y('.source-activity'));
-          assert.ok(await y('.source-activity') < await y('.default-models'));
+          assert.equal(await page.locator('.default-models').count(), 0);
         }
         await button(page, action[name]).click({trial:true});
         if (name === 'Home') await button(page, '新增待办').click({trial:true});
