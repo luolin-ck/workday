@@ -688,18 +688,6 @@ svg {
   overflow:hidden;
   text-overflow:ellipsis
 }
-.day-date {
-  display:flex;
-  flex:none;
-  align-items:center;
-  gap:var(--space-8);
-  white-space:nowrap
-}
-.day-date h2 {
-  font-size:var(--text-display);
-  line-height:32px;
-  letter-spacing:var(--tracking-heading)
-}
 .day-empty {
   display:flex;
   justify-content:center;
@@ -711,7 +699,6 @@ svg {
   min-width:0;
   margin-left:auto;
   max-width:50%;
-  min-height:var(--size-navButton);
   display:flex;
   align-items:flex-start;
   gap:var(--space-8);
@@ -720,13 +707,52 @@ svg {
 .weather-art {
   width:var(--size-weatherArt);
   height:var(--size-weatherArt);
-  color:var(--soft-text);
+  flex:none;
+  color:var(--muted);
   pointer-events:none;
   user-select:none
 }
 .weather-cloud {fill:var(--surface)}
-.weather-mist {stroke:var(--muted)}
-.weather-marks {fill:var(--muted);stroke:none}
+.weather-marks {stroke:var(--muted)}
+.weather-block:is(:hover,:focus-within) .weather-art {color:var(--soft-text)}
+@media (prefers-reduced-motion:no-preference) {
+  .weather-block:is(:hover,:focus-within) .weather-art {
+    .weather-sun {animation:weather-turn 1.12s ease-in-out}
+    .weather-far {animation:weather-recede 1.1s ease-in-out}
+    .weather-drift,.weather-mist {animation:weather-drift 1.1s ease-in-out}
+    .weather-mist + .weather-mist {animation-direction:reverse}
+    .weather-drop {animation:weather-fall .78s ease-in-out}
+    .weather-flake {animation:weather-flurry 1.05s ease-in-out}
+    .weather-marks > :nth-child(2) {animation-delay:.18s}
+    .weather-marks > :nth-child(3) {animation-delay:.36s}
+    .weather-marks > :nth-child(2) .weather-flake {animation-delay:.21s}
+    .weather-bolt {animation:weather-strike .8s ease-out}
+  }
+}
+@keyframes weather-turn {
+  45% {transform:rotate(24deg) scale(1.07)}
+  100% {transform:rotate(45deg)}
+}
+@keyframes weather-recede {50% {transform:translate(-1.6px,-1px)}}
+@keyframes weather-drift {
+  35% {transform:translateX(1.35px)}
+  74% {transform:translateX(-.65px)}
+}
+@keyframes weather-fall {
+  28%,57% {opacity:1}
+  42% {transform:translate(-1px,2px);opacity:0}
+  43% {transform:translate(1px,-2px);opacity:0}
+}
+@keyframes weather-flurry {
+  22%,49% {opacity:1}
+  35% {transform:translate(-.8px,2px) rotate(40deg);opacity:0}
+  36% {transform:translate(.8px,-2px) rotate(-30deg);opacity:0}
+  72% {transform:translate(-.4px,-.7px) rotate(-8deg)}
+}
+@keyframes weather-strike {
+  20% {transform:translate(.6px,-1.5px);opacity:.45}
+  48% {transform:translate(-.4px,.8px)}
+}
 .weather-copy {
   min-width:0;
   text-align:right;
@@ -758,7 +784,7 @@ svg {
   color:var(--danger)
 }
 @container(max-width:300px) {
-  .day-panel .day-heading,.day-date {gap:var(--space-6)}
+  .day-panel .day-heading {gap:var(--space-6)}
   .task-row .task-actions .task-project-picker.tag {max-width:3.5em}
 }
 .task-row {

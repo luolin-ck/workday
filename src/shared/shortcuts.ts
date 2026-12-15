@@ -13,13 +13,13 @@ export type ShortcutState = {
 export const shortcutActions = Object.keys(shortcutNames) as ShortcutAction[];
 export const defaultShortcuts: ShortcutBindings = {
   quickOpen: 'Command+K',
-  region: 'Command+Shift+A',
-  scroll: 'Command+Shift+L',
+  region: 'Alt+A',
+  scroll: 'Alt+Q',
 };
 
-// The main window historically accepted Ctrl as well as Command for the defaults.
+// Only default Quick Open also accepts Ctrl+K.
 function alternatives(action: ShortcutAction, binding: string) {
-  return binding === defaultShortcuts[action] ? [binding, binding.replace('Command', 'Control')] : [binding];
+  return action === 'quickOpen' && binding === defaultShortcuts.quickOpen ? [binding, 'Control+K'] : [binding];
 }
 
 const reserved = new Set([

@@ -82,6 +82,23 @@ async function main() {
     assert.equal(art.decorative, true, 'the weather label supplies accessible text');
     return art.shapes;
   }
+  async function checkMotion(kind) {
+    const copy = page.locator('.weather-copy'), icon = page.locator('.weather-art');
+    await page.mouse.move(0, 0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const before = await copy.boundingBox();
+    await copy.focus();
+    const motion = await icon.evaluate(svg => svg.getAnimations({ subtree: true }).map(a => ({
+      inside: a.effect.target !== svg, duration: a.effect.getComputedTiming().endTime
+    })));
+    assert.ok(motion.length && motion.every(m => m.inside && m.duration > 0 && m.duration < 2000),
+      kind + ' should briefly animate its illustration on focus');
+    assert.deepEqual(await copy.boundingBox(), before, kind + ' keeps the forecast still');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await icon.evaluate(svg => svg.getAnimations({ subtree: true }).length), 0);
+    await copy.blur();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
   try {
     await launch(); versions = await app.evaluate(() => ({ ...process.versions })); executable = await app.evaluate(() => process.execPath);
     await ready(null, today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '阴');
@@ -179,10 +196,11 @@ async function main() {
       drawings.add(await artwork(illustration));
       const screenshot = `art-${illustration}.png`;
       await page.locator('.day-panel').screenshot({ path: path.join(output, screenshot), animations: 'disabled' });
+      await checkMotion(illustration);
       illustrations.push({ code, illustration, screenshot });
     }
     assert.equal(drawings.size, 9, 'each weather family must have its own illustration');
-    checks.push('all nine weather families render distinct inline SVGs and have day-panel screenshots');
+    checks.push('all nine weather families have distinct SVGs, a brief focus animation, stable text and reduced-motion support');
     await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
     await artwork('overcast');
 
@@ -192,7 +210,15 @@ async function main() {
       for (const width of [1500, 760, 660]) {
         await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);
         await page.waitForFunction(width => innerWidth === width, width); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-        const placement = await page.locator('.day-panel .day-heading').evaluate(el => { const date = el.querySelector('.day-date').getBoundingClientRect(), weather = el.querySelector('.weather-block').getBoundingClientRect(), panel = el.getBoundingClientRect(); return weather.left >= date.right && weather.right <= panel.right + 1 && weather.width > 45; }); assert.equal(placement, true);
+        const placement = await page.locator('.day-panel .day-heading').evaluate(el => {
+          const trigger = el.querySelector('.yi-trigger').getBoundingClientRect();
+          const weather = el.querySelector('.weather-block').getBoundingClientRect();
+          const panel = el.getBoundingClientRect();
+          const agenda = el.closest('.day-panel').getBoundingClientRect();
+          return trigger.left >= agenda.left && trigger.right < weather.left && weather.right <= panel.right + 1 &&
+            weather.width > 45 && Math.abs(trigger.top + trigger.height / 2 - weather.top - weather.height / 2) <= 1;
+        });
+        assert.ok(placement, 'The I Ching trigger and weather fit side by side and align vertically');
         await artwork('overcast');
         await page.locator('.weather-block').scrollIntoViewIfNeeded();
         const textPlacement = await page.locator('.weather-block').evaluate(el => {

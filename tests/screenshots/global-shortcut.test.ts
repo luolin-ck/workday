@@ -27,12 +27,12 @@ describe('region screenshot accelerator',()=>{
   expect(trigger).toHaveBeenCalledTimes(1);
   hotkey.dispose();
  });
- it('binds only Command+Shift+A on macOS and releases its own binding on disposal',()=>{
+ it('binds only Option+A on macOS and releases its own binding on disposal',()=>{
   const {shortcuts,trigger}=fixture();
   const hotkey=registerRegionShortcut(shortcuts,trigger,'darwin',undefined);
   expect(shortcuts.register).toHaveBeenCalledTimes(1);
   expect(hotkey.ensure()).toBe('global');
-  expect(shortcuts.register).toHaveBeenCalledExactlyOnceWith('Command+Shift+A',expect.any(Function));
+  expect(shortcuts.register).toHaveBeenCalledExactlyOnceWith('Alt+A',expect.any(Function));
   expect(trigger).not.toHaveBeenCalled();
   const callback=shortcuts.register.mock.calls[0][1];
   callback();
@@ -41,7 +41,7 @@ describe('region screenshot accelerator',()=>{
   hotkey.dispose();
   callback();
   expect(trigger).toHaveBeenCalledTimes(1);
-  expect(shortcuts.unregister).toHaveBeenCalledExactlyOnceWith('Command+Shift+A');
+  expect(shortcuts.unregister).toHaveBeenCalledExactlyOnceWith('Alt+A');
  });
 
  it.each(['conflict','error'])('reports %s without taking or releasing another app’s accelerator',mode=>{
@@ -81,7 +81,7 @@ describe('region screenshot accelerator',()=>{
 });
 
 describe('local shortcut preferences',()=>{
- const defaults={quickOpen:'Command+K',region:'Command+Shift+A',scroll:'Command+Shift+L'};
+ const defaults={quickOpen:'Command+K',region:'Alt+A',scroll:'Alt+Q'};
  const custom={quickOpen:'Command+Shift+P',region:'Command+Shift+J',scroll:'Command+Shift+G'};
  async function temporaryFile(cleanup:(fn:()=>Promise<void>)=>void){
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'workday-shortcuts-'));

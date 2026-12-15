@@ -571,17 +571,9 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   }
   const weekday = new Date(`${date}T12:00:00`).toLocaleDateString('zh-CN', { weekday: 'long' });
   const dayLabel = date === today ? weekday + ' · 今天' : weekday;
-  return <section className="day-panel">
+  return <section className="day-panel" aria-label={`${date} ${dayLabel}的日程`}>
     <div className="section-heading day-heading">
-      <div className="day-date">
-        <h2 title={dayLabel}>
-          {Number(date.slice(5, 7))}
-          月
-          {Number(date.slice(8))}
-          日
-        </h2>
-        <IChingGame key={date} dayLabel={dayLabel} />
-      </div>
+      <IChingGame key={date} dayLabel={dayLabel} />
       <WeatherBlock date={date} preference={weatherPreference} />
     </div>
     <div className="task-list" ref={list} data-task-sorting={!!dragging || undefined}

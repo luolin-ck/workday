@@ -62,7 +62,7 @@ async function run(){
   await btn('Home').click();
   const log=()=>app.evaluate(()=>globalThis.shotTest);
   const open=async name=>{
-   if(name.startsWith('Meta'))await page.keyboard.press(name);
+   if(name.startsWith('Alt+'))await page.keyboard.press(name);
    else if(name==='window'||name==='page'){
     assert.equal(await page.evaluate(kind=>window.workday.screenshot({kind}),name),undefined);
    }
@@ -150,7 +150,7 @@ async function run(){
   assert.equal((await log()).reads,1);
   console.log('PASS frozen frame, resize, move, markup, undo, cancelled save and exported pixels');
   await app.evaluate(()=>{delete globalThis.shotTest.sample;});
-  await open('Meta+Shift+a');await drag(true);
+  await open('Alt+a');await drag(true);
   await btn('滚动截图',shot).click();
   await shot.getByText(/320 px/).first().waitFor();
   for(const n of [100,200,300]){
@@ -166,15 +166,15 @@ async function run(){
   await open('滚动截图');await drag(true);await shot.getByText(/320 px/).first().waitFor();
   await press('取消');await page.waitForTimeout(450);const count=(await log()).reads;
   await page.waitForTimeout(600);assert.equal((await log()).reads,count);
-  await open('Meta+Shift+l');await drag();
+  await open('Alt+q');await drag();
   await shot.getByText(/320 px/).first().waitFor();await press('取消');
-  await open('Meta+Shift+a');await drag();await btn('复制',shot).waitFor();
+  await open('Alt+a');await drag();await btn('复制',shot).waitFor();
   await shot.mouse.dblclick(230,210);
   for(let i=0;i<40&&!shot.isClosed();i++)await page.waitForTimeout(50);
   assert.ok(shot.isClosed());
   assert.deepEqual((await log()).writes.at(-1),{width:480,height:320});
   const finalReads=(await log()).reads;
-  console.log('PASS Command+Shift+A, inline scroll, Command+Shift+L and double click copy');
+  console.log('PASS Option+A, inline scroll, Option+Q and double click copy');
   if(process.platform==='darwin'){
     await app.evaluate(()=>{globalThis.shotTest.permissions='denied';});
     await open('区域截图');await btn('打开系统设置',shot).waitFor();await press('取消');

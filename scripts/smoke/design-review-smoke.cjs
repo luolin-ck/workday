@@ -186,8 +186,12 @@ async function main() {
           assert.ok(await page.locator('.task-actions [data-reveal]').evaluateAll(nodes =>
             nodes.length > 0 && nodes.every(node => getComputedStyle(node).opacity === '0')));
           if (!narrow) {
-            const top = selector => page.locator(selector).first().evaluate(el => el.getBoundingClientRect().top);
-            assert.ok(Math.abs(await top('.calendar h1') - await top('.day-date h2')) <= 6, 'Month and agenda headings align');
+            const centerY = selector => page.locator(selector).evaluate(el => {
+              const rect = el.getBoundingClientRect();
+              return rect.top + rect.height / 2;
+            });
+            assert.ok(Math.abs(await centerY('.calendar h1') - await centerY('.day-panel .yi-trigger')) <= 2,
+              'The month heading and the I Ching trigger align vertically');
           }
           assert.equal(await page.locator('.task-project-picker .lucide-folder').count(), 4, 'Unassigned items use the project icon');
           const layout = await page.locator('.day-panel').evaluate(panel => {
@@ -201,6 +205,7 @@ async function main() {
             const heading = '.day-items .day-group-heading';
             return {
               checkbox: center(heading + ' > .icon') - center('.day-items .task-row .mantine-Checkbox-root'),
+              game: center(heading + ' > .icon') - center('.yi-cup'),
               add: center(heading + ' > .icon') - center('.task-add .icon'),
               title: rect(heading + ' > span').left - input.getBoundingClientRect().left
                 - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth),

@@ -178,7 +178,7 @@ async function main() {
     await page.keyboard.press('Escape');
     await taskPicker.waitFor({ state: 'hidden' });
     await input().fill('未发送的草稿');
-    await page.locator('.day-panel h2').click();
+    await input().blur();
     await waitForComposer(false);
     assert.equal(await input().inputValue(), '未发送的草稿');
     await input().fill('');

@@ -8,7 +8,7 @@ const key = {
   isComposing: false, repeat: false, defaultPrevented: false,
 };
 
-it('retains Ctrl aliases for default shortcuts and matches custom combinations exactly', () => {
+it('retains Ctrl+K for default Quick Open and matches custom combinations exactly', () => {
   const ctrlK = {...key, metaKey: false, ctrlKey: true};
   expect(shortcutMatches(ctrlK, 'quickOpen', defaultShortcuts)).toBe(true);
   const bindings = {...defaultShortcuts, quickOpen: 'Control+Alt+K'};
@@ -37,6 +37,7 @@ it('rejects accidental plain input, menu keys, malformed files and duplicate sho
   }
   expect(shortcutError({...defaultShortcuts,region:'Command+K'})).toContain('快速打开');
   expect(shortcutError({...defaultShortcuts,region:'Control+K'})).toBeTruthy();
+  expect(shortcutError({...defaultShortcuts,scroll:'Alt+A'})).toContain('区域截图');
   for (const data of [null, {}, [], {...defaultShortcuts,scroll:1}, {...defaultShortcuts,extra:'Command+J'}]) {
     expect(shortcutError(data)).toBeTruthy();
   }

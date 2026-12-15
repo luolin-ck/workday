@@ -16,11 +16,14 @@ function render(tasks: Task[], meetings = ready, loading = false) {
 const headings = (html: string) => (html.match(/<h3\b[^>]*>.*?<\/h3>/g) ?? []).map(value => value.replace(/<[^>]+>/g, ''));
 
 describe('selected day categories', () => {
-  it('offers a closed I Ching game next to the selected date', () => {
+  it('shows only a fortune stick holder, with accessible names for the game and the selected day', () => {
     const html = render([]);
-    const heading = html.slice(html.indexOf('class="day-date"'), html.indexOf('class="task-list"'));
-    expect(heading.replace(/<[^>]+>/g, '')).toContain('5月15日');
-    expect(heading).toContain('摇一卦');
+    const heading = html.slice(html.indexOf('<div class="section-heading day-heading"'), html.indexOf('<div class="task-list"'));
+    expect(heading.replace(/<[^>]+>/g, '')).toBe('');
+    expect(html).toMatch(/<section class="day-panel" aria-label="[^"]*2027-05-15/);
+    expect(heading).toContain('aria-label="摇一卦"');
+    expect(heading).toMatch(/<button[^>]*yi-trigger[^>]*>[\s\S]*?<svg[^>]+yi-cup[^>]+aria-hidden="true"/);
+    expect(heading).toContain('aria-haspopup="dialog"');
     expect(heading).toContain('aria-expanded="false"');
     expect(heading).not.toContain('一键成卦');
   });

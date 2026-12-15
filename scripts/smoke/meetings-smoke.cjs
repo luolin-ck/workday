@@ -166,7 +166,7 @@ async function main(){
   const newBounds=await draft.boundingBox(),listBounds=await page.locator('.task-list').boundingBox();assert.ok(newBounds.y>=listBounds.y&&newBounds.y+newBounds.height<=listBounds.y+listBounds.height);
   await draft.fill('合成分组新增');await draft.press('Enter');await page.getByRole('textbox',{name:'待办内容 合成分组新增',exact:true}).waitFor();
   assert.equal(await page.locator('.day-items .day-group-heading').textContent(),'事项12');
-  const edit=page.getByRole('textbox',{name:'待办内容 合成分组新增',exact:true});await edit.fill('合成分组失焦保存');await page.locator('.day-panel h2').click();await page.getByRole('textbox',{name:'待办内容 合成分组失焦保存',exact:true}).waitFor();
+  const edit=page.getByRole('textbox',{name:'待办内容 合成分组新增',exact:true});await edit.fill('合成分组失焦保存');await edit.blur();await page.getByRole('textbox',{name:'待办内容 合成分组失焦保存',exact:true}).waitFor();
   const saved=(await call('state.get',{})).tasks.filter(t=>t.title==='合成分组失焦保存');assert.equal(saved.length,1);assert.equal(saved[0].date,'2027-05-01');
   checks.push('meeting/items categories align at four widths; row height and title type match; only list scrolls; inline add focuses and scrolls into view, Enter and blur persist one item');
   await control({meetings:fixtures});await month(2026,10);await cell('2026-10-15').click();await cell('2026-10-15').locator('.meeting-count').waitFor();

@@ -9,7 +9,8 @@ const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 const root = path.resolve(__dirname, '../..');
 const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
 const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/shortcuts', executable ? 'packaged' : 'source');
-const defaults = { quickOpen: 'Command+K', region: 'Command+Shift+A', scroll: 'Command+Shift+L' };
+const defaults = { quickOpen: 'Command+K', region: 'Alt+A', scroll: 'Alt+Q' };
+const defaultLabels = ['⌘K', '⌥A', '⌥Q'];
 const custom = { quickOpen: 'Command+Shift+P', region: 'Command+Shift+J', scroll: 'Command+Shift+Y' };
 const labels = { quickOpen: '快速打开', region: '区域截图', scroll: '滚动截图' };
 
@@ -64,6 +65,8 @@ async function main() {
     console.log('Started', new Date().toISOString(), executable || 'source');
     await start();
     assert.deepEqual((await read()).bindings, defaults);
+    assert.deepEqual(await section().locator('kbd').allTextContents(), defaultLabels);
+    await section().screenshot({ path: path.join(output, 'defaults.png'), animations: 'disabled' });
     await beginRecording('quickOpen');
     await screenshot('recording');
     await page.keyboard.press('p');
@@ -133,7 +136,7 @@ async function main() {
       await page.keyboard.press('Meta+Shift+' + key);
       await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
     }
-    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll', 'region', 'scroll']);
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots.splice(0)), ['region', 'scroll', 'region', 'scroll']);
 
     const win = await app.browserWindow(page);
     for (const density of ['紧凑', '标准']) {
@@ -178,6 +181,12 @@ async function main() {
     await section().getByRole('button', { name: '恢复默认', exact: true }).click();
     await edit('quickOpen').getByText('⌘K', { exact: true }).waitFor();
     assert.deepEqual((await read()).bindings, defaults);
+    assert.deepEqual(await section().locator('kbd').allTextContents(), defaultLabels);
+    for (const key of ['Alt+a', 'Alt+q']) {
+      await page.keyboard.press(key);
+      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
+    }
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll']);
     await page.keyboard.press('Meta+k');
     await picker().waitFor();
     await picker().press('Escape');
@@ -198,6 +207,7 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'title-light.png'), clip: {x:0,y:0,width:660,height:112} });
     await menu.click();
     await page.getByRole('menuitem', { name: '快速打开' }).waitFor();
+    assert.deepEqual(await page.getByRole('menu').locator('kbd').allTextContents(), defaultLabels);
     assert.ok(Math.abs((await page.getByRole('menu').boundingBox()).x - (await menu.boundingBox()).x) <= 1);
     await screenshot('workday-menu');
     await page.keyboard.press('Escape');

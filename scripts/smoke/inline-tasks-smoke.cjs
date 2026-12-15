@@ -117,7 +117,7 @@ async function main() {
     let tasks = await all(); assert.equal(tasks.length, 1); assert.equal(tasks[0].title, 'Enter 新增');
     assert.equal(await emptyArt().count(), 0);
     const created = tasks[0], today = created.date;
-    await newDraft('失焦新增'); await page.locator('.day-date h2').click(); await draft().waitFor({ state: 'hidden' });
+    await newDraft('失焦新增'); await draft().blur(); await draft().waitFor({ state: 'hidden' });
     assert.equal(await count(), 2); assert.equal((await all()).length, 2);
     record('Enter and blur each save once, trim the title, and a pending request cannot create duplicates');
 
