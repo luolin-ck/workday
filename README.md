@@ -22,7 +22,7 @@ These features are still evolving. Their presence in the source does not imply t
 - While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
 - Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
 - On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
-- Click the bamboo fortune stick holder at the top left of the Home agenda to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click.
+- Click the illustrated banner above the Home agenda to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click. The banner shows your progress until you change dates or reload.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
 - Import Markdown or TXT files in **知识库 → 我的资料**. Add a reference to the current chat in the same project or open a new chat in the corresponding project. You can review the message before sending it.
@@ -76,6 +76,12 @@ The last command uses an isolated development data directory. To use the normal 
 Install development dependencies for builds. Vite bundles renderer-only libraries from `devDependencies` and generates `dist/renderer/THIRD-PARTY-LICENSES.md`. The macOS packager copies the runtime `dependencies` for the main process and preload scripts, including their transitive dependencies.
 
 Ordinary chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
+
+### Start a chat or generate an image with the OpenAI API
+
+Open **设置 → 使用指南** (Settings → Usage guide) and choose chat or image generation. The guide takes you to the next step based on your existing setup. Choose **OpenAI 官方 API** to add an API source, [create an API key](https://platform.openai.com/api-keys), and paste it only into the source's API Key field.
+
+Add a text model for chat or an available [GPT Image model](https://developers.openai.com/api/docs/guides/image-generation) for pictures. Select its default under **设置 → 系统**. You can insert an example into an empty Home composer and edit it before sending. API usage may incur charges.
 
 ### Use a local Codex CLI
 

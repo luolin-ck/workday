@@ -148,6 +148,16 @@ async function main() {
     await seedForecast({ nullOffset: 0 }); await todayUnavailable();
     await seedForecast({ code: 4 }); await ready('杭州', today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '未知天气');
     await noArtwork();
+    await seedForecast({ code: 51, minBase: 3 }); await ready('杭州', today, '3–12℃');
+    const banner = page.locator('.day-panel .day-heading');
+    assert.equal(await banner.locator('.weather-condition').innerText(), '小毛毛雨');
+    assert.ok(await banner.evaluate(el => {
+      const weather = el.querySelector('.weather-block');
+      return el.querySelector('.activity-scene').getBoundingClientRect().right < weather.getBoundingClientRect().left &&
+        [...weather.querySelectorAll('.weather-copy > *')].every(item => item.scrollWidth <= item.clientWidth + 1);
+    }), 'The city, detailed weather and temperature must stay readable beside the game');
+    await page.mouse.move(1, 1);
+    await banner.screenshot({ path: path.join(output, 'banner-drizzle.png'), animations: 'disabled' });
     await seedForecast({ code: 97 }); await ready('杭州', today, '16–25℃'); assert.equal(await page.locator('.weather-condition').textContent(), '强雷暴');
     await artwork('thunderstorm');
     await page.getByRole('button', { name: '上个月', exact: true }).click(); await page.locator('.month-grid .day:not(.outside)').first().click();
@@ -211,14 +221,14 @@ async function main() {
         await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);
         await page.waitForFunction(width => innerWidth === width, width); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         const placement = await page.locator('.day-panel .day-heading').evaluate(el => {
-          const trigger = el.querySelector('.yi-trigger').getBoundingClientRect();
+          const trigger = el.querySelector('.activity-entry').getBoundingClientRect();
           const weather = el.querySelector('.weather-block').getBoundingClientRect();
           const panel = el.getBoundingClientRect();
           const agenda = el.closest('.day-panel').getBoundingClientRect();
           return trigger.left >= agenda.left && trigger.right < weather.left && weather.right <= panel.right + 1 &&
             weather.width > 45 && Math.abs(trigger.top + trigger.height / 2 - weather.top - weather.height / 2) <= 1;
         });
-        assert.ok(placement, 'The I Ching trigger and weather fit side by side and align vertically');
+        assert.ok(placement, 'The featured activity and weather fit side by side and align vertically');
         await artwork('overcast');
         await page.locator('.weather-block').scrollIntoViewIfNeeded();
         const textPlacement = await page.locator('.weather-block').evaluate(el => {

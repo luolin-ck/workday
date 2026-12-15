@@ -192,7 +192,7 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 ## 保留在 CSS / 素材中的部分
 
-[空态场景](../src/renderer/shared/art.tsx)、[组件徽章](../src/renderer/shared/ComponentIcon.tsx)、[签筒](../src/renderer/calendar/IChingGame.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx)都用 React 内联 SVG。路径和 `viewBox` 留在组件中，圆头描边继承 `currentColor`，图层配色使用[公共样式](../src/renderer/style.css)里的主题变量。明暗切换时沿用同一套几何，每幅只强调一处。
+[空态场景](../src/renderer/shared/art.tsx)、[组件徽章](../src/renderer/shared/ComponentIcon.tsx)、[活动插画](../src/renderer/calendar/InkLandscape.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx)都用 React 内联 SVG。路径和 `viewBox` 留在组件中，圆头描边继承 `currentColor`，图层配色使用[公共样式](../src/renderer/style.css)里的主题变量。明暗切换时沿用同一套几何，每幅只强调一处。
 
 | 图层 | 用途与颜色 |
 | --- | --- |
@@ -203,7 +203,8 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 - 空态在 96 × 96 网格中绘制。标准和紧凑密度的 `size.emptyArt` 分别为 88、72px，小号空态用 `size.emptyArtCompact`（64、52px）。共享 `Empty` 在插画下留 `space.11`，首页待办直接使用 `EmptyArt`。
 - Skill、MCP、Plugin 在 24 × 24 网格中绘制，线宽 1.6。徽章用 `size.componentIcon`，详情头标用 `size.pluginDetailIcon`。只有徽章本身绘制边框和顶部高光，外层只负责尺寸和对齐。
-- 日程的签筒和天气都在 24 × 24 网格中绘制，主线宽 1.5。轮廓默认用 `--muted`，悬停或聚焦时加深到 `--soft-text`。竹签、太阳、后层云和闪电用插画强调色。签筒显示为 24px，点击范围沿用 `size.navButton`。天气在文字右侧与首行顶部对齐，两档密度的 `size.weatherArt` 都为 28px。菜单栏只显示文字。
+- 每次更换首页活动时，在 [AgendaBanner.tsx](../src/renderer/calendar/AgendaBanner.tsx) 的 `featuredActivity` 中指定标识、标题、玩法入口和插画。入口接收 `dayLabel`、`title` 和作为 `children` 传入的插画。活动特有的样式按 `data-activity` 限定。日期变化时重置本局，天气独立查询。没有预报时游戏照常可用。
+- 首期山水图的远山横向铺满，松亭与飞鸟按 172 × 56 等比缩放。横幅借用标题上下的留白，保持原有日程列表位置。天气图在 24 × 24 网格中绘制，主线宽 1.5，悬停或聚焦时轮廓由 `--muted` 加深到 `--soft-text`。天气在文字右侧与首行顶部对齐，两档密度的 `size.weatherArt` 都为 28px。菜单栏只显示文字。
 
 `src/renderer/style.css` 保留选择器、布局、定位关系、百分比、滚动及响应式结构。媒体查询和容器查询阈值仍是字面量，因为 CSS 自定义属性不能用于这些查询条件。日历格数、整体布局宽度、聊天跳转标记的几何也保留原处。圆形的几何、透明背景和遮罩黑色不是独立主题配色。
 

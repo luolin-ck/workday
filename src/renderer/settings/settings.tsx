@@ -11,6 +11,8 @@ import { WeatherSettings } from '../weather/weather';
 import { ShortcutSettings } from './ShortcutSettings';
 import { GitLinks } from './git-links';
 import { SourceActivity } from './SourceActivity';
+import { GuideHint } from './UsageGuide';
+import { guideSource, type GuideSetup, type GuideTrack } from './usage-guide';
 const officialModel: Model = { id: OPENAI_DEFAULT_MODEL_ID, name: OPENAI_DEFAULT_MODEL_ID, supportsTools: false };
 
 function availableSourceName(sources: Source[], baseName: string) {
@@ -313,13 +315,18 @@ function CredentialImport() {
  </section>;
 }
 
-export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'system' }: {
+export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'system',
+  onOpenGuide, setup, onGuideNext, onGuideClose }: {
   appearance: Appearance;
   appearanceDisabled: boolean;
   onAppearanceChange: (patch: AppearancePatch) => Promise<void>;
   weatherPreference: WeatherPreference;
   onWeatherChange: (value: WeatherPreference) => void;
   initialTab?: SettingsTarget;
+  onOpenGuide?: () => void;
+  setup?: GuideSetup;
+  onGuideNext?: (track: GuideTrack) => void;
+  onGuideClose?: () => void;
 }) {
   const { state, call, report } = useApp();
   const requestedTab = initialTab === 'weather' ? 'system' : initialTab === 'links' ? 'data' : initialTab;
@@ -327,6 +334,12 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
   useEffect(() => setTab(requestedTab), [requestedTab]);
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<Source | true | null>(null);
+  useEffect(() => {
+    if (!setup) return;
+    setTab(setup.step === 'default' ? 'system' : 'models');
+    if (setup.step === 'source') setEdit(true);
+    if (setup.step === 'model') setSelected(guideSource(state.sources, setup.track)?.id ?? null);
+  }, [setup]);
   const [deleting, setDeleting] = useState<Source | null>(null);
   const [catalogFailure, setCatalogFailure] = useState<{ sourceId: string; message: string } | null>(null);
   const [restored,setRestored]=useState<{path:string;summary:string}|null>(null);
@@ -342,11 +355,16 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
       <header className="settings-topbar">
         <Group justify="space-between" gap="sm">
           <h1>设置</h1>
-          <div className="actions" role="group" aria-label="更新应用">
-            <small>WorkDay {state.appVersion}</small>
-            <Button type="button" aria-label="检查更新" onClick={() => window.dispatchEvent(new CustomEvent('workday:check-updates'))}>
-              检查更新
+          <div className="actions">
+            <Button type="button" variant="subtle" aria-label="使用指南" onClick={onOpenGuide}>
+              <Icon name="info" size="sm" className="icon-inline" />使用指南
             </Button>
+            <div className="actions" role="group" aria-label="更新应用">
+              <small>WorkDay {state.appVersion}</small>
+              <Button type="button" aria-label="检查更新" onClick={() => window.dispatchEvent(new CustomEvent('workday:check-updates'))}>
+                检查更新
+              </Button>
+            </div>
           </div>
         </Group>
       <Tabs.List className="tabs" aria-label="设置分类">
@@ -355,6 +373,8 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
         <Tabs.Tab type="button" value="data">数据与连接</Tabs.Tab>
       </Tabs.List>
       </header>
+      {setup && onGuideNext && onGuideClose && <GuideHint track={setup.track} tab={tab}
+        onNext={() => onGuideNext(setup.track)} onClose={onGuideClose} />}
       <Tabs.Panel value="system"><div className="system-settings">
         <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
         <section className="default-models">

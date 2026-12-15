@@ -534,6 +534,13 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     openProjectDraft(id);
   }
   useComposeIntent(projectId,conversationId,!!onProjectChange,intent=>{
+    if (intent.kind === 'example') {
+      if (commandsDisabled || managerChat || comfy) { report('请在空闲的普通对话中试用示例。'); return; }
+      if (input || context.attachmentRefs?.length) report('已保留原有草稿，未填入示例。');
+      else changeInput(intent.text);
+      inputRef.current?.focus();
+      return;
+    }
     if(commandsDisabled||managerChat||comfy){report('当前聊天无法添加引用，请在空闲的普通聊天中重试。');return;}
     try{
       if(intent.kind==='task'){

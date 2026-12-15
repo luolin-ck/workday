@@ -1,5 +1,5 @@
 import { ActionIcon, UnstyledButton, VisuallyHidden } from '@mantine/core';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../shared/icons';
 import { Hint } from '../shared/ui';
 import { cast, readHexagram } from './iching';
@@ -60,21 +60,6 @@ function Diagram({ lines }: { lines: number[] }) {
   </svg>;
 }
 
-function FortuneCup() {
-  return <svg className="yi-cup" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <g className="yi-holder">
-      <path d="M5.5 8.8q5.5-2.1 11 0" strokeOpacity=".4" />
-      <path d="M7.5 10 5.6 4.5m4.1 5.2L9 2.8m5.8 6.8 2-5" />
-      <path className="yi-lucky-stick" d="M12 13l.7-11" stroke="var(--art-accent)" strokeWidth="2" />
-      <path d="M5.5 8.8q5.5 1.9 11 0v11.6c0 2-11 2-11 0Z" fill="var(--surface)" />
-      <path d="M6.3 18.6q4.7 1.4 9.4 0v1.7q-4.7 1.4-9.4 0Z" fill="var(--art-accent-soft)" stroke="none" />
-      <path d="M5.8 11.5q5.3 1.8 11-.3 3.2-1.1 3.2 2.1v2.5" strokeWidth="1.25" stroke="var(--art-accent)" />
-      <path d="M11 13.8l2.1 2.2-2.1 2.2L8.9 16Z" strokeWidth="1.2" />
-      <circle cx="20" cy="16.5" r="1.15" fill="var(--art-accent)" stroke="none" />
-    </g>
-  </svg>;
-}
 
 function Reading({ hex, label }: { hex: ReturnType<typeof readHexagram>['original']; label: string }) {
   return <div className="yi-reading">
@@ -85,7 +70,7 @@ function Reading({ hex, label }: { hex: ReturnType<typeof readHexagram>['origina
   </div>;
 }
 
-export function IChingGame({ dayLabel }: { dayLabel: string }) {
+export function IChingGame({ dayLabel, title, children }: { dayLabel: string; title: string; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [throws, setThrows] = useState<ReturnType<typeof cast>[]>([]);
@@ -98,7 +83,7 @@ export function IChingGame({ dayLabel }: { dayLabel: string }) {
   const last = settled.at(-1);
   const finished = lines.length === 6;
   const result = finished ? readHexagram(lines) : null;
-  const entryLabel = result ? result.original.name + '卦' : last ? '继续摇' : '摇一卦';
+  const entryLabel = result ? `查看${result.original.name}卦` : last ? `继续摇 ${lines.length}/6` : '掷铜钱';
 
   useLayoutEffect(() => {
     if (!opened || showRules) return;
@@ -123,23 +108,27 @@ export function IChingGame({ dayLabel }: { dayLabel: string }) {
   }
 
   return <>
-    <Hint label="摇一挂" position="right">
-      <UnstyledButton ref={trigger} className="yi-trigger" onClick={() => setOpened(true)}
-        aria-label={entryLabel} aria-expanded={opened} aria-haspopup="dialog" aria-description="周易三钱小游戏">
-        <FortuneCup />
+    <Hint label="摇一挂" position="bottom">
+      <UnstyledButton ref={trigger} className="activity-entry" onClick={() => setOpened(true)}
+        aria-expanded={opened} aria-haspopup="dialog" aria-description="周易三钱小游戏">
+        <span className="activity-copy">
+          <strong className="activity-title">{title}</strong>
+          <span className="activity-action">{entryLabel}<Icon name="arrow-right" size="sm" /></span>
+        </span>
+        {children}
       </UnstyledButton>
     </Hint>
-    {opened && <dialog ref={dialog} className="yi-game" role="dialog" aria-modal="true" aria-label="周易一卦"
+    {opened && <dialog ref={dialog} className="yi-game" role="dialog" aria-modal="true" aria-label={title}
       onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
       onClose={() => { setOpened(false); setShowRules(false); trigger.current?.focus(); }}>
-      <ActionIcon className="yi-close" aria-label="关闭周易一卦" title="关闭（Esc）" onClick={() => dialog.current?.close()}>
+      <ActionIcon className="yi-close" aria-label={`关闭${title}`} title="关闭（Esc）" onClick={() => dialog.current?.close()}>
         <Icon name="x" size="md" />
       </ActionIcon>
       <div className="yi-play">
         <header>
           <span>{dayLabel}</span>
-          <strong>周易一卦</strong>
+          <strong>{title}</strong>
         </header>
         {result ? <>
           <div className="yi-result" role="status">

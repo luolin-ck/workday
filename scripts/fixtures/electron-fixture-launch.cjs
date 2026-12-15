@@ -51,6 +51,11 @@ async function launchWithWeatherFixture(electron, options, fixture = {}, beforeE
     // the developer's real ~/.agents tree from an Electron smoke test.
     const registryResult=await call('Debugger.evaluateOnCallFrame',{callFrameId:frame.callFrameId,expression:`(() => { const skill=require(${JSON.stringify(path.join(path.dirname(entry),'skill/skill-registry.js'))}), harness=require(${JSON.stringify(path.join(path.dirname(entry),'cowork/harness-registry.js'))}); const Skill=skill.SkillRegistry, Harness=harness.HarnessRegistry; skill.SkillRegistry=class extends Skill { constructor(options={}) { super({...options,globalRoot:null}); } }; harness.HarnessRegistry=class extends Harness { constructor(store,options={}) { super(store,{...options,globalRoot:null}); } }; globalThis.__registryFixture={installedBeforeEntry:true,globalRootsDisabled:true}; })()`});
     if(registryResult.error||registryResult.result?.exceptionDetails)throw new Error('Registry isolation fixture installation failed');
+    // Existing flows start with no release guide. The onboarding smoke opts in below.
+    const versionPath = path.join(path.dirname(entry), 'version.js');
+    const guideResult = await call('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId,
+      expression: `require(${JSON.stringify(versionPath)}).releaseGuide = undefined` });
+    if (guideResult.error || guideResult.result?.exceptionDetails) throw new Error('Release guide fixture setup failed');
     // Optional test-only instrumentation runs at the matched application entry,
     // before application imports. Default fixture callers retain prior behavior.
     if(beforeEntrySource){

@@ -16,13 +16,14 @@ function render(tasks: Task[], meetings = ready, loading = false) {
 const headings = (html: string) => (html.match(/<h3\b[^>]*>.*?<\/h3>/g) ?? []).map(value => value.replace(/<[^>]+>/g, ''));
 
 describe('selected day categories', () => {
-  it('shows only a fortune stick holder, with accessible names for the game and the selected day', () => {
+  it('keeps a playable feature banner without weather and exposes the selected day to screen readers', () => {
     const html = render([]);
-    const heading = html.slice(html.indexOf('<div class="section-heading day-heading"'), html.indexOf('<div class="task-list"'));
-    expect(heading.replace(/<[^>]+>/g, '')).toBe('');
+    const heading = html.slice(html.indexOf('<div class="section-heading day-heading'), html.indexOf('<div class="task-list"'));
+    expect(heading).toContain('data-activity="iching"');
+    expect(heading.match(/<button\b/g)).toHaveLength(1);
+    expect(heading.replace(/<[^>]+>/g, '')).toBe('周易一卦掷铜钱');
     expect(html).toMatch(/<section class="day-panel" aria-label="[^"]*2027-05-15/);
-    expect(heading).toContain('aria-label="摇一卦"');
-    expect(heading).toMatch(/<button[^>]*yi-trigger[^>]*>[\s\S]*?<svg[^>]+yi-cup[^>]+aria-hidden="true"/);
+    expect(heading).toMatch(/<button[^>]*activity-entry[^>]*>[\s\S]*?<svg[^>]+activity-scene[^>]+aria-hidden="true"/);
     expect(heading).toContain('aria-haspopup="dialog"');
     expect(heading).toContain('aria-expanded="false"');
     expect(heading).not.toContain('一键成卦');

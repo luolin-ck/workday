@@ -8,8 +8,7 @@ import { groupedTasks, groupedMeetings, newTaskKey, rescheduleInput, runKey, sch
 import './agenda.css';
 import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
-import { WeatherBlock } from '../weather/weather';
-import { IChingGame } from './IChingGame';
+import { AgendaBanner } from './AgendaBanner';
 import { EmptyArt } from '../shared/art';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
 const lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -572,10 +571,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   const weekday = new Date(`${date}T12:00:00`).toLocaleDateString('zh-CN', { weekday: 'long' });
   const dayLabel = date === today ? weekday + ' · 今天' : weekday;
   return <section className="day-panel" aria-label={`${date} ${dayLabel}的日程`}>
-    <div className="section-heading day-heading">
-      <IChingGame key={date} dayLabel={dayLabel} />
-      <WeatherBlock date={date} preference={weatherPreference} />
-    </div>
+    <AgendaBanner date={date} dayLabel={dayLabel} weatherPreference={weatherPreference} />
     <div className="task-list" ref={list} data-task-sorting={!!dragging || undefined}
       onDragOver={event => {
         if (!validDrag(event)) return;

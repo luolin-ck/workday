@@ -27,6 +27,7 @@ async function main() {
   }
   async function blank() {
     assert.equal(await page.locator('.weather-block').count(), 0, 'Home should leave the weather area empty when no usable result is available');
+    assert.ok(await page.locator('.day-panel .activity-entry').isVisible(), 'Missing weather should leave the featured activity available');
     assert.equal(await page.locator('.day-heading .weather-art,.day-heading .weather-message,.day-heading .weather-temperature').count(), 0);
     assert.doesNotMatch(await page.locator('.day-panel .day-heading').textContent(), /天气加载中|暂无天气|天气获取失败|IP 自动定位|自动定位中/);
   }

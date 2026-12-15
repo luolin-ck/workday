@@ -36,7 +36,7 @@ describe('theme configuration consumers', () => {
     // Keep local measurements scoped to their owning component.
     const local = new Set(['--reply-caret-animation', '--media-width', '--media-ratio', '--icon-size', '--preview-frame', '--preview-card', '--preview-ink', '--project-sidebar-width', '--project-sidebar-default']);
     for (const key of ['--day-fill','--agenda-gutter','--agenda-inset','--agenda-gap','--project-indent',
-      '--tree-inset','--model-controls-min']) {
+      '--banner-bleed','--banner-inset','--banner-paper','--tree-inset','--model-controls-min']) {
       expect(css).toContain(key + ':');
       local.add(key);
     }

@@ -21,6 +21,8 @@ import { Projects } from './projects/projects';
 import { ProjectSidebar } from './projects/ProjectSidebar';
 import { KnowledgePage } from './knowledge/knowledge';
 import { Settings } from './settings/settings';
+import { UsageGuide } from './settings/UsageGuide';
+import { claimGuide, examples, guideStep, type GuideSetup, type GuideTrack } from './settings/usage-guide';
 import { Schedules } from './calendar/schedules';
 import { PluginsPage } from './plugin/plugins';
 import { ComfyPage } from './comfy/ComfyPage';
@@ -81,6 +83,14 @@ function App() {
     catch { return { mode: 'auto' }; }
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTarget>();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [setup, setSetup] = useState<GuideSetup>();
+  useEffect(() => {
+    if (!appearanceReady || !state?.releaseGuide) return;
+    try {
+      if (claimGuide(state, window.localStorage)) setGuideOpen(true);
+    } catch { /* With storage disabled, prefer manual access over a recurring startup dialog. */ }
+  }, [appearanceReady, state?.appVersion, state?.releaseGuide]);
   const [startError, setStartError] = useState('');
   const sequence = useRef(0);
   const stateRef = useRef(state);
@@ -155,9 +165,21 @@ function App() {
     }
   }
   function go(next: Page, tab?: SettingsTarget, target?: {id?:string}) {
+    setSetup(undefined);
     if (next === '设置') setSettingsTab(tab);
     // A second jump to the same result must reopen it even after going back to the list.
     navigate(current => ({page:next, jump:target ? current.jump+1 : current.jump, initialId:target?.id}));
+  }
+  function startGuide(track: GuideTrack) {
+    if (!state) return;
+    const step = guideStep(state, track);
+    if (step === 'try') {
+      go('Home');
+      requestCompose({ home: true, projectId: newChatProjectId, conversationId: null }, { kind: 'example', text: examples[track] });
+    } else {
+      go('设置', step === 'default' ? 'system' : 'models');
+      setSetup({ track, step });
+    }
   }
   function openChat(id: string, knownProjectId?: string | null, messageId?: string) {
     setSourceMessage(messageId ? {chatId: id, id: messageId} : null);
@@ -254,7 +276,8 @@ function App() {
 
               {page === '知识库' && <KnowledgePage currentChat={chatForReference} onInsert={insertReference} />}
 
-              {page === '设置' && <Settings appearance={appearance} appearanceDisabled={!appearanceReady || appearanceBusy} onAppearanceChange={changeAppearance} weatherPreference={weatherPreference} onWeatherChange={changeWeatherPreference} initialTab={settingsTab} />}
+              {page === '设置' && <Settings appearance={appearance} appearanceDisabled={!appearanceReady || appearanceBusy} onAppearanceChange={changeAppearance} weatherPreference={weatherPreference} onWeatherChange={changeWeatherPreference} initialTab={settingsTab}
+                onOpenGuide={() => setGuideOpen(true)} setup={setup} onGuideNext={startGuide} onGuideClose={() => setSetup(undefined)} />}
 
               {page === '定时任务' && <Schedules key={jump} initialScheduleId={initialId} />}
 
@@ -274,6 +297,7 @@ function App() {
         </div>
       </main>
       <AppUpdates currentVersion={state.appVersion} />
+      {guideOpen && <UsageGuide onClose={() => setGuideOpen(false)} onStart={startGuide} />}
     </div></ShortcutProvider>
   </RuntimeContext.Provider></WorkDayProvider>;
 }

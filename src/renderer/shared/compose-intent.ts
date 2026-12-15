@@ -1,7 +1,7 @@
 import {useEffect, useRef} from 'react';
 import type {Knowledge,Task} from '../../shared/types';
 
-type Intent = {kind: 'task'; task: Task} | {kind: 'knowledge'; knowledge: Knowledge};
+type Intent = {kind: 'task'; task: Task} | {kind: 'knowledge'; knowledge: Knowledge} | {kind: 'example'; text: string};
 type Destination = {projectId: string | null; conversationId: string | null; home: boolean};
 let pending: (Destination & {intent: Intent}) | undefined;
 const receivers = new Set<() => void>();

@@ -190,8 +190,8 @@ async function main() {
               const rect = el.getBoundingClientRect();
               return rect.top + rect.height / 2;
             });
-            assert.ok(Math.abs(await centerY('.calendar h1') - await centerY('.day-panel .yi-trigger')) <= 2,
-              'The month heading and the I Ching trigger align vertically');
+            assert.ok(Math.abs(await centerY('.calendar h1') - await centerY('.day-panel .activity-entry')) <= 2,
+              'The month heading and the featured activity align vertically');
           }
           assert.equal(await page.locator('.task-project-picker .lucide-folder').count(), 4, 'Unassigned items use the project icon');
           const layout = await page.locator('.day-panel').evaluate(panel => {
@@ -205,7 +205,7 @@ async function main() {
             const heading = '.day-items .day-group-heading';
             return {
               checkbox: center(heading + ' > .icon') - center('.day-items .task-row .mantine-Checkbox-root'),
-              game: center(heading + ' > .icon') - center('.yi-cup'),
+              activity: rect(heading + ' > .icon').left - rect('.activity-title').left,
               add: center(heading + ' > .icon') - center('.task-add .icon'),
               title: rect(heading + ' > span').left - input.getBoundingClientRect().left
                 - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth),
@@ -218,6 +218,9 @@ async function main() {
             assert.ok(Math.abs(dx) <= 1, `${prefix} agenda ${key} misaligned by ${dx}px`);
           }
           assert.ok(weatherGap >= 0, 'Weather text must stay clear of the illustration');
+          await page.locator('.day-panel .day-heading').screenshot({
+            path: path.join(output, prefix + '-banner.png'), animations: 'disabled'
+          });
           const toggle = button(page, '月历');
           assert.equal(await toggle.isVisible(), narrow);
           if (narrow) {
