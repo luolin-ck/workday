@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { WorkArtifact, WorkSession } from '../../shared/cowork';
 import { COMFY_MODEL } from '../../shared/comfy';
 import { messageModel } from '../../shared/chat-history';
@@ -16,7 +16,7 @@ const actions: Record<string, [IconName, string]> = {
   workday_schedule_create: ['calendar-clock', '创建定时任务'],
   workday_dingtalk_read: ['folder', '读取钉钉文档'],
   workday_knowledge: ['library-big', '查询知识库'],
-  workday_plan_update: ['check', '更新计划'],
+  workday_plan_update: ['list-checks', '更新计划'],
   workday_artifact_write: ['folder', '保存文件'],
   workday_artifact_read: ['folder', '读取文件'],
   workday_artifact_validate: ['check', '校验文件'],
@@ -52,8 +52,8 @@ function toolAction(tool: ToolCall): [IconName, string] {
   return actions[tool.name] ?? ['puzzle', '调用 ' + (tool.capabilityName || tool.name)];
 }
 
-export function ActivityDots() {
-  return <span className="chat-bottom-dots" aria-hidden="true"><span /><span /><span /></span>;
+export function ActivityPulse() {
+  return <Icon name="activity" size="md" className="activity-pulse"/>;
 }
 
 function isMediaTool(tool: ToolCall) {
@@ -79,7 +79,7 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
   if (tool.name === 'workday_schedule_create' && status === 'success' && typeof result.name === 'string')
     label = (result.enabled === false ? '已保存定时任务（已暂停）' : label) + ' · ' + result.name;
   return <details className="turn-activity tool-result" data-status={status} onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{status === 'running' ? <ActivityDots /> : <Icon name={icon} size="sm" />}<span aria-live={status === 'running' ? 'polite' : undefined}>{label}</span><Icon name="chevron-right" size="xs" className="activity-chevron" /></summary>
+    <summary>{status === 'running' ? <ActivityPulse /> : <Icon name={icon} size="md" />}<span aria-live={status === 'running' ? 'polite' : undefined}>{label}</span><Icon name="chevron-right" size="xs" className="activity-chevron" /></summary>
     {open && <div className="activity-detail">
       <code>{tool.capabilityName || tool.name}</code>
       <pre>{tool.name === 'workday_browser' || tool.name === 'workday_read_link' ? label : tool.result ?? tool.arguments}</pre>
@@ -98,7 +98,7 @@ function PublicActivity({ activity, running }: { activity:MessageActivity; runni
   if (activity.kind === 'compaction') {
     const active = running && activity.status === 'running';
     return <div className="turn-activity model-activity-line" role="status">
-      {active ? <ActivityDots/> : <Icon name="folder" size="sm"/>}
+      {active ? <ActivityPulse/> : <Icon name="folder" size="md"/>}
       <span>{active ? '正在压缩上下文' : activity.status === 'complete' ? '已压缩上下文' : '上下文压缩未确认完成'}</span>
     </div>;
   }
@@ -157,7 +157,7 @@ export function ReplyFlow({ message, artifacts, archived, streaming = false, run
   return <div className="reply-flow">
     {singleTool ? before : before.length > 0 && <details className="turn-activity reply-process">
       <summary>
-        <Icon name="history" size="sm"/>
+        <Icon name="process" size="md"/>
         <span>执行过程</span>
         {toolCount > 0 && <span className="activity-count">{toolCount} 次工具调用</span>}
         <Icon name="chevron-right" size="xs" className="activity-chevron"/>
@@ -169,15 +169,44 @@ export function ReplyFlow({ message, artifacts, archived, streaming = false, run
   </div>;
 }
 
+const activeStepState: Record<WorkSession['status'], [IconName, string]> = {
+  running: ['arrow-right', '进行中'], paused: ['pause', '已暂停'], waiting_user: ['pause', '等待补充'],
+  interrupted: ['pause', '已中断'], stopped: ['square', '已停止'], failed: ['triangle-alert', '执行失败'],
+  budget_exhausted: ['pause', '未完成'], completed: ['circle', '未完成']
+};
+
+// Keep the latest step in view inside a long list without moving the conversation.
+function revealStep(list: HTMLOListElement | null) {
+  const step = list?.querySelector('[data-step="running"]');
+  if (!list || !step || list.scrollHeight <= list.clientHeight) return;
+  const row = step.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+  if (row.top < viewport.top || row.height > viewport.height) list.scrollTop += row.top - viewport.top;
+  else if (row.bottom > viewport.bottom) list.scrollTop += row.bottom - viewport.bottom;
+}
+
 export function WorkPlan({ work }: { work: WorkSession }) {
+  const list = useRef<HTMLOListElement>(null);
   const steps = work.plan;
+  const current = steps?.find(step => step.status === 'running');
+  useLayoutEffect(() => { revealStep(list.current); }, [current?.id]);
   if (!steps?.length) return null;
   const completed = steps.filter(step => step.status === 'completed').length;
-  return <details className="turn-activity work-plan">
-    <summary><Icon name="check" size="sm" /><span>执行计划 · 已完成 {completed}/{steps.length}</span><Icon name="chevron-right" size="xs" className="activity-chevron" /></summary>
-    <ul className="activity-detail">{steps.map(step => <li key={step.id}>
-      <span>{step.title}</span><small>{step.status === 'completed' ? '已完成' : step.status === 'pending' ? '待处理' : work.status === 'running' ? '进行中' : '未完成'}</small>
-    </li>)}</ul>
+  const done = work.status === 'completed' && completed === steps.length;
+  return <details className="turn-activity work-plan" open={!done} onToggle={event => {
+    if (event.currentTarget.open) revealStep(list.current);
+  }}>
+    <summary>
+      <Icon name="list-checks" size="md" /><span>执行计划</span>
+      <span className="activity-count">已完成 {completed}/{steps.length}</span>
+      <Icon name="chevron-right" size="xs" className="activity-chevron" />
+    </summary>
+    <ol ref={list} aria-label="待办清单">{steps.map(step => {
+      const [icon, label]: [IconName, string] = step.status === 'completed' ? ['check', '已完成']
+        : step.status === 'pending' ? ['circle', '待处理'] : activeStepState[work.status];
+      return <li key={step.id} data-step={step.status} aria-current={step === current && work.status === 'running' ? 'step' : undefined}>
+        <Icon name={icon} size="md" /><span>{step.title}</span><small>{label}</small>
+      </li>;
+    })}</ol>
   </details>;
 }
 
@@ -202,7 +231,8 @@ export function replyStatus(message: Message, work?: WorkSession) {
     if (message.status === 'running' && message.imageJobId && !snapshot?.mediaTool && !message.toolCalls?.some(isMediaTool)) {
       return {label:message.content.trim().split('\n').at(-1) || '正在准备图片', status:'running', phase:'image'};
     }
-    const step = work?.plan?.find(step => step.status === 'running');
+    if (!work?.plan?.length && work?.currentNodeId && work.harness.graph.nodes.some(node => node.type === 'plan' && node.id === work.currentNodeId))
+      return {label:'正在规划步骤',status:'running',phase:'waiting'};
     const event = work?.events.at(-1);
     const stage = event?.type === 'verification' ? '正在校验交付结果…' :
       event?.type === 'node_started' && event.message === '独立评审开始' ? '正在评审…' : undefined;
@@ -212,6 +242,7 @@ export function replyStatus(message: Message, work?: WorkSession) {
     const text = lastPart ? (lastPart.type === 'text' ? lastPart.text : '') : message.content;
     if (message.status === 'running' && text.trim() && message.content !== snapshot?.continuationPrefix)
       return {label:'正在回复',status:'running',phase:'streaming'};
-    return {label:step?.title || '正在等待回复',status:'running',phase:'waiting'};
+    const index = work?.plan?.findIndex(step => step.status === 'running') ?? -1;
+    return {label:index >= 0 ? `正在执行第 ${index + 1} 步` : '正在等待回复',status:'running',phase:'waiting'};
   }
 }

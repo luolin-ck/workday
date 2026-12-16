@@ -1,11 +1,11 @@
 import {TaskDraftPreview} from './TaskDraftPreview';
 import { ChatTranscript } from './ChatTranscript';
 import { ProjectBrowser } from '../projects/ProjectBrowser';
-import { ActivityDots, ReplyFlow, WorkPlan, replyStatus } from './TurnActivity';
+import { ActivityPulse, ReplyFlow, WorkPlan, replyStatus } from './TurnActivity';
 import { appendReplyText, markReplyTool, resumeReply, upsertReplyActivity } from '../../shared/chat-stream';
 import {toolsAllowed} from '../../shared/model-capability';
 import {messageModel as historyModel,previousHistorySource,singleHistoryDestination} from '../../shared/chat-history';
-import { contextForHarness, type HarnessRef, type WorkArtifact, type WorkSession } from '../../shared/cowork';
+import { contextForComponent, type HarnessRef, type WorkArtifact, type WorkSession } from '../../shared/cowork';
 import {COMFY_MODEL,isComfy} from '../../shared/comfy';
 import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
@@ -83,14 +83,14 @@ const MessageRow=memo(function MessageRow({m,model,showContinue,continueDisabled
   return <article className={`message ${m.role}`} id={`message-${m.id}`} data-message-id={m.id} tabIndex={-1} aria-label={messageRole(m)}>
     <div className="message-group">
     {m.role==='user'&&<SentAttachments message={m}/>}
+    {work?.plan?.length ? <WorkPlan key={work.id} work={work}/> : null}
     {m.role === 'user' ? <MessageBody message={m}/> : m.role === 'tool' && !m.toolCalls?.length
       ? <details className="turn-activity"><summary>工具记录</summary><pre className="activity-detail">{m.content}</pre></details>
       : status?.phase !== 'image' && <ReplyFlow message={m.role === 'tool' ? {...m,content:''} : m} artifacts={artifacts} archived={archived} streaming={status?.phase === 'streaming'}
           running={m.status === 'running' && (!work || work.status === 'running')} waitingApproval={waitingApproval}/>}
-    {work && <WorkPlan work={work}/>}
     {question&&work&&<WorkQuestion key={question.id} workId={work.id} question={question}/>}
     {status && <div className={`message-status ${status.status}`} data-phase={status.phase} role="status">
-      {status.status === 'running' ? (status.phase !== 'streaming' && <ActivityDots />) : <Icon name={status.status === 'paused' ? 'pause' : 'info'} size="sm"/>}
+      {status.status === 'running' ? <ActivityPulse /> : <Icon name={status.status === 'paused' ? 'pause' : status.status === 'failed' ? 'triangle-alert' : 'info'} size="md"/>}
       <span>{status.label}</span>
       {status.reason && status.reason !== status.label && <p>{status.reason}</p>}
       {showContinue&&<Button size="compact-sm" variant="subtle" type="button" disabled={continueDisabled} onClick={()=>retryMessage(m,true)}>继续生成</Button>}
@@ -190,7 +190,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const homeDate = home ? date : null;
   const composer = useHomeComposer(home);
   const calendarContext = bindTaskScope(contextValue,homeDate);
-  const context = comfy ? emptyContext() : managerSelected ? contextForHarness(calendarContext, null) : calendarContext;
+  const context = comfy ? emptyContext() : managerSelected ? contextForComponent(calendarContext) : calendarContext;
   const owner:ContextOwner={projectId:conversation?conversation.projectId:newProjectId,conversationId,draftKey:draftKey(pendingKey)};
   const [uploading,setUploading]=useState(false);
   const uploadLock=useRef(false);const uploadBusy=useCallback((value:boolean)=>{uploadLock.current=value;setUploading(value);},[]);
@@ -775,7 +775,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
                 <ProjectPicker width="content" disabled={projectDisabled} value={projectId} onChange={changeProject} />
               </div>
               <div className="composer-picker composer-harness">
-                <Icon name="brain" size="sidebar" />
+                <Icon name={harness ? 'workflow' : 'messages-square'} size="sidebar" />
                 <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled} onChange={value => {
                   if(isComfy(value)&&context.attachmentRefs?.length){report('ComfyUI 只接收文字。请先移除附件。');return;}
                   setShareChoice(null);setHarness(value); pendingHarnesses.set(pendingKey,value);

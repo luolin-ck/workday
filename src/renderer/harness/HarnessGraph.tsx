@@ -1,8 +1,8 @@
 import type { HarnessGraph as Graph, HarnessNode } from '../../shared/cowork';
 import { Icon, type IconName } from '../shared/icons';
 
-export const nodeTypeLabel = { agent: 'Agent', review: 'Review', loop: 'Loop', verify: '验收' };
-const nodeIcon: Record<HarnessNode['type'], IconName> = { agent: 'sparkles', review: 'check', loop: 'refresh-cw', verify: 'check' };
+export const nodeTypeLabel = { plan: '规划', agent: 'Agent', review: 'Review', loop: 'Loop', verify: '验收' };
+const nodeIcon: Record<HarnessNode['type'], IconName> = { plan: 'list-checks', agent: 'sparkles', review: 'check', loop: 'refresh-cw', verify: 'check' };
 
 /** Edges come only from the ordered saved nodes and explicit Loop body. */
 export function HarnessGraph({ graph, selectedId, onSelect, currentNodeId, iteration, compact = false }: {

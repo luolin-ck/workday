@@ -83,7 +83,7 @@ export function messageModel(message:Message):ModelRef|undefined {
 }
 
 export function singleHistoryDestination(graph:HarnessGraph|undefined, destination:string) {
-  return !graph || graph.nodes.every(node=>node.type==='verify' || (node.type==='loop'?node.body:[node]).every(role=>!role.model || role.model.sourceId===destination));
+  return !graph || graph.nodes.every(node=>node.type==='verify' || node.type==='plan' || (node.type==='loop'?node.body:[node]).every(role=>!role.model || role.model.sourceId===destination));
 }
 
 export interface HistorySource {sourceId:string;sourceVersion:number}

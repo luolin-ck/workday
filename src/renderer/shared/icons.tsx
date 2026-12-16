@@ -1,9 +1,17 @@
 import { createElement, type CSSProperties } from 'react';
 import type { ThemeTokens } from './theme';
 
-// Official Lucide SVG geometry (except the custom alarm-clock/presentation/brain below): https://github.com/lucide-icons/lucide/tree/main/icons
+// Lucide SVG geometry and custom controls on the same 24px grid: https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
 const iconNodes = {
+  // WorkDay chat controls. Keep only the strokes that read at 14–16 px.
+  "process": [["circle",{"cx":5,"cy":6,"r":2.25}],["circle",{"cx":5,"cy":18,"r":2.25}],["path",{"d":"M5 9v6M11 6h10M11 18h7"}]],
+  "list-checks": [["path",{"d":"m3 6 2 2 4-4m-6 13 2 2 4-4M13 6h8M13 17h8"}]],
+  "sliders": [["path",{"d":"M3 7h4m5 0h9M3 17h9m5 0h4"}],["circle",{"cx":9.5,"cy":7,"r":2.5}],["circle",{"cx":14.5,"cy":17,"r":2.5}]],
+  "layers": [["path",{"d":"m3 7 9-4.5L21 7l-9 4.5L3 7Zm0 5 9 4.5 9-4.5M3 17l9 4.5 9-4.5"}]],
+  "usage": [["path",{"d":"M4 19v-6m5.33 6V5m5.34 14V9M20 19v-8","strokeWidth":2.5}]],
+  "activity": [["path",{"d":"M12 2v4m7.07-1.07-2.83 2.83","strokeWidth":3}],["path",{"d":"M22 12h-4m1.07 7.07-2.83-2.83","strokeWidth":3,"opacity":.3}],["path",{"d":"M12 22v-4m-7.07 1.07 2.83-2.83","strokeWidth":3,"opacity":.5}],["path",{"d":"M2 12h4M4.93 4.93l2.83 2.83","strokeWidth":3,"opacity":.75}]],
+  "file-code": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M10 12l-2.5 2.5L10 17m4-5 2.5 2.5L14 17"}]],
   "camera": [["path",{"d":"M3 6h3l2-3h8l2 3h3a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"}],["circle",{"cx":"12","cy":"13","r":"4"}]],
   "search": [["circle",{"cx":"11","cy":"11","r":"8"}],["path",{"d":"m21 21-4.35-4.35"}]],
   // A fixed meter symbol. The arc is decorative, not a balance percentage.

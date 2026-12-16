@@ -10,6 +10,18 @@ export function InkLandscape() {
   </>;
 }
 
+function Flock() {
+  // Close the loop on the same tangent. Each bird keeps its own place on the route at rest.
+  const route = 'path("M46 13C61 10 79 21 97 17C113 13.45 109 4.5 95 5.5C81 6.5 74 9 54 7C35 5.1 18 6 14 15C9 26.25 31 16 46 13Z")';
+  return <g className="yi-birds" fill="none" stroke="currentColor" strokeWidth="1.2">
+    {[0, .075, .14].map(phase =>
+      <g key={phase} className="yi-bird" style={{ offsetPath: route, offsetDistance: `${phase * 100}%`,
+        animationDelay: `calc(-${phase} * var(--yi-lap))` }}>
+        <path d="M-5 -2C-3 -2.6 -1.5 -1.4 0 0C1.2 -2 3 -3 5 -2.8" />
+      </g>)}
+  </g>;
+}
+
 function MountainView() {
   return <svg className="activity-scene" viewBox="0 0 172 56" preserveAspectRatio="xMidYMax meet"
     fill="currentColor" aria-hidden="true" focusable="false" strokeLinecap="round" strokeLinejoin="round">
@@ -20,9 +32,7 @@ function MountainView() {
     <path opacity=".23" d="M61 39q20-1 37-9l4-3q7 0 13-9l3 1 4-5 3 2 3 6 7 7 4 1 7 6 13 3Z" />
     <path opacity=".24" d="M0 42q12-3 18-7l8-1 5-5 6 3 4 4 13 1q8-2 14-9l3 1 4-4 3 1q6 6 13 8l7 5 17 2Z" />
     <path fill="var(--banner-paper)" opacity=".82" d="M30 23h26l-15 1zm76-1q13-1 23 0l21 1-24 1zm-40 9h26l-21 1zm-7 7 63 1-55 2z" />
-    <g className="yi-birds" fill="none" stroke="currentColor" strokeWidth="1.1">
-      <path d="M60 10q3-1 5 2 1-4 5-4m-1 8q2-1 4 1 1-3 4-3m-30-3q2-1 3 1 1-2 3-2" />
-    </g>
+    <Flock />
 
     {/* Shoreline and reflections */}
     <path opacity=".42" d="M81 45q10-2 21-8l8-1 7-5 4 1 9-7 4 1 9 7 5 1 7 5 16 5Z" />

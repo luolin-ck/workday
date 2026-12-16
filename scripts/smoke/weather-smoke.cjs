@@ -87,17 +87,25 @@ async function main() {
     await page.mouse.move(0, 0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const before = await copy.boundingBox();
+    const loops = () => icon.evaluate(async svg => {
+      const animations = svg.getAnimations({ subtree: true });
+      await Promise.all(animations.map(animation => animation.ready));
+      return animations.filter(a => a.effect.target !== svg && a.playState === 'running' &&
+        a.effect.getTiming().iterations === Infinity).map(a => [a.animationName, a.startTime]);
+    });
+    const playing = await loops();
+    assert.ok(playing.length, kind + ' should loop before hover or focus');
+    await copy.hover();
+    assert.deepEqual(await loops(), playing, kind + ' should continue on hover');
+    await page.mouse.move(0, 0);
     await copy.focus();
-    const motion = await icon.evaluate(svg => svg.getAnimations({ subtree: true }).map(a => ({
-      inside: a.effect.target !== svg, duration: a.effect.getComputedTiming().endTime
-    })));
-    assert.ok(motion.length && motion.every(m => m.inside && m.duration > 0 && m.duration < 2000),
-      kind + ' should briefly animate its illustration on focus');
+    assert.deepEqual(await loops(), playing, kind + ' should continue on keyboard focus');
     assert.deepEqual(await copy.boundingBox(), before, kind + ' keeps the forecast still');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await icon.evaluate(svg => svg.getAnimations({ subtree: true }).length), 0);
     await copy.blur();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.equal((await loops()).length, playing.length, kind + ' should resume when motion is enabled again');
   }
   try {
     await launch(); versions = await app.evaluate(() => ({ ...process.versions })); executable = await app.evaluate(() => process.execPath);
@@ -210,7 +218,7 @@ async function main() {
       illustrations.push({ code, illustration, screenshot });
     }
     assert.equal(drawings.size, 9, 'each weather family must have its own illustration');
-    checks.push('all nine weather families have distinct SVGs, a brief focus animation, stable text and reduced-motion support');
+    checks.push('all nine weather families loop without input, keep playing through hover and focus, keep text still and respect reduced motion');
     await seedForecast({ code: 3, minBase: -16.9 }); await ready(null, today, '-16.9–-7.9℃');
     await artwork('overcast');
 

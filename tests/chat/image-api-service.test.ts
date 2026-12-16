@@ -33,7 +33,7 @@ it('emits image progress at exact offsets in the persisted transcript and replac
 it('binds the chosen harness and project to an image-only first message without a chat model',async()=>{
  const f=await setup();
  const project=await f.service.call('projects.save',{name:'Image fixture',description:'',directory:f.dir});
- const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.knowledge});
+ const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.iteration});
  const harness={id:definition.id,version:definition.versions[0].version,hash:definition.versions[0].hash};
  const owner={projectId:project.id,conversationId:null,draftKey:randomUUID()};
  const sent=await f.service.call('chat.send',{conversationId:null,text:'生成一张图片',owner,model:null,harness,context:emptyContext()});

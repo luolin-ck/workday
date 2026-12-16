@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { createMockServer } = require('../fixtures/mock-model.cjs');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
-const { selectDropdown, selectModel, storedModelValue } = require('../fixtures/model-picker-fixture.cjs');
+const { publishPickerWorkflow, selectDropdown, selectModel, storedModelValue } = require('../fixtures/model-picker-fixture.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..'), kind = process.env.WORKDAY_ELECTRON_EXECUTABLE ? 'packaged' : 'source';
@@ -111,13 +111,12 @@ async function main() {
         await page.locator('[data-empty-art="chat"]').waitFor();
       }
       await input().fill('首次按当前选择发起');
-      const reader = (await call('harness.list', {projectId: null})).find(item => item.name === '读知识库');
-      assert.ok(reader, 'built-in knowledge Harness is available');
-      const version = reader.versions.at(-1), selection = JSON.stringify([reader.id, version.version, version.hash]);
+      const workflow = await publishPickerWorkflow(call);
+      const version = workflow.versions.at(-1), selection = JSON.stringify([workflow.id, version.version, version.hash]);
       for (const value of [selection, '', selection]) await selectDropdown(harness, value);
       for (const destination of [project.id, '', project.id]) {
         await selectDropdown(picker, destination);
-        await until(async () => (await harness.inputValue()).includes('读知识库'), 'knowledge Harness stays selected after switching projects');
+        await until(async () => (await harness.inputValue()).includes(workflow.name), 'explicit Harness stays selected after switching projects');
         assert.equal(await storedModelValue(harness), selection);
         assert.equal(await input().inputValue(), '首次按当前选择发起');
       }
@@ -141,7 +140,7 @@ async function main() {
       const created = after.find(chat => !baseline.includes(chat.id));
       await complete(created.id);
       assert.equal(created.projectId, project.id);
-      assert.deepEqual(created.harness, {id: reader.id, version: version.version, hash: version.hash});
+      assert.deepEqual(created.harness, {id: workflow.id, version: version.version, hash: version.hash});
       assert.deepEqual((await call('conversations.history', {id: created.id})).filter(m => m.role === 'user').map(m => m.content), ['首次按当前选择发起']);
       assert.ok(mock.requests.some(request => request.body.tools?.some(tool => tool.name === 'workday_knowledge')));
       const firstRequests = mock.requests.length;

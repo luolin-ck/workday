@@ -7,6 +7,39 @@ const path = require('node:path');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme, assertBackground } = require('../fixtures/appearance-fixture.cjs');
+const { openConversationFlows } = require('./comfy-navigation.cjs');
+
+function planAt(titles, current) {
+  return titles.map((title, i) => ({id:'step-' + i, title, status:i < current ? 'completed' : i === current ? 'running' : 'pending'}));
+}
+
+async function checkPlanLayout(plan, theme) {
+  const result = await plan.evaluate(el => {
+    const fragments = node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()];
+    };
+    const centerX = rect=>rect.left + rect.width/2, centerY = rect=>rect.top + rect.height/2;
+    const left = el.querySelector('summary>span').getBoundingClientRect().left;
+    const iconX = centerX(el.querySelector('summary>svg').getBoundingClientRect());
+    const list = el.querySelector('ol');
+    const rows = [...list.children].map(item => {
+      const lines = fragments(item.querySelector('span')), icon = item.querySelector('svg').getBoundingClientRect();
+      const state = fragments(item.querySelector('small'))[0];
+      return {
+        lines:lines.length, right:state.right,
+        inset:Math.max(...lines.map(line=>Math.abs(line.left-left)),Math.abs(centerX(icon)-iconX)),
+        offset:Math.max(Math.abs(centerY(icon)-centerY(lines[0])),Math.abs(centerY(state)-centerY(lines[0])))
+      };
+    });
+    return { rows, overflow:list.scrollWidth > list.clientWidth + 1 };
+  });
+  console.log(theme, 'plan', result);
+  assert.ok(!result.overflow && result.rows[0].lines===1 && result.rows[1].lines>1);
+  assert.ok(result.rows.every(item=>item.inset<1 && item.offset<2 && Math.abs(item.right-result.rows[0].right)<1),
+    'The plan header, row icons, wrapped text and step states align');
+}
 
 function example(chat, model, interrupted) {
   const requestId = randomUUID(), id = randomUUID(), createdAt = new Date().toISOString();
@@ -48,6 +81,40 @@ function example(chat, model, interrupted) {
   return { work, history:[user,assistant] };
 }
 
+function waitingExample(chat, model, reading = false) {
+  const turn = example(chat, model, false);
+  turn.history[0].content = '整理项目资料的入库步骤，并解释向量检索是怎么工作的。';
+  const reply = turn.history[1];
+  Object.assign(reply, {status:'running', content:'', parts:reply.parts.filter(p=>p.type==='tool')});
+  if (reading) {
+    Object.assign(reply.toolCalls.at(-1),{name:'workday_project_read',status:'running',result:undefined});
+    turn.history[0].snapshot={model,attachments:[
+      {name:'项目资料入库规范与检索示例（第二次评审修订稿）.md',size:2048,mime:'text/plain'},
+      {name:'样本.csv',size:512,mime:'text/plain'}
+    ]};
+  }
+  Object.assign(turn.work, {status:'running', artifacts:[]});
+  return turn;
+}
+
+function documentExample(chat, model) {
+  const turn = example(chat, model, false);
+  turn.history[0].content = '整理这次检索评测的结果，附上查询示例和交付文件。';
+  const content = [
+    '## 检索评测结果',
+    '对比了 **120 条问题**。混合检索对专有名词更敏感，也能找回只用近义词表达的内容。',
+    '| 检索方式 | 命中问题 | 命中率 |\n|:--|--:|--:|\n| 关键词 | 84 | 70% |\n| 向量 | 96 | 80% |\n| 混合 | 108 | 90% |',
+    '### 查询示例',
+    '~~~ts\nconst matches = await search(query, { limit: 5 })\nreturn matches.map(item => item.title)\n~~~',
+    '> 检索范围限于当前项目已入库的资料。'
+  ].join('\n\n');
+  Object.assign(turn.history[1], {content, parts:[{type:'text',text:content}], toolCalls:[]});
+  const file=turn.work.artifacts[0];
+  turn.work.artifacts=[{...file,name:'检索评测报告.md',mime:'text/markdown',bytes:2048},
+    {...turn.work.artifacts[2],name:'结果对比.html',bytes:16384}];
+  return turn;
+}
+
 async function main() {
   const root = path.resolve(__dirname,'../..'), executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'workday-reply-')));
@@ -79,19 +146,38 @@ async function main() {
     const model={sourceId:source.id,modelId:'demo'};
     const project = await call('projects.save',{name:'产品演示',directory:await fs.mkdtemp(path.join(data,'project-')),description:''});
     const create = title=>call('conversations.create',{title,projectId:project.id,date:null,model});
+    const reading = await create('读取项目文件');
     const unfinished = await create('分镜与验收'), done = await create('用代码生成视频');
+    const waiting = await create('资料入库与向量检索'), report = await create('检索方式评测');
+    const completedTurn = example(done,model,false);
+    completedTurn.work.plan = planAt(['拆分分镜','核对帧数','交付制作指南'],3);
+    const titles = ['读取项目说明',
+      '核对原始资料、分段结果和向量索引之间的对应关系，追踪一条示例查询从文字匹配、向量召回、结果排序到返回原始段落的完整过程，检查每个环节使用的数据',
+      '整理检索过程和示例'];
+    const updatePlan = async plan => app.evaluate(({BrowserWindow},{id,plan})=>{
+      globalThis.__replyCases[id].work.plan=plan;
+      for(const w of BrowserWindow.getAllWindows()) w.webContents.send('workday:event',{type:'stateChanged'});
+    },{id:waiting.id,plan});
     await app.evaluate(({app,ipcMain},{data,cases})=>{
       if (app.getPath('userData')!==data) throw Error('Unexpected fixture data directory');
+      globalThis.__replyCases=cases;
       const original = ipcMain._invokeHandlers.get('workday:call');
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call',async (event,op,input)=>{
         if (/^(chat\.|work\.(resume|start)|sources\.(models|test)|schedules\.run)/.test(op)) throw Error('Run disabled in this fixture');
         if (op==='conversations.history' && cases[input.id]) return {ok:true,value:cases[input.id].history};
         const result=await original(event,op,input);
-        if (op==='state.get' && result.ok) result.value.workSessions=Object.values(cases).map(c=>c.work);
+        if (op==='state.get' && result.ok) {
+          result.value.workSessions=Object.values(cases).map(c=>c.work);
+          for (const chat of result.value.conversations) {
+            const work=cases[chat.id]?.work;
+            if (work?.status==='running') chat.activeRequestId=work.requestId;
+          }
+        }
         return result;
       });
-    },{data,cases:{[done.id]:example(done,model,false),[unfinished.id]:example(unfinished,model,true)}});
+    },{data,cases:{[reading.id]:waitingExample(reading,model,true),[done.id]:completedTurn,[unfinished.id]:example(unfinished,model,true),
+      [waiting.id]:waitingExample(waiting,{...model,modelId:'gpt-6.3-astra'}),[report.id]:documentExample(report,model)}});
     await page.reload();
     await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'项目',exact:true}).click();
     const select = chat=>page.locator('.conversation-list').getByRole('button',{name:chat.title,exact:true}).click();
@@ -104,8 +190,16 @@ async function main() {
     };
     const log=page.getByRole('log',{name:'对话记录'}), row=log.locator('article.assistant');
     const summary=row.locator('.reply-process>summary'),body=row.locator('.reply-flow>.message-markdown');
+    const plan=row.locator('.work-plan'),planSummary=plan.locator('summary');
     await select(done);
     await row.locator('.message-artifact-file').first().waitFor();
+    assert.ok(await plan.evaluate(el=>!el.open && el.nextElementSibling.matches('.reply-flow')));
+    assert.match(await planSummary.innerText(),/已完成 3\/3/);
+    await planSummary.press('Enter');
+    await plan.locator('ol').waitFor();
+    assert.equal(await plan.locator('li[data-step="completed"]').count(),3);
+    await planSummary.press('Enter');
+    await plan.locator('ol').waitFor({state:'hidden'});
     await shot('answer');
     assert.equal(await summary.count(),1);
     assert.equal(await body.count(),1);
@@ -140,6 +234,13 @@ async function main() {
     await assertBackground(steps.last(),'var(--text)','::before');
     await shot('process');
     const receipt = row.locator('details.tool-result').first();
+    const dotOffset=await receipt.evaluate(el=>{
+      const dot=getComputedStyle(el,'::before'),title=el.querySelector('summary').getBoundingClientRect();
+      return Math.abs(el.getBoundingClientRect().top + parseFloat(dot.top) + parseFloat(dot.marginTop) +
+        parseFloat(dot.height)/2 - title.top - title.height/2);
+    });
+    console.log({dotOffset});
+    assert.ok(dotOffset<1,'Timeline dots align with the corresponding tool icons');
     await receipt.locator('summary').click();
     await receipt.getByText('合成回执 3',{exact:true}).waitFor();
     await summary.click();
@@ -154,6 +255,106 @@ async function main() {
     assert.doesNotMatch(await log.innerText(),/预算|上限|执行时间已到/);
     assert.equal(await row.locator('.message-artifact-file').count(),3);
     await shot('resume');
+    for (const [theme,density,width,height] of [['mono','compact',1440,880],['dark','standard',1320,880],['system','compact',660,620]]) {
+      await resize(width,height);
+      await setFixtureTheme(page,theme,density);
+      await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'项目',exact:true}).click();
+      await select(report);
+      await body.locator('table').waitFor();
+      await shot(theme+'-report');
+      if(await log.evaluate(el=>el.scrollTop>0)) {
+        await log.evaluate(el=>{el.scrollTop=0;});
+        await shot(theme+'-report-start');
+      }
+      assert.ok(await log.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Report fits the reading column');
+      assert.ok(await page.evaluate(()=>{
+        const field=document.querySelector('.composer-input textarea');
+        const start=field.getBoundingClientRect().left+parseFloat(getComputedStyle(field).paddingLeft);
+        return ['.message-markdown h2','.message-table-scroll','.message-code-block','.message-artifact-file']
+          .every(s=>Math.abs(document.querySelector(s).getBoundingClientRect().left-start)<1);
+      }),'Heading, table, code and files line up with the composer text');
+      await updatePlan(planAt(titles,1));
+      await select(waiting);
+      await row.locator('.message-status.running').waitFor();
+      await plan.locator('[aria-current="step"]').getByText('进行中',{exact:true}).waitFor();
+      assert.match(await planSummary.innerText(),/已完成 1\/3/);
+      await checkPlanLayout(plan,theme);
+      await shot(theme+'-waiting');
+      const layout = await page.evaluate(()=>{
+        const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+        const center=sel=>{const r=rect(sel);return r.top+r.height/2;};
+        return {
+          labelOffset:Math.abs(rect('.reply-process>summary>span').left-rect('.message-status.running>span').left),
+          detailsOffset:Math.abs(center('.message-status.running')-center('.message-action[aria-label="消息详情"]')),
+          modelGap:rect('.send').left-rect('.work-model').right,
+          controlsOffset:Math.abs(center('.composer-context')-center('.send')),
+          inset:rect('.composer-input').right-rect('.send').right,
+          overflow:['.messages','.composer-input'].some(s=>{const el=document.querySelector(s);return el.scrollWidth>el.clientWidth+1;})
+        };
+      });
+      console.log(theme,layout);
+      assert.ok(layout.labelOffset<1,'Process summary and status text share a left edge');
+      assert.ok(layout.detailsOffset<1,'Message details stay beside the waiting status');
+      assert.ok(layout.modelGap>=10 && layout.inset>=9 && layout.controlsOffset<1 && !layout.overflow);
+      await row.getByRole('button',{name:'消息详情'}).click();
+      await page.getByRole('dialog',{name:'消息详情'}).waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog',{name:'消息详情'}).waitFor({state:'hidden'});
+      const field=page.getByRole('textbox',{name:'消息输入'});
+      const footer=page.locator('.composer-footer');
+      const stop=await footer.getByRole('button',{name:'停止',exact:true}).boundingBox();
+      await field.fill('下一步检查资料来源');
+      assert.deepEqual(await footer.getByRole('button',{name:'排队发送'}).boundingBox(),stop);
+      await field.fill('');
+      await footer.getByRole('button',{name:'更多操作'}).click();
+      await page.getByRole('menuitem',{name:'暂停生成'}).waitFor();
+      await page.keyboard.press('Escape');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.equal(await row.locator('.activity-pulse').evaluate(el=>el.getAnimations().length),0);
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await updatePlan(planAt(titles,2));
+      await plan.locator('[aria-current="step"]').getByText(titles[2],{exact:true}).waitFor();
+      assert.match(await planSummary.innerText(),/已完成 2\/3/);
+      assert.equal(await plan.locator('[data-step="completed"]').count(),2);
+      await updatePlan(planAt(Array.from({length:20},(_,i)=>'检查第 '+(i+1)+' 条样例'),18));
+      await plan.locator('[aria-current="step"]').getByText('检查第 19 条样例',{exact:true}).waitFor();
+      assert.ok(await plan.locator('ol').evaluate(list=>{
+        const rect=list.getBoundingClientRect(),current=list.querySelector('[aria-current]').getBoundingClientRect();
+        return list.scrollTop>0 && current.bottom<=rect.bottom+1 && current.top>=rect.top-1;
+      }),'Long plans scroll inside the list to reveal the active step');
+      await select(reading);
+      const activeTool=row.locator('.tool-result[data-status="running"]>summary');
+      await activeTool.waitFor();
+      await shot(theme+'-tool');
+      const toolOffset=await activeTool.evaluate(el=>{
+        const center=node=>{const r=node.getBoundingClientRect();return r.top+r.height/2;};
+        return Math.abs(center(el)-center(el.closest('article').querySelector('[aria-label="消息详情"]')));
+      });
+      console.log(theme,{toolOffset});
+      assert.ok(toolOffset<1,'Details stay on the active tool line');
+      assert.deepEqual(await log.locator('.sent-attachment-file small').allTextContents(),['Markdown · 2 KB','CSV · 512 B']);
+      const file=log.locator('.sent-attachment-file').first();
+      assert.match(await file.getAttribute('aria-label'),/评审修订稿）\.md$/);
+      assert.ok(await file.locator('strong').evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'));
+      await activeTool.click();
+      await row.locator('.tool-result[open] .activity-detail').waitFor();
+      assert.ok(await log.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Long filenames and tool details fit without page overflow');
+    }
+    await resize(1320,780);
+    await select(report);
+    await body.locator('table').waitFor();
+    await page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true}).click();
+    await page.getByRole('option',{name:'标准执行 · v2',exact:true}).waitFor();
+    assert.equal(await page.getByRole('option',{name:/标准执行 · v1|读知识库/}).count(),0);
+    await page.keyboard.press('Escape');
+    await openConversationFlows(page);
+    await page.getByRole('button',{name:'规划 节点 流程规划',exact:true}).click();
+    const catalog=page.locator('.harness-catalog');
+    assert.doesNotMatch(await catalog.innerText(),/读知识库/);
+    assert.doesNotMatch(await catalog.locator('.selected').innerText(),/默认/);
+    assert.deepEqual(await page.locator('.harness-node strong').allTextContents(),['流程规划','作者','交付验收']);
+    assert.match(await page.locator('.harness-properties').innerText(),/待办清单/);
+    await shot('flow-plan');
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({passed:true,output,mode:executable?'stage':'source'}));
   } finally {

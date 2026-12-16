@@ -5,6 +5,7 @@ import {appendToolResults,runModelTurn,toNativeMessages} from '../chat/model-ada
 import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,ToolInputMismatch,toolRegistry,validateToolBatch} from '../chat/model-validation';
 import {AppError,requireThat} from '../validation';
 import {askTool,retryLink,waitingReceipt,WorkInputRequired} from './work-question';
+import {stepReport} from './flow-plan';
 import {editMemory,emptyMemory,invalidateMemoryEdit,memoryTool,projectMemory,recordEvidence,verifyPendingExpansions} from './working-memory';
 
 function operationKey(scope:string,call:RuntimeToolCall,args:Record<string,unknown>,tool:RuntimeTool){
@@ -22,6 +23,15 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
  const {usage,signal}=options;toolRegistry(options.tools);
  const state:AgentCheckpoint=options.checkpoint?structuredClone(options.checkpoint):{route:structuredClone(options.route),nativeHistory:options.initialHistory?structuredClone(options.initialHistory):toNativeMessages(options.route.protocol,options.messages),text:'',rounds:0,receipts:[],completed:false,acceptedInputIds:[]};
  if(options.hostSystemEntry)state.hostSystemEntry=structuredClone(options.hostSystemEntry);
+ // One author history and receipt ledger span the whole checklist. A completed
+ // turn may be replayed from its checkpoint, but a new step needs a fresh turn.
+ if(options.planStep&&state.planStepId!==options.planStep.id){
+  requireThat(!state.pendingCalls?.length&&(!state.planStepId||state.completed),'上一项还没有结束','HARNESS_INVALID');
+  state.planStepId=options.planStep.id;
+  state.nativeHistory.push(...toNativeMessages(options.route.protocol,[{role:'user',content:[{type:'text',text:'WorkDay 当前步骤（仅作进度参考）\n'+options.planStep.context}]}]));
+  state.completed=false;state.text='';
+  invalidateMemoryEdit(state);
+ }
  if(options.workingMemory&&!state.workingMemory){
   state.workingMemory=options.initialHistory&&options.initialWorkingMemory?structuredClone(options.initialWorkingMemory):emptyMemory();
   delete state.workingMemory.pending;
@@ -146,7 +156,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   if(options.hydrateHistory){modelHistory=await options.hydrateHistory(modelHistory,signal);await authorize();}
   const steering=new AbortController(),modelSignal=AbortSignal.any([signal,steering.signal]);
   const unwatch=options.watchModel?.(steering,state.acceptedInputIds);
-  let result,modelActive=true,streamed=false;
+  let result,modelActive=true,streamed=false,deferJson=false;
   const itemIds=new Map<string,string>();
   const onActivity:AgentLoopOptions['onActivity']=options.onActivity?async value=>{
    if(!modelActive||modelSignal.aborted)return;
@@ -166,12 +176,19 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
     onActivity:htmlRecovery||structured?undefined:onActivity,
     onDelta:!htmlRecovery&&!structured&&options.onDelta?async text=>{
      if(!modelActive||modelSignal.aborted)return;
+     // A blocked final step returns control JSON. Hold only possible JSON
+     // replies until they can be distinguished from ordinary user content.
+     if(options.planStep?.last&&!streamed){
+      const first=text.trimStart()[0];
+      if(deferJson||!first||first==='{'||first==='`'){deferJson=true;return;}
+     }
      boundary();streamed=true;await options.onDelta!(text);boundary();
     }:undefined
    }),modelSignal);
    steering.signal.throwIfAborted();
    // Reject an entire proposed batch before it can enter the checkpoint or dispatch loop.
    validateToolBatch(result.calls,sentTools);
+   if(deferJson&&!result.calls.length&&!stepReport(result.text))await options.onDelta?.(result.text);
   }
   catch(error){
    boundary();

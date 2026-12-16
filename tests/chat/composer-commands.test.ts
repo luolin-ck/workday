@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {composerTrigger,consumeComposerTrigger,slashCommands,matchCommand,addContextReference} from '../../src/renderer/chat/composer-commands';
 import {emptyContext} from '../../src/shared/types';
-import {BUILTIN_HARNESS_IDS,contextForHarness} from '../../src/shared/cowork';
+import {contextForComponent} from '../../src/shared/cowork';
 describe('composer trigger boundaries and editing',()=>{
  it('finds @ only at a collapsed caret after whitespace and supports Chinese',()=>{
   expect(composerTrigger('请查看 @资料 后续',7,7)).toEqual({kind:'@',start:4,end:7,query:'资料',text:'@资料'});
@@ -24,13 +24,10 @@ describe('composer trigger boundaries and editing',()=>{
  });
 });
 describe('context reference selection',()=>{
- it('drops stored and pending knowledge excerpts when leaving the reader, preserving unrelated context',()=>{
+ it('drops stored and pending knowledge excerpts in component management, preserving unrelated context',()=>{
   const context={...emptyContext(),taskIds:['task'],knowledgeRefs:[{id:'k',version:1,excerpt:'Stored knowledge'}]};
-  const reader={id:BUILTIN_HARNESS_IDS.knowledge,version:1,hash:'a'.repeat(64)};
-  expect(contextForHarness(context,reader)).toBe(context);
-  for(const harness of [null,{...reader,id:BUILTIN_HARNESS_IDS.standard}]){
-   expect(contextForHarness(context,harness)).toEqual({...context,knowledgeRefs:[]});
-  }
+  expect(contextForComponent(context)).toEqual({...context,knowledgeRefs:[]});
+  expect(context.knowledgeRefs).toHaveLength(1);
  });
  it('deduplicates knowledge and conversation references, enforces three chats',()=>{
   let value=emptyContext();

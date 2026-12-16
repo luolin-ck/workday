@@ -5,7 +5,7 @@ const {createMockServer}=require('../fixtures/mock-model.cjs');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
-const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
+const { publishPickerWorkflow, selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
@@ -19,7 +19,21 @@ async function main() {
   await fs.rm(path.join(output, red ? 'red.json' : 'result.json'), { force: true });
   await fs.rm(path.join(output, red ? 'red-failure.json' : 'failure.json'), { force: true });
   const checks = [], frames = [], errors = [], requests = [];
-  const {server}=createMockServer({respond:({body})=>{
+  const planning = process.argv.includes('--planning');
+  const stages = [
+    {text:JSON.stringify({steps:['查找相关经验','核对项目范围','汇总查询结果']})},
+    {tool:{name:'workday_knowledge',args:{operation:'list'}}},
+    {text:JSON.stringify({status:'completed',result:'未找到已保存的经验'})},
+    {text:JSON.stringify({status:'completed',result:'已核对查询范围'})},
+    {text:'当前范围内没有可引用的经验。'}
+  ];
+  let releaseStage;
+  const {server}=createMockServer({respond:async({body})=>{
+    if(planning){
+      const index=requests.push(body)-1;
+      if(index===1||index===3||index===4)await new Promise(resolve=>{releaseStage=resolve;});
+      return stages[index]??{text:'Unexpected request'};
+    }
     if (!body.tools?.length) return {text:'[]'};
     requests.push(body);assert.ok(['plain','alternate'].includes(body.model));return {text:'COMPOSER_SYNTHETIC_REPLY'};
   }});
@@ -101,6 +115,38 @@ async function main() {
     assert.equal(red, false, '--red expected the original behavior to be absent');
     checks.push('Real Home composer opens @ context suggestions');
     await input().press('Escape');
+    if (planning) {
+      const standard = (await call('harness.list')).find(item=>item.name==='标准执行'&&item.builtin);
+      const version = standard.versions.at(-1);
+      assert.equal(version.graph.nodes[0].type,'plan');
+      await input().fill('请查找可用的项目经验，核对范围后给我一份摘要。');
+      await selectDropdown(page.getByRole('combobox',{name:'选择工作流',exact:true}),JSON.stringify([standard.id,version.version,version.hash]));
+      await page.getByRole('button',{name:'发送消息',exact:true}).click();
+      const checklist=page.locator('.work-plan');
+      for(let i=0;i<3;i++){
+        await until(()=>!!releaseStage,'author reached step '+(i+1));
+        await checklist.getByText('已完成 '+i+'/3',{exact:true}).waitFor();
+        const current=checklist.locator('li[aria-current="step"]');
+        await current.waitFor();
+        assert.equal(await current.locator('span').innerText(),JSON.parse(stages[0].text).steps[i]);
+        await frame('step-'+(i+1)+'.png');
+        const next=releaseStage;releaseStage=undefined;next();
+      }
+      await checklist.getByText('已完成 3/3',{exact:true}).waitFor();
+      await page.getByText(stages.at(-1).text,{exact:true}).waitFor();
+      await until(async()=>!await checklist.evaluate(el=>el.open),'finished plan collapses');
+      assert.equal(requests.length,5);
+      assert.equal(requests[0].tools?.length??0,0);
+      assert.ok(requests[1].tools.some(tool=>tool.name==='workday_knowledge'));
+      assert.ok(!requests.some(body=>body.tools?.some(tool=>tool.name==='workday_plan_update')));
+      const visible=await page.locator('body').innerText();
+      assert.ok(!visible.includes(stages[2].text)&&!visible.includes(stages[0].text));
+      assert.deepEqual(errors,[]);
+      await frame('complete.png');
+      checks.push('Selected standard execution, read scoped knowledge, observed each live step and final collapse');
+      await fs.writeFile(path.join(output,'result.json'),JSON.stringify({passed:true,kind,checks,frames,actualHttpBodies:requests.length,realModel:false,personalData:false},null,2));
+      return;
+    }
     const emptyContext = { date: null, taskIds: [], knowledgeRefs: [], skillRef: null, mcpRefs: [] };
     async function completed(id, requestId) {
       await until(async () => (await call('conversations.history', { id })).some(message => message.requestId === requestId && message.role === 'assistant' && message.status === 'complete'), 'synthetic reply committed');
@@ -154,26 +200,26 @@ async function main() {
 
     const footer = page.locator('.composer-input > .composer-footer');
     const picker=footer.getByRole('combobox',{name:'选择工作流',exact:true});
-    const reader=(await call('harness.list')).find(h=>h.builtin&&h.name==='读知识库');
-    const readerValue=JSON.stringify([reader.id,reader.versions[0].version,reader.versions[0].hash]);
+    const workflow=await publishPickerWorkflow(call);
+    const workflowValue=JSON.stringify([workflow.id,workflow.versions[0].version,workflow.versions[0].hash]);
     await mention('全局资料');
-    await selectDropdown(picker,readerValue);
+    await selectDropdown(picker,workflowValue);
     await selectDropdown(picker,'');
     await page.getByRole('button',{name:'移除上下文 全局资料',exact:true}).waitFor();
-    await selectDropdown(picker,readerValue);
+    await selectDropdown(picker,workflowValue);
     await input().fill('@其他项目资料');
     assert.equal(await list('上下文建议').getByRole('option').filter({ hasText: '其他项目资料' }).count(), 0);
     await input().press('Escape');
     checks.push('Ordinary chat offers current-project knowledge mentions and preserves their references across Harness changes');
     if(process.argv.includes('--knowledge')){
-      const withReader=await sent('KNOWLEDGE_READER_SELECTED');
-      assert.equal(withReader.payload.harness.id,reader.id);
-      assert.deepEqual(withReader.payload.context.knowledgeRefs,[{id:knowledge.id,version:knowledge.version}]);
-      assert.ok(withReader.body.tools.some(t=>t.name==='workday_knowledge'));
-      assert.ok(!JSON.stringify(withReader.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
+      const withWorkflow=await sent('KNOWLEDGE_WORKFLOW_SELECTED');
+      assert.equal(withWorkflow.payload.harness.id,workflow.id);
+      assert.deepEqual(withWorkflow.payload.context.knowledgeRefs,[{id:knowledge.id,version:knowledge.version}]);
+      assert.ok(withWorkflow.body.tools.some(t=>t.name==='workday_knowledge'));
+      assert.ok(!JSON.stringify(withWorkflow.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
       await page.getByRole('button',{name:'移除上下文 全局资料',exact:true}).waitFor();
-      await selectDropdown(picker,'');await frame('reader-deselected.png');
-      const ordinary=await sent('KNOWLEDGE_READER_DESELECTED');
+      await selectDropdown(picker,'');await frame('workflow-deselected.png');
+      const ordinary=await sent('KNOWLEDGE_WORKFLOW_DESELECTED');
       assert.equal(ordinary.payload.harness,null);assert.deepEqual(ordinary.payload.context.knowledgeRefs,[{id:knowledge.id,version:knowledge.version}]);
       assert.ok(ordinary.body.tools.some(t=>t.name==='workday_knowledge'));
       assert.ok(!JSON.stringify(ordinary.body).includes('SELECTED_KNOWLEDGE_SENTINEL'));
@@ -318,6 +364,7 @@ async function main() {
     await fs.writeFile(path.join(output, red ? 'red-failure.json' : 'failure.json'), JSON.stringify({ error: String(error), checks, frames, errors, actualHttpBodies: requests.length }, null, 2));
     throw error;
   } finally {
+    releaseStage?.();
     if (app) await app.close().catch(() => undefined);
     await new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }); await fs.rm(data, { recursive: true, force: true });
   }

@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {fixture,done,identity} from '../fixtures/chat-service';
 import {emptyContext} from '../../src/shared/types';
 
-it('finds and pins a synthesized workflow through ordinary knowledge search, and withdraws it when its source is archived',async()=>{
+it.each(['chat','schedule'])('%s finds a synthesized workflow on demand, and withdraws it when its source is archived',async mode=>{
  const f=await fixture();
  const source=await f.service.call('conversations.create',{projectId:null,date:null,model:f.model});
  const quote='先用一份样本核对指标，再处理余下数据。';
@@ -23,9 +23,19 @@ it('finds and pins a synthesized workflow through ordinary knowledge search, and
   }
   await t.onDelta('已查阅');
  });
- const r=await f.service.call('chat.send',{conversationId:f.chat.id,model:f.model,text:'请查阅我的工作链路',
-  context:{...emptyContext(),knowledgeRefs:[{id:entry.id,version:entry.version}]}});
- await done(f,r);
+ if(mode==='schedule'){
+  const schedule=await f.service.call('schedules.save',{name:'Morning',prompt:'查阅我的工作链路',projectId:null,model:f.model,
+   spec:{kind:'daily',time:'08:00',timezone:'Asia/Shanghai'},context:emptyContext()});
+  await f.service.call('schedules.run',{id:schedule.id,triggerId:randomUUID()});
+  await Promise.all([...(f.service as any).pending]);
+  const available=f.host.nativeTurns.find(turn=>turn.tools.some(t=>t.name==='workday_knowledge'));
+  expect(available).toBeDefined();
+  expect(JSON.stringify(available)).not.toContain(entry.id);
+ }else{
+  const r=await f.service.call('chat.send',{conversationId:f.chat.id,model:f.model,text:'请查阅我的工作链路',
+   context:{...emptyContext(),knowledgeRefs:[{id:entry.id,version:entry.version}]}});
+  await done(f,r);
+ }
  expect(results[0].items.map((item:any)=>item.id)).toEqual([entry.id]);
  expect(results[1].content).toContain(entry.steps[0].text);
  expect(results[2]).toMatchObject({error:{code:'PERMISSION'}});

@@ -39,9 +39,11 @@ const scenes = {
   </>,
   drizzle: <>
     {cloud}
-    <g className="weather-marks">
-      <path className="weather-drop" d="M7.5 17.5l-.3.65m6.5 0 .3-.65" />
-      <path className="weather-drop" d="M10.5 20l-.3.65m6.5 0 .3-.65" />
+    <g className="weather-marks weather-drizzle">
+      <path d="M7.5 17.5l-.3.65" />
+      <path d="M11 17.5l-.3.65" transform="translate(-.5 2.5)" />
+      <path d="M14.5 17.5l-.3.65" />
+      <path d="M18 17.5l-.3.65" transform="translate(-.5 2.5)" />
     </g>
   </>,
   rain: <>

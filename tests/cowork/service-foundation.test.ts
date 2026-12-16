@@ -53,7 +53,7 @@ it('backup retains legacy and workday messages and media while removing private 
 });
 
 it('persists explicit source protocol and exposes built-in executable harness definitions',async()=>{
- const {service}=await fixture();const source=await service.call('sources.save',{name:'Synthetic',baseUrl:'https://cowork.invalid/v1',protocol:'chat-completions',models:[{id:'test',name:'test',supportsTools:true}]});expect(source.protocol).toBe('chat-completions');const harnesses=await service.call('harness.list',{});expect(harnesses.some(h=>h.builtin&&h.name==='读知识库')).toBe(true);expect(harnesses.every(h=>h.versions[0].graph.nodes.at(-1)?.type==='verify')).toBe(true);
+ const {service}=await fixture();const source=await service.call('sources.save',{name:'Synthetic',baseUrl:'https://cowork.invalid/v1',protocol:'chat-completions',models:[{id:'test',name:'test',supportsTools:true}]});expect(source.protocol).toBe('chat-completions');const harnesses=await service.call('harness.list',{});expect(harnesses.some(h=>h.builtin&&h.name==='读知识库')).toBe(false);expect(harnesses.every(h=>h.versions[0].graph.nodes.at(-1)?.type==='verify')).toBe(true);
 });
 
 
@@ -104,6 +104,75 @@ const chatReply=(message:any)=>new Response(JSON.stringify({id:randomUUID(),choi
 const call=(id:string,name:string,args:any)=>({content:null,tool_calls:[{id,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
 async function configured(f:Awaited<ReturnType<typeof fixture>>){const source=await f.service.call('sources.save',{name:'Local API',baseUrl:'https://mock.invalid/v1',protocol:'chat-completions',models:[{id:'agent',name:'Agent',supportsTools:true}]});const model={sourceId:source.id,modelId:'agent'},conversation=await f.service.call('conversations.create',{projectId:null,date:null,model});return {model,conversation,source};}
 function settled(f:Awaited<ReturnType<typeof fixture>>,id:string){return settledRequest(f.service,id);}
+it('uses standard v2 end to end, with scoped knowledge, visible progress, private planning turns and a restorable checklist',async()=>{
+ noProcesses();
+ const f=await fixture(),{model,conversation}=await configured(f);
+ const h=(await f.service.call('harness.list',{}))[0],v=h.versions.at(-1)!;
+ const harness={id:h.id,version:v.version,hash:v.hash},bodies:any[]=[],progress:string[][]=[];
+ const turns=[
+  {content:'{"steps":["查找经验","总结要点"]}'},
+  call('read-knowledge','workday_knowledge',{operation:'list'}),
+  {content:'{"status":"completed","result":"当前项目没有已保存的经验"}'},
+  {content:'没有找到可以引用的项目经验。'},
+  {content:'{"steps":["回答追问"]}'},
+  {content:'你可以先记录一条经验。'}
+ ];
+ vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:any)=>{
+  bodies.push(JSON.parse(init.body));
+  const current=await f.service.call('work.list',{conversationId:conversation.id});
+  progress.push(current.at(-1)?.plan?.map(step=>step.status)??[]);
+  return chatReply(turns.shift());
+ }));
+ const send=async(text:string)=>{
+  const sent=await f.service.call('chat.send',{conversationId:conversation.id,text,model,context:emptyContext(),harness});
+  const request=await settled(f,sent.requestId);
+  expect(request.status,request.error).toBe('complete');
+  return f.store.get<any>('messages',request.assistantMessageId);
+ };
+ const message=await send('请查找项目经验并总结要点');
+ expect(message.content).toBe('没有找到可以引用的项目经验。');
+ expect(progress).toEqual([[],['running','pending'],['running','pending'],['completed','running']]);
+ expect(bodies[0].tools??[]).toEqual([]);
+ expect(bodies[1].tools.map((t:any)=>t.function.name)).toContain('workday_knowledge');
+ expect(bodies[1].tools.map((t:any)=>t.function.name)).not.toContain('workday_plan_update');
+ expect(JSON.stringify(bodies[3].messages)).toContain('当前项目没有已保存的经验');
+ expect((await f.service.call('work.list',{conversationId:conversation.id}))[0].plan?.map(s=>s.status)).toEqual(['completed','completed']);
+ await send('那我应该怎么做？');
+ expect(JSON.stringify(bodies[4].messages)).toContain(message.content);
+ expect(bodies[4].messages.some((m:any)=>m.role==='assistant'&&m.content?.includes('查找经验'))).toBe(false);
+ const backup=await f.service.backup();await (f.service as any).validateBackup(backup);
+ expect(backup.rows.workSessions[0].plan).toHaveLength(2);
+});
+it('keeps the current plan item while awaiting input and regenerates only delivery after success',async()=>{
+ noProcesses();
+ const f=await fixture(),{model,conversation}=await configured(f);
+ const h=(await f.service.call('harness.list',{}))[0],v=h.versions.at(-1)!;
+ const harness={id:h.id,version:v.version,hash:v.hash},bodies:any[]=[];
+ const turns=[
+  {content:'{"steps":["确认范围","输出摘要"]}'},
+  call('ask','workday_ask_user',{question:'需要哪个季度？'}),
+  {content:'{"status":"completed","result":"用户确认了第三季度"}'},
+  {content:'三季度摘要。'},
+  {content:'重写的三季度摘要。'}
+ ];
+ vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:any)=>{
+  bodies.push(JSON.parse(init.body));return chatReply(turns.shift());
+ }));
+ const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'总结所选季度',model,context:emptyContext(),harness});
+ const latest=async()=>(await f.service.call('work.list',{conversationId:conversation.id})).at(-1)!;
+ await vi.waitFor(async()=>expect((await latest())?.status).toBe('waiting_user'));
+ const waiting=await latest();expect(waiting.plan?.map(s=>s.status)).toEqual(['running','pending']);
+ await f.service.call('work.answer',{id:waiting.id,questionId:waiting.question!.id,answer:'第三季度'});
+ expect((await settled(f,sent.requestId)).status).toBe('complete');
+ expect((await latest()).plan?.map(s=>s.status)).toEqual(['completed','completed']);
+ const retry=await f.service.call('chat.retry',{conversationId:conversation.id,userMessageId:sent.userMessageId});
+ const result=await settled(f,retry.requestId);
+ expect(bootstrapBodies).toHaveLength(2);
+ expect(result.status,result.error).toBe('complete');
+ expect(bodies).toHaveLength(5);expect(bodies.at(-1).tools??[]).toHaveLength(0);
+ expect(JSON.stringify(bodies.at(-1).messages)).toContain('用户确认了第三季度');
+ expect((await latest()).plan?.map(s=>s.status)).toEqual(['completed','completed']);
+});
 it('executes plan, local reads, real HTML revision repair and host validation; text retry preserves verified files and backup',async()=>{
  const f=await fixture(),{model,conversation}=await configured(f);let n=0;const bodies:any[]=[];const html='<!doctype html><html><head><title>Tasks</title></head><body><h1>Task report</h1></body></html>';
  vi.stubGlobal('fetch',mockModel(vi.fn(async(_url:any,init:any)=>{const b=JSON.parse(init.body);bodies.push(b);n++;if(n===1)return chatReply(call('plan','workday_plan_update',{steps:[{id:'read',title:'读取待办',status:'running'},{id:'save',title:'保存 HTML 并检查',status:'pending'}]}));if(n===2)return chatReply(call('tasks','workday_tasks_list',{}));if(n===3)return chatReply(call('bad','workday_artifact_write',{name:'report.html',content:'<p>incomplete</p>'}));if(n===4){const a=JSON.parse(b.messages.at(-1).content).artifact;return chatReply(call('check','workday_artifact_validate',{artifactId:a.id}));}if(n===5){expect(JSON.parse(b.messages.at(-1).content).artifact.validation.status).toBe('invalid');return chatReply(call('fixed','workday_artifact_write',{name:'report.html',content:html}));}return chatReply({content:'HTML 文件已保存并可查看。'});})));

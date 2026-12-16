@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type {HarnessDefinition,HarnessGraph,HarnessRef} from '../../src/shared/cowork';
 import {HarnessRegistry} from '../../src/main/cowork/harness-registry';
-import {builtinHarnesses,harnessHash} from '../../src/main/cowork/harness-validator';
+import {BUILTIN_HARNESS_IDS,builtinHarnesses,harnessHash} from '../../src/main/cowork/harness-validator';
 import {harnessTools,readHarness,writeHarness} from '../../src/main/cowork/harness-tools';
 import {harnessBackupSchema} from '../../src/main/cowork/backup-schemas';
 import {Store} from '../../src/main/storage/store';
@@ -37,7 +37,6 @@ it('accepts only exact former built-in v1 bindings and uses the current graph fo
   expect(()=>registry.bind({...legacy,version:2})).toThrow(/版本/);
   expect(()=>registry.bind({...legacy,hash:'0'.repeat(64)})).toThrow(/版本/);
   expect(()=>registry.bind({...legacy,id:definitions.find(other=>other.id!==d.id)!.id})).toThrow(/版本/);
-  if(d.name==='读知识库')continue;
   await store.transaction(()=>store.put('settings',{id:'default-harness',ref:legacy}));
   expect(registry.defaultRef()).toEqual(current);
   expect(await store.transaction(()=>registry.setDefault(legacy))).toEqual(current);
@@ -84,18 +83,23 @@ it('publishes a restored legacy draft without rewriting the earlier version or a
  expect(harnessBackupSchema.parse(updated).versions).toEqual(updated.versions);
 });
 
-it('binds the knowledge reader only by explicit selection, including after settings restoration',async()=>{
- const {registry,store}=await fixture();
- const reader=registry.list().find(d=>d.name==='读知识库');
- expect(reader).toMatchObject({source:'builtin',readOnly:true});
- const ref=reference(reader!);
- const binding=registry.bind(ref);
- expect(binding.graph.nodes).toMatchObject([{type:'agent',instructions:expect.stringContaining('workday_knowledge')},{type:'verify'}]);
- expect(registry.bind().name).toBe('标准执行');
- await expect(store.transaction(()=>registry.setDefault(ref))).rejects.toThrow(/选择/);
- await store.transaction(()=>store.put('settings',{id:'default-harness',ref}));
- expect(registry.bind().name).toBe('标准执行');
- expect(registry.bind(ref)).toEqual(binding);
+it('retires the reader from discovery but resolves only its two exact historical bindings for new work',async()=>{
+ const {registry,store}=await fixture(),id=BUILTIN_HARNESS_IDS.knowledge;
+ const standard=reference(registry.get(BUILTIN_HARNESS_IDS.standard));
+ expect(registry.list().some(d=>d.id===id||d.name==='读知识库')).toBe(false);
+ expect(()=>registry.get(id)).toThrow(/不存在/);
+ for(const hash of ['56c50d51f41f275cc3478165b773de342af8a4f25002a32cc86c7ee917db36f7','c7ac91678f2e029fa071dd6abb1a84fbf5d6cafd1417e393a26a05811875ce98']){
+  const ref={id,version:1,hash};
+  expect(registry.bind(ref)).toEqual(registry.bind(standard));
+  expect(()=>registry.bind({...ref,version:2})).toThrow();
+  await expect(store.transaction(()=>registry.setDefault(ref))).rejects.toThrow(/选择/);
+  await store.transaction(()=>store.put('settings',{id:'default-harness',ref}));
+  expect(registry.defaultRef()).toEqual(standard);
+ }
+ // Restored or user-defined workflows cannot take over a retired built-in identity.
+ await store.transaction(()=>store.put('harnesses',{...registry.get(standard.id),id,name:'Collision',builtin:false}));
+ expect(()=>registry.bind({...standard,id})).toThrow();
+ expect(registry.diagnostics().some(d=>d.message.includes('ID 冲突'))).toBe(true);
 });
 
 it('automatically discovers scoped read-only file graphs with stable source identities',async()=>{

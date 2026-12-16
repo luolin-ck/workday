@@ -166,6 +166,8 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 消息区保留跳转标记与透明轨道的细滚动条，滑块用 `--border-strong`。回到底部使用 `--shadow-tooltip`，底距为 `--space-12`。用户气泡用 `--message-background` 与 `--radius-card`，助手行内代码用 `--surface-soft`。「执行过程」摘要用 `--radius-xl`，焦点环用 `--border-strong`。时间线用 `--border-subtle`，5px 节点由 `--border-strong` 切换到当前或末项的 `--text`。步骤与回执共用 `--text-chatControl`，分别用 `--muted` 与 `--soft-text`。
 
+项目对话的消息区和输入区共用 `--size-messageReadingWidth`。消息左右留白等于输入区边框宽度、`--space-12` 和 `--space-6` 之和。执行过程和当前状态共用 `--icon-md` 和 `--size-messageAction`。代码块与表头用 `--surface-subtle`，文件卡复用 `--radius-card`，名称用 `--weight-medium`，格式和大小用 `--text-xs` 与 `--muted`。
+
 对话框遮罩用 `--modal-backdrop` 和 2px 模糊。标题用 `--text-modalTitle` 与 `--weight-semibold`。正文上下两端用随内容滚动的 `--modal-background` 遮盖固定的 `--border-subtle` 阴影，滚动后才露出对应方向的提示。全局操作统一放在 [ModalFooter](../src/renderer/shared/ui.tsx)，顶线用 `--border-subtle`，按钮靠右，先次要后主要，圆角为 `--radius-md`。`submitDisabled` 同步限制按钮与表单提交，取消仍可用。
 
 设置依次为「系统」「模型」「数据与连接」。默认进入「系统」，从上到下为外观、默认模型、快捷键、天气位置。默认模型集中配置新聊天与生图主备模型。模型源详情在列表右侧单独限宽，和默认模型、系统、数据表单一样最大宽 760px。模型列表下方依次为连接测试、Token 活动，近 53 周无用量时省略网格。GitHub 连接作为数据卡片组的最后一项。
@@ -203,8 +205,10 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 - 空态在 96 × 96 网格中绘制。标准和紧凑密度的 `size.emptyArt` 分别为 88、72px，小号空态用 `size.emptyArtCompact`（64、52px）。共享 `Empty` 在插画下留 `space.11`，首页待办直接使用 `EmptyArt`。
 - Skill、MCP、Plugin 在 24 × 24 网格中绘制，线宽 1.6。徽章用 `size.componentIcon`，详情头标用 `size.pluginDetailIcon`。只有徽章本身绘制边框和顶部高光，外层只负责尺寸和对齐。
-- 每次更换首页活动时，在 [AgendaBanner.tsx](../src/renderer/calendar/AgendaBanner.tsx) 的 `featuredActivity` 中指定标识、标题、玩法入口和插画。入口接收 `dayLabel`、`title` 和作为 `children` 传入的插画。活动特有的样式按 `data-activity` 限定。日期变化时重置本局，天气独立查询。没有预报时游戏照常可用。
+- 每次更换首页活动时，在 [AgendaBanner.tsx](../src/renderer/calendar/AgendaBanner.tsx) 的 `featuredActivity` 中指定标识、标题、玩法入口和插画。入口接收 `date`、`dayLabel`、`title` 和作为 `children` 传入的插画。活动特有的样式按 `data-activity` 限定。日期变化时入口只重置本局，保留插画节点和播放进度。天气独立查询，没有预报时游戏照常可用。
+- [山水飞鸟](../src/renderer/calendar/InkLandscape.tsx)在首页打开时自动沿闭合曲线循环飞行。每圈时长由 [iching.css](../src/renderer/calendar/iching.css) 中的 `--yi-lap` 控制，默认 16 秒。三只鸟错开出发，每圈分别完成 6、5、4 组振翅和滑翔。开启「减少动态效果」时，沿用同一条曲线上的三个静止位置。
 - 首期山水图的远山横向铺满，松亭与飞鸟按 172 × 56 等比缩放。横幅借用标题上下的留白，保持原有日程列表位置。天气图在 24 × 24 网格中绘制，主线宽 1.5，悬停或聚焦时轮廓由 `--muted` 加深到 `--soft-text`。天气在文字右侧与首行顶部对齐，两档密度的 `size.weatherArt` 都为 28px。菜单栏只显示文字。
+- 九类[天气插画](../src/renderer/weather/weather-art.tsx)按各自的节奏自动循环。仅图标内部的元素运动，悬停或聚焦时只加深轮廓，动画继续播放。系统开启「减少动态效果」时显示静态图标。
 
 `src/renderer/style.css` 保留选择器、布局、定位关系、百分比、滚动及响应式结构。媒体查询和容器查询阈值仍是字面量，因为 CSS 自定义属性不能用于这些查询条件。日历格数、整体布局宽度、聊天跳转标记的几何也保留原处。圆形的几何、透明背景和遮罩黑色不是独立主题配色。
 

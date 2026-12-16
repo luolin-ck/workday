@@ -5,7 +5,6 @@ import { useMemo, useRef, useState } from 'react';
 import { sameScheduleBinding } from '../../shared/schedule-edit';
 import { McpManager } from '../plugin/plugins';
 import { emptyContext, type Schedule, type ScheduleRun, type ScheduleSpec } from '../../shared/types';
-import { BUILTIN_HARNESS_IDS, contextForHarness } from '../../shared/cowork';
 import { COMFY_MODEL, isComfy } from '../../shared/comfy';
 import { InputError, ContextEditor, Empty, Field, Hint, localDate, Modal, ModelPicker, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
@@ -32,7 +31,7 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   const comfy=isComfy(harness);
   const flow=selectedFlow(state.comfyWorkflows,harness);
   const model=comfy?COMFY_MODEL:chatModel;
-  const [context, setContext] = useState(() => contextForHarness(schedule?.context ?? emptyContext(),harness));
+  const [context, setContext] = useState(() => schedule?.context ?? emptyContext());
   const [kind, setKind] = useState<ScheduleSpec['kind']>(schedule?.spec.kind ?? 'daily');
   const [date, setDate] = useState(schedule?.spec.kind === 'once' ? schedule.spec.date : localDate());
   const [startDate, setStartDate] = useState(schedule?.spec.kind === 'biweekly' ? schedule.spec.startDate : localDate());
@@ -133,10 +132,7 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
         <ModelPicker value={model} onChange={setModel} required />
       </Field>}
     </div>
-    <Field label="固定工作流"><HarnessPicker projectId={projectId} value={harness} onChange={next => {
-      if(!isComfy(next))setContext(current => contextForHarness(current,next));
-      setHarness(next);
-    }} simple={false} /></Field>
+    <Field label="固定工作流"><HarnessPicker projectId={projectId} value={harness} onChange={setHarness} simple={false} /></Field>
     <Field label="提示词" hint={comfy?'ComfyUI · '+flowPromptHint(flow):undefined}>
       <Textarea required rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={comfy?(flow?.usesPrompt?'每次执行时使用这段文字':'填写运行备注'):'例如：根据选择的资料，生成今天的工作摘要与待办草案。'} />
     </Field>
@@ -145,7 +141,7 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
         绑定上下文、资料、Skill 与 MCP
       </summary>
       <ContextEditor value={context} onChange={setContext} projectId={projectId} scopeType="schedule" scopeId={schedule?.id ?? null}
-        onManageSchedule={saving ? undefined : manageSchedule} knowledgeEnabled={harness?.id===BUILTIN_HARNESS_IDS.knowledge} />
+        onManageSchedule={saving ? undefined : manageSchedule} knowledgeEnabled />
       {grantError && <p role="alert" className="error">{grantError}</p>}
     </details>}
     <p className="notice">

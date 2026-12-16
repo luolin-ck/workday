@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import type {HarnessBinding,ModelProtocol,WorkSession,WorkArtifact,WorkCandidate,WorkStatus} from '../../shared/cowork';
 import type {ModelRef} from '../../shared/types';
+import {singleHistoryDestination} from '../../shared/chat-history';
 import type {AgentCheckpoint,AgentLoopOptions,HarnessCheckpoint,ModelRoute,ModelTurnRunner,RuntimeTool,RuntimeToolCall,VisibleMessage} from './runtime-contracts';
 import {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
@@ -71,12 +72,21 @@ export class WorkCoordinator {
   return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId&&!this.uncertain(w);
  }
  create(input:{conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;goal:string;harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;deliverable?:WorkSession['deliverable']},resolve:(model:ModelRef)=>{configVersion:number;protocol?:ModelProtocol},scope:ExecutionScope=input.projectId?'project':'personal',prior?:WorkRecord){
-  const routes:Record<string,ModelRoute>={};for(const n of input.harness.graph.nodes){for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){const model=node.model??input.model,source=resolve(model);routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};}}
+  const routes:Record<string,ModelRoute>={};for(const n of input.harness.graph.nodes){for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){const model=node.type==='plan'?input.model:node.model??input.model,source=resolve(model);routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};}}
   const rules=executionRules(this.store),defaults=this.defaultPolicy();
   const policies=Object.fromEntries(Object.entries(routes).map(([node,route])=>[node,
    prior?(prior.runtime.policies?.[node]??BASE_EXECUTION_POLICY):selectExecutionPolicy(rules,route,scope,defaults)]));
   const at=now();
   const w:WorkRecord={...input,id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
+  // Regenerating a completed answer is text-only. Reuse the original checklist
+  // and the author's saved evidence instead of scheduling the work a second time.
+  const previous=prior?.runtime.graph;
+  if(previous?.completed&&previous.plan?.length&&prior?.harness.ref.hash===w.harness.ref.hash){
+   const plan=structuredClone(previous.plan);
+   plan.at(-1)!.status='running';
+   w.plan=plan;
+   w.runtime.graph={index:1,plan,completed:false};
+  }
   this.store.put('workSessions',w);return w;
  }
  async update(id:string,fn:(w:WorkRecord)=>void){const result=await this.store.transaction(()=>{const w=this.get(id);fn(w);w.updatedAt=now();this.store.put('workSessions',w);return w;});this.changed();return result;}
@@ -126,10 +136,16 @@ export class WorkCoordinator {
    delete w.runtime.deadline;
    delete w.runtime.pausedRemainingMs;
    delete w.runtime.timeWindow;
-   if(w.status==='waiting_user'&&!waiting||w.runtime.failureCode==='HARNESS_REVIEW'||w.runtime.failureCode==='HARNESS_CANDIDATE'){
+   if(w.status==='waiting_user'&&!waiting||['HARNESS_REVIEW','HARNESS_CANDIDATE','HARNESS_PLAN','HARNESS_STEP'].includes(w.runtime.failureCode??'')){
     // A new read/model attempt retains the same receipts, history and usage counters.
-    if(w.runtime.failureCode==='HARNESS_REVIEW'&&w.runtime.failedNodeRunId){const cp=w.runtime.agents[w.runtime.failedNodeRunId];if(cp)cp.completed=false;}
-    else {w.runtime.graph=undefined;for(const cp of Object.values(w.runtime.agents))cp.completed=false;}
+    if(w.runtime.failureCode==='HARNESS_REVIEW'||w.runtime.failureCode==='HARNESS_PLAN'||w.runtime.failureCode==='HARNESS_STEP'||w.runtime.graph?.plan&&w.runtime.failureCode==='HARNESS_CANDIDATE'){
+     if(cp)cp.completed=false;
+    }else{
+     // Retry a rejected delivery without re-planning or redoing earlier checklist items.
+     const plan=w.runtime.graph?.plan;
+     w.runtime.graph=plan?{index:1,completed:false,plan}:undefined;
+     for(const prior of Object.values(w.runtime.agents))prior.completed=false;
+    }
     w.runtime.attempt++;if(w.stopReason)w.runtime.verificationErrors=[w.stopReason];
    }
    w.status='running';w.epoch++;delete w.stopReason;delete w.runtime.failureCode;this.event(w,'resumed','继续执行',{attempt:w.runtime.attempt});commit?.();});}
@@ -142,21 +158,32 @@ export class WorkCoordinator {
   const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');await host.authorize();};
   try{
    const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,authorize,
-    persist:async(state,event)=>{await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');w.runtime.graph=state;if(event){w.currentNodeId=event.nodeId;w.iteration=event.iteration;this.event(w,event.type,event.message,{nodeId:event.nodeId,iteration:event.iteration,attempt:w.runtime.attempt});}});},
+    persist:async(state,event)=>{await this.update(id,w=>{
+     requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');
+     w.runtime.graph=state;
+     if(state.plan)w.plan=state.plan;
+     if(event){w.currentNodeId=event.nodeId;w.iteration=event.iteration;this.event(w,event.type,event.message,{nodeId:event.nodeId,iteration:event.iteration,attempt:w.runtime.attempt});}
+    });},
     runAgent:async input=>{
      let w=this.get(id);const route=w.runtime.routes[input.node.id];requireThat(route,'节点模型绑定缺失','CONFLICT');const access=host.resolve(route),review=input.node.type==='review';
      await this.update(id,v=>{v.runtime.failedNodeRunId=input.nodeRunId;});
      const context=[{role:'user' as const,content:[{type:'text' as const,text:JSON.stringify({goal:input.goal,supplements:w.inbox.map(i=>i.text),candidate:input.candidate??null,review:input.review??null})}]}];
      const sameDestination=route.sourceId===w.model.sourceId&&route.sourceVersion===w.sourceVersion;
-     const authorInput=sameDestination?host.messages:host.messages.slice(-1);
+     // A plan is forwarded to its executor. Never use it to relay prior chat to a foreign source.
+     const planning=input.node.type==='plan';
+     const includeHistory=sameDestination&&(!planning||singleHistoryDestination(w.harness.graph,route.sourceId));
+     const authorInput=includeHistory?host.messages:host.messages.slice(-1);
      const messages=review?context:[...authorInput,...(input.candidate?context:[])];
-     const instructions=host.instructions+'\n\n'+input.node.instructions+(w.runtime.verificationErrors?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(w.runtime.verificationErrors):''),tools=access.supportsTools===false?[]:host.tools.filter(t=>!review||t.effect==='read');
+     const internal=review||planning||input.step&&!input.step.last;
+     const managed=w.harness.graph.nodes[0].type==='plan';
+     const instructions=host.instructions+'\n\n'+input.node.instructions+(w.runtime.verificationErrors?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(w.runtime.verificationErrors):'');
+     const tools=access.supportsTools===false||planning?[]:host.tools.filter(t=>(!review||t.effect==='read')&&(!managed||t.name!=='workday_plan_update'));
      const role=await host.role?.({nodeId:input.node.id,route,review,instructions,tools,messages,context:review||input.candidate?context:[]});
-     const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,workingMemory:this.policy(id,input.node.id).memory,signal,usage:w.usage,operationScope:w.id+':'+input.nodeRunId,checkpoint:w.runtime.agents[input.nodeRunId],runModel:host.runModel,
-      htmlRequested:()=>{const current=this.get(id);return !review&&current.deliverable.required&&current.deliverable.format==='html'&&!current.artifacts.some(a=>a.mime==='text/html'&&a.validation.status==='valid');},
+     const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,planStep:input.step,workingMemory:this.policy(id,input.node.id).memory,signal,usage:w.usage,operationScope:w.id+':'+input.nodeRunId,checkpoint:w.runtime.agents[input.nodeRunId],runModel:host.runModel,
+      htmlRequested:()=>{const current=this.get(id);return !internal&&current.deliverable.required&&current.deliverable.format==='html'&&!current.artifacts.some(a=>a.mime==='text/html'&&a.validation.status==='valid');},
       authorize:async()=>{await authorize();host.resolve(route);},
-      executeTool:role?.execute??host.execute,onDelta:review?undefined:host.onDelta,onActivity:review?undefined:host.onActivity,
-      onRejectedDraft:review?undefined:host.onRejectedDraft,
+      executeTool:role?.execute??host.execute,onDelta:internal?undefined:host.onDelta,onActivity:internal?undefined:host.onActivity,
+      onRejectedDraft:internal?undefined:host.onRejectedDraft,
       watchModel:(controller,accepted)=>{
        const turn={controller,accepted};this.modelTurns.set(id,turn);
        if(this.get(id).inbox.some(i=>!i.applied&&!accepted.includes(i.id)))controller.abort();
@@ -170,7 +197,7 @@ export class WorkCoordinator {
       });await role?.persist?.(state);}
      });
      w=this.get(id);const artifacts=[...new Map(w.artifacts.map(a=>[a.name.toLowerCase(),a])).values()].map(({id,sha256})=>({id,sha256}));const candidate:WorkCandidate={text:result.text,hash:digest([result.text,artifacts,w.revision]),artifacts};
-     if(!review)await this.update(id,v=>{const missing=w.inbox.find(i=>!result.state.acceptedInputIds.includes(i.id));v.runtime.candidateRevision=missing?missing.revision-1:w.revision;});return candidate;
+     if(!internal)await this.update(id,v=>{const missing=w.inbox.find(i=>!result.state.acceptedInputIds.includes(i.id));v.runtime.candidateRevision=missing?missing.revision-1:w.revision;});return candidate;
     },
     verify:async(candidate)=>{
      const w=this.get(id),errors:string[]=host.verify?await host.verify():[];if(w.runtime.candidateRevision!==w.revision)errors.push('候选未覆盖最新补充要求，请继续执行');if(!candidate?.text.trim()&&!candidate?.artifacts.length)errors.push('没有实际交付内容');

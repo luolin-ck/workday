@@ -51,9 +51,3 @@
 .browser-warning {color:var(--error-text);background:var(--error-background);max-height:25%;overflow:auto}
 .browser-viewport {flex:1;min-height:0;min-width:0;display:grid;place-items:center;overflow:auto}
 .browser-empty {display:grid;justify-items:center;text-align:center;gap:var(--space-12);padding:var(--space-24);color:var(--muted);font-size:var(--text-sm);overflow-wrap:anywhere}
-button.message-markdown-link {display:inline;text-align:inherit;max-width:100%;border:0;background:transparent;color:var(--accent-text);font:inherit;padding:0;border-radius:var(--radius-xs)}
-button.message-resource-card {display:flex;align-items:center;gap:var(--space-10);width:100%;min-width:0;padding:var(--space-12);border-radius:var(--radius-card);text-align:left;font-size:var(--text-sm)}
-.message-resource-card>span {min-width:0;flex:1;display:grid}
-.message-resource-card strong {font-weight:var(--weight-medium);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.message-resource-card small {color:var(--muted)}
-.message-resource-card .icon {flex:none}

@@ -18,7 +18,7 @@ export function AgendaBanner({ date, dayLabel, weatherPreference }: {
 }) {
   const { id, title, Entry, Artwork } = featuredActivity;
   return <div className="section-heading day-heading" data-activity={id}>
-    <Entry key={date} dayLabel={dayLabel} title={title}><Artwork /></Entry>
+    <Entry date={date} dayLabel={dayLabel} title={title}><Artwork /></Entry>
     <WeatherBlock date={date} preference={weatherPreference} />
   </div>;
 }

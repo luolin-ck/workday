@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { HarnessDefinition, HarnessNode } from '../../shared/cowork';
+import type { HarnessDefinition, HarnessNode, HarnessVersion } from '../../shared/cowork';
 import { Dropdown, ProjectPicker, useApp } from '../shared/ui';
 import { Icon } from '../shared/icons';
 import { HarnessGraph, nodeTypeLabel } from './HarnessGraph';
@@ -30,6 +30,8 @@ export function HarnessPage() {
     return () => { alive = false; };
   }, [projectId, revision]);
   const definitions = catalog.scope === projectId ? catalog.items : [];
+  const isDefault = (item: HarnessDefinition, version?: HarnessVersion) => state.defaultHarness?.id === item.id
+    && !!version && state.defaultHarness.version === version.version && state.defaultHarness.hash === version.hash;
   const selected = definitions.find(item => item.id === selection?.id);
   const currentView = selection?.view === 'current';
   const published = currentView ? selected?.versions.at(-1) : selected?.versions.find(v => String(v.version) === selection?.view);
@@ -48,21 +50,24 @@ export function HarnessPage() {
         <ProjectPicker value={projectId} onChange={setProjectId} />
         {loading && <p className="muted" role="status">正在读取…</p>}
         <div className="harness-catalog-items">{definitions.map(item => <button type="button" className={`harness-catalog-item ${selected?.id === item.id ? 'selected' : ''}`} key={item.id} onClick={() => { setSelection({ id: item.id, view: 'current' }); setNodeId(null); }}>
-          <Icon name="brain" /><span><strong>{item.name}</strong><small>{sourceLabel(item)}{item.archived ? ' · 已归档' : ''}{item.versions.length ? item.source === 'global' || item.source === 'project' ? ' · 当前文件版本' : ` · v${item.versions.at(-1)!.version}` : ' · 草稿'}{state.defaultHarness?.id === item.id ? ' · 默认' : ''}</small></span>
+          <Icon name="brain" /><span><strong>{item.name}</strong><small>{sourceLabel(item)}{item.archived ? ' · 已归档' : ''}{item.versions.length ? item.source === 'global' || item.source === 'project' ? ' · 当前文件版本' : ` · v${item.versions.at(-1)!.version}` : ' · 草稿'}{isDefault(item, item.versions.at(-1)) ? ' · 默认' : ''}</small></span>
         </button>)}</div>
         {!loading && !definitions.length && <p className="muted">暂无对话流程</p>}
       </aside>
       {selected && graph && <div className="harness-detail">
-        <div className="section-heading harness-detail-heading"><div><h2>{selected.name}</h2><span className="muted">{versionLabel}{selected.archived ? ' · 已归档' : ''}</span>{selected.description && <p className="muted">{selected.description}</p>}</div></div>
+        <div className="section-heading harness-detail-heading"><div><h2>{selected.name}</h2><span className="muted">{versionLabel}{selected.archived ? ' · 已归档' : ''}</span>{currentView && selected.description && <p className="muted">{selected.description}</p>}</div></div>
         {selected.versions.length + Number(!!selected.draft) > 1 && <div className="harness-version-row"><Dropdown aria-label="对话流程版本" value={selection!.view} allowDeselect={false}
-          data={[{ value: 'current', label: selected.draft ? '当前草稿' : `最新版本 · v${selected.versions.at(-1)!.version}` }, ...selected.versions.filter((_, index) => !!selected.draft || index < selected.versions.length - 1).map(item => ({ value: String(item.version), label: `已发布 v${item.version}` }))]}
+          data={[{ value: 'current', label: selected.draft ? '当前草稿' : `最新版本 · v${selected.versions.at(-1)!.version}` }, ...selected.versions.filter((_, index) => !!selected.draft || index < selected.versions.length - 1).map(item => ({ value: String(item.version), label: `已发布 v${item.version}${isDefault(selected, item) ? ' · 默认' : ''}` }))]}
           onChange={value => { if (value) { setSelection({ id: selected.id, view: value }); setNodeId(null); } }} /></div>}
         <div className="harness-editor">
           <div className="harness-canvas"><HarnessGraph graph={graph} selectedId={current?.id} onSelect={setNodeId} /></div>
           <aside className="harness-properties" aria-label="节点详情">
             {current && <><h3>{nodeTypeLabel[current.type]} 详情</h3><dl className="harness-facts">
               <div><dt>节点名称</dt><dd>{current.label}</dd></div>
-              {current.type === 'loop' ? <><div><dt>循环方式</dt><dd>{current.mode === 'exact' ? '固定轮数' : '通过即结束'}</dd></div><div><dt>轮数</dt><dd>{current.mode === 'exact' ? '固定' : '最多'} {current.iterations} 轮</dd></div></> : current.type === 'verify' ? <div><dt>验收方式</dt><dd>检查工作结果及所需交付物。</dd></div> : <><div><dt>角色指令</dt><dd>{current.instructions || '沿用工作要求'}</dd></div><div><dt>角色模型</dt><dd>{modelLabel}</dd></div>{current.type === 'review' && <div><dt>评审方式</dt><dd>独立会话，仅使用只读工具。</dd></div>}</>}
+              {current.type === 'plan' ? <>
+                <div><dt>规划方式</dt><dd>根据你的要求列出待办清单。</dd></div>
+                <div><dt>执行方式</dt><dd>按顺序逐项执行，在对话中更新进度。最后一项通过验收后才会勾选。</dd></div>
+              </> : current.type === 'loop' ? <><div><dt>循环方式</dt><dd>{current.mode === 'exact' ? '固定轮数' : '通过即结束'}</dd></div><div><dt>轮数</dt><dd>{current.mode === 'exact' ? '固定' : '最多'} {current.iterations} 轮</dd></div></> : current.type === 'verify' ? <div><dt>验收方式</dt><dd>检查工作结果及所需交付物。</dd></div> : <><div><dt>角色指令</dt><dd>{current.instructions || '沿用工作要求'}</dd></div><div><dt>角色模型</dt><dd>{modelLabel}</dd></div>{current.type === 'review' && <div><dt>评审方式</dt><dd>独立会话，仅使用只读工具。</dd></div>}</>}
             </dl></>}
           </aside>
         </div>

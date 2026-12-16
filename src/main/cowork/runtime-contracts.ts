@@ -1,5 +1,5 @@
 import type {ModelActivity,ModelRef,TokenUsage} from '../../shared/types';
-import type {HarnessAgentNode,HarnessBinding,ModelProtocol,ReviewReport,WorkCandidate,WorkUsage} from '../../shared/cowork';
+import type {HarnessAgentNode,HarnessBinding,HarnessPlanNode,ModelProtocol,ReviewReport,WorkCandidate,WorkPlanStep,WorkUsage} from '../../shared/cowork';
 
 export type ModelInputPart = {type:'text';text:string}|{type:'image';url:string};
 export interface VisibleMessage {role:'user'|'assistant';content:ModelInputPart[]}
@@ -41,6 +41,7 @@ export interface ToolReceipt {
 /** The host read this pinned built-in entry for the role. This is not a model tool call. */
 export interface HostSystemEntryReceipt {id:string;version:number;hash:string;entry:string;total:number;pages:[number,number][]}
 export interface AgentCheckpoint {
+ planStepId?:string;
  awaiting?:{question:import('../../shared/cowork').WorkQuestion;callId:string;tabId?:string;answer?:string};
  route:ModelRoute;nativeHistory:NativeItem[];text:string;rounds:number;receipts:ToolReceipt[];
  pendingCalls?:RuntimeToolCall[];pendingOutput?:NativeItem[];pendingTools?:RuntimeTool[];completed:boolean;acceptedInputIds:string[];
@@ -53,6 +54,7 @@ export interface AgentCheckpoint {
  workingMemory?:WorkingMemoryState;
 }
 export interface AgentLoopOptions {
+ planStep?:HarnessAgentInput['step'];
  watchModel?(controller:AbortController,accepted:readonly string[]):()=>void;
  route:ModelRoute;baseUrl:string;secret:string;instructions:string;messages:VisibleMessage[];
  tools:RuntimeTool[];signal:AbortSignal;usage:WorkUsage;
@@ -80,14 +82,16 @@ export interface AgentLoopOptions {
 }
 export interface AgentLoopResult {text:string;state:AgentCheckpoint;usage:WorkUsage}
 export interface HarnessCheckpoint {
+ plan?:WorkPlanStep[];
  index:number;loop?:{nodeId:string;iteration:number;index:number};
  candidate?:WorkCandidate;review?:ReviewReport;completed:boolean;
 }
 export interface HarnessAgentInput {
- node:HarnessAgentNode;nodeRunId:string;iteration:number;goal:string;
+ step?:{id:string;last:boolean;context:string};
+ node:HarnessAgentNode|(HarnessPlanNode&{instructions:string});nodeRunId:string;iteration:number;goal:string;
  candidate?:WorkCandidate;review?:ReviewReport;
 }
-export interface HarnessRuntimeEvent {type:'node_started'|'node_completed'|'loop_started'|'loop_completed'|'verification';nodeId:string;iteration:number;message:string}
+export interface HarnessRuntimeEvent {type:'node_started'|'node_completed'|'loop_started'|'loop_completed'|'verification'|'step_started'|'step_completed';nodeId:string;iteration:number;message:string}
 export interface HarnessRunOptions {
  binding:HarnessBinding;goal:string;signal:AbortSignal;checkpoint?:HarnessCheckpoint;
  persist:(state:HarnessCheckpoint,event?:HarnessRuntimeEvent)=>Promise<void>;

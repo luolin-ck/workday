@@ -6,6 +6,28 @@ const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwrig
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
+async function checkLoop(scene) {
+  const frames = await scene.evaluate(el => {
+    const birds = [...el.querySelectorAll('.yi-bird path')];
+    const animations = el.getAnimations({ subtree: true });
+    const lap = animations.find(a => a.animationName === 'yi-flight').effect.getTiming().duration;
+    return [0, lap / 16, lap / 8, lap].map(time => {
+      for (const animation of animations) animation.currentTime = time;
+      return birds.map(path => {
+        const { e, f } = path.getScreenCTM();
+        return [e, f, path.getPointAtLength(0).y];
+      });
+    });
+  });
+  const [start, beat, passing, end] = frames;
+  assert.equal(start.length, 3);
+  start.forEach(([x, y, tip], i) => {
+    assert.ok(Math.hypot(x - passing[i][0], y - passing[i][1]) > 5, 'Each bird travels across the scene');
+    assert.ok([beat, passing].some(frame => Math.abs(tip - frame[i][2]) > .1), 'Each bird flexes its wings');
+    assert.ok(start[i].every((value, j) => Math.abs(value - end[i][j]) < .05), 'Position and wings meet at the seam');
+  });
+}
+
 async function main() {
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-iching-')));
   const output = path.resolve('output/playwright/iching');
@@ -56,12 +78,21 @@ async function main() {
       await heading.screenshot({ path: path.join(output, theme + '-entry.png'), animations: 'disabled' });
       await heading.locator('.weather-copy').click();
       assert.equal(await game.count(), 0, 'Weather has its own interaction');
+      const scene = heading.locator('.activity-scene');
+      const flight = () => scene.evaluate(el => el.getAnimations({ subtree: true })
+        .filter(a => a.effect.getTiming().iterations === Infinity && a.playState === 'running')
+        .map(a => [a.animationName, a.startTime]));
+      const before = await flight();
+      assert.equal(before.filter(([name]) => name === 'yi-flight').length, theme === 'dark' ? 0 : 3,
+        'Each bird must fly before hover or keyboard focus unless reduced motion is enabled');
+      if (theme === 'dark') assert.deepEqual(before, []);
       if (theme === 'mono') await page.keyboard.press('Shift+Tab');
       else await entry.hover();
       await page.locator('.activity-entry:is(:hover,:focus-visible)').waitFor();
-      const scene = entry.locator('.activity-scene');
-      const moving = await scene.evaluate(el => el.getAnimations({ subtree: true }).map(a => a.animationName).sort());
-      assert.deepEqual(moving, theme === 'dark' ? [] : ['yi-flight', 'yi-rise'], 'Respect reduced motion on hover');
+      assert.deepEqual(await flight(), before, 'Hover and focus should not restart the flight');
+      const moving = await scene.evaluate(el => el.getAnimations({ subtree: true })
+        .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.animationName));
+      assert.deepEqual(moving, theme === 'dark' ? [] : ['yi-rise'], 'Only the sun rises on hover or focus');
       const hint = page.getByRole('tooltip').filter({ hasText: '摇一挂' });
       await hint.waitFor();
       assert.equal(await hint.innerText(), '摇一挂');
@@ -148,8 +179,11 @@ async function main() {
       await page.mouse.click(40, 60);
       await game.waitFor({ state: 'detached' });
       await page.locator('.activity-entry:focus').waitFor();
+      const returning = await flight();
       await page.locator('.calendar :is(.week-day,.day):not(:has(.day-number.today))').first().click();
       await entry.waitFor();
+      assert.deepEqual(await flight(), returning, 'Selecting a date resets the game without restarting the birds');
+      if (theme === 'mono') await checkLoop(scene);
       console.log('Passed', theme, density, width, 'casting, focus, results, reset, date and weather layout');
     }
     assert.deepEqual(errors, []);

@@ -7,7 +7,7 @@ import {done,fixture} from '../fixtures/chat-service';
 it('commits the selected project, harness, date and draft attachments with the first accepted turn',async()=>{
  const f=await fixture();
  const project=await f.service.call('projects.save',{name:'Fixture project',description:'',directory:f.dir});
- const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.knowledge});
+ const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.standard});
  const harness={id:definition.id,version:definition.versions[0].version,hash:definition.versions[0].hash};
  const owner={projectId:project.id,conversationId:null,draftKey:randomUUID()};
  const refs=await f.service.pasteAttachments(owner,[{name:'first.txt',bytes:Buffer.from('SYNTHETIC_FIRST_ATTACHMENT')}]);

@@ -23,7 +23,9 @@ export function WorkControls({work,hasText,busy,onQueue,onControl}:{
     <div className="context-controls">
       <Menu position="top-start" withinPortal>
         <Menu.Target>
-          <UnstyledButton type="button" className="composer-context" aria-label="更多操作" title="更多操作" disabled={busy}><Icon name="ellipsis"/></UnstyledButton>
+          <UnstyledButton type="button" className="composer-context work-options" aria-label="更多操作" title="更多操作" disabled={busy}>
+            <Icon name="sliders"/><span>更多操作</span>
+          </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
           {question&&<Menu.Item leftSection={<Icon name="info" size="sm"/>} onClick={focusQuestion}>
@@ -36,7 +38,9 @@ export function WorkControls({work,hasText,busy,onQueue,onControl}:{
       </Menu>
     </div>
     <div className="composer-model-controls">
-      <span className="work-model" title={work.model.modelId}>{work.model.modelId}</span>
+      <span className="work-model" title={work.model.modelId}>
+        <Icon name="layers" size="sidebar"/><span>{work.model.modelId}</span>
+      </span>
       <Hint position="top-end" label={hint}><span className="hint-target">
         <ActionIcon key={primary} type="button" className="primary send" aria-label={primary} disabled={busy}
           onClick={hasText?onQueue:()=>onControl(resume?'work.resume':'work.stop')}>

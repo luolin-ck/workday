@@ -12,6 +12,22 @@ type Output = {
   id: string; label: string;
 };
 
+export function sizeLabel(size:number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024*1024) return `${Math.ceil(size/1024)} KB`;
+  return `${(size/1024/1024).toFixed(1)} MB`;
+}
+
+export function FileLabel({icon,label,detail,interactive=true}:{
+  icon:'file'|'file-code'|'globe'|'image';label:string;detail:string;interactive?:boolean;
+}) {
+  return <>
+    <Icon name={icon}/>
+    <span><strong>{label}</strong><small>{detail}</small></span>
+    {interactive && <Icon name="arrow-up-right" size="sm"/>}
+  </>;
+}
+
 function LocalPreview({output,onClose}:{output:Output;onClose:()=>void}) {
   const {call}=useApp();
   const {busy,run}=useAction();
@@ -118,11 +134,13 @@ export function MessageArtifacts({message,artifacts=[],archived}:{message?:Messa
     const duplicate=(nameCounts.get(file.name)??0)>1;
     const version='v'+file.revision;
     const label=duplicate ? file.name+' · '+version : file.name;
-    const description=[...(duplicate?[]:[version]),status,Math.ceil(file.bytes/1024)+' KB',...file.validation.errors].join(' · ');
+    const format={'text/html':'HTML','text/markdown':'Markdown','text/plain':'文本'}[file.mime];
+    const detail=format+' · '+sizeLabel(file.bytes);
+    const description=[...(duplicate?[]:[version]),status,detail,...file.validation.errors].join(' · ');
     return <Hint key={file.workId+':'+file.id} label={label+' · '+description}>
-      <UnstyledButton type="button" className="message-artifact message-artifact-file" aria-label={'预览 '+label}
+      <UnstyledButton type="button" className="message-artifact message-artifact-file message-file-card" aria-label={'预览 '+label}
         onClick={()=>openFile(file,{label})}>
-        <Icon name={file.mime==='text/html'?'globe':'file'} size="sm"/><span>{label}</span>
+        <FileLabel icon={file.mime==='text/html'?'file-code':'file'} label={file.name} detail={duplicate?version+' · '+detail:detail}/>
       </UnstyledButton>
     </Hint>;
   })}

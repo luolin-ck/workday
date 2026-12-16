@@ -5,7 +5,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { getMainFixturePage, launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 
 async function main() {
   const root = path.resolve(__dirname, '../..');
@@ -14,7 +14,7 @@ async function main() {
   const output = path.resolve(process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/sidebar-categories-' + kind));
   const data = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'workday-sidebar-categories-')));
   const startedAt = new Date().toISOString(), checks = [], frames = [], layouts = [], errors = [];
-  let app, page;
+  let app, page, mainWindow;
   await fs.mkdir(output, { recursive: true });
   await fs.rm(path.join(output, 'result.json'), { force: true });
   const until = async (test, label) => {
@@ -28,7 +28,7 @@ async function main() {
   };
   const frame = async name => {
     await page.mouse.move(0, 0);
-    const bytes = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
+    const bytes = await mainWindow.evaluate(async win => (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
     await fs.writeFile(path.join(output, name), Buffer.from(bytes, 'base64')); frames.push(name);
   };
   const sidebar = () => page.getByRole('region', { name: '项目与聊天', exact: true });
@@ -41,11 +41,12 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: kind === 'source' ? [appRoot] : [], env, timeout: 30000
     }, { mockHolidays: true, credentials: true });
-    page = await app.firstWindow(); page.setDefaultTimeout(7000);
+    page = await getMainFixturePage(app); page.setDefaultTimeout(7000);
+    mainWindow = await app.browserWindow(page);
+    await mainWindow.evaluate(win => { win.setContentSize(1400, 900); win.showInactive(); win.webContents.setBackgroundThrottling(false); });
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ app, BrowserWindow, ipcMain }, expected) => {
+    await app.evaluate(({ app, ipcMain }, expected) => {
       if (app.getPath('userData') !== expected) throw Error('Data isolation mismatch');
-      const window = BrowserWindow.getAllWindows()[0]; window.setSize(1400, 900); window.showInactive(); window.webContents.setBackgroundThrottling(false);
       globalThis.__categoriesFixture = { blocked: [] };
       const original = ipcMain._invokeHandlers.get('workday:call'); ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, input) => {
@@ -149,7 +150,7 @@ async function main() {
     }
     checks.push('Chat selection restores drafts and both categories retain rename, move and archive menus without navigating');
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 900));
+    await mainWindow.evaluate(win => win.setContentSize(760, 900));
     await until(() => page.evaluate(() => innerWidth === 760), 'narrow width');
     await verifyLayout(); await frame('sidebar-categories-narrow.png');
     checks.push('The category hierarchy and action alignment remain usable at a narrow viewport');

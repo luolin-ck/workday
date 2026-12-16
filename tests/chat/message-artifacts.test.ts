@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { WorkArtifact } from '../../src/shared/cowork';
 import type { MediaArtifact, Message } from '../../src/shared/types';
-import { MessageActions, replyFileForLink } from '../../src/renderer/chat/ChatMessageContent';
+import { MessageActions, SentAttachments, replyFileForLink } from '../../src/renderer/chat/ChatMessageContent';
 import { ReplyFlow } from '../../src/renderer/chat/TurnActivity';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
@@ -53,6 +53,33 @@ function render(child: ReturnType<typeof createElement>) {
   expect(openBrowser).not.toHaveBeenCalled();
   return html;
 }
+
+it('keeps code language outside copyable text and preserves aligned table columns', () => {
+  const content = ['~~~ts', 'const limit = 10;', '~~~', '', '| 名称 | 数量 |', '| --- | ---: |', '| 文件 | 10 |'].join('\n');
+  const html = render(createElement(ReplyFlow,{message:{...message,content}}));
+  expect(html).toContain('data-language="ts"');
+  expect(html).toContain('<code class="language-ts">const limit = 10;\n</code>');
+  expect(html).toContain('aria-label="表格"');
+  expect(html).toContain('<td style="text-align:right">10</td>');
+});
+
+it('shows type and size alongside each file name without loading the file', () => {
+  const files: WorkArtifact[] = [
+    document,
+    {...document,id:'md',name:'说明.md',mime:'text/markdown',bytes:2048},
+    {...document,id:'txt',name:'记录.txt',mime:'text/plain',bytes:1024}
+  ];
+  const html=render(createElement(MessageActions,{message,model:'',artifacts:files}));
+  for(const detail of ['HTML · 100 B','Markdown · 2 KB','文本 · 1 KB']) expect(html).toContain('<small>'+detail+'</small>');
+});
+
+it('distinguishes uploaded documents and source files even when stored as plain text', () => {
+  const attachments=['使用说明.MD','结果.csv','示例.ts','记录.txt','README'].map(name=>({name,mime:'text/plain',size:2048}));
+  const html=render(createElement(SentAttachments,{message:{...message,role:'user',snapshot:{attachments}}}));
+  for(const type of ['Markdown','CSV','TS','文本']) expect(html).toContain('<small>'+type+' · 2 KB</small>');
+  expect(html.match(/<small>文本 · 2 KB<\/small>/g)).toHaveLength(2);
+  expect(html).toContain('lucide-file-code');
+});
 
 it('places visible media slots and the actual file name above the message toolbar', () => {
   const html=render(createElement(MessageActions,{message,model:'',artifacts:[document]}));

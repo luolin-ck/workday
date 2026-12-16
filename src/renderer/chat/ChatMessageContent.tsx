@@ -8,7 +8,7 @@ import {messageModel} from '../../shared/chat-history';
 import type {WorkArtifact} from '../../shared/cowork';
 import {Icon} from '../shared/icons';
 import {Hint,ModalFooter,stamp,useApp} from '../shared/ui';
-import {MessageArtifacts,useOutputPreview} from './MessageArtifacts';
+import {FileLabel,MessageArtifacts,sizeLabel,useOutputPreview} from './MessageArtifacts';
 
 export function messageRole(message:Message){return message.role==='user'?'你':message.role==='tool'?(message.toolCalls?.length&&message.toolCalls.every(t=>t.kind==='project')?'项目查询':'MCP 工具'):'WorkDay AI';}
 
@@ -117,9 +117,16 @@ export function MessageBody({message,streaming=false,artifacts,archived}:{
    const target=destination(url);
    if(!target)return <p>{children}</p>;
    const web=/^https?:|\.html?(?:[#?]|$)/i.test(url);
-   return <button type="button" className="message-resource-card" aria-label={only.children[0].value} title={target.title} onClick={target.onClick}>
-    <Icon name={web?'globe':'file'}/><span><strong>{only.children[0].value}</strong><small>{target.file?.name??(web?'网站':'文件')}</small></span>打开<Icon name="chevron-right" size="sm"/>
+   return <button type="button" className="message-resource-card message-file-card" aria-label={only.children[0].value} title={target.title} onClick={target.onClick}>
+    <FileLabel icon={target.file?.mime==='text/html'?'file-code':web?'globe':'file'} label={only.children[0].value} detail={target.file?.name??(web?'网站':'文件')}/>
    </button>;
+  },
+  pre:({node,children})=>{
+   const code=node?.children[0];
+   const language=code?.type==='element' ? /^language-([\w.+#-]{1,32})$/.exec(String(code.properties.className))?.[1] : undefined;
+   return <div className="message-code-block" data-language={language}>
+    <pre role="region" aria-label={language?language+' 代码':'代码'}>{children}</pre>
+   </div>;
   },
   img:({alt,src})=>matchesDeliveredImage(src,message.media)?null:<span className="message-image-reference">[图片{alt?`：${alt}`:''}]</span>,
   table:({children})=><div className="message-table-scroll" tabIndex={0} role="region" aria-label="表格"><table>{children}</table></div>,
@@ -137,7 +144,7 @@ export function MessageActions({message,model,retry,artifacts,archived}:{message
   <div className="message-actions">
   {message.content&&<Hint label={copied==='已复制'?'已复制':'复制消息'}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="复制消息" onClick={()=>void copy()}><Icon name={copied==='已复制'?'check':'copy'} size="sm"/></ActionIcon></Hint>}
   {retry&&<Hint label={retry.disabledReason??retry.label}><span className="hint-target" tabIndex={retry.disabledReason?0:undefined} aria-label={retry.disabledReason}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label={retry.label} disabled={!!retry.disabledReason} onClick={retry.onRetry}><Icon name="refresh-cw" size="sm"/></ActionIcon></span></Hint>}
-  <Tooltip label={<MessageDetails message={message} model={model}/>} disabled={details} classNames={{tooltip:'message-info-popover'}} multiline maw="calc(100vw - var(--space-24))" events={{hover:true,focus:true,touch:false}}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="消息详情" onClick={()=>setDetails(true)}><Icon name="info" size="sm"/></ActionIcon></Tooltip>
+  <Tooltip label={<MessageDetails message={message} model={model}/>} disabled={details} classNames={{tooltip:'message-info-popover'}} multiline maw="calc(100vw - var(--space-24))" events={{hover:true,focus:true,touch:false}}><ActionIcon type="button" variant="subtle" className="message-action" size="var(--size-messageAction)" aria-label="消息详情" onClick={()=>setDetails(true)}><Icon name="usage" size="md"/></ActionIcon></Tooltip>
   {copied&&<span className="message-copy-feedback" role="status">{copied}</span>}
   <Modal opened={details} onClose={()=>setDetails(false)} centered title="消息详情" size="var(--size-messageInfo)"
     classNames={{content:'modal message-info-dialog',header:'modal-header message-info-dialog-header',body:'modal-container',close:'message-info-dialog-close'}}>
@@ -148,7 +155,15 @@ export function MessageActions({message,model,retry,artifacts,archived}:{message
 }
 
 type SentAttachment={name:string;mime:string;size:number};
-const sizeLabel=(size:number)=>size<1024?`${size} B`:size<1024*1024?`${Math.ceil(size/1024)} KB`:`${(size/1024/1024).toFixed(1)} MB`;
+// Uploaded source files and documents share a text/plain snapshot. Only the display label uses the extension.
+function sentFileType({name,mime}:SentAttachment) {
+ if(mime==='application/pdf')return 'PDF';
+ if(mime==='image/png')return 'PNG';
+ if(mime==='image/jpeg')return 'JPEG';
+ const extension=/^.+\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toUpperCase();
+ if(!extension||extension==='TXT')return '文本';
+ return extension==='MD'||extension==='MARKDOWN'?'Markdown':extension;
+}
 export function SentAttachments({message}:{message:Message}){
  const {call,openBrowser}=useApp();
  const attachments:SentAttachment[]=Array.isArray((message.snapshot as any)?.attachments)?(message.snapshot as any).attachments:[];
@@ -165,12 +180,15 @@ export function SentAttachments({message}:{message:Message}){
  return <div className="message-attachments" aria-label="消息附件">{attachments.map((attachment,index)=>{
   const image=attachment.mime==='image/png'||attachment.mime==='image/jpeg',url=urls[String(index)];
   const preview=image&&!broken[index]&&url&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url);
-  const type=attachment.mime==='application/pdf'?'PDF':image?attachment.mime==='image/png'?'PNG':'JPEG':'文本';
-  const label=attachment.name+' · '+type+' · '+sizeLabel(attachment.size);
+  const type=sentFileType(attachment);
+  const format=type+' · '+sizeLabel(attachment.size);
+  const label=attachment.name+' · '+format;
   const open=()=>openBrowser?.({kind:'attachment',messageId:message.id,index});
-  const file=<><Icon name="paperclip"/><span><strong>{attachment.name}</strong><small>{type} · {sizeLabel(attachment.size)}{image?' · '+(loaded.key===key?'缩略图不可用':'正在读取…'):''}</small></span></>;
+  const detail=format+(image?' · '+(loaded.key===key?'缩略图不可用':'正在读取…'):'');
+  const code=/^(?:[CM]?[JT]SX?|HTML?|CSS|JSONL?|XML|SQL|PY|GO|SH|RS|JAVA|CPP|SWIFT)$/.test(type);
+  const file=<FileLabel icon={image?'image':code?'file-code':'file'} label={attachment.name} detail={detail} interactive={!!openBrowser}/>;
   return <Hint key={index} label={label}>{preview?<UnstyledButton type="button" className="sent-attachment-image" aria-label={`查看图片 ${attachment.name}`} onClick={()=>openBrowser?open():setZoom({name:attachment.name,url})}><img src={url} alt={attachment.name} onError={()=>setBroken(old=>({...old,[index]:true}))}/></UnstyledButton>:
-   openBrowser?<UnstyledButton type="button" className="sent-attachment-file" aria-label={'预览 '+attachment.name} onClick={open}>{file}</UnstyledButton>:<div tabIndex={0} className="sent-attachment-file">{file}</div>}</Hint>;
+   openBrowser?<UnstyledButton type="button" className="sent-attachment-file message-file-card" aria-label={'预览 '+attachment.name} onClick={open}>{file}</UnstyledButton>:<div tabIndex={0} className="sent-attachment-file message-file-card">{file}</div>}</Hint>;
  })}<Modal opened={!!zoom} onClose={()=>setZoom(null)} centered size="lg" title={zoom?.name}
    classNames={{content:'modal',header:'modal-header',body:'modal-container',title:'message-image-title'}}>
    <div className="modal-body">{zoom&&<img className="sent-attachment-zoom" src={zoom.url} alt={zoom.name}/>}</div>

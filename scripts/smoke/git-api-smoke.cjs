@@ -33,7 +33,9 @@ async function main(){
      throw Error('Unexpected synthetic Git route');
     }
     if(url.hostname==='model-fixture.invalid'){
-     const body=JSON.parse(init.body);fixture.systems.push(body.instructions);
+     const body=JSON.parse(init.body);
+     if(!body.tools?.some(tool=>tool.name==='workday_knowledge'))return original(localBase+'/v1/responses',init);
+     fixture.systems.push(body.instructions);
      if(fixture.failNext){fixture.failNext=false;return new Response('synthetic failure',{status:503});}
      return original(localBase+'/v1/responses',init);
     }
@@ -51,16 +53,16 @@ async function main(){
   assert.equal((await call('state.get')).knowledge.length,0);const knowledge=await call('git.import',{token:preview.token});await reject('git.import',{token:preview.token});
   const source=await call('sources.save',{name:'Synthetic model',baseUrl:'https://model-fixture.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]}),model={sourceId:source.id,modelId:'fixture'};
   const conversation=await call('conversations.create',{projectId:project.id,date:null,model});
-  const reader=(await call('harness.list',{})).find(h=>h.name==='读知识库');
-  const send=async(context,fail=false)=>{if(fail)await app.evaluate(()=>globalThis.__gitAPI.failNext=true);const sent=await call('chat.send',{conversationId:conversation.id,text:'Synthetic request',model,context,harness:context.knowledgeRefs.length?{id:reader.id,version:1,hash:reader.versions[0].hash}:null});for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id}),assistant=history.find(message=>message.requestId===sent.requestId&&message.role==='assistant');if(assistant&&assistant.status!=='running'){assert.equal(assistant.status,fail?'failed':'complete');return sent;}await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Synthetic chat did not complete');};
+  const send=async(context,fail=false)=>{if(fail)await app.evaluate(()=>globalThis.__gitAPI.failNext=true);const sent=await call('chat.send',{conversationId:conversation.id,text:'Synthetic request',model,context});for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id}),assistant=history.find(message=>message.requestId===sent.requestId&&message.role==='assistant');if(assistant&&assistant.status!=='running'){assert.equal(assistant.status,fail?'failed':'complete');return sent;}await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Synthetic chat did not complete');};
   const empty={date:null,taskIds:[],knowledgeRefs:[],skillRef:null,mcpRefs:[]};await send(empty);const selected={...empty,knowledgeRefs:[{id:knowledge.id,version:knowledge.version}]};const failed=await send(selected,true);
   const retry=await call('chat.retry',{conversationId:conversation.id,userMessageId:failed.userMessageId});
   for(let i=0;i<100;i++){const history=await call('conversations.history',{id:conversation.id});if(history.some(message=>message.requestId===retry.requestId&&message.role==='assistant'&&message.status==='complete'))break;if(i===99)throw Error('Synthetic retry did not complete');await new Promise(resolve=>setTimeout(resolve,50));}
-  const systems=await app.evaluate(()=>globalThis.__gitAPI.systems);assert.equal(systems.length,3);assert.ok(systems[0].includes('AUTOMATIC_REPOSITORY_README'));assert.ok(!systems[0].includes('SYNTHETIC_REPOSITORY_FILE'));assert.ok(systems[1].includes('SYNTHETIC_REPOSITORY_FILE'));assert.equal(systems[1],systems[2]);
+  const systems=await app.evaluate(()=>globalThis.__gitAPI.systems);assert.equal(systems.length,3);assert.ok(!systems[0].includes(knowledge.id));assert.ok(systems[1].includes(knowledge.id));assert.ok(systems[2].includes(knowledge.id));
+  for(const system of systems)assert.doesNotMatch(system,/AUTOMATIC_REPOSITORY_README|SYNTHETIC_REPOSITORY_FILE/);
   const updated=await call('knowledge.save',{id:knowledge.id,expectedVersion:knowledge.version,name:knowledge.name,content:'UPDATED_SYNTHETIC_LOCAL_TEXT',projectId:project.id});
   await reject('chat.send',{conversationId:conversation.id,text:'Stale selection',model,context:selected});
   await call('git.disconnect',{connectionId:account.connectionId});const state=await call('state.get');assert.equal(state.gitAccount,null);assert.equal(state.knowledge[0].content,updated.content);await reject('git.preview',{projectId:project.id,paths:['README.md']});
-  const publicResult={passed:true,checks:['real IPC whitelist and service','single-account connect and paged fixed-domain Git API','pinned multi-file preview and one-time knowledge import','automatic bound README and unselected manual Knowledge isolation','explicit selected actual text in model','retry freezes source snapshot and new send rejects changed knowledge version','disconnect preserves local snapshot and invalidates remote binding'],gitRequests:await app.evaluate(()=>globalThis.__gitAPI.requests),runtime:await app.evaluate(({app})=>({version:process.versions.electron,executable:process.execPath,isolated:app.getPath('userData')}))};
+  const publicResult={passed:true,checks:['real IPC whitelist and service','single-account connect and paged fixed-domain Git API','pinned multi-file preview and one-time knowledge import','no automatic repository or manual document body','selected knowledge reference only','retry retains the reference and new send rejects changed knowledge version','disconnect preserves local snapshot and invalidates remote binding'],gitRequests:await app.evaluate(()=>globalThis.__gitAPI.requests),runtime:await app.evaluate(({app})=>({version:process.versions.electron,executable:process.execPath,isolated:app.getPath('userData')}))};
   assert.ok(!JSON.stringify([state,systems]).includes('SYNTHETIC_GIT_PAT'));assert.ok(!JSON.stringify(state).includes('EXCLUDED_SYNTHETIC_REMOTE_TOKEN'));
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(publicResult,null,2));console.log(JSON.stringify({passed:true,checks:publicResult.checks.length,output}));
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));if(app)await app.close();await fs.rm(data,{recursive:true,force:true});}

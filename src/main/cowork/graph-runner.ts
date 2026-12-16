@@ -4,6 +4,7 @@ import {AppError,requireThat} from '../validation';
 import {boundedString,MODEL_LIMITS} from '../chat/model-validation';
 import {reviewReportSchema} from './cowork-schemas';
 import {harnessHash,validateHarness} from './harness-validator';
+import {checkStepResult,parsePlan,planningInstructions,stepInstructions,validSavedPlan} from './flow-plan';
 
 function candidateValid(candidate:WorkCandidate){requireThat(candidate&&/^[a-f0-9]{64}$/.test(candidate.hash)&&Array.isArray(candidate.artifacts)&&candidate.artifacts.length<=100,'作者候选结构无效','HARNESS_CANDIDATE');boundedString(candidate.text,MODEL_LIMITS.textBytes,'作者候选超过上限');for(const ref of candidate.artifacts)requireThat(typeof ref.id==='string'&&ref.id.length>0&&ref.id.length<=200&&/^[a-f0-9]{64}$/.test(ref.sha256),'作者产物引用无效','HARNESS_CANDIDATE');}
 function parseReview(text:string,candidate:WorkCandidate):ReviewReport{
@@ -21,11 +22,38 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  const authorize=async()=>{options.signal.throwIfAborted();await options.authorize();options.signal.throwIfAborted();};
  const persist=async(event?:HarnessRuntimeEvent)=>{await options.persist(structuredClone(state),event);};
  const event=(type:HarnessRuntimeEvent['type'],nodeId:string,iteration:number,message:string):HarnessRuntimeEvent=>({type,nodeId,iteration,message});
+ const runId=(id:string,iteration:number)=>`${binding.ref.id}:${binding.ref.version}:${id}:${iteration}`;
+ const planned=nodes[0].type==='plan'&&state.index>0;
+ requireThat(planned?validSavedPlan(state.plan,state.completed):state.plan===undefined,'计划进度与执行位置不一致','HARNESS_INVALID');
+ const runSteps=async(node:HarnessAgentNode)=>{
+  const plan=state.plan!;
+  for(let i=0;i<plan.length;i++){
+   const step=plan[i],last=i===plan.length-1;
+   if(step.status==='completed')continue;
+   await authorize();
+   if(step.status==='pending'){
+    step.status='running';
+    await persist(event('step_started',node.id,1,'开始第 '+(i+1)+' 项'));
+   }
+   await authorize();
+   const result=await options.runAgent({
+    node:{...node,instructions:node.instructions+'\n'+stepInstructions(i,plan.length)},
+    nodeRunId:runId(node.id,1),iteration:1,goal:options.goal,
+    step:{id:step.id,last,context:JSON.stringify({plan,current:step.id})}
+   });
+   await authorize();candidateValid(result);checkStepResult(result.text,last);
+   // The final item is committed together with the host's verification, never on a model claim.
+   if(last){state.candidate=structuredClone(result);delete state.review;return;}
+   step.status='completed';
+   await persist(event('step_completed',node.id,1,'完成第 '+(i+1)+' 项'));
+  }
+ };
  const runAgent=async(node:HarnessAgentNode,iteration:number)=>{
   await authorize();if(node.type==='review')requireThat(state.candidate,'独立评审没有作者候选','HARNESS_REVIEW');
   const boundNode=structuredClone(node);if(node.type==='review')boundNode.instructions+='\n你是独立只读评审。只评估提供的当前候选和证据，不获得作者私有历史或写入权限。只返回 JSON：{"candidateHash":"当前候选 hash","verdict":"pass 或 revise","findings":[{"message":"问题","evidence":"可核查证据"}]}。不要改写作者候选。';
   await persist(event('node_started',node.id,iteration,node.type==='review'?'独立评审开始':'作者执行开始'));await authorize();
-  const result=await options.runAgent({node:boundNode,nodeRunId:`${binding.ref.id}:${binding.ref.version}:${node.id}:${iteration}`,iteration,goal:options.goal,...(state.candidate?{candidate:structuredClone(state.candidate)}:{}),...(node.type==='agent'&&state.review?{review:structuredClone(state.review)}:{})});
+  if(state.plan&&state.index===1&&iteration===1&&(!state.loop||state.loop.index===0))return runSteps(boundNode);
+  const result=await options.runAgent({node:boundNode,nodeRunId:runId(node.id,iteration),iteration,goal:options.goal,...(state.candidate?{candidate:structuredClone(state.candidate)}:{}),...(node.type==='agent'&&state.review?{review:structuredClone(state.review)}:{})});
   await authorize();candidateValid(result);
   if(node.type==='review')state.review=parseReview(result.text,state.candidate!);else{state.candidate=structuredClone(result);delete state.review;}
  };
@@ -37,6 +65,12 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  await authorize();if(state.completed){requireThat(state.index===nodes.length,'完成检查点位置无效','HARNESS_INVALID');return {status:'completed',checkpoint:state};}requireThat(state.index<nodes.length,'工作图检查点未经过验收','HARNESS_INVALID');
  while(state.index<nodes.length){
   const node=nodes[state.index];
+  if(node.type==='plan'){
+   await authorize();await persist(event('node_started',node.id,1,'正在规划步骤'));await authorize();
+   const result=await options.runAgent({node:{...node,instructions:planningInstructions},nodeRunId:runId(node.id,1),iteration:1,goal:options.goal});
+   await authorize();candidateValid(result);state.plan=parsePlan(result.text);state.index++;
+   await persist(event('node_completed',node.id,1,'已规划 '+state.plan.length+' 项待办'));continue;
+  }
   if(node.type==='agent'||node.type==='review'){requireThat(!state.loop,'循环检查点与节点不匹配','HARNESS_INVALID');await runAgent(node,1);state.index++;await persist(event('node_completed',node.id,1,'节点完成'));continue;}
   if(node.type==='loop'){
    if(!state.loop){state.loop={nodeId:node.id,iteration:1,index:0};await persist(event('loop_started',node.id,1,'循环开始'));}
@@ -54,6 +88,10 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
   }
   requireThat(!state.loop,'验收检查点仍有未完成循环','HARNESS_INVALID');await persist(event('node_started',node.id,1,'交付验收开始'));const checked=await verification(node.id,1);
   if(!checked.valid){await persist(event('node_completed',node.id,1,'验收未通过'));return {status:'waiting_user',checkpoint:state,reason:checked.errors.join('；')||'实际交付验证未通过'};}
+  if(state.plan){
+   requireThat(state.plan.at(-1)?.status==='running'&&state.plan.slice(0,-1).every(s=>s.status==='completed'),'计划仍有未完成的步骤','HARNESS_INVALID');
+   state.plan.at(-1)!.status='completed';
+  }
   state.index++;state.completed=true;await persist(event('node_completed',node.id,1,'交付验收通过'));
  }
  return {status:'completed',checkpoint:state};

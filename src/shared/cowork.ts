@@ -12,16 +12,18 @@ export const BUILTIN_HARNESS_IDS={
  standard:'e922a8bc-0131-4ac2-b6e4-51fa28aba101',
  iteration:'e922a8bc-0131-4ac2-b6e4-51fa28aba102',
  adversarial:'e922a8bc-0131-4ac2-b6e4-51fa28aba103',
+ // Retired. Reserve this identity for exact legacy reference checks.
  knowledge:'e922a8bc-0131-4ac2-b6e4-51fa28aba104'
 } as const;
 export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;instructions:string;model:ModelRef|null}
 export interface HarnessLoopNode {id:string;type:'loop';label:string;mode:'exact'|'at_most';iterations:number;body:HarnessAgentNode[]}
 export interface HarnessVerifyNode {id:string;type:'verify';label:string}
-export type HarnessNode = HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
+export interface HarnessPlanNode {id:string;type:'plan';label:string}
+export type HarnessNode = HarnessPlanNode | HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
 export interface HarnessGraph {nodes:HarnessNode[];budget?:WorkBudget}
 export interface HarnessRef {id:string;version:number;hash:string}
-export function contextForHarness(context:ContextSelection,harness?:HarnessRef|null):ContextSelection{
- return context.knowledgeRefs.length&&harness?.id!==BUILTIN_HARNESS_IDS.knowledge?{...context,knowledgeRefs:[]}:context;
+export function contextForComponent(context:ContextSelection):ContextSelection{
+ return context.knowledgeRefs.length?{...context,knowledgeRefs:[]}:context;
 }
 export interface HarnessVersion {version:number;hash:string;graph:HarnessGraph;publishedAt:string}
 export interface HarnessIssue {nodeId?:string;message:string}

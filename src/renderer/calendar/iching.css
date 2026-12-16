@@ -25,12 +25,37 @@ html[data-theme="dark"] [data-activity="iching"] {
   pointer-events:none;
   z-index:-1;
 }
+.yi-birds {--yi-lap:16s}
+/* The pale night birds become silhouettes as they pass across the bright disk. */
+html[data-theme="dark"] .yi-birds {mix-blend-mode:difference}
+.yi-bird {offset-anchor:0 0;offset-rotate:0deg}
+.yi-bird:first-child path {transform:translateY(-1px) scale(.72)}
+.yi-bird:last-child path {transform:translateY(1.5px) scale(.85)}
 @media (prefers-reduced-motion:no-preference) {
-  .activity-entry:is(:hover,:focus-visible) .yi-birds {animation:yi-flight 1.1s ease-in-out}
+  .yi-bird {animation:yi-flight var(--yi-lap) linear infinite}
+  /* Whole numbers of wing cycles per lap keep the loop seamless. */
+  .yi-bird path {animation:yi-wings calc(var(--yi-lap) / 5) ease-in-out infinite}
+  .yi-bird:first-child path {animation-duration:calc(var(--yi-lap) / 6);animation-delay:-.63s}
+  .yi-bird:last-child path {animation-duration:calc(var(--yi-lap) / 4);animation-delay:-1.15s}
   .activity-entry:is(:hover,:focus-visible) .yi-sun {animation:yi-rise 1.1s ease-in-out}
 }
 @keyframes yi-flight {
-  50% {transform:translate(6px,-2px)}
+  0% {offset-distance:0%;transform:rotate(-5deg) scale(1)}
+  15% {transform:rotate(6deg) scale(1.04)}
+  23% {transform:rotate(-8deg) scale(1)}
+  31% {transform:rotate(-31deg) scale(.8,.9)}
+  37% {transform:rotate(-3deg) scale(.82)}
+  60% {transform:rotate(5deg) scale(.83)}
+  76% {transform:rotate(-6deg) scale(.88)}
+  83% {transform:rotate(30deg) scale(.82,.94)}
+  89% {transform:rotate(4deg) scale(1.02)}
+  100% {offset-distance:100%;transform:rotate(-5deg) scale(1)}
+}
+/* Flex both tips about a fixed body, then hold the wings out for a glide. */
+@keyframes yi-wings {
+  0%, 62%, 100% {translate:0 0;d:path("M-5 -2C-3 -2.6 -1.5 -1.4 0 0C1.2 -2 3 -3 5 -2.8")}
+  8%, 28%, 48% {translate:0 .4px;d:path("M-4.2 -3.7C-2.5 -3.5 -1 -2.1 0 0C1 -2.3 2.4 -3.8 4.2 -4")}
+  17%, 37%, 56% {translate:0 -.4px;d:path("M-4.6 1.5C-3 -1 -1.6 -.7 0 0C1.7 -.8 3.4 -1.2 4.6 1.3")}
 }
 @keyframes yi-rise {
   50% {transform:translateY(-3px)}

@@ -30,11 +30,12 @@ it('shows the latest real image stage for direct requests and collapsed media to
   const message: Message={...reply,toolCalls:[{...tool,result:stage}],parts:[{type:'tool',id:'tool'}]};
   expect(replyStatus(message)).toBeUndefined();
   expect(renderToStaticMarkup(createElement(ReplyFlow,{message}))).toContain(stage);
+  expect(renderToStaticMarkup(createElement(ReplyFlow,{message}))).toContain('activity-pulse');
   expect(replyStatus({...message,imageJobId:'j',snapshot:{mediaTool:true},content:'正文',parts:[{type:'text',text:'正文'}],toolCalls:[{...tool,status:'success'}]})).toMatchObject({phase:'streaming'});
   expect(replyStatus({...reply,imageJobId:'j',status:'cancelled'})).toMatchObject({status:'cancelled'});
   for (const status of ['complete','cancelled','failed'] as const) {
     const stopped=renderToStaticMarkup(createElement(ReplyFlow,{message:{...message,status}}));
-    expect(stopped).not.toContain('chat-bottom-dots');
+    expect(stopped).not.toContain('activity-pulse');
     expect(stopped).not.toContain('data-streaming');
   }
 });

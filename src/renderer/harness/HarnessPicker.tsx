@@ -1,9 +1,22 @@
 import {useEffect,useRef,useState} from 'react';
-import type { HarnessRef,HarnessDefinition } from '../../shared/cowork';
+import { BUILTIN_HARNESS_IDS, type HarnessRef, type HarnessDefinition } from '../../shared/cowork';
 import {isComfy, type ComfyFlow} from '../../shared/comfy';
 import { Dropdown, useApp, type DropdownWidth } from '../shared/ui';
 
 export const harnessValue = (ref: HarnessRef | null | undefined) => ref ? JSON.stringify([ref.id, ref.version, ref.hash]) : '';
+export function harnessOptions(definitions: HarnessDefinition[], value: HarnessRef | null) {
+  return definitions.filter(item => !item.archived).flatMap(item => {
+    // Ordinary chat already uses standard v1. Keep it visible only for an explicit older binding.
+    const versions = item.id === BUILTIN_HARNESS_IDS.standard
+      ? item.versions.filter(version => version === item.versions.at(-1)
+        || (value?.id === item.id && value.version === version.version && value.hash === version.hash)).reverse()
+      : item.versions;
+    return versions.map(version => ({
+      value: harnessValue({ id: item.id, version: version.version, hash: version.hash }),
+      label: item.source==='global'||item.source==='project'?`${item.name} · ${item.source==='project'?'项目文件':'全局文件'}`:`${item.name} · v${version.version}`
+    }));
+  });
+}
 export function selectedFlow(items:ComfyFlow[] | undefined,ref?:HarnessRef|null) {
   if (!isComfy(ref)) return;
   return items?.find(item=>item.ref.version===ref.version&&item.ref.hash===ref.hash);
@@ -21,10 +34,7 @@ export function HarnessPicker({ value, onChange, disabled, simple = true, width 
   const revision=JSON.stringify(state.harnesses?.map(h=>[h.id,h.version,h.archived]));
   useEffect(()=>{let live=true;void latest.current.call('harness.list',{projectId}).then(items=>{if(live)setCatalog({scope:projectId,items});}).catch(e=>{if(live){setCatalog({scope:projectId,items:[]});latest.current.report(e.message);}});return()=>{live=false;};},[projectId,revision]);
   const definitions = catalog.scope===projectId?catalog.items:[];
-  const available = definitions.filter(item => !item.archived).flatMap(item => item.versions.map(version => ({
-    value: harnessValue({ id: item.id, version: version.version, hash: version.hash }),
-    label: item.source==='global'||item.source==='project'?`${item.name} · ${item.source==='project'?'项目文件':'全局文件'}`:`${item.name} · v${version.version}`
-  })));
+  const available = harnessOptions(definitions, value);
   const flows=state.comfyWorkflows??[];
   const variants=new Map<string,number>();
   for(const flow of flows)variants.set(flow.name,(variants.get(flow.name)??0)+1);

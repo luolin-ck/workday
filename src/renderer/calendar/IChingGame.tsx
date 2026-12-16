@@ -70,7 +70,7 @@ function Reading({ hex, label }: { hex: ReturnType<typeof readHexagram>['origina
   </div>;
 }
 
-export function IChingGame({ dayLabel, title, children }: { dayLabel: string; title: string; children: ReactNode }) {
+export function IChingGame({ date, dayLabel, title, children }: { date: string; dayLabel: string; title: string; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [throws, setThrows] = useState<ReturnType<typeof cast>[]>([]);
@@ -84,6 +84,14 @@ export function IChingGame({ dayLabel, title, children }: { dayLabel: string; ti
   const finished = lines.length === 6;
   const result = finished ? readHexagram(lines) : null;
   const entryLabel = result ? `查看${result.original.name}卦` : last ? `继续摇 ${lines.length}/6` : '掷铜钱';
+
+  // A new day starts a new reading without remounting the animated artwork.
+  useLayoutEffect(() => {
+    setOpened(false);
+    setShowRules(false);
+    setThrows(previous => previous.length ? [] : previous);
+    setRolling(0);
+  }, [date]);
 
   useLayoutEffect(() => {
     if (!opened || showRules) return;
