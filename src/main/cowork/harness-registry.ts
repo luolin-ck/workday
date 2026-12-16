@@ -12,6 +12,7 @@ import {BUILTIN_HARNESS_IDS,builtinHarnesses,currentBuiltinRef,harnessHash,valid
 
 type Diagnostic={source:string;message:string};
 type FileSnapshot={definitions:HarnessDefinition[];diagnostics:Diagnostic[]};
+const retiredBuiltins=new Set<string>([BUILTIN_HARNESS_IDS.knowledge,BUILTIN_HARNESS_IDS.iteration]);
 const LIMITS={packages:128,entries:512,document:64*1024,graph:256*1024,bytes:4*1024*1024,scopes:32};
 const empty=():FileSnapshot=>({definitions:[],diagnostics:[]});
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -72,7 +73,7 @@ export class HarnessRegistry {
   });this.refreshQueue=work.catch(()=>{});return work;
  }
  private combined(projectRoot?:string|null){
-  const project=projectRoot?this.projects.get(absolute(projectRoot)):undefined,diagnostics=[...this.global.diagnostics,...(project?.diagnostics??[])],definitions:HarnessDefinition[]=[],ids=new Set<string>([BUILTIN_HARNESS_IDS.knowledge]),names=new Map<string,HarnessDefinition[]>();
+  const project=projectRoot?this.projects.get(absolute(projectRoot)):undefined,diagnostics=[...this.global.diagnostics,...(project?.diagnostics??[])],definitions:HarnessDefinition[]=[],ids=new Set(retiredBuiltins),names=new Map<string,HarnessDefinition[]>();
   const builtins=builtinHarnesses().map(d=>({...d,source:'builtin' as const,readOnly:true})),stored=this.store.list<HarnessDefinition>('harnesses').map(d=>({...d,builtin:false,source:'user' as const,readOnly:false}));
   for(const item of [...builtins,...stored,...this.global.definitions,...(project?.definitions??[])]){
    if(ids.has(item.id)){diagnostics.push({source:item.source??'user',message:'Harness ID 冲突，未替换已有注册：'+item.name});continue;}ids.add(item.id);definitions.push(item);const key=item.name.normalize('NFC').toLowerCase();names.set(key,[...(names.get(key)??[]),item]);
@@ -124,7 +125,7 @@ export class HarnessRegistry {
  }
  archive(id:string,expectedVersion:number,archived:boolean,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.version===expectedVersion,'Harness 已变化','CONFLICT');const next={...d,version:d.version+1,updatedAt:new Date().toISOString(),archived};this.store.put('harnesses',next);if(archived&&this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref.id===id){const standard=builtinHarnesses()[0];this.store.put('settings',{id:'default-harness',ref:{id:standard.id,version:1,hash:standard.versions[0].hash}});}return next;}
  setDefault(ref:HarnessRef,projectRoot?:string|null){
-  requireThat(ref.id!==BUILTIN_HARNESS_IDS.knowledge,'此工作流已停用，请选择其他工作流','PERMISSION');
+  requireThat(!retiredBuiltins.has(ref.id),'此工作流已停用，请选择其他工作流','PERMISSION');
   const bound=this.bind(ref,projectRoot);
   this.store.put('settings',{id:'default-harness',ref:bound.ref});return bound.ref;
  }

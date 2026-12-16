@@ -62,6 +62,7 @@ export function registerUpdates(main: () => BrowserWindow | null, url: string, s
       throw Error('调用来源无效');
     switch (command) {
       case 'state': return client.state;
+      case 'check-on-entry': return live ? check() : client.state;
       case 'check': return check();
       case 'install': return client.install();
       default: throw Error('无效的更新操作');

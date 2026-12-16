@@ -19,6 +19,7 @@ const bridge:WorkDayBridge={
  },
  updates:{
   state:()=>ipcRenderer.invoke('workday:update','state'),
+  checkOnEntry:()=>ipcRenderer.invoke('workday:update','check-on-entry'),
   check:()=>ipcRenderer.invoke('workday:update','check'),
   install:()=>ipcRenderer.invoke('workday:update','install'),
   subscribe(listener){

@@ -32,6 +32,15 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   state.completed=false;state.text='';
   invalidateMemoryEdit(state);
  }
+ // A repair continues the author's existing receipt ledger. Attach feedback
+ // once, including when the process is interrupted mid-revision.
+ if(options.revision&&state.revisionId!==options.revision.id){
+  requireThat(!state.pendingCalls?.length,'上轮工具调用尚未结束','HARNESS_INVALID');
+  state.revisionId=options.revision.id;
+  if(options.checkpoint)state.nativeHistory.push(...toNativeMessages(options.route.protocol,options.revision.context));
+  state.completed=false;state.text='';
+  invalidateMemoryEdit(state);
+ }
  if(options.workingMemory&&!state.workingMemory){
   state.workingMemory=options.initialHistory&&options.initialWorkingMemory?structuredClone(options.initialWorkingMemory):emptyMemory();
   delete state.workingMemory.pending;

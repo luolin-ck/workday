@@ -3,7 +3,7 @@ import {selectTask,verifyConversation} from './context-selection';
 import {useSkillCatalog} from './useSkillCatalog';
 import {ActionIcon,Button,Checkbox,Menu,TextInput,UnstyledButton} from '@mantine/core';
 import {useEffect,useRef,useState,useImperativeHandle,type Ref} from 'react';
-import {addContextReference} from './composer-commands';
+import {contextIcons,addContextReference} from './composer-commands';
 import type {ContextOwner,ConversationReference} from '../../shared/chat-context';
 import type {ContextSelection,PluginRef,VersionRef} from '../../shared/types';
 import {Icon,type IconName} from '../shared/icons';
@@ -112,10 +112,10 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
  }
  const chips:{key:string;label:string;icon:IconName;remove:()=>void}[]=[];
 
- for(const ref of value.conversationRefs??[])chips.push({key:'chat'+ref.id,label:state.conversations.find(c=>c.id===ref.id)?.title??'引用聊天已移除',icon:'messages-square',remove:()=>onChange({...value,conversationRefs:value.conversationRefs?.filter(v=>v.id!==ref.id)})});
- for(const ref of value.pluginRefs??[])chips.push({key:'plugin'+ref.id,label:state.plugins.find(p=>p.id===ref.id)?.name??'插件已移除',icon:'puzzle',remove:()=>onChange(withoutPlugin(value,ref.id))});
- if(value.skillRef&&!value.pluginRefs?.some(p=>p.skillId===value.skillRef?.id))chips.push({key:'skill'+value.skillRef.id,label:catalog.find(s=>s.id===value.skillRef?.id)?.name??'Skill 已移除',icon:'sparkles',remove:()=>onChange({...value,skillRef:null})});
- for(const id of value.taskIds)chips.push({key:'task'+id,label:state.tasks.find(t=>t.id===id)?.title??'待办已移除',icon:'square',remove:()=>onChange({...value,taskIds:value.taskIds.filter(t=>t!==id)})});
+ for(const ref of value.conversationRefs??[])chips.push({key:'chat'+ref.id,label:state.conversations.find(c=>c.id===ref.id)?.title??'引用聊天已移除',icon:contextIcons.conversation,remove:()=>onChange({...value,conversationRefs:value.conversationRefs?.filter(v=>v.id!==ref.id)})});
+ for(const ref of value.pluginRefs??[])chips.push({key:'plugin'+ref.id,label:state.plugins.find(p=>p.id===ref.id)?.name??'插件已移除',icon:contextIcons.plugin,remove:()=>onChange(withoutPlugin(value,ref.id))});
+ if(value.skillRef&&!value.pluginRefs?.some(p=>p.skillId===value.skillRef?.id))chips.push({key:'skill'+value.skillRef.id,label:catalog.find(s=>s.id===value.skillRef?.id)?.name??'Skill 已移除',icon:contextIcons.skill,remove:()=>onChange({...value,skillRef:null})});
+ for(const id of value.taskIds)chips.push({key:'task'+id,label:state.tasks.find(t=>t.id===id)?.title??'待办已移除',icon:contextIcons.task,remove:()=>onChange({...value,taskIds:value.taskIds.filter(t=>t!==id)})});
  for(const ref of value.knowledgeRefs)chips.push({key:'knowledge'+ref.id,label:state.knowledge.find(k=>k.id===ref.id)?.name??'资料已移除',icon:'library-big',remove:()=>onChange({...value,knowledgeRefs:value.knowledgeRefs.filter(k=>k.id!==ref.id)})});
  for(const ref of value.mcpRefs)for(const name of ref.capabilityNames){
   if(value.pluginRefs?.some(p=>p.mcpRefs.some(m=>m.id===ref.id&&m.capabilityNames.includes(name))))continue;
@@ -130,12 +130,12 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
  const plugins=state.plugins.filter(p=>p.enabled&&matchesDescription(p));
  return <>
  <div className="context-controls" data-context-panel={panel ?? undefined}>
- <Menu position="top-start" withinPortal><Menu.Target><UnstyledButton type="button" className="composer-context" aria-label="添加上下文" disabled={disabled}><Icon name="plus"/></UnstyledButton></Menu.Target><Menu.Dropdown>
- <Menu.Item leftSection={<Icon name="paperclip" size="sm"/>} onClick={()=>{if(permitted())onUpload();}}>上传附件</Menu.Item>
- <Menu.Item leftSection={<Icon name="messages-square" size="sm"/>} onClick={()=>open('conversations')}>选择对话</Menu.Item>
- {!management&&<Menu.Item leftSection={<Icon name="calendar-clock" size="sm"/>} onClick={()=>open('tasks')}>选择待办</Menu.Item>}
- <Menu.Item disabled={management} leftSection={<Icon name="sparkles" size="sm"/>} onClick={()=>open('skills')}>Skill</Menu.Item>
- <Menu.Item disabled={management} leftSection={<Icon name="puzzle" size="sm"/>} onClick={()=>open('plugins')}>插件</Menu.Item></Menu.Dropdown></Menu>
+ <Menu position="top-start" withinPortal><Menu.Target><UnstyledButton type="button" className="composer-context" aria-label="添加上下文" disabled={disabled}><Icon name="plus"/></UnstyledButton></Menu.Target><Menu.Dropdown className="chat-action-menu">
+ <Menu.Item leftSection={<Icon name={contextIcons.attach} size="md"/>} onClick={()=>{if(permitted())onUpload();}}>上传附件</Menu.Item>
+ <Menu.Item leftSection={<Icon name={contextIcons.conversation} size="md"/>} onClick={()=>open('conversations')}>选择对话</Menu.Item>
+ {!management&&<Menu.Item leftSection={<Icon name={contextIcons.task} size="md"/>} onClick={()=>open('tasks')}>选择待办</Menu.Item>}
+ <Menu.Item disabled={management} leftSection={<Icon name={contextIcons.skill} size="md"/>} onClick={()=>open('skills')}>Skill</Menu.Item>
+ <Menu.Item disabled={management} leftSection={<Icon name={contextIcons.plugin} size="md"/>} onClick={()=>open('plugins')}>插件</Menu.Item></Menu.Dropdown></Menu>
  </div>
  {(history||chips.length>0)&&<div className="context-chips" aria-label="已选上下文">
    {history&&<Hint label={`本次向「${history.to}」带入「${history.from}」最近的提问与完整回复，最多 20 条。`}>
@@ -178,12 +178,12 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
    {loading&&<p className="muted" role="status">正在搜索对话…</p>}
    {!loading&&!error&&!references.length&&<p className="muted">没有可引用的完整对话。仅支持未归档、无生成中请求且不超过 30000 字的最近 20 条文本。</p>}
  </>}
- {panel==='skills'&&<>{value.skillRef&&<p className="muted">选择另一项将替换当前 Skill；一次使用一个。</p>}{skills.map(skill=><Hint key={skill.id} label={[skill.name,componentDescription(skill)].filter(Boolean).join("\n")} interactive><UnstyledButton className="context-choice context-choice-button" onClick={()=>{if(!permitted())return;onInvokeSkill?.({id:skill.id,version:skill.version});onChange(addContextReference(value,{kind:'skill',id:skill.id,version:skill.version}));setPanel(null);}}><Icon name="sparkles"/><span><strong>{skill.name}</strong><small>{skill.installation?'已安装指令与资源，依赖未验证 · ':''}{componentDescription(skill)||`v${skill.version}`}</small></span>{value.skillRef?.id===skill.id&&<Icon name="check" size="sm"/>}</UnstyledButton></Hint>)}{!skills.length&&<p className="muted">暂无启用的 Skill</p>}</>}
+ {panel==='skills'&&<>{value.skillRef&&<p className="muted">选择另一项将替换当前 Skill；一次使用一个。</p>}{skills.map(skill=><Hint key={skill.id} label={[skill.name,componentDescription(skill)].filter(Boolean).join("\n")} interactive><UnstyledButton className="context-choice context-choice-button" onClick={()=>{if(!permitted())return;onInvokeSkill?.({id:skill.id,version:skill.version});onChange(addContextReference(value,{kind:'skill',id:skill.id,version:skill.version}));setPanel(null);}}><Icon name={contextIcons.skill}/><span><strong>{skill.name}</strong><small>{skill.installation?'已安装指令与资源，依赖未验证 · ':''}{componentDescription(skill)||`v${skill.version}`}</small></span>{value.skillRef?.id===skill.id&&<Icon name="check" size="sm"/>}</UnstyledButton></Hint>)}{!skills.length&&<p className="muted">暂无启用的 Skill</p>}</>}
  {panel==='plugins'&&<>
    {plugins.map(p=><Hint key={p.id} label={[p.name,componentDescription(p)].filter(Boolean).join("\n")} interactive>
      <UnstyledButton type="button" className={`context-choice context-choice-button ${selectedPlugin===p.id?'selected':''}`}
        onClick={()=>{setSelectedPlugin(p.id);setPluginSkill(null);setPluginTools({});}}>
-       <Icon name="puzzle"/><span><strong>{p.name}</strong><small>{componentDescription(p)||`v${p.packageVersion}`}</small></span><Icon name="chevron-right" size="sm"/>
+       <Icon name={contextIcons.plugin}/><span><strong>{p.name}</strong><small>{componentDescription(p)||`v${p.packageVersion}`}</small></span><Icon name="chevron-right" size="sm"/>
      </UnstyledButton>
    </Hint>)}
    {!plugins.length&&<p className="muted">暂无启用的插件</p>}

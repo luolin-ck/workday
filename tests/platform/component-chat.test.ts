@@ -10,6 +10,7 @@ import {Credentials} from '../../src/main/storage/credentials';
 import {AppService} from '../../src/main/service';
 import {platformCapability} from '../../src/main/platform/platform-capabilities';
 import type {ComponentDraft,ComponentKind} from '../../src/shared/types';
+import {BUILTIN_HARNESS_IDS} from '../../src/shared/cowork';
 const clean:(()=>Promise<unknown>)[]=[];
 afterEach(async()=>{vi.unstubAllGlobals();vi.restoreAllMocks();for(const f of clean.splice(0).reverse())await f();});
 type ModelStep=(turn:CodexTurn)=>Promise<void>;
@@ -110,7 +111,7 @@ it('rejects a changed Chinese description in the stored proposal',async()=>{cons
 it('platform capability catalog is never exposed as user Skills',async()=>{const f=await fixture();const state=await f.service.call('state.get',{});expect(state.skills).toEqual([]);expect(f.store.list('skills')).toEqual([]);});
 
 it('component management keeps a single standard agent and component acceptance under a custom loop default',async()=>{
- const f=await fixture(),definitions=await f.service.call('harness.list',{}),loop=definitions[2],version=loop.versions[0];
+ const f=await fixture(),definitions=await f.service.call('harness.list',{}),loop=definitions.find(d=>d.id===BUILTIN_HARNESS_IDS.adversarial)!,version=loop.versions[0];
  await f.service.call('harness.setDefault',{ref:{id:loop.id,version:version.version,hash:version.hash}});
  const start=await f.service.call('components.start',{kind:'skill',intent:'create'});
  f.replies([response('',[{name:'workday_component_propose',arguments:{files:skillFiles}}])]);

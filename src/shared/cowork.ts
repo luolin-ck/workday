@@ -10,12 +10,13 @@ export const BASE_EXECUTION_POLICY:ExecutionPolicy={version:1,compactCatalog:fal
 export interface WorkBudget {maxModelCalls:number;maxToolCalls:number;maxDurationMs:number;maxAgentRounds:number}
 export const BUILTIN_HARNESS_IDS={
  standard:'e922a8bc-0131-4ac2-b6e4-51fa28aba101',
+ // Retired. Only known v1 references may resolve to the new review flow.
  iteration:'e922a8bc-0131-4ac2-b6e4-51fa28aba102',
  adversarial:'e922a8bc-0131-4ac2-b6e4-51fa28aba103',
  // Retired. Reserve this identity for exact legacy reference checks.
  knowledge:'e922a8bc-0131-4ac2-b6e4-51fa28aba104'
 } as const;
-export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;instructions:string;model:ModelRef|null}
+export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;instructions:string;model:ModelRef|null;rubric?:'evidence'}
 export interface HarnessLoopNode {id:string;type:'loop';label:string;mode:'exact'|'at_most';iterations:number;body:HarnessAgentNode[]}
 export interface HarnessVerifyNode {id:string;type:'verify';label:string}
 export interface HarnessPlanNode {id:string;type:'plan';label:string}
@@ -57,7 +58,9 @@ export interface WorkSession {
  deliverable:DeliverableSpec;usage:WorkUsage;events:WorkEvent[];inbox:WorkInput[];
  currentNodeId?:string;iteration?:number;stopReason?:string;artifacts:WorkArtifact[];plan?:WorkPlanStep[];
 }
+export type ReviewCheck={pass:true;evidence:string}|{pass:false;evidence:string;fix:string};
 export interface ReviewReport {
  candidateHash:string;verdict:'pass'|'revise';findings:{message:string;evidence:string}[];
+ checks?:Record<'requirements'|'correctness'|'edgeCases',ReviewCheck>;
 }
 export interface WorkCandidate {text:string;hash:string;artifacts:{id:string;sha256:string}[]}

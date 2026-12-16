@@ -102,6 +102,27 @@ it('retires the reader from discovery but resolves only its two exact historical
  expect(registry.diagnostics().some(d=>d.message.includes('ID 冲突'))).toBe(true);
 });
 
+it('resolves only exact retired iteration defaults and new bindings to adversarial v2, preserving adversarial v1',async()=>{
+ const {registry,store}=await fixture(),id=BUILTIN_HARNESS_IDS.iteration;
+ expect(registry.list().some(d=>d.id===id)).toBe(false);
+ const review=registry.get(BUILTIN_HARNESS_IDS.adversarial);
+ const next={id:review.id,version:2,hash:'f8ac769ec392464d4542f573a005f626e987896bb6fb481a7e75eaeb7c395a7f'};
+ expect(registry.bind(reference(review)).ref).toEqual(reference(review));
+ expect(harnessBackupSchema.parse(review).versions).toEqual(review.versions);
+ for(const hash of ['4c5fd40c7eec9165cc91c26763ab4d8f41c6cfd0e565f097f53641cade346bc5','c71f602868b0b205cf736f7e70e908efd1c93504d8cffc8742c8de8297d1d225']){
+  const ref={id,version:1,hash};
+  expect(registry.bind(ref)).toEqual(registry.bind(next));
+  expect(()=>registry.bind({...ref,version:2})).toThrow();
+  await expect(store.transaction(()=>registry.setDefault(ref))).rejects.toThrow(/选择/);
+  await store.transaction(()=>store.put('settings',{id:'default-harness',ref}));
+  expect(registry.defaultRef()).toEqual(next);
+ }
+ await store.transaction(()=>store.put('harnesses',{...review,id,name:'Collision',builtin:false}));
+ expect(()=>registry.get(id)).toThrow(/不存在/);
+ expect(()=>registry.bind({...reference(review),id})).toThrow();
+ expect(registry.diagnostics().some(d=>d.message.includes('ID 冲突'))).toBe(true);
+});
+
 it('automatically discovers scoped read-only file graphs with stable source identities',async()=>{
  const f=await fixture();await pack(f.global,'shared');await pack(projectPackages(f.first),'local');
  const items=await f.registry.refresh(f.first),shared=items.find(d=>d.name==='shared')!,local=items.find(d=>d.name==='local')!;

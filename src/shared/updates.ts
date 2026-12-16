@@ -9,6 +9,7 @@ export interface UpdateState {
 
 export interface UpdateBridge {
   state(): Promise<UpdateState>;
+  checkOnEntry(): Promise<UpdateState>;
   check(): Promise<UpdateState>;
   install(): Promise<UpdateState>;
   subscribe(listener: (state: UpdateState) => void): () => void;

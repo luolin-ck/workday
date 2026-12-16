@@ -253,6 +253,7 @@ function App() {
   }
   return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
     <ShortcutProvider><div className="app-shell">
+      <AppUpdates currentVersion={state.appVersion} inSettings={page === '设置'}>
       <QuickOpen onOpen={quickOpen}>{show =>
         <header className="titlebar">
           <ShotMenu onQuickOpen={show}>
@@ -296,7 +297,7 @@ function App() {
           </div>
         </div>
       </main>
-      <AppUpdates currentVersion={state.appVersion} />
+      </AppUpdates>
       {guideOpen && <UsageGuide onClose={() => setGuideOpen(false)} onStart={startGuide} />}
     </div></ShortcutProvider>
   </RuntimeContext.Provider></WorkDayProvider>;

@@ -41,7 +41,7 @@ export interface ToolReceipt {
 /** The host read this pinned built-in entry for the role. This is not a model tool call. */
 export interface HostSystemEntryReceipt {id:string;version:number;hash:string;entry:string;total:number;pages:[number,number][]}
 export interface AgentCheckpoint {
- planStepId?:string;
+ planStepId?:string;revisionId?:string;
  awaiting?:{question:import('../../shared/cowork').WorkQuestion;callId:string;tabId?:string;answer?:string};
  route:ModelRoute;nativeHistory:NativeItem[];text:string;rounds:number;receipts:ToolReceipt[];
  pendingCalls?:RuntimeToolCall[];pendingOutput?:NativeItem[];pendingTools?:RuntimeTool[];completed:boolean;acceptedInputIds:string[];
@@ -55,6 +55,7 @@ export interface AgentCheckpoint {
 }
 export interface AgentLoopOptions {
  planStep?:HarnessAgentInput['step'];
+ revision?:{id:string;context:VisibleMessage[]};
  watchModel?(controller:AbortController,accepted:readonly string[]):()=>void;
  route:ModelRoute;baseUrl:string;secret:string;instructions:string;messages:VisibleMessage[];
  tools:RuntimeTool[];signal:AbortSignal;usage:WorkUsage;
@@ -105,7 +106,7 @@ export interface HarnessRunResult {status:'completed'|'waiting_user';checkpoint:
  * appendToolResults(protocol, calls, results): NativeItem[] (results are string[], paired by index)
  * agent-loop.ts: runAgentLoop(options)
  * harness-validator.ts: validateHarness(graph): HarnessValidation, harnessHash(graph): string,
- * builtinHarnesses(): HarnessDefinition[] (3 stable UUID IDs with immutable v1; no side effects)
+ * builtinHarnesses(): HarnessDefinition[] (stable built-in IDs with immutable published versions; no side effects)
  * graph-runner.ts: runHarness(options)
  * Implementations are owned by the runtime specialist, contracts by the integrator.
  */

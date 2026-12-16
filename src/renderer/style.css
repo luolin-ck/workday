@@ -2198,6 +2198,19 @@ th {
 }
 .project-new-chat {display:flex;align-items:center;gap:var(--space-9);width:100%;height:var(--size-newChatRow);padding:0 var(--space-8);border-radius:var(--radius-control);font-size:var(--text-chatTitle);font-weight:var(--weight-medium)}
 .project-new-chat,.project-select,.conversation-open {border:0;background:transparent}
+.project-shortcuts .icon,.chat-action-menu .icon,
+:is(.context-chip,.context-choice-button,.composer-suggestion)>.icon:first-child {stroke-width:1.75}
+.chat-action-menu.mantine-Menu-dropdown {
+  min-width:var(--size-chatMenu);padding:var(--space-6);border-radius:var(--radius-card)
+}
+.chat-action-menu .mantine-Menu-item {
+  padding:var(--space-8) var(--space-12);border-radius:var(--radius-md);
+  font-size:var(--text-md);color:var(--text);--menu-item-hover:var(--button-hover)
+}
+.chat-action-menu .mantine-Menu-itemSection {
+  display:grid;place-items:center;flex:none;margin-inline-end:var(--space-12);color:var(--soft-text)
+}
+.chat-action-menu .mantine-Menu-item:is(:hover,:focus-visible) .mantine-Menu-itemSection {color:inherit}
 .project-new-chat:hover {background:color-mix(in srgb,var(--button-hover) var(--material-hover),transparent)}
 .project-sidebar-heading {display:flex;align-items:center;justify-content:space-between;min-height:calc(var(--size-actionSmall) + var(--space-16) + var(--space-6));padding:var(--space-16) var(--space-4) var(--space-6) var(--space-8);color:var(--muted)}
 .project-sidebar-heading h2 {font-size:var(--text-xs);font-weight:var(--weight-medium);letter-spacing:.02em;margin:0}
@@ -2995,6 +3008,13 @@ legend {
 
 /* Settings: one quiet surface, a narrow source list, aligned compact controls. */
 .settings-topbar {display:flex;flex-direction:column;gap:var(--space-12)}
+.settings-actions {display:grid;grid-template-columns:repeat(2,1fr)}
+.settings-actions .update-indicator {
+  display:inline-grid;place-items:center;
+  width:var(--icon-sm);height:var(--icon-sm);border-radius:var(--radius-round);
+  background:var(--accent);color:var(--accent-ink);
+  font-size:var(--text-xs);font-weight:var(--weight-semibold);line-height:1
+}
 .settings-page .settings-layout {
   grid-template-columns:var(--size-settingsSidebar) minmax(0,1fr);
   gap:var(--space-16);
@@ -3080,9 +3100,35 @@ legend {
 .repository-preview {display:flex;flex-direction:column;gap:var(--space-4);min-width:0;overflow-wrap:anywhere}
 .repository-preview pre {max-height:35vh;overflow:auto;white-space:pre-wrap;font-size:var(--text-sm);padding:var(--space-12);background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);border-radius:var(--radius-md)}
 
-.file-draft-preview{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-8)}
+.file-draft {
+  container-type:inline-size;
+  width:min(100%,390px);
+  margin-top:var(--space-16);
+  border:var(--border-width-thin) solid var(--border);
+  border-radius:var(--radius-card);
+  background:var(--surface)
+}
+.file-draft+.file-draft {margin-top:var(--space-8)}
+.file-draft-row {display:flex;align-items:center;gap:var(--space-10);padding-right:var(--space-12)}
+.file-draft-row .file-draft-target {flex:1;width:auto;background:transparent;border:0;padding-right:0}
+.file-draft-target>.icon {fill:var(--surface-soft)}
+.file-draft-row button.file-draft-target:is(:hover,:focus-visible) {background:transparent}
+.file-draft:has(button.file-draft-target:is(:hover,:focus-visible)) {background:var(--surface-subtle);border-color:var(--border-strong)}
+.file-draft-status,.file-draft-actions {display:flex;align-items:center;flex:none;gap:var(--space-6)}
+.file-draft-status {font-size:var(--text-sm);color:var(--muted)}
+.file-draft-row .mantine-ActionIcon-root {color:var(--muted)}
+.file-draft-actions .mantine-Button-root {min-height:var(--size-settingsControl);padding:var(--space-4) var(--space-10);font-size:var(--text-sm)}
+.file-draft-actions [data-variant=subtle] {color:var(--soft-text);background:transparent;border-color:transparent}
+.file-draft-error {margin:0;padding:0 var(--space-14) var(--space-10);font-size:var(--text-sm);color:var(--danger);overflow-wrap:anywhere}
+.file-draft:has(.file-draft-preview) {width:100%}
+.file-draft-preview{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-8);padding:0 var(--space-14) var(--space-12)}
 .file-draft-preview details{min-width:0}.file-draft-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;font-size:var(--text-sm)}
-@media(max-width:800px){.file-draft-preview{grid-template-columns:1fr}}
+@container (max-width: 340px) {
+  .file-draft-row:has(.file-draft-actions) {flex-wrap:wrap;row-gap:0}
+  .file-draft-row:has(.file-draft-actions) .file-draft-target {flex-basis:100%}
+  .file-draft-actions {margin-left:auto;padding-bottom:var(--space-10)}
+}
+@container (max-width: 500px) {.file-draft-preview{grid-template-columns:1fr}}
 
 .work-question-options,.work-question-answer{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6)}
 .work-guidance .guidance-label{text-align:right;color:var(--muted);font-size:var(--text-xs);margin-bottom:var(--space-4)}
@@ -3282,6 +3328,7 @@ legend {
 .harness-node small {font-size:var(--text-xs);color:var(--muted)}
 .harness-node.current {border-color:var(--mint);box-shadow:var(--shadow-selected)}
 .harness-loop-body {padding:0 var(--space-12) var(--space-12);border-inline:var(--border-width-thin) dashed var(--border-strong);border-bottom:var(--border-width-thin) dashed var(--border-strong);border-radius:0 0 var(--radius-md) var(--radius-md)}
+.harness-feedback {display:flex;align-items:center;justify-content:center;gap:var(--space-6);margin-top:var(--space-10);font-size:var(--text-xs);color:var(--muted)}
 .artifact-preview iframe {display:block;width:100%;height:var(--size-artifactPreviewHeight);border:var(--border-width-thin) solid var(--border-subtle);background:var(--surface)}
 .artifact-preview pre {max-height:var(--size-artifactPreviewHeight);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:1100px){.harness-editor {grid-template-columns:minmax(0,1fr)}.harness-properties {padding-top:0}}

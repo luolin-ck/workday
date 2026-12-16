@@ -19,7 +19,7 @@ export function sizeLabel(size:number) {
 }
 
 export function FileLabel({icon,label,detail,interactive=true}:{
-  icon:'file'|'file-code'|'globe'|'image';label:string;detail:string;interactive?:boolean;
+  icon:'file'|'file-code'|'file-diff'|'globe'|'image';label:string;detail:string;interactive?:boolean;
 }) {
   return <>
     <Icon name={icon}/>

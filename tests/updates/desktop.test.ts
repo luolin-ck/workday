@@ -52,6 +52,8 @@ it.each([
   await vi.advanceTimersByTimeAsync(4000);
   expect.soft(request).toHaveBeenCalledTimes(enabled ? 1 : 0);
   const command = (action:string) => handle.mock.calls[0][1]({sender, senderFrame:sender.mainFrame}, action);
+  expect((await command('check-on-entry')).status).toBe(enabled ? 'available' : 'idle');
+  expect(request).toHaveBeenCalledTimes(enabled ? 2 : 0);
   expect((await command('check')).status).toBe('available');
   await command('install');
   expect(stageUpdate.mock.calls[0][0]).toBe(enabled ? bundle : undefined);

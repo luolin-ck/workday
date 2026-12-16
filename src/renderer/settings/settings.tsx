@@ -1,7 +1,8 @@
 import { themeConfig } from '../shared/theme';
 import { ActionIcon, Button, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useState, type CSSProperties } from 'react';
+import { UpdateAvailableContext } from '../shared/UpdateMenu';
 import type { Model, ModelRef, Source, WeatherPreference } from '../../shared/types';
 import type { ModelProtocol } from '../../shared/cowork';
 import { isOfficialOpenAI, OPENAI_API_KEYS_URL, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL_ID } from '../../shared/openai-source';
@@ -329,6 +330,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
   onGuideClose?: () => void;
 }) {
   const { state, call, report } = useApp();
+  const updateAvailable = useContext(UpdateAvailableContext);
   const requestedTab = initialTab === 'weather' ? 'system' : initialTab === 'links' ? 'data' : initialTab;
   const [tab, setTab] = useState<'models' | 'system' | 'data'>(requestedTab);
   useEffect(() => setTab(requestedTab), [requestedTab]);
@@ -355,13 +357,14 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
       <header className="settings-topbar">
         <Group justify="space-between" gap="sm">
           <h1>设置</h1>
-          <div className="actions">
+          <div className="actions settings-actions">
             <Button type="button" variant="subtle" aria-label="使用指南" onClick={onOpenGuide}>
-              <Icon name="info" size="sm" className="icon-inline" />使用指南
+              <Icon name="info" size="sm" />使用指南
             </Button>
-            <div className="actions" role="group" aria-label="更新应用">
-              <small>WorkDay {state.appVersion}</small>
-              <Button type="button" aria-label="检查更新" onClick={() => window.dispatchEvent(new CustomEvent('workday:check-updates'))}>
+            <div role="group" aria-label="更新应用">
+              <Button type="button" fullWidth aria-label="检查更新" aria-description={updateAvailable ? '有新版本可用' : undefined}
+                onClick={() => window.dispatchEvent(new CustomEvent('workday:check-updates'))}>
+                {updateAvailable && <span className="update-indicator" aria-hidden="true">!</span>}
                 检查更新
               </Button>
             </div>

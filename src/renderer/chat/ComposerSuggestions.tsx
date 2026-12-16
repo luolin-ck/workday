@@ -7,7 +7,7 @@ import type {ContextSelection,VersionRef} from '../../shared/types';
 import {componentDescription} from '../../shared/component-description';
 import {Icon,type IconName} from '../shared/icons';
 import {useApp} from '../shared/ui';
-import {addContextReference,composerTrigger,consumeComposerTrigger,matchCommand,type ComposerCommand,type ComposerTrigger} from './composer-commands';
+import {contextIcons,addContextReference,composerTrigger,consumeComposerTrigger,matchCommand,type ComposerCommand,type ComposerTrigger} from './composer-commands';
 
 type Suggestion={key:string;kind:'command'|'conversation'|'skill'|'plugin'|'knowledge';id:string;title:string;description:string;icon:IconName;version:number;digest?:string;selected?:boolean};
 export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,scope,disabled,management=false,context,onContext,onInvokeSkill,onCommand,onPlugin}:{
@@ -55,10 +55,10 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
     const matches=(...texts:string[])=>texts.some(text=>text.toLowerCase().includes(trigger.query.toLowerCase()));
     for(const item of remote.key===requestKey?remote.items:[]){
       const chat=state.conversations.find(c=>c.id===item.id);
-      if(chat&&!chat.archived&&!chat.activeRequestId&&chat.version===item.version&&chat.id!==owner.conversationId)candidates.push({key:'conversation:'+item.id,kind:'conversation',id:item.id,version:item.version,digest:item.digest,title:item.title,description:'对话 · '+item.projectName,icon:'messages-square',selected:context.conversationRefs?.some(r=>r.id===item.id)});
+      if(chat&&!chat.archived&&!chat.activeRequestId&&chat.version===item.version&&chat.id!==owner.conversationId)candidates.push({key:'conversation:'+item.id,kind:'conversation',id:item.id,version:item.version,digest:item.digest,title:item.title,description:'对话 · '+item.projectName,icon:contextIcons.conversation,selected:context.conversationRefs?.some(r=>r.id===item.id)});
     }
-    for(const skill of skills.filter(s=>!management&&s.enabled&&!s.ownerPluginId&&matches(s.name,s.description,s.descriptionZh??'')))candidates.push({key:'skill:'+skill.id,kind:'skill',id:skill.id,version:skill.version,title:skill.name,description:'Skill · '+componentDescription(skill),icon:'sparkles',selected:context.skillRef?.id===skill.id});
-    for(const plugin of state.plugins.filter(p=>!management&&p.enabled&&matches(p.name,p.description,p.descriptionZh??'')))candidates.push({key:'plugin:'+plugin.id,kind:'plugin',id:plugin.id,version:plugin.version,title:plugin.name,description:'插件 · '+componentDescription(plugin),icon:'puzzle',selected:context.pluginRefs?.some(r=>r.id===plugin.id)});
+    for(const skill of skills.filter(s=>!management&&s.enabled&&!s.ownerPluginId&&matches(s.name,s.description,s.descriptionZh??'')))candidates.push({key:'skill:'+skill.id,kind:'skill',id:skill.id,version:skill.version,title:skill.name,description:'Skill · '+componentDescription(skill),icon:contextIcons.skill,selected:context.skillRef?.id===skill.id});
+    for(const plugin of state.plugins.filter(p=>!management&&p.enabled&&matches(p.name,p.description,p.descriptionZh??'')))candidates.push({key:'plugin:'+plugin.id,kind:'plugin',id:plugin.id,version:plugin.version,title:plugin.name,description:'插件 · '+componentDescription(plugin),icon:contextIcons.plugin,selected:context.pluginRefs?.some(r=>r.id===plugin.id)});
     if(!management){
       for(const item of state.knowledge.filter(k=>!k.removed&&k.projectId===owner.projectId&&matches(k.name,k.category??'',k.content))){
         candidates.push({key:'knowledge:'+item.id,kind:'knowledge',id:item.id,version:item.version,title:item.name,description:(item.category||'知识资料')+' · '+item.content.slice(0,150).replace(/\s+/g,' '),icon:'library-big',selected:context.knowledgeRefs.some(r=>r.id===item.id)});
@@ -147,7 +147,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
       <div className="composer-suggestions-heading">{trigger?.kind==='@'?'添加上下文':'快捷命令'}<span>↑↓ 选择 · Enter 确认 · Esc 关闭</span></div>
       <div ref={listRef} id={id} role="listbox" aria-label={trigger?.kind==='@'?'上下文建议':'快捷命令'} className="composer-suggestions-list">
         {candidates.map((item,index)=><button id={`${id}-${index}`} key={item.key} type="button" role="option" aria-selected={activeIndex===index} className="composer-suggestion" tabIndex={-1} title={`${item.title}\n${item.description}`} onPointerDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>void select(item)}>
-          <Icon name={item.icon} size="sm"/><span className="composer-suggestion-copy"><strong>{item.title}</strong><span>{item.description}</span></span>
+          <Icon name={item.icon} size="md"/><span className="composer-suggestion-copy"><strong>{item.title}</strong><span>{item.description}</span></span>
           {item.kind==='command'?<code>/{item.id}</code>:item.selected?<Icon name="check" size="sm"/>:item.kind==='plugin'?<Icon name="chevron-right" size="sm"/>:null}
         </button>)}
         {trigger?.kind==='@'&&(remote.key!==requestKey||remote.loading)&&<p role="status">正在搜索对话…</p>}

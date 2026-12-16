@@ -1,11 +1,12 @@
 import { ActionIcon, Button } from '@mantine/core';
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import type { UpdateState } from '../../shared/updates';
 import { Icon } from './icons';
 import { WorkDayMark } from './workday-mark';
 import './update-menu.css';
 
 type Action = 'check' | 'install';
+export const UpdateAvailableContext = createContext(false);
 const busy = (state: UpdateState) => state.status === 'downloading' || state.status === 'installing';
 
 function UpdateFooter({ notes = '', children }: { notes?: string; children: ReactNode }) {
@@ -100,7 +101,11 @@ export function UpdateMenu({ state, opened, onOpen, onAction }: {
   </section>;
 }
 
-export function AppUpdates({ currentVersion }: {currentVersion:string}) {
+export function AppUpdates({ currentVersion, inSettings, children }: {
+  currentVersion: string;
+  inSettings: boolean;
+  children: ReactNode;
+}) {
   const api = window.workday.updates;
   const [state, setState] = useState<UpdateState>({status:'idle', currentVersion});
   const [opened, setOpened] = useState(false);
@@ -112,11 +117,13 @@ export function AppUpdates({ currentVersion }: {currentVersion:string}) {
     setState(next);
     if (next.status === 'available' && next.version !== announced.current) {
       announced.current = next.version;
-      // Manual checks open the card immediately. Respect a dismissal while waiting.
-      if (!running.current) setOpened(true);
+      // Settings uses the button indicator. Only unsolicited updates elsewhere open a card.
+      if (!running.current && !inSettings) setOpened(true);
     }
     if (next.status === 'error' && next.version && running.current !== 'check') setOpened(true);
   }
+  const onPush = useEffectEvent(receive);
+  const checkOnEntry = useEffectEvent(() => { void run('checkOnEntry'); });
   const manualCheck = useEffectEvent(() => {
     setOpened(true);
     void run('check');
@@ -125,11 +132,11 @@ export function AppUpdates({ currentVersion }: {currentVersion:string}) {
     if (!api) return;
     const check = () => manualCheck();
     window.addEventListener('workday:check-updates', check);
-    const stop = api.subscribe(receive);
+    const stop = api.subscribe(next => onPush(next));
     const initial = revision.current;
     // A pushed release or a manual check can overtake the initial snapshot.
     void api.state().then(next => {
-      if (initial === revision.current) receive(next);
+      if (initial === revision.current) onPush(next);
     }).catch(() => { /* Manual checking remains available. */ });
     return () => {
       revision.current++;
@@ -137,20 +144,25 @@ export function AppUpdates({ currentVersion }: {currentVersion:string}) {
       window.removeEventListener('workday:check-updates', check);
     };
   }, [api]);
-  async function run(action: Action) {
+  useEffect(() => {
+    if (inSettings) checkOnEntry();
+  }, [inSettings]);
+  async function run(action: Action | 'checkOnEntry') {
     if (!api || running.current || busy(state) || state.status === 'checking') return;
-    running.current = action;
+    running.current = action === 'install' ? 'install' : 'check';
     const sequence = ++revision.current;
-    setState({...state, status:action === 'check' ? 'checking' : 'downloading', progress:undefined});
+    setState({...state, status:action === 'install' ? 'downloading' : 'checking', progress:undefined});
     try {
       const next = await api[action]();
       if (sequence === revision.current) receive(next);
     } catch {
-      receive({...state, status:'error', error:'无法连接更新服务，请重试。'});
+      if (sequence === revision.current) receive({...state, status:'error', error:'无法连接更新服务，请重试。'});
     } finally {
       running.current = null;
     }
   }
-  if (!api) return null;
-  return <UpdateMenu state={state} opened={opened} onOpen={setOpened} onAction={run} />;
+  return <>
+    <UpdateAvailableContext.Provider value={!!state.version && !busy(state)}>{children}</UpdateAvailableContext.Provider>
+    {api && <UpdateMenu state={state} opened={opened} onOpen={setOpened} onAction={run} />}
+  </>;
 }

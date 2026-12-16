@@ -12,10 +12,10 @@ afterEach(async()=>{for(const fn of cleanup.splice(0))await fn();});
 const plan='{"steps":["整理数据","交付报告"]}';
 const otherSource='a8f8c232-a7bb-416b-acc9-66848b0b3f03';
 const evidence='{"status":"completed","result":"共有 3 个样本"}';
-async function fixture(otherAuthor=false){
+async function fixture(otherAuthor=false,adversarial=false){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'wd-plan-')),store=await Store.open(path.join(dir,'test.sqlite'));
  cleanup.push(async()=>{store.close();await fs.rm(dir,{recursive:true,force:true});});
- const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[0],v=standard.versions.at(-1)!;
+ const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[adversarial?1:0],v=standard.versions.at(-1)!;
  const goal='整理样本并汇报',model={sourceId:'source',modelId:'model'};
  const author=v.graph.nodes[1];
  if(otherAuthor&&author.type==='agent')author.model={sourceId:otherSource,modelId:'model'};
@@ -35,6 +35,42 @@ async function fixture(otherAuthor=false){
  }
  return {service,id,work,statuses,host,execute,stream,calls,progress,run};
 }
+it('holds unapproved answers, reuses completed writes during repair, and resumes with the latest rejected draft',async()=>{
+ const f=await fixture(false,true),reviews:string[]=[],attempts:string[]=[];
+ f.host.tools.push({name:'save',effect:'external',parameters:{type:'object',properties:{}},description:'fixture'});
+ let turn=0;
+ f.host.runModel=async input=>{
+  const answer=async(text:string)=>{
+   await input.onDelta?.(text);
+   return {text,calls:[],nativeOutput:[{role:'assistant',content:text}]};
+  };
+  if(input.instructions.includes('你是流程规划节点'))return answer('{"steps":["交付报告"]}');
+  if(input.instructions.includes('candidateHash')){
+   const candidateHash=f.work().runtime.graph!.candidate!.hash;
+   reviews.push(JSON.stringify(input.nativeHistory));
+   expect(input.tools.every(t=>t.effect==='read')).toBe(true);
+   const ok={pass:true,evidence:'核对原文第 1 行'};
+   return answer(JSON.stringify({candidateHash,checks:{requirements:ok,correctness:ok,edgeCases:reviews.length===3?ok:{pass:false,evidence:'遗漏第 '+reviews.length+' 组',fix:'补上空组'}}}));
+  }
+  if(++turn%2){
+   attempts.push(JSON.stringify(input.nativeHistory));
+   const id='save-'+turn;
+   return {text:'',calls:[{id,name:'save',arguments:'{}'}],nativeOutput:[{type:'function_call',call_id:id,name:'save',arguments:'{}'}]};
+  }
+  return answer('第 '+attempts.length+' 稿');
+ };
+ const execute=()=>f.service.run(f.id,new AbortController().signal,f.host);
+ const paused=await execute();
+ expect(paused.work.status).toBe('waiting_user');expect(paused.text).toBe('');
+ expect(f.stream).toEqual([]);expect(f.execute).toHaveBeenCalledTimes(1);
+ expect(reviews).toHaveLength(2);expect(paused.work.stopReason).toContain('遗漏第 2 组');
+ await f.service.prepareResume(f.id);
+ const final=await execute();
+ expect(attempts[2]).toContain('第 2 稿');expect(attempts[2]).toContain('遗漏第 2 组');
+ expect(reviews[2]).not.toContain('第 1 稿');expect(reviews[2]).toContain('第 3 稿');
+ expect(final.text).toBe('第 3 稿');expect(final.work.status).toBe('completed');
+ expect(f.execute).toHaveBeenCalledTimes(1);expect(f.statuses()).toEqual(['completed']);
+});
 it('plans from user input without business tools, runs one item at a time and publishes only the final answer',async()=>{
  const f=await fixture();const out=await f.run(plan,evidence,'报告完成');
  expect(f.calls).toHaveLength(3);
@@ -44,6 +80,34 @@ it('plans from user input without business tools, runs one item at a time and pu
  expect(f.progress).toEqual([undefined,['running','pending'],['completed','running']]);
  expect(f.statuses()).toEqual(['completed','completed']);expect(out.text).toBe('报告完成');expect(f.stream).toEqual(['报告完成']);
  expect(f.work().usage.modelCalls).toBe(3);
+});
+it.each([1,2])('requires an actual delivery and a successful reviewer read when saved in round %i',async savedAt=>{
+ const f=await fixture(false,true),repairs:string[]=[];
+ await f.service.update(f.id,w=>{w.deliverable={format:'markdown',required:true};});
+ const name='workday_artifact_read';
+ f.host.tools.push({name,effect:'read',parameters:{type:'object',properties:{artifactId:{type:'string'}},required:['artifactId']},description:'fixture'});
+ f.host.execute=async(_,args)=>JSON.stringify(await f.service.artifacts.read(f.id,f.service.artifact(f.id,String(args.artifactId))));
+ let read=false;
+ f.host.runModel=async input=>{
+  const answer=(text:string)=>({text,calls:[],nativeOutput:[{role:'assistant',content:text}]});
+  if(input.instructions.includes('你是流程规划节点'))return answer('{"steps":["保存报告"]}');
+  if(!input.instructions.includes('candidateHash')){
+   repairs.push(JSON.stringify(input.nativeHistory));
+   if(repairs.length===savedAt)await f.service.write(f.id,{name:'report.md',content:'# 报告\n三份样本'});
+   return answer('已保存报告');
+  }
+  const candidate=f.work().runtime.graph!.candidate!;
+  if(repairs.length===2&&!read){
+   read=true;
+   const args=JSON.stringify({artifactId:candidate.artifacts[0].id});
+   return {text:'',calls:[{id:'read',name,arguments:args}],nativeOutput:[{type:'function_call',call_id:'read',name,arguments:args}]};
+  }
+  const ok={pass:true,evidence:'报告包含样本数'};
+  return answer(JSON.stringify({candidateHash:candidate.hash,checks:{requirements:ok,correctness:ok,edgeCases:ok}}));
+ };
+ const r=await f.service.run(f.id,new AbortController().signal,f.host);
+ expect(repairs[1]).toContain(savedAt===1?'评审未读取':'尚未保存');
+ expect(r.work.status).toBe('completed');expect(read).toBe(true);
 });
 it.each(['not a plan','{"steps":[]}','{"steps":["  "]}','{"steps":["a"," a "]}','{"steps":[{"title":"伪造","status":"completed"}]}',JSON.stringify({steps:Array.from({length:21},(_,i)=>String(i))})])('rejects malformed or unbounded plans %# before dispatch',async bad=>{
  const f=await fixture();await expect(f.run(bad)).rejects.toMatchObject({code:'HARNESS_PLAN'});

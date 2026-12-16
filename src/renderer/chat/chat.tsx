@@ -1,3 +1,4 @@
+import { FileDraftPreview } from './FileDraftPreview';
 import {TaskDraftPreview} from './TaskDraftPreview';
 import { ChatTranscript } from './ChatTranscript';
 import { ProjectBrowser } from '../projects/ProjectBrowser';
@@ -30,7 +31,7 @@ import { ActionIcon, Button, Textarea, Tooltip, UnstyledButton } from '@mantine/
 import { useFocusWithin, useMergedRef } from '@mantine/hooks';
 import { Icon } from '../shared/icons';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type FileDraft, type Message, type ModelRef } from '../../shared/types';
+import { emptyContext, type ComponentSession, type ContextSelection, type Draft, type Message, type ModelRef } from '../../shared/types';
 import { Empty, Hint, Modal, ModelPicker, ProjectPicker, RuntimeContext, useAction, useApp, type Call } from '../shared/ui';
 import {createFeedbackStore} from '../shared/feedback';
 import { ComponentDraftPreview } from '../shared/ComponentDraftPreview';
@@ -104,14 +105,6 @@ const MessageRow=memo(function MessageRow({m,model,showContinue,continueDisabled
 
 
 function DraftPreview({draft,readOnly,running,componentReady,onSelectTasks}:{onSelectTasks:()=>void;draft:Draft;readOnly:boolean;running:boolean;componentReady:boolean}){return draft.kind==='component'?<ComponentDraftPreview draft={draft} readOnly={readOnly||!componentReady} running={running}/>:draft.kind==='file'?<FileDraftPreview draft={draft} readOnly={readOnly}/>:<TaskDraftPreview draft={draft} readOnly={readOnly} onSelectTasks={onSelectTasks}/>;}
-function FileDraftPreview({draft,readOnly}:{draft:FileDraft;readOnly:boolean}){
- const {call,report,openBrowser}=useApp(),{busy,run}=useAction();
- return <div className="draft-card" aria-label="文件修改提案"><div className="section-heading"><h4>{openBrowser&&!readOnly?<UnstyledButton onClick={()=>openBrowser({kind:'fileDraft',draftId:draft.id,version:draft.version})} title="查看修改前后内容">文件修改 · {draft.file.path}</UnstyledButton>:<>文件修改 · {draft.file.path}</>}</h4>{draft.status==='applied'&&openBrowser&&<Button size="compact-sm" onClick={()=>openBrowser({kind:'link',url:draft.file.path})}>预览文件</Button>}<span className="tag">{draft.status==='applied'?'已应用':draft.status==='discarded'?'已放弃':draft.status==='unavailable'?'不可应用':draft.status==='applying'?'应用待核对':'待确认'}</span></div>
- {(!openBrowser||readOnly)&&<div className="file-draft-preview"><details open><summary>{draft.file.before===null?'原文件（新建）':'原文'}</summary><pre>{draft.file.before??'文件尚不存在'}</pre></details><details open><summary>新文</summary><pre>{draft.file.after}</pre></details></div>}
- {draft.error&&<p className="notice">{draft.error}</p>}
- {!readOnly&&(draft.status==='pending'||draft.status==='applying')&&<div className="actions"><Button type="button" className="primary" disabled={busy} onClick={()=>void run(async()=>{await call('drafts.apply',{id:draft.id,expectedVersion:draft.version});report('文件修改已应用到项目文件夹。');})}>{draft.status==='applying'?'核对并重试':'应用到文件夹'}</Button><Button type="button" disabled={busy} onClick={()=>void run(()=>call('drafts.discard',{id:draft.id,expectedVersion:draft.version}))}>放弃</Button></div>}
- </div>;
-}
 type ChatProps = {
   conversationId: string | null;
   projectVisible?: boolean;

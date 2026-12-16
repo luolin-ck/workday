@@ -4,7 +4,18 @@ import type { ThemeTokens } from './theme';
 // Lucide SVG geometry and custom controls on the same 24px grid: https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
 const iconNodes = {
+  "file-diff": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v5a1 1 0 0 0 1 1h5M8 11h5m-2.5-2.5v5M8 17h7"}]],
+  "eye": [["path",{"d":"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"}],["circle",{"cx":12,"cy":12,"r":3}]],
   // WorkDay chat controls. Keep only the strokes that read at 14–16 px.
+  "message-round": [["path",{"d":"M12 3.5c-5.4 0-9.5 3.4-9.5 8 0 2.3 1 4.2 2.8 5.7L4 21l5.2-1.9c.9.3 1.8.4 2.8.4 5.4 0 9.5-3.4 9.5-8s-4.1-8-9.5-8Z"}],["path",{"d":"M8.5 11.5h7"}]],
+  "square-check": [["rect",{"x":3.5,"y":3.5,"width":17,"height":17,"rx":4.5}],["path",{"d":"m8 12 2.8 2.8 5.5-5.6"}]],
+  "sparkle": [["path",{"d":"M10 4.5c1.2 6 2.8 7.6 8.5 8.8-5.7 1.2-7.3 2.8-8.5 8.7-1.2-5.9-2.8-7.5-8.5-8.7C7.2 12.1 8.8 10.5 10 4.5Z"}],["path",{"d":"M18.5 2v6m-3-3h6"}]],
+  "blocks": [["rect",{"x":3,"y":4,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":3,"y":14,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":13.2,"y":14,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":14,"y":3.3,"width":6.4,"height":6.4,"rx":1.6,"transform":"rotate(30 17.2 6.5)"}]],
+  "pen-line": [["path",{"d":"M3 20.8l1-4.6L16.7 3.5a2.4 2.4 0 0 1 3.4 3.4L7.4 19.6 3 20.8ZM14.5 20.5h6.4"}]],
+  "move-right": [["path",{"d":"M3.5 18.5v-3a6 6 0 0 1 6-6h11m-5.5-5.5 5.5 5.5L15 15"}]],
+  "archive": [["rect",{"x":2.5,"y":3.75,"width":19,"height":4.75,"rx":1.5}],["path",{"d":"M4.25 8.5v9.25a2.5 2.5 0 0 0 2.5 2.5h10.5a2.5 2.5 0 0 0 2.5-2.5V8.5M10 13h4"}]],
+  "browser-window": [["rect",{"x":2.5,"y":4,"width":19,"height":16,"rx":3.5}],["path",{"d":"M3 9h18"}],["circle",{"cx":6,"cy":6.5,"r":1,"fill":"currentColor","stroke":"none"}]],
+  "folder-open": [["path",{"d":"M2.5 17.5V6A2.5 2.5 0 0 1 5 3.5h3.2c1.8 0 2.4 2.8 4.2 2.8H17a2.5 2.5 0 0 1 2.5 2.5V10"}],["path",{"d":"M2.6 17.1 4.5 12A2.9 2.9 0 0 1 7.3 10h13a1.5 1.5 0 0 1 1.4 2l-2.1 6.3a2.8 2.8 0 0 1-2.7 1.9H4.8a2.3 2.3 0 0 1-2.2-3.1Z"}]],
   "process": [["circle",{"cx":5,"cy":6,"r":2.25}],["circle",{"cx":5,"cy":18,"r":2.25}],["path",{"d":"M5 9v6M11 6h10M11 18h7"}]],
   "list-checks": [["path",{"d":"m3 6 2 2 4-4m-6 13 2 2 4-4M13 6h8M13 17h8"}]],
   "sliders": [["path",{"d":"M3 7h4m5 0h9M3 17h9m5 0h4"}],["circle",{"cx":9.5,"cy":7,"r":2.5}],["circle",{"cx":14.5,"cy":17,"r":2.5}]],
@@ -14,8 +25,7 @@ const iconNodes = {
   "file-code": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M10 12l-2.5 2.5L10 17m4-5 2.5 2.5L14 17"}]],
   "camera": [["path",{"d":"M3 6h3l2-3h8l2 3h3a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"}],["circle",{"cx":"12","cy":"13","r":"4"}]],
   "search": [["circle",{"cx":"11","cy":"11","r":"8"}],["path",{"d":"m21 21-4.35-4.35"}]],
-  // A fixed meter symbol. The arc is decorative, not a balance percentage.
-  "quote": [["path",{"d":"M3 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3H4a1 1 0 0 1-1-1zM14 6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v7a6 6 0 0 1-6 6v-3a3 3 0 0 0 3-3h-3a1 1 0 0 1-1-1z"}]],
+  "quote": [["path",{"fill":"currentColor","stroke":"none","d":"M7 5.5a3.6 3.6 0 0 0-.1 7.2 7.6 7.6 0 0 1-3 4.5 1 1 0 0 0 1 1.7c3.8-2 5.8-5.3 5.8-9.2 0-2.6-1.6-4.2-3.7-4.2Zm10 0a3.6 3.6 0 0 0-.1 7.2 7.6 7.6 0 0 1-3 4.5 1 1 0 0 0 1 1.7c3.8-2 5.8-5.3 5.8-9.2 0-2.6-1.6-4.2-3.7-4.2Z"}]],
   "globe": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M2 12h20M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20"}]],
   "panel-right": [["rect",{"x":"3","y":"3","width":"18","height":"18","rx":"2"}],["path",{"d":"M15 3v18"}]],
   "file": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"}]],
@@ -28,7 +38,7 @@ const iconNodes = {
   "brain": [["path",{"d":"M12 18V5a3 3 0 0 0-5.8-1A4 4 0 0 0 3 10a4 4 0 0 0 1 7.6A4 4 0 0 0 12 18Zm0 0V5a3 3 0 0 1 5.8-1A4 4 0 0 1 21 10a4 4 0 0 1-1 7.6A4 4 0 0 1 12 18ZM8 7c0 2-1 3-3 3m14 0c-2 0-3-1-3-3M7 15c2 0 3 1 3 3m4 0c0-2 1-3 3-3"}]],
   "copy": [["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],
   "info": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4M12 8h.01"}]],
-  "paperclip": [["path",{"d":"m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9.2-9.2"}]],
+  "paperclip": [["path",{"d":"m19.8 11.4-7.5 7.5a5.5 5.5 0 0 1-7.8-7.8l7.7-7.7a3.6 3.6 0 0 1 5.1 5.1l-7.7 7.7a1.7 1.7 0 0 1-2.4-2.4l7-7"}]],
   "messages-square": [["path",{"d":"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"}]],
   // Custom alarm geometry using the same 24px, round-stroke style.
   "alarm-clock": [["circle",{"cx":"12","cy":"13","r":"8"}],["path",{"d":"M12 9v4l3 2M3 5l3-3M18 2l3 3M6 20l-1 2M18 20l1 2"}]],
@@ -47,7 +57,6 @@ const iconNodes = {
   "folder": [["path",{"d":"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"}]],
   "folders": [["path",{"d":"M20 5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2.5a1.5 1.5 0 0 1 1.2.6l.6.8a1.5 1.5 0 0 0 1.2.6z"}],["path",{"d":"M3 8.268a2 2 0 0 0-1 1.738V19a2 2 0 0 0 2 2h11a2 2 0 0 0 1.732-1"}]],
   "house": [["path",{"d":"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"}],["path",{"d":"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"}]],
-  "inbox": [["polyline",{"points":"22 12 16 12 14 15 10 15 8 12 2 12"}],["path",{"d":"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"}]],
   "library-big": [["rect",{"width":"8","height":"18","x":"3","y":"3","rx":"1"}],["path",{"d":"M7 3v18"}],["path",{"d":"M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z"}]],
   "loader-circle": [["path",{"d":"M21 12a9 9 0 1 1-6.219-8.56"}]],
   "maximize-2": [["path",{"d":"M15 3h6v6"}],["path",{"d":"m21 3-7 7"}],["path",{"d":"m3 21 7-7"}],["path",{"d":"M9 21H3v-6"}]],

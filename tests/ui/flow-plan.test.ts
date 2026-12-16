@@ -51,6 +51,35 @@ it('keeps ordinary chat separate from planned execution and preserves existing p
   expect(harnessOptions([{ ...standard, id: 'custom', builtin: false }], null)).toHaveLength(2);
 });
 
+it('offers the latest review only, while keeping exact older bindings and hiding retired iteration', () => {
+  const review: HarnessDefinition = {
+    id: BUILTIN_HARNESS_IDS.adversarial, version: 2, name: '对抗评审', createdAt: '', updatedAt: '', description: '', builtin: true, archived: false, draft: null,
+    versions: [1, 2].map(version => ({ version, hash: String(version).repeat(64), graph, publishedAt: '' }))
+  };
+  const retired = { ...review, id: BUILTIN_HARNESS_IDS.iteration, name: '迭代改进' };
+  const old = { id: review.id, version: 1, hash: review.versions[0].hash };
+  const labels = (ref: typeof old | null) => harnessOptions([retired, review], ref).map(item => item.label);
+  expect(labels(null)).toEqual(['对抗评审 · v2']);
+  expect(labels({ ...old, hash: review.versions[1].hash })).toEqual(labels(null));
+  expect(labels(old)).toEqual(['对抗评审 · v2', '对抗评审 · v1']);
+});
+
+it('shows evidence feedback and both completion checks only on the new review loop', () => {
+  const renderReview = (evidence: boolean) => renderToStaticMarkup(createElement(HarnessGraph, {
+    graph: { nodes: [graph.nodes[0], {
+      id: 'challenge', type: 'loop', mode: 'at_most', iterations: 2, label: '对抗评审', body: [
+        { id: 'author', type: 'agent', label: '作者', instructions: '', model: null },
+        { id: 'challenger', type: 'review', label: '独立评审', instructions: '', model: null, ...(evidence ? { rubric: 'evidence' as const } : {}) }
+      ]
+    }, graph.nodes[2]] }, currentNodeId: 'challenger', iteration: 2
+  }));
+  const html = renderReview(true);
+  expect(html).toMatch(/流程规划.*最多 2 轮.*作者.*独立评审.*第 2 轮.*附上证据，退回作者修改.*交付验收/);
+  expect(html).toContain('评审和交付检查均通过');
+  expect(html.match(/<button /g)).toHaveLength(5);
+  expect(renderReview(false)).not.toMatch(/附上证据|评审和交付检查均通过/);
+});
+
 it('opens the list in progress, tracks just the current step and collapses only after completion', () => {
   const html = render();
   expect(html).toMatch(/<details[^>]* open=/);

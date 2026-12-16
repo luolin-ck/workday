@@ -61,7 +61,7 @@ function prepare(root) {
       assert.equal(saved.ok,true,JSON.stringify(saved.error));
     }
     const state = await page.evaluate(async () => (await window.workday.call('state.get', {})).value);
-    const longHarness = state.harnesses[1], version = longHarness.versions[0];
+    const longHarness = state.harnesses[1], version = longHarness.versions.at(-1);
     const longRef = JSON.stringify([longHarness.id, version.version, version.hash]);
     const {ref:flowRef,name:flowName} = state.comfyWorkflows[1];
     const longFlow = JSON.stringify([flowRef.id,flowRef.version,flowRef.hash]);

@@ -131,11 +131,11 @@ export function Projects({ selected, onSelect, activeChat }: {
         </Hint>
         <Menu position="bottom-start" width="var(--size-chatMenu)" withinPortal>
           <Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" className="project-more" aria-label={`聊天操作 ${chat.title}`}><Icon name="ellipsis" size="sidebar" /></ActionIcon></Menu.Target>
-          <Menu.Dropdown>
+          <Menu.Dropdown className="chat-action-menu">
             {chat.activeRequestId && <Menu.Label>完成或停止生成后才能移动或归档</Menu.Label>}
-            <Menu.Item leftSection={<Icon name="pencil" size="sm" />} onClick={() => setChatEdit({chat,kind:'rename'})}>改名</Menu.Item>
-            <Menu.Item leftSection={<Icon name="folder-input" size="sm" />} disabled={!!chat.activeRequestId} onClick={() => setChatEdit({chat,kind:'move'})}>移动</Menu.Item>
-            <Menu.Item leftSection={<Icon name="inbox" size="sm" />} disabled={busy || !!chat.activeRequestId} onClick={() => void run(async () => {
+            <Menu.Item leftSection={<Icon name="pen-line" size="md" />} onClick={() => setChatEdit({chat,kind:'rename'})}>改名</Menu.Item>
+            <Menu.Item leftSection={<Icon name="move-right" size="md" />} disabled={!!chat.activeRequestId} onClick={() => setChatEdit({chat,kind:'move'})}>移动</Menu.Item>
+            <Menu.Item leftSection={<Icon name="archive" size="md" />} disabled={busy || !!chat.activeRequestId} onClick={() => void run(async () => {
               const row=await call('conversations.archive', {id:chat.id,expectedVersion:chat.version,archived:true});
               setUndo({kind:'chat',row});
               if (activeChat === chat.id) onSelect(chat.projectId);
@@ -150,7 +150,7 @@ export function Projects({ selected, onSelect, activeChat }: {
       <UnstyledButton type="button" className="project-new-chat" disabled={busy} onClick={() => onSelect(selected)}>
         <Icon name="square-pen" size="sidebar" />新建聊天
       </UnstyledButton>
-      <Hint label="查看归档"><ActionIcon type="button" aria-label="查看归档" onClick={()=>setArchiveOpen(true)}><Icon name="inbox" size="sidebar"/></ActionIcon></Hint>
+      <Hint label="查看归档"><ActionIcon type="button" aria-label="查看归档" onClick={()=>setArchiveOpen(true)}><Icon name="archive" size="md"/></ActionIcon></Hint>
     </div>
     {undo&&<div className="project-undo" role="status">{undo.kind==='project'?'已归档项目':'已归档聊天'}
       <Button type="button" size="compact-xs" variant="subtle" disabled={busy} onClick={()=>void run(()=>restore(undo))}>撤销归档</Button>
@@ -176,11 +176,11 @@ export function Projects({ selected, onSelect, activeChat }: {
                 <Hint label="新建聊天"><ActionIcon type="button" className="project-compose" size="var(--size-actionSmall)" aria-label={`在${name}中新建聊天`} onClick={()=>onSelect(id)} disabled={busy}><Icon name="square-pen" size="sidebar"/></ActionIcon></Hint>
                 <Menu position="bottom-start" width="var(--size-projectMenu)" withinPortal>
                   <Menu.Target><ActionIcon type="button" size="var(--size-actionSmall)" className="project-more" aria-label={`项目操作 ${name}`}><Icon name="ellipsis" size="sidebar" /></ActionIcon></Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item leftSection={<Icon name="plus" size="sm" />} disabled={busy} onClick={() => onSelect(id)}>新建聊天</Menu.Item>
-                    <Menu.Item leftSection={<Icon name="pencil" size="sm" />} onClick={() => setEdit({project})}>编辑项目</Menu.Item>
-                    {!project.directory&&project.repository&&<Menu.Item disabled={busy} onClick={()=>void run(async()=>{setDownloading(true);try{await call('projects.download',{id:project.id,expectedVersion:project.version});}finally{setDownloading(false);}})}>下载到桌面</Menu.Item>}
-                    <Menu.Item leftSection={<Icon name="inbox" size="sm" />} onClick={() => setArchiving(project)}>归档项目</Menu.Item>
+                  <Menu.Dropdown className="chat-action-menu">
+                    <Menu.Item leftSection={<Icon name="plus" size="md" />} disabled={busy} onClick={() => onSelect(id)}>新建聊天</Menu.Item>
+                    <Menu.Item leftSection={<Icon name="pen-line" size="md" />} onClick={() => setEdit({project})}>编辑项目</Menu.Item>
+                    {!project.directory&&project.repository&&<Menu.Item leftSection={<Icon name="arrow-down" size="md" />} disabled={busy} onClick={()=>void run(async()=>{setDownloading(true);try{await call('projects.download',{id:project.id,expectedVersion:project.version});}finally{setDownloading(false);}})}>下载到桌面</Menu.Item>}
+                    <Menu.Item leftSection={<Icon name="archive" size="md" />} onClick={() => setArchiving(project)}>归档项目</Menu.Item>
                   </Menu.Dropdown>
                 </Menu>
               </div>

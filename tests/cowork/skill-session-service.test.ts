@@ -175,6 +175,31 @@ it('scopes discovered Skills and Harnesses through service IPC and strips virtua
  const before=skill.version;await fs.appendFile(path.join(skillRoot,'SKILL.md'),' changed');const changed=(await f.service.call('skills.catalog',{projectId})).skills.find(s=>s.id===skill.id)!;expect(changed.version).not.toBe(before);await expect(f.service.call('chat.send',{conversationId:c.id,text:'read',model:f.model,context:{...emptyContext(),skillRef:{id:skill.id,version:before}}})).rejects.toThrow(/版本|变化/);
 });
 
+it('reviews each replacement draft in a fresh read-only session and sends corrections only to its author',async()=>{
+ const f=await fixture(),h=builtinHarnesses().find(h=>h.name==='对抗评审')!,version=h.versions.at(-1)!;
+ const reviews:any[]=[],authors:any[]=[];
+ vi.stubGlobal('fetch',installingResponder('chat-completions',[],body=>{
+  const answer=(text:string)=>reply('chat-completions',undefined,text);
+  const system=body.messages[0].content;
+  if(system.includes('你是流程规划节点'))return answer('{"steps":["交付汇总"]}');
+  if(!system.includes('candidateHash')){
+   authors.push(body);
+   return answer(authors.length===1?'DRAFT_ZERO':'最终汇总');
+  }
+  reviews.push(body);
+  const context=body.messages.filter((m:any)=>m.role==='user').map((m:any)=>{
+   try{return JSON.parse(typeof m.content==='string'?m.content:m.content.map((p:any)=>p.text??'').join('')).candidate;}catch{return null;}
+  }).filter(Boolean).at(-1);
+  const ok={pass:true,evidence:'汇总与用户提供的数据一致'};
+  return answer(JSON.stringify({candidateHash:context.hash,checks:{requirements:ok,correctness:ok,edgeCases:reviews.length===1?{pass:false,evidence:'空组按零处理',fix:'FIX_BLANK_GROUP'}:ok}}));
+ }));
+ const result=await send(f,'交付汇总',{harness:{id:h.id,version:version.version,hash:version.hash}});
+ expect(result.status).toBe('complete');expect(reviews).toHaveLength(2);expect(authors).toHaveLength(2);
+ expect(JSON.stringify(authors[1])).toContain('FIX_BLANK_GROUP');
+ expect(JSON.stringify(reviews[1])).toContain('最终汇总');
+ expect(JSON.stringify(reviews[1])).not.toMatch(/DRAFT_ZERO|FIX_BLANK_GROUP/);
+ for(const review of reviews)expect(review.tools.map((t:any)=>t.function.name)).not.toContain('workday_artifact_write');
+});
 it('a new Harness review cannot inherit a previous author history with the same node ID',async()=>{
  const f=await fixture(),bodies:any[]=[];vi.stubGlobal('fetch',installingResponder('chat-completions',bodies,()=>reply('chat-completions',undefined,'PREVIOUS_AUTHOR_PRIVATE')));expect((await send(f,'first task')).status).toBe('complete');
  const standard=(await f.service.call('harness.list',{}))[0],graph=structuredClone(standard.versions[0].graph),author=graph.nodes[0];graph.nodes=[{...author,id:'new-author'}, {id:author.id,type:'review',label:'Review',instructions:'ISOLATED_REVIEW',model:null},graph.nodes[1]];

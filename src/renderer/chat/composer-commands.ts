@@ -14,12 +14,16 @@ export function consumeComposerTrigger(text:string,trigger:ComposerTrigger) {
   if(text.slice(trigger.start,trigger.end)!==trigger.text)return null;
   return {text:text.slice(0,trigger.start)+text.slice(trigger.end),caret:trigger.start};
 }
+export const contextIcons = {
+  attach:'paperclip', conversation:'message-round', task:'square-check', skill:'sparkle', plugin:'blocks',
+} as const satisfies Record<string, IconName>;
+
 export const slashCommands:{id:'attach'|'skill'|'plugin'|'model'|'new';title:string;description:string;icon:IconName}[]=[
-  {id:'attach',title:'上传附件',description:'添加图片、PDF 或文本文件',icon:'paperclip'},
-  {id:'skill',title:'选择 Skill',description:'选用已启用的工作方法',icon:'sparkles'},
-  {id:'plugin',title:'选择插件',description:'选择插件中的具体组件',icon:'puzzle'},
-  {id:'model',title:'切换模型',description:'更改当前聊天使用的模型',icon:'circle'},
-  {id:'new',title:'新建聊天',description:'在当前项目中开始新聊天',icon:'pencil'}
+  {id:'attach',title:'上传附件',description:'添加图片、PDF 或文本文件',icon:contextIcons.attach},
+  {id:'skill',title:'选择 Skill',description:'选用已启用的工作方法',icon:contextIcons.skill},
+  {id:'plugin',title:'选择插件',description:'选择插件中的具体组件',icon:contextIcons.plugin},
+  {id:'model',title:'切换模型',description:'更改当前聊天使用的模型',icon:'layers'},
+  {id:'new',title:'新建聊天',description:'在当前项目中开始新聊天',icon:'square-pen'}
 ];
 export type ComposerCommand=typeof slashCommands[number]['id'];
 export const matchCommand=(query:string)=>slashCommands.filter(c=>[c.id,c.title,c.description].some(text=>text.toLowerCase().includes(query.toLowerCase())));

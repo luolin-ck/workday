@@ -97,6 +97,20 @@ function waitingExample(chat, model, reading = false) {
   return turn;
 }
 
+function fileDraftExample(chat, model) {
+  const turn = example(chat, model, false);
+  turn.work.artifacts = [];
+  turn.history[0].content = '调整日程列表的间距和图标。';
+  const reply = turn.history[1], content = '列表布局已更新，图标样式还需要你确认。';
+  Object.assign(reply,{content,parts:[{type:'text',text:content}],toolCalls:[]});
+  turn.drafts = ['src/renderer/calendar/schedules.tsx','src/renderer/calendar/styles/schedule-icons.css'].map((file,i)=>({
+    id:randomUUID(),kind:'file',version:3,status:i ? 'pending' : 'applied',binding:null,
+    requestId:reply.requestId,conversationId:chat.id,projectId:chat.projectId,messageId:reply.id,
+    file:{path:file,before:'old',after:'next',beforeHash:'a',afterHash:'b'}
+  }));
+  return turn;
+}
+
 function documentExample(chat, model) {
   const turn = example(chat, model, false);
   turn.history[0].content = '整理这次检索评测的结果，附上查询示例和交付文件。';
@@ -147,6 +161,7 @@ async function main() {
     const project = await call('projects.save',{name:'产品演示',directory:await fs.mkdtemp(path.join(data,'project-')),description:''});
     const create = title=>call('conversations.create',{title,projectId:project.id,date:null,model});
     const reading = await create('读取项目文件');
+    const edit = await create('调整日程列表'), edits = fileDraftExample(edit,model);
     const unfinished = await create('分镜与验收'), done = await create('用代码生成视频');
     const waiting = await create('资料入库与向量检索'), report = await create('检索方式评测');
     const completedTurn = example(done,model,false);
@@ -161,6 +176,14 @@ async function main() {
     await app.evaluate(({app,ipcMain},{data,cases})=>{
       if (app.getPath('userData')!==data) throw Error('Unexpected fixture data directory');
       globalThis.__replyCases=cases;
+      const browser = ipcMain._invokeHandlers.get('workday:browser');
+      globalThis.__draftOpens=[];
+      ipcMain.removeHandler('workday:browser');
+      ipcMain.handle('workday:browser',(event,scope,command)=>{
+        if (command.type!=='open' || !cases[scope.conversationId]?.drafts) return browser(event,scope,command);
+        globalThis.__draftOpens.push(command.target);
+        return {ok:true,value:{scope,tabs:[],activeId:null}};
+      });
       const original = ipcMain._invokeHandlers.get('workday:call');
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call',async (event,op,input)=>{
@@ -169,6 +192,7 @@ async function main() {
         const result=await original(event,op,input);
         if (op==='state.get' && result.ok) {
           result.value.workSessions=Object.values(cases).map(c=>c.work);
+          result.value.drafts=Object.values(cases).flatMap(c=>c.drafts??[]);
           for (const chat of result.value.conversations) {
             const work=cases[chat.id]?.work;
             if (work?.status==='running') chat.activeRequestId=work.requestId;
@@ -176,7 +200,7 @@ async function main() {
         }
         return result;
       });
-    },{data,cases:{[reading.id]:waitingExample(reading,model,true),[done.id]:completedTurn,[unfinished.id]:example(unfinished,model,true),
+    },{data,cases:{[edit.id]:edits,[reading.id]:waitingExample(reading,model,true),[done.id]:completedTurn,[unfinished.id]:example(unfinished,model,true),
       [waiting.id]:waitingExample(waiting,{...model,modelId:'gpt-6.3-astra'}),[report.id]:documentExample(report,model)}});
     await page.reload();
     await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'项目',exact:true}).click();
@@ -191,6 +215,7 @@ async function main() {
     const log=page.getByRole('log',{name:'对话记录'}), row=log.locator('article.assistant');
     const summary=row.locator('.reply-process>summary'),body=row.locator('.reply-flow>.message-markdown');
     const plan=row.locator('.work-plan'),planSummary=plan.locator('summary');
+    const cards=row.getByLabel('文件修改提案',{exact:true});
     await select(done);
     await row.locator('.message-artifact-file').first().waitFor();
     assert.ok(await plan.evaluate(el=>!el.open && el.nextElementSibling.matches('.reply-flow')));
@@ -257,8 +282,45 @@ async function main() {
     await shot('resume');
     for (const [theme,density,width,height] of [['mono','compact',1440,880],['dark','standard',1320,880],['system','compact',660,620]]) {
       await resize(width,height);
+      if (theme==='system') await app.evaluate((_,id)=>{
+        globalThis.__replyCases[id].drafts[1].file.path='src/renderer/calendar/styles/定时任务的运行时间及状态图标样式（标准与紧凑两种密度）.css';
+      },edit.id);
       await setFixtureTheme(page,theme,density);
       await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'项目',exact:true}).click();
+      await select(edit);
+      await cards.nth(1).waitFor();
+      const sidebar=page.getByRole('separator',{name:'调整项目侧栏宽度'});
+      if(theme==='system') await sidebar.press('End');
+      await shot(theme+'-drafts');
+      const first = await cards.first().boundingBox(), last = await cards.last().boundingBox();
+      await page.screenshot({path:path.join(output,theme+'-files.png'),animations:'disabled',
+        clip:{x:first.x-10,y:first.y-10,width:first.width+20,height:last.y+last.height-first.y+20}});
+      const boxes=await cards.evaluateAll(nodes=>nodes.map(el=>{
+        const target=el.querySelector('.file-draft-target');
+        const {left,width}=el.getBoundingClientRect();
+        return {left,width,name:target.querySelector('strong').getBoundingClientRect().left,
+          overflow:el.scrollWidth>el.clientWidth+1};
+      }));
+      console.log(theme,'file drafts',boxes);
+      assert.equal(boxes.length,2);
+      assert.deepEqual(boxes[0],boxes[1]);
+      assert.ok(!boxes[0].overflow && Math.abs(boxes[0].left-(await body.boundingBox()).x)<1);
+      await cards.nth(1).getByRole('button',{name:'应用到文件夹'}).click({trial:true});
+      if(theme==='system') {
+        const pending=cards.nth(1);
+        assert.ok(await pending.locator('strong').evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==='ellipsis'));
+        assert.ok((await pending.getByRole('button',{name:'放弃'}).boundingBox()).y>(await pending.locator('small').boundingBox()).y);
+        await pending.getByRole('button',{name:/查看修改前后内容/}).hover();
+        await page.getByRole('tooltip').filter({hasText:'（标准与紧凑两种密度）.css'}).waitFor();
+        await sidebar.press('Home');
+      }
+      if(theme==='mono') {
+        await cards.first().getByRole('button',{name:/查看修改前后内容/}).press('Enter');
+        await cards.first().getByRole('button',{name:'预览文件'}).click();
+        assert.deepEqual(await app.evaluate(()=>globalThis.__draftOpens),[
+          {kind:'fileDraft',draftId:edits.drafts[0].id,version:3},{kind:'link',url:edits.drafts[0].file.path}
+        ]);
+      }
       await select(report);
       await body.locator('table').waitFor();
       await shot(theme+'-report');
@@ -345,16 +407,34 @@ async function main() {
     await body.locator('table').waitFor();
     await page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true}).click();
     await page.getByRole('option',{name:'标准执行 · v2',exact:true}).waitFor();
-    assert.equal(await page.getByRole('option',{name:/标准执行 · v1|读知识库/}).count(),0);
+    await page.getByRole('option',{name:'对抗评审 · v2',exact:true}).waitFor();
+    assert.equal(await page.getByRole('option',{name:/标准执行 · v1|对抗评审 · v1|读知识库|迭代改进/}).count(),0);
     await page.keyboard.press('Escape');
     await openConversationFlows(page);
     await page.getByRole('button',{name:'规划 节点 流程规划',exact:true}).click();
     const catalog=page.locator('.harness-catalog');
-    assert.doesNotMatch(await catalog.innerText(),/读知识库/);
+    assert.doesNotMatch(await catalog.innerText(),/读知识库|迭代改进/);
     assert.doesNotMatch(await catalog.locator('.selected').innerText(),/默认/);
     assert.deepEqual(await page.locator('.harness-node strong').allTextContents(),['流程规划','作者','交付验收']);
     assert.match(await page.locator('.harness-properties').innerText(),/待办清单/);
     await shot('flow-plan');
+    await catalog.getByRole('button',{name:/对抗评审 内置模板 · v2/}).click();
+    const inspector=page.getByRole('complementary',{name:'节点详情'}), graph=page.locator('.harness-graph');
+    await inspector.getByRole('heading',{name:'评审规则'}).waitFor();
+    assert.equal(await page.getByRole('combobox',{name:'对话流程版本'}).count(),0);
+    assert.deepEqual(await graph.locator('.harness-node strong').allTextContents(),['流程规划','对抗评审','作者','独立评审','交付验收']);
+    assert.match(await graph.innerText(),/附上证据，退回作者修改/);
+    assert.match(await inspector.innerText(),/评审和交付检查均通过.*最多 2 轮.*暂停，等你确认/s);
+    await shot('flow-review');
+    await graph.getByRole('button',{name:/独立评审/}).click();
+    await inspector.getByText(/需求覆盖、事实与证据、边界与反例/).waitFor();
+    assert.match(await inspector.innerText(),/独立会话，仅使用只读工具/);
+    await shot('flow-review-criteria');
+    await resize(660,620);
+    await inspector.scrollIntoViewIfNeeded();
+    assert.ok(await graph.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1),
+      'Review nodes and feedback fit a narrow window');
+    await shot('flow-review-narrow');
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({passed:true,output,mode:executable?'stage':'source'}));
   } finally {

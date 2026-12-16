@@ -32,6 +32,16 @@ export function validateHarness(graph:HarnessGraph):HarnessValidation{
 const builtinTime='2026-11-12T00:00:00.000Z';
 export {BUILTIN_HARNESS_IDS};
 
+const adversarialV2:HarnessGraph={nodes:[
+ {id:'plan',type:'plan',label:'流程规划'},
+ {id:'challenge',type:'loop',label:'对抗评审',mode:'at_most',iterations:2,body:[
+  {id:'author',type:'agent',label:'作者',model:null,instructions:'按用户要求完成交付，给出可核验的依据。收到评审意见后逐条核实，修正问题并复查，保留已经满足的要求。'},
+  {id:'challenger',type:'review',label:'独立评审',model:null,rubric:'evidence',instructions:'对照用户要求独立核验当前结果，尝试用反例和边界情况发现遗漏。指出具体问题、可复核的证据和修改建议，只评审，由作者修正。所有要求都有充分依据才通过。'}
+ ]},
+ {id:'verify',type:'verify',label:'交付验收'}
+]};
+const adversarialV2Hash=harnessHash(adversarialV2);
+
 // Exact v1 pairs only. A future change to the node graph must never retarget an old binding.
 const previousBuiltins=new Map<string,{oldHash:string;hash:string}>([
  [BUILTIN_HARNESS_IDS.standard,{oldHash:'5b93b8cd0256c361d5f841a075ddd72b8a55d3abb63347f45bd0fef0d17fafe3',hash:'6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88'}],
@@ -41,12 +51,16 @@ const previousBuiltins=new Map<string,{oldHash:string;hash:string}>([
 ]);
 export function currentBuiltinRef<T extends HarnessRef|null|undefined>(ref:T):T{
  const pair=ref?.version===1?previousBuiltins.get(ref.id):undefined;
- // Only new work resolves the retired reader to standard v1. Resuming uses the stored graph.
- if(pair&&ref?.id===BUILTIN_HARNESS_IDS.knowledge&&(ref.hash===pair.oldHash||ref.hash===pair.hash)){
+ // Only new work resolves retired bindings. Resuming uses the stored graph.
+ if(!ref||!pair||(ref.hash!==pair.oldHash&&ref.hash!==pair.hash))return ref;
+ if(ref.id===BUILTIN_HARNESS_IDS.iteration){
+  return {...ref,id:BUILTIN_HARNESS_IDS.adversarial,version:2,hash:adversarialV2Hash};
+ }
+ if(ref.id===BUILTIN_HARNESS_IDS.knowledge){
   const id=BUILTIN_HARNESS_IDS.standard;
   return {...ref,id,hash:previousBuiltins.get(id)!.hash};
  }
- return pair&&ref?.hash===pair.oldHash?{...ref,hash:pair.hash}:ref;
+ return ref.hash===pair.oldHash?{...ref,hash:pair.hash}:ref;
 }
 
 /** Templates are plain data; copies do not share mutable graph references. */
@@ -56,8 +70,7 @@ export function builtinHarnesses():HarnessDefinition[]{
  const verify={id:'verify',type:'verify' as const,label:'交付验收'};
  const items:{id:string;name:string;description:string;graph:HarnessGraph}[]=[
   {id:BUILTIN_HARNESS_IDS.standard,name:'标准执行',description:'直接处理目标并由宿主验证交付。',graph:{nodes:[author('author','完成用户目标；需要工具时先读取证据，再产出可验证结果。'),verify]}},
-  {id:BUILTIN_HARNESS_IDS.iteration,name:'迭代改进',description:'固定三轮作者改进与独立评审，最后验证交付。',graph:{nodes:[{id:'iteration',type:'loop',label:'固定轮次改进',mode:'exact',iterations:3,body:[author('author','根据用户目标、当前候选和评审证据改进结果。'),reviewer('reviewer','检查目标覆盖、证据和交付完整性，指出可核查问题。')]},verify]}},
-  {id:BUILTIN_HARNESS_IDS.adversarial,name:'对抗评审',description:'作者与质疑者最多三轮；评审与实际验证均通过可提前结束。',graph:{nodes:[{id:'challenge',type:'loop',label:'有界对抗评审',mode:'at_most',iterations:3,body:[author('author','独立解决目标，针对上轮质疑提供证据并修正候选。'),reviewer('challenger','独立寻找反例、未满足要求和证据缺口；仅在证据充分时通过。')]},verify]}}
+  {id:BUILTIN_HARNESS_IDS.adversarial,name:'对抗评审',description:'初稿通过评审和交付验收即可完成。未通过时自动修正一次，第二轮仍未通过则暂停。',graph:{nodes:[{id:'challenge',type:'loop',label:'有界对抗评审',mode:'at_most',iterations:3,body:[author('author','独立解决目标，针对上轮质疑提供证据并修正候选。'),reviewer('challenger','独立寻找反例、未满足要求和证据缺口；仅在证据充分时通过。')]},verify]}}
  ];
  return items.map(item=>{
   const versions=[{version:1,hash:harnessHash(item.graph),graph:structuredClone(item.graph),publishedAt:builtinTime}];
@@ -65,6 +78,8 @@ export function builtinHarnesses():HarnessDefinition[]{
    const graph:HarnessGraph={nodes:[{type:'plan',id:'plan',label:'流程规划'},...structuredClone(item.graph.nodes)]};
    versions.push({version:2,hash:harnessHash(graph),graph,publishedAt:'2026-12-16T00:00:00.000Z'});
    item.description='根据目标列出待办，逐项执行并验收交付。';
+  }else if(item.id===BUILTIN_HARNESS_IDS.adversarial){
+   versions.push({version:2,hash:adversarialV2Hash,graph:structuredClone(adversarialV2),publishedAt:'2026-12-16T00:00:00.000Z'});
   }
   const latest=versions.at(-1)!;
   return {id:item.id,version:latest.version,createdAt:builtinTime,updatedAt:latest.publishedAt,name:item.name,description:item.description,builtin:true,archived:false,versions,draft:null};

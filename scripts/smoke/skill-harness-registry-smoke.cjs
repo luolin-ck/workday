@@ -74,7 +74,7 @@ function prepare(root){
   for(const theme of ['mono','dark']){
    await setFixtureTheme(page,theme);
    await openConversationFlows(page);await page.getByRole('button',{name:/对抗评审 内置模板/}).click();
-   await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 3 轮',{exact:true}).waitFor();
+   await page.getByRole('complementary',{name:'节点详情'}).getByText('最多 2 轮',{exact:true}).waitFor();
    await checkInspector();
    await page.screenshot({path:path.join(output,'viewer-'+theme+'.png')});
   }

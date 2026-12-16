@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import {builtinHarnesses,harnessHash,validateHarness} from '../../src/main/cowork/harness-validator';
 import {runHarness} from '../../src/main/cowork/graph-runner';
+import {reviewedFiles} from '../../src/main/cowork/evidence-review';
 import type {HarnessGraph,WorkCandidate} from '../../src/shared/cowork';
 import type {HarnessRunOptions} from '../../src/main/cowork/runtime-contracts';
 const agent={id:'author',type:'agent' as const,label:'Author',instructions:'Create a candidate.',model:null};
@@ -9,12 +10,84 @@ const review={id:'reviewer',type:'review' as const,label:'Review',instructions:'
 const candidate=(text='candidate'):WorkCandidate=>({text,hash:createHash('sha256').update(text).digest('hex'),artifacts:[]});
 function options(graph:HarnessGraph,extra:Partial<HarnessRunOptions>={}):HarnessRunOptions{return {binding:{ref:{id:'fixture',version:1,hash:harnessHash(graph)},name:'Fixture',graph},goal:'Fixture goal',signal:new AbortController().signal,persist:vi.fn(async()=>{}),authorize:vi.fn(()=>{}),runAgent:vi.fn(async i=>i.node.type==='review'?candidate(JSON.stringify({candidateHash:i.candidate?.hash,verdict:'pass',findings:[]})):candidate()),verify:vi.fn(async()=>({valid:true,errors:[]})),...extra};}
 it('has stable, valid builtins and content-based immutable hashes',()=>{
- const a=builtinHarnesses();expect(a.map(h=>h.name)).toEqual(['标准执行','迭代改进','对抗评审']);expect(a).toEqual(builtinHarnesses());
+ const a=builtinHarnesses();expect(a.map(h=>h.name)).toEqual(['标准执行','对抗评审']);expect(a).toEqual(builtinHarnesses());
+ expect(a[1].versions[0].hash).toBe('464500aa5dcbd24bee14b78b1d3c369ea520634ee5f7e98261de39d0f6db1e34');
+ expect(a[1].versions.at(-1)).toMatchObject({version:2,graph:{nodes:[{type:'plan'},{type:'loop',mode:'at_most',iterations:2,body:[{type:'agent'},{type:'review',rubric:'evidence'}]},{type:'verify'}]}});
  expect(a[0].versions[0].hash).toBe('6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88');
  expect(a[0].versions.at(-1)?.graph.nodes.map(n=>n.type)).toEqual(['plan','agent','verify']);
  for(const h of a){expect(h.id).toMatch(/^[a-f0-9-]{36}$/);for(const v of h.versions)expect(validateHarness(v.graph)).toEqual({valid:true,issues:[],hash:v.hash});}
 });
 const plan={id:'plan',type:'plan' as const,label:'流程规划'},verify={id:'verify',type:'verify' as const,label:'验收'};
+const critic={...review,rubric:'evidence' as const};
+const checks={
+ requirements:{pass:true,evidence:'已按要求给出三组数据'},
+ correctness:{pass:true,evidence:'第 2 行的合计与原始记录相符'},
+ edgeCases:{pass:true,evidence:'空分组用横线表示'}
+} as const;
+const missing={...checks,edgeCases:{pass:false,evidence:'第三组为空却显示 0%',fix:'空组改为横线'}} as const;
+const challenge=builtinHarnesses().find(h=>h.name==='对抗评审')!.versions.at(-1)!.graph;
+it('only permits evidence grading on review nodes',()=>{
+ expect(validateHarness({nodes:[{...agent,rubric:'evidence'},verify]} as HarnessGraph).valid).toBe(false);
+ expect(validateHarness(challenge).valid).toBe(true);
+});
+it('does not count failed reads, bare page links or another file’s page as current evidence',()=>{
+ const receipt={name:'workday_artifact_read',key:'key',callId:'read',effect:'read' as const,status:'complete' as const,arguments:'{"artifactId":"current"}'};
+ const failed={...receipt,result:'{"ok":false}'};
+ const link={...receipt,result:'{"tool":"workday_result_read","ref":"current-page"}'};
+ const page=(ref:string)=>({...receipt,name:'workday_result_read',arguments:JSON.stringify({ref}),result:JSON.stringify({ref,source:receipt.name,managedPage:true})});
+ expect([...reviewedFiles([failed,link,page('other')])]).toEqual([]);
+ expect([...reviewedFiles([link,page('current-page')])]).toEqual(['current']);
+});
+it('pauses even on unanimous review approval if the host reports a failure without details',async()=>{
+ const o=options({nodes:[agent,critic,verify]},{verify:async()=>({valid:false,errors:[]}),
+  runAgent:async i=>i.node.type==='agent'?candidate():candidate(JSON.stringify({candidateHash:i.candidate!.hash,checks}))});
+ const result=await runHarness(o);
+ expect(result.status).toBe('waiting_user');expect(result.reason).toContain('实际交付验证未通过');
+});
+it.each([
+ {verdict:'pass',findings:[]},
+ {checks:{...checks,correctness:undefined}},
+ {checks:{...checks,requirements:{pass:true,evidence:'  '}}},
+ {checks:{...missing,edgeCases:{pass:false,evidence:'空组',fix:''}}},
+ {checks:missing,verdict:'pass'},
+ {checks,candidateHash:'0'.repeat(64)}
+])('fails closed on incomplete, inconsistent or stale evidence %#',async report=>{
+ const o=options({nodes:[agent,critic,verify]},{runAgent:async i=>i.node.type==='agent'?candidate():candidate(JSON.stringify({candidateHash:i.candidate!.hash,...report}))});
+ await expect(runHarness(o)).rejects.toMatchObject({code:'HARNESS_REVIEW'});
+ expect(o.verify).not.toHaveBeenCalled();
+});
+it('rejects contradictory legacy approval',async()=>{
+ const o=options({nodes:[agent,review,verify]},{runAgent:async i=>i.node.type==='agent'?candidate():candidate(JSON.stringify({candidateHash:i.candidate!.hash,verdict:'pass',findings:[{message:'遗漏',evidence:'第三行'}]}))});
+ await expect(runHarness(o)).rejects.toMatchObject({code:'HARNESS_REVIEW'});
+});
+it.each([1,2,3])('grades all dimensions, repairs with evidence and stops after at most two rounds (%i)',async passAt=>{
+ const events:string[]=[],authors:number[]=[],reviewers:number[]=[];
+ const r=await runHarness(options(challenge,{persist:async(_,event)=>{if(event)events.push(event.message);},runAgent:async i=>{
+  if(i.node.type==='plan')return candidate('{"steps":["制作表格"]}');
+  if(i.node.type==='agent'){
+   if(i.iteration>1)expect(i.review?.findings).toEqual([{message:expect.stringContaining('空组改为横线'),evidence:'第三组为空却显示 0%'}]);
+   authors.push(i.iteration);return candidate('表格 '+i.iteration);
+  }
+  reviewers.push(i.iteration);expect(i.review).toBeUndefined();
+  return candidate(JSON.stringify({candidateHash:i.candidate!.hash,checks:i.iteration>=passAt?checks:missing}));
+ }}));
+ expect(authors).toEqual(passAt===1?[1]:[1,2]);expect(reviewers).toEqual(authors);
+ expect(events.some(e=>e.includes('2/3'))).toBe(passAt>1);
+ if(passAt<=2){
+  expect(r.status).toBe('completed');expect(r.checkpoint.review?.checks).toEqual(checks);
+  expect(r.checkpoint.plan?.[0].status).toBe('completed');
+ }else{
+  expect(r.status).toBe('waiting_user');expect(r.reason).toContain('空组改为横线');
+  expect(r.checkpoint.plan?.[0].status).toBe('running');
+ }
+});
+it('does not trust a checkpoint verdict without the bound passing checks',async()=>{
+ const saved={index:2,completed:false,candidate:candidate(),review:{candidateHash:candidate().hash,verdict:'pass' as const,findings:[]}};
+ for(const report of [saved.review,{...saved.review,checks:missing}]){
+  const o=options({nodes:[agent,critic,verify]},{checkpoint:{...saved,review:report}});
+  await expect(runHarness(o)).rejects.toMatchObject({code:'HARNESS_REVIEW'});
+ }
+});
 it('permits only a single planning stage before any work',()=>{
  expect(validateHarness({nodes:[plan,agent,verify]}).valid).toBe(true);
  expect(validateHarness({nodes:[agent,plan,verify]}).valid).toBe(false);

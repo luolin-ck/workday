@@ -30,11 +30,15 @@ async function main() {
     await app.evaluate(({ipcMain}) => {
       ipcMain.removeHandler('workday:update');
       const fixture = globalThis.__card = {
-        state:{currentVersion:'0.2.0', status:'idle'}, actions:[], checks:0
+        state:{currentVersion:'0.2.0', status:'idle'}, actions:[], checks:0,
+        entryResult:{currentVersion:'0.2.0',status:'available',version:'0.2.1'}
       };
-      ipcMain.handle('workday:update', (_event,action) => {
+      ipcMain.handle('workday:update', (event,action) => {
         fixture.actions.push(action);
-        if (action === 'check') {
+        if (action === 'check-on-entry') {
+          fixture.state = fixture.entryResult;
+          event.sender.send('workday:update-state',fixture.state);
+        } else if (action === 'check') {
           if (fixture.hold) return new Promise(resolve => { fixture.finish = resolve; });
           if (!fixture.state.version) fixture.state = ++fixture.checks === 1
             ? {currentVersion:'0.2.0',status:'error',error:'未连接到网络'}
@@ -86,6 +90,39 @@ async function main() {
     });
     await button('设置').click();
     const settingsCheck=page.getByRole('group',{name:'更新应用'}).getByRole('button',{name:'检查更新'});
+    const indicator=settingsCheck.getByText('!',{exact:true});
+    const header=page.locator('.settings-topbar');
+    const captureHeader=async label=>{
+      await page.mouse.move(0,0);
+      assert.doesNotMatch(await header.innerText(),/WorkDay|\d+\.\d+\.\d+/);
+      assert.equal(await card.count(),0,'checking on entry stays silent');
+      const box=await settingsCheck.boundingBox();
+      const guide=await button('使用指南').boundingBox();
+      assert.ok(box.x+box.width<=await page.evaluate(()=>innerWidth));
+      assert.equal(box.y,guide.y);
+      assert.equal(box.height,guide.height);
+      await header.screenshot({path:path.join(output,label+'.png'), animations:'disabled'});
+      return box;
+    };
+    await indicator.waitFor();
+    assert.equal(await settingsCheck.getAttribute('aria-description'),'有新版本可用');
+    const oldBox=await captureHeader('settings-available');
+    await page.getByRole('tab',{name:'模型',exact:true}).click();
+    await page.getByRole('tab',{name:'系统',exact:true}).click();
+    assert.deepEqual(await app.evaluate(()=>globalThis.__card.actions.filter(a=>a!=='state')),['check-on-entry']);
+    await settingsCheck.focus();
+    await page.keyboard.press('Enter');
+    await card.getByText('发现新版本').waitFor();
+    await button('稍后').click();
+    await hidden();
+    assert.ok(await indicator.isVisible());
+    await button('Home').click();
+    await app.evaluate(()=>{globalThis.__card.entryResult={currentVersion:'0.2.0',status:'current'};});
+    await button('设置').click();
+    await settingsCheck.waitFor();
+    await indicator.waitFor({state:'hidden'});
+    assert.equal(await settingsCheck.getAttribute('aria-description'),null);
+    assert.deepEqual(await captureHeader('settings-current'),oldBox,'checking does not shift the header');
     await settingsCheck.click();
     await card.getByText('未连接到网络').waitFor();
     await button('重新检查').click();
@@ -189,8 +226,21 @@ async function main() {
       await snapshot('standard-expanded-'+theme);
       assert.ok(await card.getByRole('list').evaluate(el => el.scrollHeight<=el.clientHeight),'release details fit at narrow height');
     }
+    await button('稍后').click();
+    await app.evaluate(()=>{globalThis.__card.entryResult={currentVersion:'0.2.4',status:'error',error:'未连接到网络'};});
+    await button('设置').click();
+    await settingsCheck.waitFor();
+    await indicator.waitFor({state:'hidden'});
+    await hidden();
+    await push({...available,version:'0.2.7'});
+    await indicator.waitFor();
+    await captureHeader('settings-available-dark-narrow');
+    await push({currentVersion:'0.2.4',status:'downloading',version:'0.2.7',progress:43});
+    await indicator.waitFor({state:'hidden'});
+    await hidden();
     const actions = await app.evaluate(()=>globalThis.__card.actions);
-    assert.deepEqual(actions.filter(x=>x!=='state'),['check','check','check','check','check','check','install','install']);
+    assert.deepEqual(actions.filter(x=>x!=='state'),['check-on-entry','check','check-on-entry',
+      'check','check','check','check','check','check','install','install','check-on-entry']);
     assert.deepEqual(errors,[]);
     const result={isolated:true, simulatedIPC:true, actions, layouts, output};
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));

@@ -166,18 +166,18 @@ export function BrowserToolbar({ tabs, tab, full, narrow, canGrant, toggleFull, 
         <Control icon="file" label="打开文件" onClick={() => void openOutput(false)} />
         <Control icon="folder-input" label="打开所在目录" onClick={() => void openOutput(true)} />
       </>}
-      <Control icon="folder" label="打开文件预览" onClick={() => send({ type: 'pick' })} />
+      <Control icon="folder-open" label="打开文件预览" onClick={() => send({ type: 'pick' })} />
       <button type="button" className="browser-icon" aria-label="引用选中文本" title="选中页面文字后，点击引用到消息输入框"
         disabled={!tab.url || !!tab.error} onMouseDown={event => event.preventDefault()} onClick={() => send({ type: 'quote', id })}>
         <Icon name="quote" size="md" />
       </button>
       {tab.granted
         ? <Control icon="hand" label="接管浏览器" active onClick={() => send({ type: 'release', id })} />
-        : !tab.internal && <Control icon="sparkles" label="允许 AI 操作此页" disabled={!canGrant || !!tab.error}
+        : !tab.internal && <Control icon="sparkle" label="允许 AI 操作此页" disabled={!canGrant || !!tab.error}
             onClick={() => send({ type: 'grant', id })} />}
     </div>
     {tab.granted && !tab.internal && <div className="browser-control-status" role="status">
-      <Icon name="sparkles" size="sm" />{tab.busy ? 'AI 正在操作此页' : '已允许 AI 在本轮查看和操作此页'}
+      <Icon name="sparkle" size="sm" />{tab.busy ? 'AI 正在操作此页' : '已允许 AI 在本轮查看和操作此页'}
       <button type="button" onClick={() => send({ type: 'release', id })}>接管</button>
     </div>}
   </>;
@@ -278,7 +278,7 @@ export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, o
       <div className="browser-chat" inert={full}>
         <div className="browser-header">
           {(shown || hasMessages) && <strong title={title}>{title}</strong>}
-          <Control icon="globe" label={shown ? '隐藏右侧浏览器' : '打开浏览器'} active={shown} onClick={toggle} />
+          <Control icon="browser-window" label={shown ? '隐藏右侧浏览器' : '打开浏览器'} active={shown} onClick={toggle} />
         </div>
         {!shown && warning}
         {children}

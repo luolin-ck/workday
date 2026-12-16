@@ -30,6 +30,7 @@
   display:inline-flex;align-items:center;justify-content:center;border:0;color:var(--soft-text);background:transparent;padding:0
 }
 .browser-icon {flex:none;width:var(--size-messageAction);height:var(--size-messageAction);border-radius:var(--radius-md)}
+.browser-icon .icon {stroke-width:1.75}
 .browser-icon[aria-pressed=true] {color:var(--accent-text);background:var(--surface-selected)}
 .browser-tabs {display:flex;min-width:0;overflow:auto;scrollbar-width:none;gap:var(--space-3)}
 .browser-tab {display:flex;align-items:center;flex:none;min-width:0;max-width:var(--size-browserTab);border-radius:var(--radius-control)}

@@ -221,7 +221,8 @@ async function main() {
     const builtins = await call('harness.list'), standard = builtins.find(item => item.name === '标准执行');
     const standardRef = { id: standard.id, version: 1, hash: standard.versions[0].hash };
 
-    const graph = structuredClone(builtins.find(item => item.name === '迭代改进').versions[0].graph);
+    const graph = structuredClone(builtins.find(item => item.name === '对抗评审').versions.find(version => version.version === 1).graph);
+    graph.nodes[0].mode = 'exact';
     graph.nodes[0].iterations = 2;
     graph.nodes[0].body[0].instructions = '完成实际交付，使用本地工具读取证据。E2E_AUTHOR_PRIVATE_INSTRUCTION';
     graph.nodes[0].body[1].model = reviewModel;

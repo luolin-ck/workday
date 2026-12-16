@@ -5,9 +5,9 @@ import { Dropdown, useApp, type DropdownWidth } from '../shared/ui';
 
 export const harnessValue = (ref: HarnessRef | null | undefined) => ref ? JSON.stringify([ref.id, ref.version, ref.hash]) : '';
 export function harnessOptions(definitions: HarnessDefinition[], value: HarnessRef | null) {
-  return definitions.filter(item => !item.archived).flatMap(item => {
-    // Ordinary chat already uses standard v1. Keep it visible only for an explicit older binding.
-    const versions = item.id === BUILTIN_HARNESS_IDS.standard
+  return definitions.filter(item => !item.archived && item.id !== BUILTIN_HARNESS_IDS.iteration).flatMap(item => {
+    // Only show an older built-in version when this conversation or schedule is pinned to it.
+    const versions = item.id === BUILTIN_HARNESS_IDS.standard || item.id === BUILTIN_HARNESS_IDS.adversarial
       ? item.versions.filter(version => version === item.versions.at(-1)
         || (value?.id === item.id && value.version === version.version && value.hash === version.hash)).reverse()
       : item.versions;
