@@ -3,11 +3,14 @@ name: skill-installer
 description: 在 WorkDay“导入 Skill”管理对话中检查并导入用户明确选择的完整本地技能目录。用于“安装本地技能”“导入 SKILL.md”“更新同一来源”；保留全部资源、补齐缺失中文并生成确认提案，不下载远程仓库或安装到其它宿主。
 allowed-tools: [workday_component_read, workday_component_propose]
 metadata:
+  tier: L2
   description_zh: 在 WorkDay“导入 Skill”管理对话中检查并导入用户明确选择的完整本地技能目录。用于“安装本地技能”“导入 SKILL.md”“更新同一来源”；保留全部资源、补齐缺失中文并生成确认提案，不下载远程仓库或安装到其它宿主。
   version: "1.0.0"
 ---
 
 # Skill Installer
+
+未选材料时，引导用户点输入框的「＋」再选「选择本地材料」，指定技能目录或 SKILL.md。等用户选择后再检查内容。
 
 ## 使用条件与输入
 在 WorkDay 的 Skill 导入入口使用用户通过材料选择器指定的目录或 SKILL.md。只接收当前会话的材料 token；普通附件或粘贴路径不等于完整目录授权。若没有可用工具，说明需要 WorkDay 管理入口；若没有选定材料，引导在当前界面选择本地技能目录。远程仓库需先由用户取得本地材料，本流程不提供远程下载或目录发现。

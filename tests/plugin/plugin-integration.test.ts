@@ -8,6 +8,77 @@ import {Credentials} from '../../src/main/storage/credentials';
 import {AppService} from '../../src/main/service';
 import {emptyContext} from '../../src/shared/types';
 const cleanup:(()=>Promise<void>)[]=[];
+
+it('uninstalls a standalone directory Skill, clears bound chats, pauses schedules, and leaves the original alone',async()=>{
+ const f=await fixture(),source=path.join(f.dir,'source');
+ await skillTree(source);f.select(path.join(source,'SKILL.md'));
+ const skill=(await f.service.call('skills.import',{}))!;
+ const remove={id:skill.id,expectedVersion:skill.version};
+ const c=await f.service.call('conversations.create',{projectId:null,date:null,model:null});
+ const context={...emptyContext(),skillRef:{id:skill.id,version:skill.version}};
+ await f.store.transaction(()=>{
+  f.store.put('conversations',{...c,context});
+  f.store.put('schedules',{...c,id:'fixture',enabled:true,context});
+ });
+ await expect(f.service.call('skills.uninstall',{...remove,expectedVersion:skill.version+1})).rejects.toMatchObject({code:'CONFLICT'});
+ expect(await f.service.call('skills.uninstall',remove)).toBe(true);
+ expect(f.store.get('skills',skill.id)).toBeFalsy();
+ expect(f.store.get('conversations',c.id)).toMatchObject({context:{skillRef:null}});
+ expect(f.store.get('schedules','fixture')).toMatchObject({enabled:false,status:'paused',pauseReason:expect.stringContaining('卸载')});
+ await expect(fs.stat(path.join(f.dir,'skills',skill.id))).rejects.toMatchObject({code:'ENOENT'});
+ expect(await fs.readFile(path.join(source,'references/guide.md'),'utf8')).toBe('REAL_LOCAL_RESOURCE');
+ expect((await f.service.call('skills.catalog',{projectId:null})).skills.some(s=>s.id===skill.id)).toBe(false);
+ expect((await f.service.call('skills.import',{}))?.name).toBe('local-workflow');
+});
+
+it('uninstalls saved skills but protects plugin-owned and internal entries and active requests',async()=>{
+ const f=await fixture();
+ const skill=await f.service.call('skills.save',{name:'Sample',description:'Example',content:'Example'});
+ const remove={id:skill.id,expectedVersion:skill.version};
+ await expect(f.service.call('skills.uninstall',{...remove,id:'b17d0000-0000-4000-8000-000000000001'})).rejects.toMatchObject({code:'PERMISSION'});
+ await f.store.transaction(()=>f.store.put('skills',{...skill,ownerPluginId:'plugin'}));
+ await expect(f.service.call('skills.uninstall',remove)).rejects.toThrow(/Plugin/);
+ const c=await f.service.call('conversations.create',{projectId:null,date:null,model:null});
+ await f.store.transaction(()=>{
+  f.store.put('skills',skill);f.store.put('conversations',{...c,activeRequestId:'pending'});
+ });
+ await expect(f.service.call('skills.uninstall',remove)).rejects.toThrow(/生成/);
+ await f.store.transaction(()=>f.store.put('conversations',c));
+ expect(await f.service.call('skills.uninstall',remove)).toBe(true);
+ expect((await f.service.call('state.get',{})).skills).toHaveLength(0);
+});
+
+it('restores the managed Skill directory on failed uninstall and never follows a substituted root',async()=>{
+ const f=await fixture(),source=path.join(f.dir,'source');
+ await skillTree(source);f.select(path.join(source,'SKILL.md'));
+ const skill=(await f.service.call('skills.import',{}))!;
+ const remove={id:skill.id,expectedVersion:skill.version};
+ vi.spyOn(f.store,'remove').mockImplementationOnce(()=>{throw Error('simulated storage failure');});
+ await expect(f.service.call('skills.uninstall',remove)).rejects.toThrow('simulated storage failure');
+ expect(f.store.get('skills',skill.id)).toEqual(skill);
+ expect(await fs.readFile(path.join(f.dir,'skills',skill.id,'references/guide.md'),'utf8')).toBe('REAL_LOCAL_RESOURCE');
+ await f.store.transaction(()=>f.store.put('skills',{...skill,installation:{...skill.installation!,root:'source'}}));
+ await expect(f.service.call('skills.uninstall',remove)).rejects.toThrow(/目录/);
+ expect(await fs.readFile(path.join(source,'references/guide.md'),'utf8')).toBe('REAL_LOCAL_RESOURCE');
+});
+
+it.each([true,false])('recovers an interrupted Skill uninstall (database committed=%s)',async committed=>{
+ const f=await fixture(),source=path.join(f.dir,'source');
+ await skillTree(source);f.select(path.join(source,'SKILL.md'));
+ const skill=(await f.service.call('skills.import',{}))!;
+ const id='a2345678-1234-4234-9234-123456789abc',journal=path.join(f.dir,'.component-installs',id);
+ const root=path.join(f.dir,skill.installation!.root);
+ await atomicWrite(path.join(journal,'journal.json'),JSON.stringify({
+  id,entityType:'skill',entityId:skill.id,oldHash:skill.installation!.treeHash,newHash:null,
+ }));
+ await fs.rename(root,path.join(journal,'old'));
+ if(committed)await f.store.transaction(()=>f.store.remove('skills',skill.id));
+ await f.service.recover();
+ expect(!!f.store.get('skills',skill.id)).toBe(!committed);
+ if(committed)await expect(fs.stat(root)).rejects.toMatchObject({code:'ENOENT'});
+ else expect(await fs.readFile(path.join(root,'references/guide.md'),'utf8')).toBe('REAL_LOCAL_RESOURCE');
+ await expect(fs.stat(journal)).rejects.toMatchObject({code:'ENOENT'});
+});
 afterEach(async()=>{for(const f of cleanup.splice(0).reverse())await f();vi.restoreAllMocks();vi.unstubAllGlobals();});
 async function fixture(){const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'wd-components-'))),store=await Store.open(path.join(dir,'workday.sqlite')),credentials=new Credentials(path.join(dir,'credentials.json'),{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()});await credentials.init();let selected:string|null=null;const engine=createTurnFixture();const service=new AppService(store,credentials,{openProject:async()=>null,openText:async()=>selected,openSkill:async()=>selected,openPlugin:async()=>selected,openComponentMigration:async()=>selected,saveBackup:async()=>selected,openBackup:async()=>selected,openExternal:async()=>{},openDirectory:async()=>{}} as any,dir,engine.run,{globalSkillRoot:null,globalHarnessRoot:null});cleanup.push(async()=>{await service.dispose();store.close();await fs.rm(dir,{recursive:true,force:true});});return {dir,service,store,engine,select:(p:string)=>selected=p};}
 async function skillTree(root:string,entry='SKILL.md'){await fs.mkdir(path.join(root,path.dirname(entry)),{recursive:true});await fs.writeFile(path.join(root,entry),'---\nname: local-workflow\ndescription: Local independent workflow\n---\nRead [guide](references/guide.md).\n');await fs.mkdir(path.join(root,path.dirname(entry),'references'),{recursive:true});await fs.writeFile(path.join(root,path.dirname(entry),'references/guide.md'),'REAL_LOCAL_RESOURCE');await fs.writeFile(path.join(root,'asset.bin'),Buffer.from([0,255,42]));}

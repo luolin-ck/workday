@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Menu, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Textarea, TextInput, UnstyledButton } from '@mantine/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { WorkSession } from '../../shared/cowork';
 import type { Conversation } from '../../shared/types';
@@ -7,48 +7,27 @@ import { Hint, useAction, useApp } from '../shared/ui';
 
 export function WorkControls({work,hasText,busy,onQueue,onControl}:{
   work:WorkSession;hasText:boolean;busy:boolean;onQueue:()=>void;
-  onControl:(action:'work.pause'|'work.resume'|'work.stop')=>void;
+  onControl:(action:'work.resume'|'work.stop')=>void;
 }) {
   const question=work.status==='waiting_user' ? work.question : undefined;
-  const running=work.status==='running';
-  const resume=!running&&!question;
+  const resume=work.status!=='running'&&!question;
   const primary=hasText?'排队发送':resume?'继续生成':'停止';
+  const {state}=useApp();
+  const describe=(ref:WorkSession['model'])=>ref.modelId+' · '+(state.sources.find(source=>source.id===ref.sourceId)?.name??'模型源已移除');
+  const participants=work.opponent?'模型 A · '+describe(work.model)+'\n模型 B · '+describe(work.opponent):work.model.modelId;
   const hint=hasText?(question?'排队发送（Enter）':'排队发送（Enter） · 直接引导（⌘ / Ctrl + Enter）'):primary;
-  function focusQuestion(){
-    const card=document.getElementById('work-question-'+work.id);
-    card?.scrollIntoView({block:'nearest'});
-    card?.focus({preventScroll:true});
-  }
-  return <>
-    <div className="context-controls">
-      <Menu position="top-start" withinPortal>
-        <Menu.Target>
-          <UnstyledButton type="button" className="composer-context work-options" aria-label="更多操作" title="更多操作" disabled={busy}>
-            <Icon name="sliders"/><span>更多操作</span>
-          </UnstyledButton>
-        </Menu.Target>
-        <Menu.Dropdown>
-          {question&&<Menu.Item leftSection={<Icon name="info" size="sm"/>} onClick={focusQuestion}>
-            {question.kind==='browser_login'?'查看登录提示':'回答问题'}
-          </Menu.Item>}
-          {!question&&<Menu.Item leftSection={<Icon name={running?'pause':'arrow-right'} size="sm"/>}
-            onClick={()=>onControl(running?'work.pause':'work.resume')}>{running?'暂停生成':'继续生成'}</Menu.Item>}
-          <Menu.Item leftSection={<Icon name="square" size="sm"/>} onClick={()=>onControl('work.stop')}>停止</Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
-    </div>
-    <div className="composer-model-controls">
-      <span className="work-model" title={work.model.modelId}>
-        <Icon name="layers" size="sidebar"/><span>{work.model.modelId}</span>
-      </span>
-      <Hint position="top-end" label={hint}><span className="hint-target">
-        <ActionIcon key={primary} type="button" className="primary send" aria-label={primary} disabled={busy}
-          onClick={hasText?onQueue:()=>onControl(resume?'work.resume':'work.stop')}>
-          {busy?<Icon name="loader-circle"/>:hasText?<Icon name="arrow-up"/>:resume?<Icon name="arrow-right"/>:<span className="stop-square" aria-hidden="true"/>}
-        </ActionIcon>
-      </span></Hint>
-    </div>
-  </>;
+  return <div className="composer-model-controls">
+    <span className="work-model" title={participants}>
+      <Icon name="layers" size="sidebar"/><span>{work.model.modelId}</span>
+      {work.opponent&&<><span aria-hidden="true">×</span><span>{work.opponent.modelId}</span></>}
+    </span>
+    <Hint position="top-end" label={hint}><span className="hint-target">
+      <ActionIcon key={primary} type="button" className="primary send" aria-label={primary} disabled={busy}
+        onClick={hasText?onQueue:()=>onControl(resume?'work.resume':'work.stop')}>
+        {busy?<Icon name="loader-circle"/>:hasText?<Icon name="arrow-up"/>:resume?<Icon name="arrow-right"/>:<span className="stop-square" aria-hidden="true"/>}
+      </ActionIcon>
+    </span></Hint>
+  </div>;
 }
 
 export function WorkQuestion({workId,question}:{workId:string;question:NonNullable<WorkSession['question']>}) {
@@ -57,7 +36,7 @@ export function WorkQuestion({workId,question}:{workId:string;question:NonNullab
   const [answer,setAnswer]=useState('');
   const login=question.kind==='browser_login';
   const submit=(value:string)=>void run(()=>call('work.answer',{id:workId,questionId:question.id,answer:value.trim()}));
-  return <div className="work-question" role="group" aria-label={login?'网页登录':'工作问询'} id={'work-question-'+workId} tabIndex={-1}>
+  return <div className="work-question" role="group" aria-label={login?'网页登录':'工作问询'}>
     <p className="work-question-prompt"><Icon name={login?'globe':'info'} size="sm"/>{question.prompt}</p>
     {!!question.options.length&&<div className="work-question-options">
       {question.options.map(option=><Button key={option} type="button" size="compact-sm" variant="default" disabled={busy} onClick={()=>submit(option)}>{option}</Button>)}

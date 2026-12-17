@@ -3,11 +3,15 @@ name: plugin-manager
 description: 在 WorkDay 的 Plugin 创建或导入管理对话中，整理插件用途、Skill/MCP 组件和已选完整包，生成可审阅安装或版本更新提案。用于“创建插件”“导入插件包”；不在对话执行启停、卸载、下载、连接或权限授予。
 allowed-tools: [workday_component_read, workday_component_propose]
 metadata:
+  tier: L2
   description_zh: 在 WorkDay 的 Plugin 创建或导入管理对话中，整理插件用途、Skill/MCP 组件和已选完整包，生成可审阅安装或版本更新提案。用于“创建插件”“导入插件包”；不在对话执行启停、卸载、下载、连接或权限授予。
   version: "1.0.0"
 ---
 
 # Plugin Manager
+
+## 对话引导
+如果用户只发了开场提示，先问「你希望这个插件帮你完成哪件事？」。根据用户描述梳理操作步骤，再建议需要的 Skill 或 MCP，并说明用途。一次只问一个会影响方案的问题，等用户回复再继续。创建时不用先有本地目录，目标不明确时不要生成占位提案。导入时引导用户点输入框的「＋」再选「选择本地材料」。
 
 ## 使用条件与输入
 从 WorkDay Plugin 页创建或导入入口开始，明确插件用途、包含的 Skill/MCP 和实际依赖。通过 `workday_component_read` 读取 [工具契约](references/tools.md) 与 [Plugin 格式](references/format.md)，使用 `source: "builtin"`。缺少工具时说明宿主要求，不调用其它应用的私有接口。

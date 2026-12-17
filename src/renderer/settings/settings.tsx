@@ -10,6 +10,7 @@ import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValu
 import { themes, type Appearance, type AppearancePatch } from '../shared/appearance';
 import { WeatherSettings } from '../weather/weather';
 import { ShortcutSettings } from './ShortcutSettings';
+import { CodexCliControls, useCodexCli } from './CodexCliControls';
 import { GitLinks } from './git-links';
 import { SourceActivity } from './SourceActivity';
 import { GuideHint } from './UsageGuide';
@@ -23,7 +24,8 @@ function availableSourceName(sources: Source[], baseName: string) {
   return name;
 }
 
-function SourceEditor({ source, onSaved, onClose }: {
+function SourceEditor({ source, onSaved, onClose, cli }: {
+  cli: ReturnType<typeof useCodexCli>;
   source?: Source;
   onSaved: (id: string) => void;
   onClose: () => void;
@@ -68,6 +70,7 @@ function SourceEditor({ source, onSaved, onClose }: {
         <Dropdown value={protocol} allowDeselect={false} data={[{ value: 'responses', label: 'Responses' }, { value: 'chat-completions', label: 'Chat Completions' }]} onChange={value => setProtocol(value === 'chat-completions' ? 'chat-completions' : 'responses')} />
       </Field>}
     </div>
+    {local && <CodexCliControls cli={cli} />}
     {!local && <><Field label="Base URL" hint={official ? '官方请求仅发送到此地址。' : '支持 HTTP / HTTPS。HTTP 会明文传输 API Key 和对话，请使用可信网络或 HTTPS。'}>
       <TextInput required readOnly={official} type="url" value={official ? OPENAI_BASE_URL : baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://gateway.example.com/v1" autoComplete="off" />
     </Field>
@@ -336,6 +339,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
   useEffect(() => setTab(requestedTab), [requestedTab]);
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<Source | true | null>(null);
+  const cli = useCodexCli();
   useEffect(() => {
     if (!setup) return;
     setTab(setup.step === 'default' ? 'system' : 'models');
@@ -432,6 +436,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
                 <div><dt>API Key</dt><dd>{source.credentialConfigured ? '已配置' : '未配置'}</dd></div>
               </>}
             </dl>
+            {local && <CodexCliControls cli={cli} />}
             <div className="section-heading model-heading">
               <h3>可选模型 <span>{source.models.length}</span></h3>
               <Button type="button" disabled={busy || !source.enabled} onClick={() => void run(async () => {
@@ -513,7 +518,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
     </div></Tabs.Panel>
     </Tabs>
     {deleting && <SourceDelete source={deleting} onClose={() => setDeleting(null)} />}
-    {edit && <SourceEditor source={edit === true ? undefined : edit} onSaved={setSelected} onClose={() => setEdit(null)} />}
+    {edit && <SourceEditor source={edit === true ? undefined : edit} cli={cli} onSaved={setSelected} onClose={() => setEdit(null)} />}
 
     {restore && <Modal title="备份验证通过" onClose={() => setRestore(null)} submit="恢复到新副本" onSubmit={async () => {
       const result = await call('data.restoreCopy', { token: restore.token });

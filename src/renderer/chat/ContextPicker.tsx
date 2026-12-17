@@ -15,7 +15,7 @@ export function withoutPlugin(value:ContextSelection,id:string){const owned=valu
 export type ContextPickerPanel='conversations'|'skills'|'plugins'|'tasks';
 export interface ContextPickerController {open:(panel:ContextPickerPanel,pluginId?:string)=>void;upload:()=>void}
 type HistoryChoice={from:string;to:string;pressed:boolean;disabled?:boolean;onToggle:()=>void};
-export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpload,controllerRef,scopeKey,management=false,homeDate,history}:{history?:HistoryChoice;homeDate?:string|null;value:ContextSelection;onChange:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;owner:ContextOwner;disabled:boolean;onUpload:()=>void;controllerRef?:Ref<ContextPickerController>;scopeKey?:string;management?:boolean}){
+export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpload,controllerRef,scopeKey,management=false,componentActions,homeDate,history}:{history?:HistoryChoice;homeDate?:string|null;value:ContextSelection;onChange:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;owner:ContextOwner;disabled:boolean;onUpload:()=>void;controllerRef?:Ref<ContextPickerController>;scopeKey?:string;management?:boolean;componentActions?:{choose:()=>void;end:()=>void}}){
  const {state,call,report,go}=useApp();const catalog=useSkillCatalog(owner.projectId);const [panel,setPanel]=useState<ContextPickerPanel|null>(null),[query,setQuery]=useState(''),[references,setReferences]=useState<ConversationReference[]>([]),[selectedPlugin,setSelectedPlugin]=useState<string|null>(null),[pluginSkill,setPluginSkill]=useState<string|null>(null),[pluginTools,setPluginTools]=useState<Record<string,string[]>>({});
  const scope=JSON.stringify([owner,scopeKey]),latest=useRef({scope,value,onChange,disabled,alive:true});latest.current={scope,value,onChange,disabled,alive:true};
  const permitted=()=>latest.current.alive&&latest.current.scope===scope&&!latest.current.disabled;
@@ -131,11 +131,16 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
  return <>
  <div className="context-controls" data-context-panel={panel ?? undefined}>
  <Menu position="top-start" withinPortal><Menu.Target><UnstyledButton type="button" className="composer-context" aria-label="添加上下文" disabled={disabled}><Icon name="plus"/></UnstyledButton></Menu.Target><Menu.Dropdown className="chat-action-menu">
+ {componentActions&&<Menu.Item leftSection={<Icon name="folder" size="md"/>} onClick={()=>{if(permitted())componentActions.choose();}}>选择本地材料</Menu.Item>}
  <Menu.Item leftSection={<Icon name={contextIcons.attach} size="md"/>} onClick={()=>{if(permitted())onUpload();}}>上传附件</Menu.Item>
  <Menu.Item leftSection={<Icon name={contextIcons.conversation} size="md"/>} onClick={()=>open('conversations')}>选择对话</Menu.Item>
- {!management&&<Menu.Item leftSection={<Icon name={contextIcons.task} size="md"/>} onClick={()=>open('tasks')}>选择待办</Menu.Item>}
- <Menu.Item disabled={management} leftSection={<Icon name={contextIcons.skill} size="md"/>} onClick={()=>open('skills')}>Skill</Menu.Item>
- <Menu.Item disabled={management} leftSection={<Icon name={contextIcons.plugin} size="md"/>} onClick={()=>open('plugins')}>插件</Menu.Item></Menu.Dropdown></Menu>
+ {!management&&<>
+   <Menu.Item leftSection={<Icon name={contextIcons.task} size="md"/>} onClick={()=>open('tasks')}>选择待办</Menu.Item>
+   <Menu.Item leftSection={<Icon name={contextIcons.skill} size="md"/>} onClick={()=>open('skills')}>Skill</Menu.Item>
+   <Menu.Item leftSection={<Icon name={contextIcons.plugin} size="md"/>} onClick={()=>open('plugins')}>插件</Menu.Item>
+ </>}
+ {componentActions&&<><Menu.Divider/><Menu.Item leftSection={<Icon name="square" size="md"/>} onClick={()=>{if(permitted())componentActions.end();}}>结束管理</Menu.Item></>}
+ </Menu.Dropdown></Menu>
  </div>
  {(history||chips.length>0)&&<div className="context-chips" aria-label="已选上下文">
    {history&&<Hint label={`本次向「${history.to}」带入「${history.from}」最近的提问与完整回复，最多 20 条。`}>

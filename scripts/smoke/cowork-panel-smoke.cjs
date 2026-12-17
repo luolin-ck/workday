@@ -78,19 +78,20 @@ function prepare(root) {
         await page.waitForFunction(width=>innerWidth===width,width);
         for (const status of ['running', 'completed']) {
           await setWork(status);
-          await control(status === 'running' ? '更多操作' : '发送消息').waitFor();
+          await control(status === 'running' ? '停止' : '发送消息').waitFor();
           assert.equal(await outputs.count(), 0);
           assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
           await page.getByText('合成回复，内容保留。', { exact: true }).waitFor();
           assert.equal(await page.getByText('合成工作目标', { exact: true }).count(), 0);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
           if (status === 'running') {
-            assert.equal(await composer.getByRole('button',{name:/^(暂停生成|立即引导|排队发送)$/}).count(),0);
+            assert.equal(await composer.getByRole('button',{name:/^(更多操作|暂停生成|立即引导|排队发送)$/}).count(),0);
             const stop = await control('停止').boundingBox();
             await field.fill('运行中输入后续消息');
             const queue = await control('排队发送').boundingBox();
-            const more = await control('更多操作').boundingBox();
-            assert.ok(stop && queue && more && Math.abs(stop.x-queue.x)<2 && Math.abs(more.y+more.height/2-queue.y-queue.height/2)<2, 'Queue and Stop occupy one stable slot on the bottom composer row');
+            const model = await composer.locator('.work-model').boundingBox();
+            assert.equal(await composer.getByRole('button').count(), 1);
+            assert.ok(stop && queue && model && Math.abs(stop.x-queue.x)<2 && Math.abs(model.y+model.height/2-queue.y-queue.height/2)<2, 'Queue and Stop share the slot beside the model');
             assert.equal(await control('停止').count(),0);
             assert.ok(await page.locator('.composer-input').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
             await field.fill('');
@@ -100,9 +101,7 @@ function prepare(root) {
         }
       }
     }
-    await setWork('running');
-    await control('更多操作').click();
-    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    await setWork('paused');
     await control('继续生成').waitFor();
     await field.fill('合成补充要求');
     await control('排队发送').waitFor();
@@ -110,13 +109,16 @@ function prepare(root) {
     await page.locator('.message.user.work-guidance .message-content').filter({hasText:'合成补充要求'}).waitFor();
     await control('继续生成').click();
     await control('停止').waitFor();
+    await control('停止').click();
+    await control('发送消息').waitFor();
+    await setWork('running');
+    await control('停止').waitFor();
     await field.fill('保留停止前的草稿');
-    await control('更多操作').click();
-    await page.getByRole('menuitem', { name: '停止', exact: true }).click();
+    await setWork('stopped');
     await control('发送消息').waitFor();
     assert.equal(await field.inputValue(),'保留停止前的草稿');
     await field.fill('');
-    assert.deepEqual(await app.evaluate(() => globalThis.__panelFixture.controls.map(call => [call.op, call.input.id])), [['work.pause', 'work'], ['work.steer', 'work'], ['work.resume', 'work'], ['work.stop', 'work']]);
+    assert.deepEqual(await app.evaluate(() => globalThis.__panelFixture.controls.map(call => [call.op, call.input.id])), [['work.steer', 'work'], ['work.resume', 'work'], ['work.stop', 'work']]);
     for (const status of ['paused', 'waiting_user', 'interrupted', 'failed', 'budget_exhausted', 'stopped']) {
       await setWork(status);
       await composer.getByRole('button', { name: ['paused', 'waiting_user', 'interrupted'].includes(status) ? '继续生成' : '发送消息', exact: true }).waitFor();
@@ -145,7 +147,7 @@ function prepare(root) {
     await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
     result.guard = await app.evaluate(() => ({ ...globalThis.__panelFixture.guard, credential: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(result.guard, { child: 0, network: 0, model: 0, credential: 0 }); assert.deepEqual(result.errors, []);
-    result.checks = ['Work status belongs to its assistant reply at desktop and narrow widths', 'Composer pause/steer/resume/stop target the original work', 'Both replies keep their own files and archived files can be previewed']; result.passed = true;
+    result.checks = ['Work status belongs to its assistant reply at desktop and narrow widths', 'Composer steer/resume/stop target the original work', 'Both replies keep their own files and archived files can be previewed']; result.passed = true;
   } catch (error) { result.error = error.stack; if (page) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {}); throw error; }
   finally { if (app) await app.close(); await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2) + '\n'); }
   console.log(JSON.stringify(result));

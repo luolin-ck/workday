@@ -129,7 +129,14 @@ export function createComposerDrafts(bridge?:DraftBridge) {
     pendingHarnesses.set(to,harness);
     return copy?'copy':'move';
   }
-  return {edit,recover,subscribe,version,unavailable,discardRecovered,inputDrafts,pendingContexts,pendingModels,pendingHarnesses,draftKey,change,restore,saved,clearAfterSend};
+  function detachSkill(id:string) {
+    for (const [key,context] of pendingContexts)
+      if (context.skillRef?.id===id) pendingContexts.set(key,{...context,skillRef:null});
+    for (const drafts of alternatives.values()) for (const draft of drafts)
+      if (draft.context?.skillRef?.id===id) draft.context={...draft.context,skillRef:null};
+    emit();
+  }
+  return {edit,recover,subscribe,version,unavailable,discardRecovered,inputDrafts,pendingContexts,pendingModels,pendingHarnesses,draftKey,change,restore,saved,clearAfterSend,detachSkill};
 }
 
 export const composerDrafts=createComposerDrafts(typeof window!=='undefined'?window.workday?.draft:undefined);

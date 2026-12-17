@@ -5,7 +5,8 @@ const http = require('node:http');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
+const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -32,17 +33,31 @@ async function main() {
   await fs.rm(path.join(output, 'failure.json'), { force: true });
 
   const {createMockServer}=require('../fixtures/mock-model.cjs');
-  const {workdayContext,toolOutput}=require('../fixtures/mock-responses.cjs');
+  const {toolOutput,workdayContext}=require('../fixtures/mock-responses.cjs');
   const {server}=createMockServer({onError:e=>fixtureErrors.push(String(e)),respond:({body,user:text})=>{
       bodies.push(body);
 
       const entry = [...plans].find(([marker]) => text.includes(marker));
       assert.ok(entry, 'No synthetic scenario matches the user message');
       const [marker, plan] = entry;
-      const tools=body.tools.map(t=>t.name);assert.deepEqual(tools,['workday_tool']);
-      const operations=workdayContext(body);
-      for(const name of ['workday_component_propose','workday_component_read'])assert.ok(operations.includes(name));
-      const toolMessages = body.input.filter(item=>item.type==='function_call_output');
+      const tools=body.tools.map(t=>t.name).sort();
+      assert.deepEqual(tools,['workday_component_propose','workday_component_read','workday_skill_read']);
+      assert.equal(body.model, 'component-tools');
+      const catalog = workdayContext(body).split('Available Skill metadata (bodies are not loaded):\n')[1]?.split('\n')[0];
+      assert.ok(catalog, 'The selected model receives the standard L2 catalog');
+      const guideName = plan.kind === 'skill' ? (plan.intent === 'import' ? 'skill-installer' : 'skill-creator') : plan.kind + '-manager';
+      const guide = JSON.parse(catalog).find(s => s.name === guideName);
+      assert.ok(guide, 'Missing L2 guide ' + guideName);
+      const loaded = body.input.find(item => item.type === 'function_call' && item.name === 'workday_skill_read' &&
+        JSON.parse(item.arguments).skillId === guide.loadRef);
+      if (!loaded) {
+        wireCalls.push({ marker, name:'workday_skill_read', guideName });
+        return {tool:{name:'workday_skill_read',args:{skillId:guide.loadRef,path:'SKILL.md'}}};
+      }
+      const output = body.input.find(item => item.type === 'function_call_output' && item.call_id === loaded.call_id);
+      assert.ok(output && toolOutput(output).includes(guideName), 'Matching guide was readable through workday_skill_read');
+      const calls=new Set(body.input.filter(item=>item.type==='function_call'&&item.name.startsWith('workday_component_')).map(item=>item.call_id));
+      const toolMessages=body.input.filter(item=>item.type==='function_call_output'&&calls.has(item.call_id));
       const readResult = toolMessages.map(message => {
         try { return JSON.parse(toolOutput(message)); } catch { return null; }
       }).find(value => value?.materials?.length);
@@ -56,7 +71,7 @@ async function main() {
       } else if (toolMessages.length === (plan.intent === 'import' ? 3 : 1)) {
         action = { name: 'workday_component_propose', arguments: plan.intent === 'import' ? { materialToken: token } : plan.proposal };
       }
-      if(action){wireCalls.push({marker,name:action.name});return {tool:{name:'workday_tool',args:{name:action.name,argumentsJson:JSON.stringify(action.arguments)}}};}
+      if(action){wireCalls.push({marker,name:action.name});return {tool:{name:action.name,args:action.arguments}};}
       return {text:'已准备安装提案，请检查文件和组件后确认安装。'};
   }});
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -106,7 +121,8 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: mode === 'source' ? [root] : [], env, timeout: 30000,
     }, { mockHolidays: true, credentials: true });
-    page = await app.firstWindow();
+    page = await getMainFixturePage(app);
+    await (await app.browserWindow(page)).evaluate(win => {globalThis.__componentWindow = win;});
     page.setDefaultTimeout(15000);
     page.on('pageerror', error => errors.push(error.message));
     await app.evaluate(({ dialog, BrowserWindow, ipcMain }) => {
@@ -130,7 +146,7 @@ async function main() {
         }
         return original(event, op, input);
       });
-      const window = BrowserWindow.getAllWindows()[0];
+      const window = globalThis.__componentWindow;
       window.webContents.setBackgroundThrottling(false);
       window.showInactive();
     });
@@ -145,7 +161,7 @@ async function main() {
     };
     const resize = async width => {
       await app.evaluate(({ BrowserWindow }, width) => {
-        const window = BrowserWindow.getAllWindows()[0];
+        const window = globalThis.__componentWindow;
         window.setSize(width, 1000);
         window.show();
         window.focus();
@@ -154,13 +170,18 @@ async function main() {
     };
     const frame = async name => {
       const bytes = await app.evaluate(async ({ BrowserWindow }) => {
-        const window = BrowserWindow.getAllWindows()[0];
+        const window = globalThis.__componentWindow;
         window.showInactive();
         return (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64');
       });
       assert.ok(bytes.length > 1000);
       await fs.writeFile(path.join(output, name), Buffer.from(bytes, 'base64'));
       frames.push(name);
+    };
+    const componentAction = async name => {
+      await page.getByRole('button', { name: '添加上下文', exact: true }).click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+      await page.getByRole('menu').waitFor({state:'hidden'});
     };
     const entries = [];
     async function enter(kind, intent) {
@@ -174,8 +195,8 @@ async function main() {
         await page.getByRole('menuitem', { name: title(kind, intent), exact: true }).click();
       } else await page.getByRole('tabpanel').getByRole('button', { name: '新增 ' + label[kind], exact: true }).click();
       await page.getByLabel('消息输入', { exact: true }).waitFor();
-      await page.getByRole('button', { name: '结束管理', exact: true }).waitFor();
-      await page.getByRole('button', { name: '选择本地材料', exact: true }).waitFor();
+      assert.equal(await page.locator('.component-materials-toolbar,.component-session-notice').count(), 0);
+      await page.waitForFunction(() => !!document.querySelector('[aria-label="消息输入"]')?.value);
       const state = await call('state.get');
       const created = state.conversations.filter(conversation => !ids.has(conversation.id));
       assert.equal(created.length, 1);
@@ -225,12 +246,12 @@ async function main() {
 
     await resize(1500);
     await enter('skill', 'create');
-    await page.getByText('先配置一个模型源，即可开始对话。', { exact: false }).waitFor();
+    await page.getByText('选择模型后即可开始对话', { exact: false }).waitFor();
     assert.equal(await page.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true);
     checks.push('No configured model: management chat opens with unsent seed and clear setup guidance');
     const source = await call('sources.save', { name: 'Isolated component model', baseUrl: modelBase, models: [
-      { id: 'component-tools', name: 'Component tools', supportsTools: true },
-      { id: 'component-text', name: 'Text only', supportsTools: false },
+      { id: 'component-tools', name: 'GPT-5.4（模拟）', supportsTools: true },
+      { id: 'component-text', name: 'Text only', supportsTools: false, toolPolicy: 'disabled' },
     ] });
     await call('settings.defaultModel', { model: { sourceId: source.id, modelId: 'component-tools' } });
     const generatedPluginFiles = {
@@ -249,16 +270,22 @@ async function main() {
     for (const [index, scenario] of scenarios.entries()) {
       await resize(index % 2 ? 660 : 1500);
       const conversation = await enter(scenario.kind, scenario.intent);
+      await page.locator('.model-picker input:not([type="hidden"]),input.model-picker').waitFor();
+      assert.equal(await page.locator('.model-picker input:not([type="hidden"]),input.model-picker').inputValue(), 'GPT-5.4（模拟）');
+      if (scenario.intent === 'create') {
+        await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '消息输入');
+        await frame(scenario.kind + '-guided.png');
+      }
       if (scenario.intent === 'import') {
         const originalState = await call('state.get');
         await app.evaluate(() => { globalThis.__componentSmoke.material = null; });
-        await page.getByRole('button', { name: '选择本地材料', exact: true }).click();
-        await until(async () => await page.getByRole('button', { name: '选择本地材料', exact: true }).isEnabled(), 'canceled material picker');
+        await componentAction('选择本地材料');
+        await until(async () => await page.getByRole('button', { name: '添加上下文', exact: true }).isEnabled(), 'canceled material picker');
         assert.equal((await call('components.session', { conversationId: conversation.id })).materials.length, 0);
         const afterCancel = await call('state.get');
         for (const table of ['skills', 'mcpServers', 'plugins', 'drafts']) assert.equal(afterCancel[table].length, originalState[table].length, 'Cancel does not create partial components');
         await app.evaluate((_, selected) => { globalThis.__componentSmoke.material = selected; }, scenario.material);
-        await page.getByRole('button', { name: '选择本地材料', exact: true }).click();
+        await componentAction('选择本地材料');
         await until(async () => (await call('components.session', { conversationId: conversation.id })).materials.length === 1, 'selected component material');
         await page.locator('.component-material').waitFor();
       }
@@ -333,7 +360,7 @@ async function main() {
       checks.push(`${title(scenario.kind, scenario.intent)}: UI entry → actual local HTTP read/propose tools → preview → confirmation → installed entities/resources; repeat confirmation is idempotent`);
     }
     assert.ok(JSON.stringify(bodies).includes('SYNTHETIC_ATTACHMENT_REMAINS_AVAILABLE'), 'Regular attachment content still reaches the selected model');
-    checks.push('Normal attachment upload remains available in internal management mode and actual model requests');
+    checks.push('The selected model loads a matching L2 guide on demand and keeps normal attachment support');
 
     const discardChat = await enter('skill', 'create');
     const discardPlan = { kind: 'skill', intent: 'create', proposal: { files: [{ path: 'SKILL.md', content: skillText('discarded-component-fixture') }] } };
@@ -348,7 +375,7 @@ async function main() {
     const inactiveChat = await enter('skill', 'create');
     const inactivePlan = { kind: 'skill', intent: 'create', proposal: { files: [{ path: 'SKILL.md', content: skillText('inactive-component-fixture') }] } };
     const inactive = await sendProposal(inactiveChat, inactivePlan, 'COMPONENT_INACTIVE');
-    await page.getByRole('button', { name: '结束管理', exact: true }).click();
+    await componentAction('结束管理');
     await until(async () => !(await call('components.session', { conversationId: inactiveChat.id })).active, 'ended management revokes session immediately');
     await until(async () => (await call('state.get')).drafts.some(draft => draft.id === inactive.draft.id && draft.status === 'unavailable'), 'proposal revoked without sending another message');
     await inactive.preview.getByRole('button', { name: '确认安装', exact: true }).waitFor({ state: 'hidden' });
@@ -362,6 +389,43 @@ async function main() {
     await page.getByText('创建和导入需要支持工具的模型。请选择支持工具的模型后继续。', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true);
     checks.push('Text-only model is clearly rejected before sending a management request');
+
+    await page.getByRole('navigation', {name: '全局导航'}).getByRole('button', {name: '插件', exact: true}).click();
+    await page.getByRole('tab', {name: 'Skill', exact: true}).click();
+    const skillName = 'generated-component-fixture';
+    const byName = name => page.getByRole('button', {name, exact: true});
+    const view = byName('查看 ' + skillName);
+    const uninstall = page.getByRole('menuitem', {name:'卸载 Skill', exact:true});
+    const confirmSkill = page.getByRole('dialog', {name:'卸载 Skill', exact:true});
+    await view.hover();
+    await byName('更多操作 ' + skillName).click();
+    await page.getByRole('menu').waitFor();
+    assert.equal(await uninstall.count(), 1, 'An independent Skill needs an uninstall action on its row');
+    await uninstall.click();
+    await confirmSkill.getByRole('button', {name:'取消',exact:true}).click();
+    await confirmSkill.waitFor({state:'hidden'});
+    await view.click();
+    await page.getByRole('dialog').getByRole('button',{name:'Skill 更多操作',exact:true}).click();
+    await uninstall.click();
+    await confirmSkill.waitFor();
+    await frame('uninstall-skill.png');
+    await confirmSkill.getByRole('button',{name:'卸载',exact:true}).click();
+    await confirmSkill.waitFor({state:'hidden'});
+    await view.waitFor({state:'hidden'});
+    const remaining = (await call('state.get')).skills;
+    assert.ok(!remaining.some(s=>s.name===skillName));
+    assert.ok(remaining.some(s=>s.ownerPluginId));
+    checks.push('Skill uninstall supports row cancellation and detail confirmation, leaving Plugin-owned skills intact');
+
+    await call('settings.defaultModel', { model: { sourceId: source.id, modelId: 'component-tools' } });
+    await setFixtureTheme(page, 'dark', 'standard');
+    await resize(660);
+    await enter('plugin', 'create');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '消息输入');
+    assert.equal(await byName('发送消息').isEnabled(), true);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await frame('plugin-guided-narrow.png');
+    checks.push('Narrow dark standard layout keeps a single editable prompt and send action');
 
     const runtime = await app.evaluate(({ app }) => ({ executable: process.execPath, userData: app.getPath('userData'), electron: process.versions.electron }));
     assert.equal(await fs.realpath(runtime.userData), data);

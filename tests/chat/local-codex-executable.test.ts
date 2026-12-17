@@ -66,6 +66,22 @@ it('honors an explicit override without launching a version process',async()=>{
  await expect(localCodexExecutablePath([bundle])).rejects.toThrow('绝对路径');
 });
 
+it('uses a newer WorkDay installation immediately, keeping a newer standalone and explicit overrides',async()=>{
+ vi.stubEnv('WORKDAY_DATA_DIR',root);
+ const standalone=await binary('standalone','codex-cli 0.99.0');
+ vi.stubEnv('PATH',path.dirname(standalone));
+ const app=await binary('app','codex-cli 0.95.0');
+ expect(await localCodexExecutablePath([app])).toBe(standalone);
+ const managed=await binary('codex-cli','codex-cli 0.100.0');
+ expect(await localCodexExecutablePath([app])).toBe(managed);
+ vi.stubEnv('WORKDAY_CODEX_CLI',standalone);
+ expect(await localCodexExecutablePath([app])).toBe(standalone);
+ vi.stubEnv('WORKDAY_CODEX_CLI','');
+ const newer=await binary('newer','codex-cli 0.101.0');
+ vi.stubEnv('PATH',path.dirname(newer));
+ expect(await localCodexExecutablePath([app])).toBe(newer);
+});
+
 it('falls back promptly when version queries hang or return unrecognized output and ignores a missing bundle',async()=>{
  const user=await binary('standalone','unexpected version'),bad=await binary('bundle','hang');
  vi.stubEnv('PATH',path.dirname(user));

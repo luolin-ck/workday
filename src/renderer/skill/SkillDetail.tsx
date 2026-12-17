@@ -16,7 +16,9 @@ export function SkillMarkdown({ content }: { content: string }) {
   }}>{content}</Markdown></div>;
 }
 
-export function SkillDetail({ skill, onClose, onEdit }: { skill: Skill; onClose: () => void; onEdit?: () => void }) {
+export function SkillDetail({ skill, onClose, onEdit, onUninstall }: {
+  skill: Skill; onClose: () => void; onEdit?: () => void; onUninstall?: () => void;
+}) {
   const { state, call, openChat } = useApp();
   const [opened, setOpened] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -61,6 +63,9 @@ export function SkillDetail({ skill, onClose, onEdit }: { skill: Skill; onClose:
                 <Menu.Label>{owner ? owner.name : skill.installation ? '已安装目录 Skill' : '独立 Skill'} · v{skill.version}</Menu.Label>
                 <Menu.Item onClick={() => setSource(v => !v)}>{source ? '查看说明' : '查看原文'}</Menu.Item>
                 {onEdit && <Menu.Item onClick={onEdit}>编辑 Skill</Menu.Item>}
+                {onUninstall && <><Menu.Divider />
+                  <Menu.Item color="var(--danger)" leftSection={<Icon name="trash" size="sm" />} onClick={onUninstall}>卸载 Skill</Menu.Item>
+                </>}
               </Menu.Dropdown>
             </Menu>
             <ActionIcon type="button" aria-label="关闭详情" onClick={close} disabled={busy} data-autofocus><Icon name="x" size="md" /></ActionIcon>

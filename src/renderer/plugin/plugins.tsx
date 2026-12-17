@@ -10,6 +10,7 @@ import { PluginDetail } from './PluginDetail';
 import { planPluginTrial, preparePluginPicker, takePluginManagement } from './plugin-trial';
 import type { Conversation } from '../../shared/types';
 import { prepareChatInput } from '../chat/chat';
+import { composerDrafts } from '../chat/composer-drafts';
 import { componentDescription } from '../../shared/component-description';
 
 function useComponentChat() {
@@ -50,7 +51,8 @@ function PluginListItem({ name, description, meta, kind, enabled, onOpen, childr
   name: string; description: string; meta: string; kind: ComponentKind; enabled: boolean; onOpen: () => void; children: ReactNode;
 }) {
   return <CatalogListItem name={name} description={description || '暂无说明'} meta={meta} icon={<ComponentIcon kind={kind} />}
-    status={enabled ? { icon: 'check', label: '已启用' } : { icon: 'circle', label: '已停用' }} onOpen={onOpen}>
+    status={{ icon: kind === 'skill' ? (enabled ? 'circle-check' : 'circle-pause') : (enabled ? 'check' : 'circle'),
+      label: enabled ? '已启用' : '已停用', iconOnly: kind === 'skill' }} onOpen={onOpen}>
     {children}
   </CatalogListItem>;
 }
@@ -409,6 +411,8 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
     {server && grantEdit && <GrantConfirmation server={server} scope={scope} {...grantEdit} onClose={() => setGrantEdit(null)} />}
   </div>;
 }
+const canUninstallSkill=(s:Skill)=>!s.ownerPluginId&&!s.readOnly&&(!s.source||s.source==='installed');
+
 export function PluginsPage() {
   const {state,call,report,openChat}=useApp();
   const [error,setError]=useState('');
@@ -416,6 +420,7 @@ export function PluginsPage() {
   const authoring=useComponentChat();
   const [tab,setTab]=useState<'Skill'|'MCP'|'Plugin'>('Skill');
   const [skillDetailId,setSkillDetailId]=useState<string|null>(null);
+  const [uninstallSkill,setUninstallSkill]=useState<Skill|null>(null);
   const [skillEdit,setSkillEdit]=useState<Skill|null>(null),[uninstall,setUninstall]=useState<Plugin|null>(null),[componentPluginId,setComponentPluginId]=useState<string|null>(null),[migration,setMigration]=useState<ComponentMigrationPreview|null>(null);
   const [management,setManagement]=useState<{serverId:string|null;conversationId:string|null}|null>(null);
   const componentPlugin=state.plugins.find(p=>p.id===componentPluginId);
@@ -449,6 +454,9 @@ export function PluginsPage() {
   const skillDetail=state.skills.find(s=>s.id===skillDetailId);
   function skillItem(s:Skill){return <PluginListItem key={s.id} name={s.name} description={componentDescription(s)} meta={`v${s.version} · ${s.installation?'已安装指令与资源，依赖未验证':'独立指令'}`} kind="skill" enabled={s.enabled} onOpen={()=>setSkillDetailId(s.id)}>
     <Menu.Item onClick={()=>s.installation?setSkillDetailId(s.id):setSkillEdit(s)}>{s.installation?'查看':'查看 / 编辑'}</Menu.Item><Menu.Item disabled={busy} onClick={()=>void run(()=>call('skills.toggle',{id:s.id,expectedVersion:s.version,enabled:!s.enabled}))}>{s.enabled?'停用':'启用'}</Menu.Item>
+    {canUninstallSkill(s)&&<><Menu.Divider/>
+      <Menu.Item color="var(--danger)" leftSection={<Icon name="trash" size="sm"/>} disabled={busy} onClick={()=>setUninstallSkill(s)}>卸载 Skill</Menu.Item>
+    </>}
   </PluginListItem>;}
   return <section className="page">
     {componentPlugin ? <PluginDetail plugin={componentPlugin}
@@ -463,7 +471,7 @@ export function PluginsPage() {
     {error&&<p className="error" role="alert">{error}</p>}
     <Tabs value={tab} onChange={v=>{if(v)setTab(v as typeof tab);}} keepMounted={false}>
       <Tabs.List className="tabs" aria-label="插件类型">{(['Skill','MCP','Plugin'] as const).map(t=><Tabs.Tab type="button" key={t} value={t}>{t}</Tabs.Tab>)}</Tabs.List>
-      <Tabs.Panel value="Skill"><div className="section-heading"><p className="muted">独立 Skill；插件组件在所属 Plugin 中管理。</p><ComponentActions kind="Skill" busy={authoring.busy} onCreate={()=>authoring.start('skill','create')} onImport={()=>authoring.start('skill','import')}/></div><div className="plugin-list" role="list" aria-label="Skill 列表">{independent.map(skillItem)}</div>{!independent.length&&<Empty art="skills" title="为 AI 准备一套工作方法">创建指令或导入包含资源的 Skill 目录，在聊天中主动选用。</Empty>}</Tabs.Panel>
+      <Tabs.Panel value="Skill"><div className="section-heading"><p className="muted">独立 Skill；插件组件在所属 Plugin 中管理。</p><ComponentActions kind="Skill" busy={authoring.busy} onCreate={()=>authoring.start('skill','create')} onImport={()=>authoring.start('skill','import')}/></div><div className="plugin-list skill-list" role="list" aria-label="Skill 列表">{independent.map(skillItem)}</div>{!independent.length&&<Empty art="skills" title="为 AI 准备一套工作方法">创建指令或导入包含资源的 Skill 目录，在聊天中主动选用。</Empty>}</Tabs.Panel>
       <Tabs.Panel value="MCP"><McpManager/></Tabs.Panel>
       <Tabs.Panel value="Plugin"><div className="section-heading"><p className="muted">统一管理包内 Skill、MCP 与资源，连接和执行分别授权。</p><ComponentActions kind="Plugin" busy={authoring.busy} onCreate={()=>authoring.start('plugin','create')} onImport={()=>authoring.start('plugin','import')}>
         {state.plugins.some(p=>/^codex-skills-0[1-6]$/.test(p.pluginKey)) ? <Menu.Item disabled={busy} onClick={()=>void run(async()=>{const p=await call('components.previewLegacy',{});if(p)setMigration(p);})}>整理旧导入</Menu.Item> : null}
@@ -472,7 +480,17 @@ export function PluginsPage() {
       </Tabs.Panel>
     </Tabs></>}
     {skillEdit&&<SkillEditor skill={skillEdit} onClose={()=>setSkillEdit(null)}/>}
-    {skillDetail&&!skillEdit&&<SkillDetail key={skillDetail.id} skill={skillDetail} onClose={()=>setSkillDetailId(null)} {...(!skillDetail.installation&&!skillDetail.ownerPluginId?{onEdit:()=>setSkillEdit(skillDetail)}:{})}/>}
+    {skillDetail&&!skillEdit&&!uninstallSkill&&<SkillDetail key={skillDetail.id} skill={skillDetail} onClose={()=>setSkillDetailId(null)}
+      onEdit={!skillDetail.installation&&!skillDetail.ownerPluginId?()=>setSkillEdit(skillDetail):undefined}
+      onUninstall={canUninstallSkill(skillDetail)?()=>setUninstallSkill(skillDetail):undefined}/>}
+    {uninstallSkill&&<Confirm title="卸载 Skill" submit="卸载" onClose={()=>setUninstallSkill(null)} onConfirm={async()=>{
+      await call('skills.uninstall',{id:uninstallSkill.id,expectedVersion:uninstallSkill.version});
+      composerDrafts.detachSkill(uninstallSkill.id);
+      setSkillDetailId(null);
+    }}>
+      <p className="break">从 WorkDay 卸载「{uninstallSkill.name}」？此操作无法撤销。</p>
+      <p className="muted">聊天记录会保留，引用它的定时任务将暂停。{uninstallSkill.installation&&'只移除 WorkDay 中的副本，原始文件会保留。'}</p>
+    </Confirm>}
     {migration&&<Modal title="整理旧导入" wide onClose={()=>setMigration(null)} {...(migration.completed?{}:{submit:'迁移组件',onSubmit:async()=>{const r=await call('components.migrate',{token:migration.token});report('组件已整理。');}})}><p>{migration.completed?'这份来源已完成迁移。':`保留 ${migration.preserved} 个 Skill ID；新增 ${migration.added} 项；共 ${migration.skills} 项 Skill、${migration.plugins} 个真实插件。`}</p><p className="notice">完整目录独立复制；不复制账号凭证、不自动连接 MCP 或运行脚本。受影响的定时计划暂停。</p>{migration.items.map((v,i)=><p key={i}><strong>{v.name}</strong> · {v.skills} 项 Skill<br/><small>{v.reason}</small></p>)}</Modal>}
     {componentPlugin&&management&&!skillDetail&&!skillEdit&&<Modal title={'管理 · '+componentPlugin.name} wide onClose={closeManagement}>
       <div className="plugin-management">

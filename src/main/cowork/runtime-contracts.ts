@@ -83,11 +83,14 @@ export interface AgentLoopOptions {
 }
 export interface AgentLoopResult {text:string;state:AgentCheckpoint;usage:WorkUsage}
 export interface HarnessCheckpoint {
+ /** Private paired outputs. At index 0 these are the independent drafts, at index 1+ the revisions. */
+ debate?:[string,string];
  plan?:WorkPlanStep[];
  index:number;loop?:{nodeId:string;iteration:number;index:number};
  candidate?:WorkCandidate;review?:ReviewReport;completed:boolean;
 }
 export interface HarnessAgentInput {
+ debate?:[string,string];
  step?:{id:string;last:boolean;context:string};
  node:HarnessAgentNode|(HarnessPlanNode&{instructions:string});nodeRunId:string;iteration:number;goal:string;
  candidate?:WorkCandidate;review?:ReviewReport;
@@ -97,6 +100,7 @@ export interface HarnessRunOptions {
  binding:HarnessBinding;goal:string;signal:AbortSignal;checkpoint?:HarnessCheckpoint;
  persist:(state:HarnessCheckpoint,event?:HarnessRuntimeEvent)=>Promise<void>;
  authorize:()=>void|Promise<void>;
+ runDebate?(input:{iteration:1|2;previous?:[string,string]}):Promise<[string,string]>;
  runAgent:(input:HarnessAgentInput)=>Promise<WorkCandidate>;
  verify:(candidate:WorkCandidate|undefined,review:ReviewReport|undefined)=>Promise<{valid:boolean;errors:string[]}>;
 }

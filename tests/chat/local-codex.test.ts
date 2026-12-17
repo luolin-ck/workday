@@ -27,7 +27,7 @@ it('reads the installed CLI catalog, checks login, and gives actionable errors f
  vi.stubEnv('WORKDAY_CODEX_CLI',cli);
  expect(await listLocalCodexModels()).toEqual([expect.objectContaining({id:'listed',name:'Listed'})]);
  vi.stubEnv('FIXTURE_LOGIN','absent');
- await expect(listLocalCodexModels()).rejects.toThrow(/codex login/);
+ await expect(listLocalCodexModels()).rejects.toThrow(/codex login.*\.\/codex-cli\/codex login/);
  vi.stubEnv('WORKDAY_CODEX_CLI',path.join(dir,'missing'));
  await expect(listLocalCodexModels()).rejects.toThrow(/Codex CLI/);
 });

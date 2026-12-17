@@ -85,9 +85,11 @@ Add a text model for chat or an available [GPT Image model](https://developers.o
 
 ### Use a local Codex CLI
 
-Check that `codex --version` works in a terminal and complete the CLI's login or provider setup. In **设置 → 模型 → 模型源 → ＋** (Settings → Models → Model sources → Add), select **本地 Codex CLI** and save. Choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. If the desktop app cannot find your executable, set `WORKDAY_CODEX_CLI` to its absolute path when launching WorkDay.
+In **设置 → 模型 → 模型源 → ＋** (Settings → Models → Model sources → Add), select **本地 Codex CLI**. The dialog and existing local source details check the active CLI against the latest stable [OpenAI Codex release](https://github.com/openai/codex/releases/latest). Click to install a missing CLI or update an older version. WorkDay verifies the download and the OpenAI signature before replacing its own copy in the WorkDay data folder. Your terminal installation stays unchanged.
 
-This integration uses the Codex `app-server` protocol. When both a standalone CLI and a desktop-bundled CLI are installed, WorkDay prefers the newer version. Set `WORKDAY_CODEX_CLI` to pin a specific executable. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
+Save the source and choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. WorkDay reuses your Codex login and provider settings. For a first-time login with the WorkDay copy, open a terminal in the WorkDay data folder and run `./codex-cli/codex login`.
+
+This integration uses the Codex `app-server` protocol. WorkDay selects the newest available CLI among its own copy, the standalone installation and desktop app bundles. To pin a specific executable and manage updates yourself, set `WORKDAY_CODEX_CLI` to its absolute path before launching WorkDay. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
 
 When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select **带入此前对话** before sending. This switch is off by default and resets after sending. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
 

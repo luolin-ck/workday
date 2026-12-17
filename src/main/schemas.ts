@@ -67,11 +67,13 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'chat.editRestoredDraft':object({conversationId:id,id,expectedText:text(30000).min(1),text:text(30000).trim().min(1).nullable()}),
  'chat.dequeue':object({conversationId:id,inputId:id}),
  'chat.sendQueued':object({conversationId:id,inputId:id}),
- 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),context,restoredDraftId:id.optional(),historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional()})
+ 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),opponent:model.optional(),context,restoredDraftId:id.optional(),historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional()})
   .refine(p=>p.conversationId!==null||p.owner?.conversationId===null,'新聊天需要有效的草稿归属')
   .refine(p=>p.text.trim().length>0||!!p.context.attachmentRefs?.length,'请输入消息或添加附件'),
  'chat.retry':object({conversationId:id,userMessageId:id}),'chat.continue':object({conversationId:id,requestId:id}),'chat.cancel':object({requestId:id}),
  'drafts.save':expected.extend({actions:z.array(action).min(1).max(50),confirmProject:z.boolean().optional()}),'drafts.undo':expected,'drafts.apply':expected,'drafts.discard':expected,
+ 'sources.codexStatus':object({}),
+ 'sources.codexInstall':object({}),
  'sources.openApiKeys':object({}),
  'sources.save':object({...edit,name:text(100).min(1),baseUrl:text(1000),protocol:modelProtocolSchema.optional(),models:z.array(modelEntry).max(100),secret:text(4096).optional()}),
  'sources.delete':expected,
@@ -94,10 +96,11 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'skills.runtime':object({interpreters:z.array(projectDirectory).max(8)}),'skills.approveRun':object({id,digest:z.string().regex(/^[a-f0-9]{64}$/),approved:z.boolean()}),'components.previewLegacy':object({}),'components.migrate':object({token:id}),'components.restoreMigration':object({recoveryId:id}),
  'skills.catalog':object({projectId:projectId.optional()}),
  'skills.save':object({...edit,name:text(100).min(1),description:text(1000),descriptionZh:text(20000).optional(),content:text(100000)}),'skills.previewImport':object({}),'skills.import':object({token:id.optional()}),'skills.toggle':toggle,
+ 'skills.uninstall':expected,
  'mcp.save':object({...edit,name:text(100).min(1),transport:z.enum(['stdio','http']),command:text(1000),args:z.array(text(2000)).max(50),url:text(1000),secret:text(4096).optional()}),
  'mcp.toggle':toggle,'mcp.discover':object({id}),'mcp.call':object({id,...scope,name:text(300).min(1),arguments:z.record(z.unknown())}),'mcp.readResource':object({id,...scope,uri:text(2000).min(1)}),
  'grants.save':object({...scope,mcpId:id,configVersion:z.number().int().positive(),capabilityType:z.enum(['tool','resource']),capabilityName:text(2000).min(1),readOnly:z.literal(true),allowedSchema:z.record(z.unknown())}),'grants.revoke':expected,
  'plugins.preview':object({}),'plugins.install':object({token:id}),'plugins.toggle':toggle,'plugins.uninstall':expected,
- 'schedules.save':object({...edit,name:text(100).min(1),prompt:text(30000).min(1),projectId,model,context:scheduleContext,spec,harness:harnessRefSchema.optional(),enabled:z.boolean().optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id}),'schedules.runs':object({id}),
+ 'schedules.save':object({...edit,name:text(100).min(1),prompt:text(30000).min(1),projectId,model,opponent:model.optional(),context:scheduleContext,spec,harness:harnessRefSchema.optional(),enabled:z.boolean().optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id}),'schedules.runs':object({id}),
  'data.openDirectory':object({}),'data.backup':object({}),'data.validate':object({}),'data.restoreCopy':object({token:id})
 };

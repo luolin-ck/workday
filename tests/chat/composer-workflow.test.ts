@@ -4,9 +4,26 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,it,vi} from 'vitest';
 import {TaskDraftPreview} from '../../src/renderer/chat/TaskDraftPreview';
 import {Chat} from '../../src/renderer/chat/chat';
+import {WorkControls} from '../../src/renderer/chat/WorkInteraction';
+import type {WorkSession} from '../../src/shared/cowork';
 import {useComposerSuggestions} from '../../src/renderer/chat/ComposerSuggestions';
 import {RuntimeContext,type Runtime} from '../../src/renderer/shared/ui';
 import {emptyContext,type AppState,type TaskDraft,type Task} from '../../src/shared/types';
+
+it('detaches only an uninstalled Skill from open and saved drafts without dropping other content',async()=>{
+ const {createComposerDrafts}=await import('../../src/renderer/chat/composer-drafts');
+ const d=createComposerDrafts(),ref={id:'old',version:1};
+ const context={...emptyContext(),skillRef:ref,taskIds:['keep']};
+ d.pendingContexts.set('a',context);d.inputDrafts.set('a','saved text');
+ d.pendingContexts.set('b',context);d.inputDrafts.set('b','open text');
+ d.pendingContexts.set('other',{...context,skillRef:{id:'another',version:1}});
+ d.change('b','a','open text',null,null,true);
+ d.detachSkill(ref.id);
+ expect(d.saved('a')[0]).toMatchObject({text:'saved text',context:{skillRef:null,taskIds:['keep']}});
+ expect(d.pendingContexts.get('b')).toMatchObject({skillRef:null,taskIds:['keep']});
+ expect(d.inputDrafts.get('b')).toBe('open text');
+ expect(d.pendingContexts.get('other')?.skillRef?.id).toBe('another');
+});
 
 const task={id:'task',title:'复核活动方案',date:'2026-12-14',projectId:null,notes:'',priority:'P1',version:2,completed:false} as Task;
 const state={
@@ -21,6 +38,24 @@ function render(children:ReactNode,overrides:Partial<AppState>={}){
  const value={state:{...state,...overrides},call:vi.fn(),report:vi.fn()} as unknown as Runtime;
  return renderToStaticMarkup(createElement(MantineProvider,{children:createElement(RuntimeContext.Provider,{value,children})}));
 }
+it.each([
+ ['running',false,'停止'],
+ ['running',true,'排队发送'],
+ ['paused',false,'继续生成'],
+ ['interrupted',false,'继续生成'],
+ ['waiting_user',false,'停止'],
+ ['waiting_user',true,'排队发送'],
+] as const)('shows only one primary action while %s (draft: %s)',(status,hasText,primary)=>{
+ const work={status,model:{sourceId:'source',modelId:'chat-model'},
+  question:status==='waiting_user'?{id:'q',kind:'question',prompt:'请选择',options:['确认'],allowText:false}:undefined} as WorkSession;
+ const html=render(createElement(WorkControls,{work,hasText,busy:false,onQueue:vi.fn(),onControl:vi.fn()}));
+ expect(html).not.toContain('更多操作');
+ expect(html).toContain('chat-model');
+ const buttons=html.match(/<button\b[^>]*>/g);
+ expect(buttons).toHaveLength(1);
+ expect(buttons![0]).toContain('aria-label="'+primary+'"');
+});
+
 function suggestionHandler(input:string){
  const field={value:input,selectionStart:input.length,selectionEnd:input.length} as HTMLTextAreaElement;
  let key!:ReturnType<typeof useComposerSuggestions>['onKeyDown'];

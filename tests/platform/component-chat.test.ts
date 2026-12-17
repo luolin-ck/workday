@@ -24,14 +24,40 @@ async function wait(f:Awaited<ReturnType<typeof fixture>>,id:string,status='comp
 it('six component entry points create a trusted management chat without sending a message',async()=>{const f=await fixture();for(const kind of ['skill','mcp','plugin'])for(const intent of ['create','import']){const result:any=await f.service.call('components.start' as any,{kind,intent});expect(result.conversation.context.skillRef).toBeNull();expect(result.conversation.componentMode).toEqual({kind,intent});expect(result.initialPrompt).toBeTruthy();expect(result.conversation.projectId).toBeNull();}expect(f.engine.turns).toHaveLength(0);expect(f.store.list('messages')).toHaveLength(0);});
 it('a real model proposal can be confirmed into an installed Skill',async()=>{const f=await fixture();const start:any=await f.service.call('components.start' as any,{kind:'skill',intent:'create'});f.replies([response('',[{name:'workday_component_propose',arguments:{files:skillFiles}}])]);const sent=await f.service.call('chat.send',{conversationId:start.conversation.id,text:'Create a summary Skill',model:f.model,context:start.conversation.context});await wait(f,sent.requestId);const draft=f.store.list<any>('drafts').find(d=>d.kind==='component');expect(draft?.status).toBe('pending');const installed:any=await f.service.call('components.confirm' as any,{draftId:draft.id,expectedVersion:draft.version});expect(installed.status).toBe('applied');expect(f.store.list<any>('skills').some(s=>s.name==='synthetic-workflow'&&s.installation)).toBe(true);});
 export {fixture,response,skillFiles,wait};
-it('injects the matching standard Skill body for every create/import entry point',async()=>{
+it.each(['skill','mcp','plugin'] as const)('guides a bare %s prompt with the built-in creator before proposing anything',async kind=>{
+ const f=await fixture();
+ const {conversation,initialPrompt}=await f.service.call('components.start',{kind,intent:'create'});
+ expect(initialPrompt).toContain({skill:'Skill',mcp:'MCP',plugin:'Plugin'}[kind]);
+ expect(initialPrompt).toMatch(/我的需求是：$/);
+ expect(f.engine.turns).toHaveLength(0);
+ let guideText='';
+ f.replies([async turn=>{
+  const catalog=f.engine.nativeTurns.at(-1)!.instructions.split('Available Skill metadata (bodies are not loaded):\n')[1].split('\n')[0];
+  const ref=JSON.parse(catalog).find((s:{name:string})=>s.name===platformCapability(kind,'create').name);
+  if(ref)guideText=await turn.onTool(randomUUID(),'workday_skill_read',{skillId:ref.loadRef,path:'SKILL.md'});
+  await turn.onDelta('你想解决什么问题？');
+ }]);
+ const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:initialPrompt,model:f.model,context:conversation.context});
+ await wait(f,sent.requestId);
+ const request=f.store.get<any>('requests',sent.requestId);
+ expect(guideText).toContain('一次只问一个');
+ expect(request.snapshot).not.toContain(platformCapability(kind,'create').instructions);
+ expect(request.model).toEqual(f.model);
+ expect(f.store.list('drafts')).toHaveLength(0);
+ expect((await f.service.call('components.session',{conversationId:conversation.id}))?.active).toBe(true);
+});
+it('offers only the matching L2 guide for each entry without injecting its body or changing the public catalog',async()=>{
  const f=await fixture();
  for(const kind of ['skill','mcp','plugin'] as const)for(const intent of ['create','import'] as const){
   const start=await f.service.call('components.start',{kind,intent});
   const sent=await f.service.call('chat.send',{conversationId:start.conversation.id,text:'Inspect this management workflow',model:f.model,context:start.conversation.context});
   await wait(f,sent.requestId);
   const request=f.store.get<any>('requests',sent.requestId),capability=platformCapability(kind,intent);
-  expect(request.snapshot).toContain(capability.instructions);
+  const guides=request.skillTask.snapshot.skills.filter((s:{name:string})=>['skill-creator','skill-installer','mcp-manager','plugin-manager'].includes(s.name));
+  expect(guides).toMatchObject([{name:capability.name,source:'builtin',tier:'L2'}]);
+  expect(request.skillTask.invoked).toEqual([]);
+  expect(request.snapshot).not.toContain(capability.instructions);
+  expect((await f.service.call('skills.catalog',{projectId:null})).skills.some(s=>s.id===guides[0].id)).toBe(false);
   expect(request.snapshot).not.toContain('allowed-tools:');
   expect(request.component.intent).toBe(intent);
   expect(request.component.capabilityDigest).toBe(capability.digest);

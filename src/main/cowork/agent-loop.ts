@@ -2,6 +2,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {maxReplyActivities,publicModelActivity} from '../../shared/chat-stream';
 import type {AgentCheckpoint,AgentLoopOptions,AgentLoopResult,RuntimeTool,RuntimeToolCall,ToolReceipt} from './runtime-contracts';
 import {appendToolResults,runModelTurn,toNativeMessages} from '../chat/model-adapter';
+import {answerContinuation} from '../chat/model-continuation';
+import {ModelStreamInterrupted} from '../chat/model-stream';
 import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,ToolInputMismatch,toolRegistry,validateToolBatch} from '../chat/model-validation';
 import {AppError,requireThat} from '../validation';
 import {askTool,retryLink,waitingReceipt,WorkInputRequired} from './work-question';
@@ -14,7 +16,7 @@ function operationKey(scope:string,call:RuntimeToolCall,args:Record<string,unkno
  return createHash('sha256').update(canonical({scope,name:call.name,args,effect,...(effect==='read'||tool.interactiveGeneration||tool.requiresUserInput?{callId:call.id}:{})})).digest('hex');
 }
 function routeEqual(a:AgentCheckpoint['route'],b:AgentCheckpoint['route']){return a.sourceId===b.sourceId&&a.sourceVersion===b.sourceVersion&&a.modelId===b.modelId&&a.protocol===b.protocol;}
-function waitWithSignal<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
+export function waitWithSignal<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
  signal.throwIfAborted();return new Promise((resolve,reject)=>{const abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
 }
 
@@ -128,8 +130,18 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
  await authorize();await checkUnknown(state.receipts);
  if(state.pendingCalls?.length)await completeBatch();else requireThat(!state.pendingOutput,'待处理模型输出缺少调用','MODEL_PROTOCOL');
  let correctionHasPriorCommentary=false;
+ let interruptedText='';
  for(;;){
+  const priorInputs=state.acceptedInputIds.length;
   await authorize();await acceptInput();
+  if(interruptedText&&state.acceptedInputIds.length!==priorInputs){
+   // A new user instruction supersedes the unfinished answer.
+   interruptedText='';
+   await options.onRejectedDraft?.();
+  }
+  const continuation=interruptedText?answerContinuation(interruptedText):undefined;
+  let draft=interruptedText;
+  interruptedText='';
   if(state.completed){await options.validateComplete?.(state);await persist();return {text:state.text,state,usage};}
   state.rounds++;usage.modelCalls++;await persist();await authorize();
   const projection=await prepare();const offered=structuredClone(projection.tools);toolRegistry(offered);
@@ -150,7 +162,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   const answerOnly=state.answerRecoveryRound===state.rounds||
    ((correcting||restricted)&&!offered.length);
   const structured=cli&&(restricted||answerOnly);
-  const sentTools=htmlRecovery||answerOnly?[]:offered;
+  const sentTools=continuation||htmlRecovery||answerOnly?[]:offered;
   if(correcting||restricted||answerOnly){
    instructions+='\nThe previous tool selection or input did not match this round’s tool list and schema. None of that batch ran. Keep verified results, avoid repeating completed actions, and finish the original task without asking for a retry.';
    if(answerOnly)instructions+=' No tool calls are available. Give the best complete response possible from the supplied information. State any unverified or unfinished work accurately.';
@@ -163,9 +175,10 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   }
   let modelHistory=structuredClone(memory?projectMemory(state):state.nativeHistory);
   if(options.hydrateHistory){modelHistory=await options.hydrateHistory(modelHistory,signal);await authorize();}
+  if(continuation)modelHistory.push(...continuation.input);
   const steering=new AbortController(),modelSignal=AbortSignal.any([signal,steering.signal]);
   const unwatch=options.watchModel?.(steering,state.acceptedInputIds);
-  let result,modelActive=true,streamed=false,deferJson=false;
+  let result,modelActive=true,deferJson=false;
   const itemIds=new Map<string,string>();
   const onActivity:AgentLoopOptions['onActivity']=options.onActivity?async value=>{
    if(!modelActive||modelSignal.aborted)return;
@@ -178,7 +191,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
    await options.onActivity!({...activity,id});boundary();
   }:undefined;
   try{
-   if(steering.signal.aborted)continue;
+   steering.signal.throwIfAborted();
    result=await waitWithSignal((options.runModel??runModelTurn)({
     route:options.route,baseUrl:options.baseUrl,secret:options.secret,instructions,messages:[],nativeHistory:modelHistory,tools:sentTools,signal:modelSignal,
     ...(htmlRecovery?{htmlRecovery:true}:{}),...(structured?{toolRecovery:true}:{}),...(candidate?{workingMemoryCandidate:true}:{}),
@@ -187,29 +200,49 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
      if(!modelActive||modelSignal.aborted)return;
      // A blocked final step returns control JSON. Hold only possible JSON
      // replies until they can be distinguished from ordinary user content.
-     if(options.planStep?.last&&!streamed){
+     if(options.planStep?.last&&!draft){
       const first=text.trimStart()[0];
       if(deferJson||!first||first==='{'||first==='`'){deferJson=true;return;}
      }
-     boundary();streamed=true;await options.onDelta!(text);boundary();
+     const part=continuation?continuation.append(text):text;
+     if(!part)return;
+     boundary();await options.onDelta!(part);draft+=part;boundary();
     }:undefined
    }),modelSignal);
    steering.signal.throwIfAborted();
    // Reject an entire proposed batch before it can enter the checkpoint or dispatch loop.
    validateToolBatch(result.calls,sentTools);
+   if(continuation){
+    const text=continuation.finish(result.text);
+    requireThat(text.startsWith(draft),'续写分片与最终输出不一致','MODEL_PROTOCOL');
+    if(text.length>draft.length)await options.onDelta?.(text.slice(draft.length));
+    result={...result,text,nativeOutput:[{role:'assistant',content:text}]};
+   }
    if(deferJson&&!result.calls.length&&!stepReport(result.text))await options.onDelta?.(result.text);
   }
   catch(error){
    boundary();
    if(steering.signal.aborted){
     // The next turn replaces the interrupted tail, including while it streams.
-    if(streamed)await options.onRejectedDraft?.();
+    if(draft)await options.onRejectedDraft?.();
+    continue;
+   }
+   // Only a visible cloud answer may be continued. Re-enter the normal loop
+   // for authorization, metering and checkpointing, without repeating tools.
+   if(continuation){
+    if(error instanceof ModelStreamInterrupted)throw new AppError(error.code,error.code==='REMOTE'
+     ?'自动续写时连续两分钟没有收到数据，已保留现有回复。'
+     :'自动续写时连接再次中断，已保留现有回复。');
+    throw error;
+   }
+   if(!cli&&error instanceof ModelStreamInterrupted&&draft.trim()){
+    interruptedText=draft;
     continue;
    }
    const unavailable=error instanceof ToolInputMismatch||error instanceof AppError&&(error.code==='TOOL_NOT_OFFERED'||(cli&&error.code==='CLI_TOOL_NOT_OFFERED'));
    if(unavailable&&!answerOnly){
     modelActive=false;
-    if(streamed)await options.onRejectedDraft?.();
+    if(draft)await options.onRejectedDraft?.();
     correctionHasPriorCommentary||=[...itemIds.keys()].some(key=>key.startsWith('commentary/'));
     const next=state.rounds+1;
     if(!offered.length||restricted||(!cli&&correcting))state.answerRecoveryRound=next;

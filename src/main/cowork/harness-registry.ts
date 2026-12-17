@@ -10,6 +10,10 @@ import {skillContent} from '../plugin/components';
 import {harnessGraphSchema} from './cowork-schemas';
 import {BUILTIN_HARNESS_IDS,builtinHarnesses,currentBuiltinRef,harnessHash,validateHarness} from './harness-validator';
 
+function requireCustomGraph(graph:HarnessGraph){
+ requireThat(!graph.nodes.some(n=>n.type==='debate'),'双模型对抗仅支持内置流程','HARNESS_INVALID');
+}
+
 type Diagnostic={source:string;message:string};
 type FileSnapshot={definitions:HarnessDefinition[];diagnostics:Diagnostic[]};
 const retiredBuiltins=new Set<string>([BUILTIN_HARNESS_IDS.knowledge,BUILTIN_HARNESS_IDS.iteration]);
@@ -47,7 +51,7 @@ async function scanFiles(source:'global'|'project',root:string):Promise<FileSnap
     bytes+=document.bytes+json.bytes;requireThat(bytes<=LIMITS.bytes,'Harness 配置总字节超过上限','LIMIT');
     // The existing bounded YAML parser supplies descriptive metadata, never authority or executable code.
     const meta=skillContent(document.text);requireThat(meta.name.length<=100&&meta.description.length<=2000,'Harness 名称或描述超过上限','LIMIT');
-    const parsed=harnessGraphSchema.safeParse(JSON.parse(json.text));requireThat(parsed.success,'Harness 图结构无效');const graph=parsed.data,validation=validateHarness(graph);requireThat(validation.valid,'Harness 图无效：'+validation.issues.slice(0,3).map(i=>i.message).join('；'));
+    const parsed=harnessGraphSchema.safeParse(JSON.parse(json.text));requireThat(parsed.success,'Harness 图结构无效');const graph=parsed.data;requireCustomGraph(graph);const validation=validateHarness(graph);requireThat(validation.valid,'Harness 图无效：'+validation.issues.slice(0,3).map(i=>i.message).join('；'));
     const current=await ordinaryDirectory(directory);requireThat(current.dev===identity.dev&&current.ino===identity.ino,'Harness 包目录已变化','CONFLICT');
     const version=Number.parseInt(sha(JSON.stringify([document.text,json.text])).slice(0,12),16)+1,hash=harnessHash(graph),at=new Date(Math.max(document.mtime,json.mtime)).toISOString();
     snapshot.definitions.push({id:stableId(source+'\0'+directory),version,createdAt:at,updatedAt:at,name:meta.name,description:meta.description,builtin:false,source,readOnly:true,archived:false,versions:[{version,hash,graph,publishedAt:at}],draft:null});
@@ -95,10 +99,12 @@ export class HarnessRegistry {
   requireThat(!d.archived&&version,'Harness 版本不存在或已归档','CONFLICT');
   const validation=validateHarness(version.graph);
   requireThat(validation.valid&&validation.hash===selected.hash,'Harness 配置损坏','INVALID');
+  if(!d.builtin)requireCustomGraph(version.graph);
   return {ref:{...selected},name:d.name,graph:structuredClone(version.graph)};
  }
  private editable(id:string,projectRoot?:string|null){const d=this.get(id,projectRoot);requireThat(!d.builtin&&!d.readOnly,'只读 Harness 请复制后编辑');return d;}
  save(p:{id?:string;expectedVersion?:number;name:string;description:string;graph:HarnessGraph},projectRoot?:string|null){
+  requireCustomGraph(p.graph);
   const old=p.id?this.editable(p.id,projectRoot):null;
   requireThat(!old||old.version===p.expectedVersion,'Harness 已变化','CONFLICT');
   const at=new Date().toISOString(),d:HarnessDefinition={
@@ -108,13 +114,13 @@ export class HarnessRegistry {
   };
   this.store.put('harnesses',d);return d;
  }
- validate(id:string,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可校验的草稿');const v=validateHarness(d.draft);this.store.put('harnesses',{...d,validatedHash:v.valid?v.hash:undefined});return v;}
- trial(id:string,projectRoot?:string|null):HarnessTrial{const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可试运行的草稿');const v=validateHarness(d.draft),trace:HarnessTrial['trace']=[];if(v.valid)for(const n of d.draft.nodes){if(n.type==='loop'){for(let i=1;i<=n.iterations;i++)for(const b of n.body)trace.push({nodeId:b.id,iteration:i,role:b.type});}else trace.push({nodeId:n.id,iteration:1,role:n.type});}this.store.put('harnesses',{...d,trialHash:v.valid?v.hash:undefined});return {...v,trace};}
+ validate(id:string,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可校验的草稿');requireCustomGraph(d.draft);const v=validateHarness(d.draft);this.store.put('harnesses',{...d,validatedHash:v.valid?v.hash:undefined});return v;}
+ trial(id:string,projectRoot?:string|null):HarnessTrial{const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可试运行的草稿');requireCustomGraph(d.draft);const v=validateHarness(d.draft),trace:HarnessTrial['trace']=[];if(v.valid)for(const n of d.draft.nodes){if(n.type==='loop'){for(let i=1;i<=n.iterations;i++)for(const b of n.body)trace.push({nodeId:b.id,iteration:i,role:b.type});}else trace.push({nodeId:n.id,iteration:1,role:n.type});}this.store.put('harnesses',{...d,trialHash:v.valid?v.hash:undefined});return {...v,trace};}
  publish(id:string,expectedVersion:number,projectRoot?:string|null){
   const d=this.editable(id,projectRoot);
   requireThat(d.version===expectedVersion&&d.draft,'Harness 已变化','CONFLICT');
   requireThat(d.versions.length<100,'Harness 版本数量已达上限','LIMIT');
-  const v=validateHarness(d.draft);
+  requireCustomGraph(d.draft);const v=validateHarness(d.draft);
   requireThat(v.valid&&d.validatedHash===v.hash&&d.trialHash===v.hash,'请先校验并试运行当前草稿');
   // A restored draft may have been checked before budgets were retired. Check the
   // original hash first, then publish only the executable nodes under their own hash.

@@ -25,6 +25,15 @@
   font-size:var(--text-sm);
   overflow-wrap:anywhere;
 }
+.composer-model-controls > .composer-debate {
+  min-width:0;
+  color:var(--muted);
+  font-size:var(--text-chatControl);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.work-model > span[aria-hidden] {flex:none;}
 .task-draft .task-draft-row {
   display:flex;
   gap:var(--space-8);

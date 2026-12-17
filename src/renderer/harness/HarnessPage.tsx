@@ -38,8 +38,9 @@ export function HarnessPage() {
   const graph = currentView && selected?.draft ? selected.draft : published?.graph;
   const nodes = graph?.nodes.flatMap<HarnessNode>(node => node.type === 'loop' ? [node, ...node.body] : [node]) ?? [];
   const review = evidenceLoop(graph);
+  const debate = graph?.nodes[0]?.type === 'debate';
   const current = nodes.find(node => node.id === nodeId) ?? review ?? nodes[0];
-  const heading = current && (review ? current.label : `${nodeTypeLabel[current.type]} 详情`);
+  const heading = current && (review || debate ? current.label : `${nodeTypeLabel[current.type]} 详情`);
   const fileSource = selected?.source === 'global' || selected?.source === 'project';
   const versionLabel = currentView && selected?.draft ? '当前草稿' : fileSource ? '当前文件版本' : published ? `已发布 v${published.version}` : '';
   const model = current && (current.type === 'agent' || current.type === 'review') ? current.model : null;
@@ -65,8 +66,12 @@ export function HarnessPage() {
           <div className="harness-canvas"><HarnessGraph graph={graph} selectedId={current?.id} onSelect={setNodeId} /></div>
           <aside className="harness-properties" aria-label="节点详情">
             {current && <><h3>{current === review ? '评审规则' : heading}</h3><dl className="harness-facts">
-              {!review && <div><dt>节点名称</dt><dd>{current.label}</dd></div>}
-              {current.type === 'plan' ? <>
+              {!review && !debate && <div><dt>节点名称</dt><dd>{current.label}</dd></div>}
+              {current.type === 'debate' ? <>
+                <div><dt>选择模型</dt><dd>发送时，从已配置的对话模型中选出两个不同的模型。</dd></div>
+                <div><dt>第 1 轮</dt><dd>根据你的要求生成提示词，两个模型同时独立作答。</dd></div>
+                <div><dt>第 2 轮</dt><dd>双方交换初稿，检查对方的依据和遗漏，各自修订答案。</dd></div>
+              </> : current.type === 'plan' ? <>
                 <div><dt>规划方式</dt><dd>根据你的要求列出待办清单。</dd></div>
                 <div><dt>执行方式</dt><dd>按顺序逐项执行，在对话中更新进度。最后一项通过验收后才会勾选。</dd></div>
               </> : current === review ? <>
@@ -79,7 +84,7 @@ export function HarnessPage() {
               </> : current.type === 'verify' ? <div><dt>验收方式</dt><dd>检查工作结果及所需交付物。</dd></div> : <>
                 {current.type === 'review' && current.rubric === 'evidence' && <div><dt>检查内容</dt><dd>需求覆盖、事实与证据、边界与反例。</dd></div>}
                 <div><dt>角色指令</dt><dd>{current.instructions || '沿用工作要求'}</dd></div>
-                <div><dt>角色模型</dt><dd>{modelLabel}</dd></div>
+                <div><dt>角色模型</dt><dd>{debate ? '模型 A' : modelLabel}</dd></div>
                 {current.type === 'review' && <div><dt>评审方式</dt><dd>独立会话，仅使用只读工具。</dd></div>}
               </>}
             </dl></>}

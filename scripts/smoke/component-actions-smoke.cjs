@@ -5,7 +5,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {_electron} = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const {launchWithWeatherFixture} = require('../fixtures/electron-fixture-launch.cjs');
+const {launchWithWeatherFixture,getMainFixturePage} = require('../fixtures/electron-fixture-launch.cjs');
 const names = {skill: 'Skill', mcp: 'MCP', plugin: 'Plugin'};
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 async function fingerprint(root) {
@@ -41,7 +41,7 @@ async function main() {
     // Menu visibility precedes its opacity transition; wait for paint before native capture.
     await page.waitForFunction(() => [...document.querySelectorAll('[role="menu"]')].filter(el => el.getBoundingClientRect().width > 0).every(el => getComputedStyle(el).opacity === '1'));
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const bytes = await app.evaluate(async ({BrowserWindow}) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, {stayHidden:true,stayAwake:true})).toPNG().toString('base64'));
+    const bytes = await app.evaluate(async ({BrowserWindow}) => (await globalThis.__componentWindow.webContents.capturePage(undefined, {stayHidden:true,stayAwake:true})).toPNG().toString('base64'));
     await fs.writeFile(path.join(output, name), Buffer.from(bytes, 'base64')); frames.push(name);
   };
   const nav = () => page.getByRole('navigation', {name:'全局导航'}).getByRole('button', {name:'插件',exact:true});
@@ -63,8 +63,18 @@ async function main() {
     } else {
       await more(kind).click(); await page.getByRole('menuitem', {name:'导入 ' + names[kind],exact:true}).click();
     }
-    await page.getByRole('button', {name:'结束管理',exact:true}).waitFor();
     const input = page.getByRole('textbox', {name:'消息输入',exact:true}); await input.waitFor();
+    await page.waitForFunction(() => document.querySelector('[aria-label="消息输入"]')?.value && !document.querySelector('.composer')?.textContent.includes('正在准备对话'));
+    assert.equal(await page.locator('.component-materials-toolbar,.component-session-notice').count(),0,'No persistent authoring toolbar or expired notices on entry');
+    assert.equal(await page.getByText('选择本地材料',{exact:true}).count(),0);
+    assert.equal(await page.getByText('结束管理',{exact:true}).count(),0);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label')==='消息输入');
+    assert.ok(await input.evaluate(el=>el.selectionStart===el.value.length && el.selectionEnd===el.value.length));
+    if (intent==='create') await frame(kind + '-prompt.png');
+    await page.getByRole('button',{name:'添加上下文',exact:true}).click();
+    await page.getByRole('menuitem',{name:'选择本地材料',exact:true}).waitFor();
+    assert.equal(await page.getByRole('menuitem',{name:'结束管理',exact:true}).count(),1);
+    await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});
     const created = (await call('state.get')).conversations.filter(c => !ids.has(c.id));
     assert.equal(created.length, 1, 'One action creates exactly one management conversation');
     assert.deepEqual(created[0].componentMode, {kind,intent});
@@ -82,16 +92,18 @@ async function main() {
     await page.getByRole('navigation', {name:'全局导航'}).getByRole('button', {name:'项目',exact:true}).click();
     await page.getByRole('textbox', {name:'消息输入',exact:true}).waitFor();
     await page.waitForFunction(sentinel => document.querySelector('[aria-label="消息输入"]')?.value === sentinel, sentinel);
+    assert.equal(await page.locator('.component-materials-toolbar,.component-session-notice').count(),0);
     checks.push(`${names[kind]} ${intent}: correct internal mode, unsent seed, one conversation, and draft survives menu visit`);
   }
   try {
     const env = {...process.env,WORKDAY_DATA_DIR:data}; delete env.ELECTRON_RUN_AS_NODE;
     app = await launchWithWeatherFixture(_electron, {executablePath:process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'), args:mode === 'source' ? [root] : [], env, timeout:30000}, {mockHolidays:true,credentials:true});
-    page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
+    page = await getMainFixturePage(app);
+    await (await app.browserWindow(page)).evaluate(win => {globalThis.__componentWindow = win;}); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
     await page.route(/^https?:\/\//, route => {errors.push('Unexpected renderer network');return route.abort();});
     await app.evaluate(({app,BrowserWindow,ipcMain}, data) => {
       if (app.getPath('userData') !== data) throw Error('Isolated data mismatch');
-      const window = BrowserWindow.getAllWindows()[0];window.setSize(1400,950);window.showInactive();window.webContents.setBackgroundThrottling(false);
+      const window = globalThis.__componentWindow;window.setSize(1400,950);window.showInactive();window.webContents.setBackgroundThrottling(false);
       globalThis.__componentActions = {calls:[],blocked:[],overlay:false,delayStart:false};
       const original = ipcMain._invokeHandlers.get('workday:call');ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call',async (event,op,input) => {
@@ -131,17 +143,17 @@ async function main() {
     const starts = await app.evaluate(() => globalThis.__componentActions.calls.filter(c => c.op === 'components.start'));
     assert.equal(starts.length,6,'Repeated primary clicks are guarded while authoring is busy');
     checks.push('Busy primary action does not create duplicate management conversations');
-    await app.evaluate(({BrowserWindow}) => {globalThis.__componentActions.overlay=true;BrowserWindow.getAllWindows()[0].webContents.send('workday:event',{type:'stateChanged'});});
+    await app.evaluate(({BrowserWindow}) => {globalThis.__componentActions.overlay=true;globalThis.__componentWindow.webContents.send('workday:event',{type:'stateChanged'});});
     await open('plugin');await more('plugin').click();await page.getByRole('menuitem',{name:'整理旧导入',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'恢复迁移',exact:true}).count(),0);assert.equal(await page.getByRole('menu').locator('.mantine-Menu-divider').count(),1);await frame('plugin-migration-menu.png');
     await page.getByRole('menuitem',{name:'整理旧导入',exact:true}).click();await page.getByRole('dialog',{name:'整理旧导入',exact:true}).waitFor();await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
     checks.push('Legacy import preview remains; restore action is absent even when a recovery record exists');
-    await app.evaluate(({BrowserWindow})=>{globalThis.__componentActions.overlay='recovery-only';BrowserWindow.getAllWindows()[0].webContents.send('workday:event',{type:'stateChanged'});});
+    await app.evaluate(({BrowserWindow})=>{globalThis.__componentActions.overlay='recovery-only';globalThis.__componentWindow.webContents.send('workday:event',{type:'stateChanged'});});
     await open('plugin');await more('plugin').click();await page.getByRole('menuitem',{name:'导入 Plugin',exact:true}).waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['导入 Plugin']);assert.equal(await page.getByRole('menu').locator('.mantine-Menu-divider').count(),0);
     await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});
     checks.push('Recovery-only state shows a single import item without an orphan separator or restore modal');
     for (const width of [1400,760]) {
-      await app.evaluate(({BrowserWindow},width) => BrowserWindow.getAllWindows()[0].setSize(width,950),width);await page.waitForFunction(width => innerWidth===width,width);
+      await app.evaluate(({BrowserWindow},width) => globalThis.__componentWindow.setSize(width,950),width);await page.waitForFunction(width => innerWidth===width,width);
       for (const kind of ['skill','mcp','plugin']) {
         await open(kind);const layout=await group(kind).evaluate(el=>{const rect=el.getBoundingClientRect(),buttons=[...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};});return{x:rect.x,right:rect.right,width:rect.width,buttons,viewport:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth};});
         assert.equal(layout.overflow,false);assert.ok(layout.x>=0&&layout.right<=layout.viewport+1);assert.equal(layout.buttons.length,2);assert.ok(Math.abs(layout.buttons[0].y-layout.buttons[1].y)<=1);assert.ok(layout.width<240,'Split button does not expand to full toolbar');

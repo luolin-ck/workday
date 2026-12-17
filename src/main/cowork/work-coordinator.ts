@@ -8,10 +8,11 @@ import {AppError,requireThat} from '../validation';
 import {runAgentLoop} from './agent-loop';
 import {waitingReceipt,WorkInputRequired} from './work-question';
 import {runHarness} from './graph-runner';
+import {propose,synthesisContext,type DebateProgress,type DebateRound} from './model-debate';
 import {reviewedFiles,usesEvidenceReview} from './evidence-review';
 import {ArtifactService} from './artifact-service';
 import {ResultPages} from './result-pages';
-import {BASE_EXECUTION_POLICY,type ExecutionScope,type ExecutionPolicy} from '../../shared/cowork';
+import {BASE_EXECUTION_POLICY,isDebateHarness,type ExecutionScope,type ExecutionPolicy} from '../../shared/cowork';
 import {executionDefaults,executionRules,selectExecutionPolicy} from './execution-policy';
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const now=()=>new Date().toISOString();
@@ -23,6 +24,7 @@ const inferDeliverable=(goal:string):WorkSession['deliverable']=>{
 interface PrivateRuntime {
  /** Kept only to discard retired timer fields when resuming an old checkpoint. */
  timeWindow?:unknown;pausedRemainingMs?:number;deadline?:number;
+ debateProgress?:DebateProgress;
  policies?:Record<string,ExecutionPolicy>;graph?:HarnessCheckpoint;agents:Record<string,AgentCheckpoint>;routes:Record<string,ModelRoute>;attempt:number;candidateRevision?:number;failedNodeRunId?:string;failureCode?:string;verificationErrors?:string[];restored?:boolean;deliverableLocked?:boolean}
 export interface WorkRecord extends WorkSession {runtime:PrivateRuntime}
 export interface WorkHost {
@@ -72,13 +74,25 @@ export class WorkCoordinator {
   const request=this.store.get<{scopeType:string;component?:unknown;imageJobId?:string}>('requests',w.requestId);
   return request?.scopeType==='conversation'&&!request.component&&!request.imageJobId&&!this.uncertain(w);
  }
- create(input:{conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;goal:string;harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;deliverable?:WorkSession['deliverable']},resolve:(model:ModelRef)=>{configVersion:number;protocol?:ModelProtocol},scope:ExecutionScope=input.projectId?'project':'personal',prior?:WorkRecord){
-  const routes:Record<string,ModelRoute>={};for(const n of input.harness.graph.nodes){for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){const model=node.type==='plan'?input.model:node.model??input.model,source=resolve(model);routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};}}
+ create(input:{conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;goal:string;harness:HarnessBinding;model:ModelRef;opponent?:ModelRef;sourceVersion:number;projectId:string|null;deliverable?:WorkSession['deliverable']},resolve:(model:ModelRef)=>{configVersion:number;protocol?:ModelProtocol},scope:ExecutionScope=input.projectId?'project':'personal',prior?:WorkRecord){
+  const debate=isDebateHarness(input.harness.ref);
+  const opponent=input.opponent??prior?.opponent;
+  requireThat(debate===!!opponent&&debate===(input.harness.graph.nodes[0].type==='debate'),'双模型绑定与工作流不一致');
+  if(opponent)requireThat(opponent.sourceId!==input.model.sourceId||opponent.modelId!==input.model.modelId,'请选择两个不同的模型');
+  const routes:Record<string,ModelRoute>={};
+  for(const n of input.harness.graph.nodes){
+   for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){
+    const model=node.type==='debate'?opponent!:node.type==='plan'?input.model:node.model??input.model;
+    const source=resolve(model);
+    routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};
+   }
+  }
+  if(debate&&prior)requireThat(prior.runtime.routes.debate.sourceVersion===routes.debate.sourceVersion,'模型 B 的来源已变化，请重新选择','ROUTE_CHANGED');
   const rules=executionRules(this.store),defaults=this.defaultPolicy();
   const policies=Object.fromEntries(Object.entries(routes).map(([node,route])=>[node,
    prior?(prior.runtime.policies?.[node]??BASE_EXECUTION_POLICY):selectExecutionPolicy(rules,route,scope,defaults)]));
   const at=now();
-  const w:WorkRecord={...input,id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
+  const w:WorkRecord={...input,...(opponent?{opponent}:{}),id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
   // Regenerating a completed answer is text-only. Reuse the original checklist
   // and the author's saved evidence instead of scheduling the work a second time.
   const previous=prior?.runtime.graph;
@@ -86,7 +100,7 @@ export class WorkCoordinator {
    const plan=structuredClone(previous.plan);
    plan.at(-1)!.status='running';
    w.plan=plan;
-   w.runtime.graph={index:1,plan,completed:false};
+   w.runtime.graph={index:1,plan,completed:false,...(previous.debate?{debate:structuredClone(previous.debate)}:{})};
   }
   this.store.put('workSessions',w);return w;
  }
@@ -143,9 +157,9 @@ export class WorkCoordinator {
      if(cp)cp.completed=false;
     }else{
      // Retry a rejected delivery without re-planning or redoing earlier checklist items.
-     const {plan,candidate,review}=w.runtime.graph??{};
+     const {plan,candidate,review,debate}=w.runtime.graph??{};
      const repair=usesEvidenceReview(w.harness.graph)&&!!candidate;
-     w.runtime.graph=plan||repair?{index:plan?1:0,completed:false,plan,...(repair?{candidate,review}:{})}:undefined;
+     w.runtime.graph=plan||repair?{index:plan?1:0,completed:false,plan,...(debate?{debate}:{}),...(repair?{candidate,review}:{})}:undefined;
      for(const [key,prior] of Object.entries(w.runtime.agents)){
       if(key.startsWith('critic:'))delete w.runtime.agents[key]; // A new review cycle starts blind.
       else prior.completed=false;
@@ -158,14 +172,64 @@ export class WorkCoordinator {
  artifact(id:string,artifactId:string){const w=this.get(id),a=w.artifacts.find(a=>a.id===artifactId);requireThat(a,'产物不属于此工作','PERMISSION');return a;}
  async write(id:string,input:{name:string;content:string}){const artifact=await this.artifacts.write(id,input);await this.update(id,w=>{requireThat(w.artifacts.length<100,'产物数量超过上限','LIMIT');w.artifacts.push(artifact);this.event(w,'artifact','已保存 '+artifact.name);});return artifact;}
  async validate(id:string,artifactId:string){const artifact=await this.artifacts.validate(id,this.artifact(id,artifactId));await this.update(id,w=>{w.artifacts=w.artifacts.map(a=>a.id===artifactId?artifact:a);});return artifact;}
+ private async debateRound(id:string,epoch:number,round:DebateRound,host:WorkHost,signal:AbortSignal,authorize:()=>Promise<void>):Promise<[string,string]>{
+  await authorize();
+  const work=this.get(id),user=host.messages.at(-1);
+  requireThat(work.opponent&&user?.role==='user','双模型对抗缺少输入或模型绑定','HARNESS_INVALID');
+  const routes=[work.runtime.routes.synthesis,work.runtime.routes.debate];
+  const {iteration}=round;
+  const guard=(w:WorkRecord)=>{
+   signal.throwIfAborted();
+   requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');
+  };
+  const started=await this.update(id,w=>{
+   guard(w);
+   const saved=w.runtime.debateProgress;
+   if(!saved||saved.iteration!==iteration||saved.revision!==w.revision)
+    w.runtime.debateProgress={iteration,revision:w.revision,answers:[null,null]};
+   w.usage.modelCalls+=w.runtime.debateProgress!.answers.filter(a=>a===null).length;
+  });
+  // Resolve both after the async checkpoint, with no await before parallel dispatch.
+  // An invalid pair must not partially send or reuse credentials from before a settings change.
+  await authorize();
+  const access=routes.map(route=>host.resolve(route));
+  const draft=started.runtime.debateProgress!;
+  const run=async(side:0|1)=>{
+   const cached=draft.answers[side];
+   if(cached!==null)return cached;
+   const route=routes[side];
+   const {text,usage}=await propose({...round,side,route,access:access[side],signal,user,
+    supplements:started.inbox.map(i=>i.text),deliverable:started.deliverable,runModel:host.runModel});
+   signal.throwIfAborted();
+   host.resolve(route);
+   await this.update(id,w=>{
+    guard(w);
+    w.runtime.debateProgress!.answers[side]=text;
+    for(const key of ['inputTokens','outputTokens'] as const){
+     if(usage?.[key]!==undefined)w.usage[key]=(w.usage[key]??0)+usage[key];
+    }
+    host.checkpointMetrics?.();
+    this.event(w,'proposal','模型 '+(side===0?'A':'B')+' · 第 '+iteration+' 轮已完成',{nodeId:'debate',iteration});
+   });
+   return text;
+  };
+  // A failed side never becomes a single-model answer. Retain the other result for resume.
+  const [a,b]=await Promise.allSettled([run(0),run(1)]);
+  await authorize();
+  if(a.status==='rejected')throw a.reason;
+  if(b.status==='rejected')throw b.reason;
+  return [a.value,b.value];
+ }
  async run(id:string,signal:AbortSignal,host:WorkHost){
   const initial=this.get(id),epoch=initial.epoch,evidenceFlow=usesEvidenceReview(initial.harness.graph);
   const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');await host.authorize();};
   try{
    const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,authorize,
+    runDebate:round=>this.debateRound(id,epoch,round,host,signal,authorize),
     persist:async(state,event)=>{await this.update(id,w=>{
      requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');
      w.runtime.graph=state;
+     if(state.index>0)delete w.runtime.debateProgress;
      if(state.plan)w.plan=state.plan;
      if(event){w.currentNodeId=event.nodeId;w.iteration=event.iteration;this.event(w,event.type,event.message,{nodeId:event.nodeId,iteration:event.iteration,attempt:w.runtime.attempt});}
     });},
@@ -179,20 +243,20 @@ export class WorkCoordinator {
       goal:input.goal,supplements:w.inbox.map(i=>i.text),candidate:input.candidate??null,
       review:input.review??null,deliveryErrors:evidenceFlow&&!review?w.runtime.verificationErrors:undefined
      };
-     const context:VisibleMessage[]=[{role:'user',content:[{type:'text',text:JSON.stringify(handoff)}]}];
+     const context:VisibleMessage[]=input.debate?synthesisContext(input.debate):[{role:'user',content:[{type:'text',text:JSON.stringify(handoff)}]}];
      const sameDestination=route.sourceId===w.model.sourceId&&route.sourceVersion===w.sourceVersion;
      // A plan is forwarded to its executor. Never use it to relay prior chat to a foreign source.
      const planning=input.node.type==='plan';
      const includeHistory=sameDestination&&(!planning||singleHistoryDestination(w.harness.graph,route.sourceId));
      const authorInput=includeHistory?host.messages:host.messages.slice(-1);
-     const messages=review?context:[...authorInput,...(input.candidate?context:[])];
+     const messages=review?context:[...authorInput,...(input.candidate||input.debate?context:[])];
      const internal=review||planning||input.step&&!input.step.last;
-     const managed=w.harness.graph.nodes[0].type==='plan';
+     const managed=w.harness.graph.nodes[0].type==='plan'||!!input.debate;
      const revision=evidenceFlow&&input.node.type==='agent'&&input.candidate?{id:w.runtime.attempt+':'+input.iteration,context}:undefined;
      const priorFailures=!review&&!evidenceFlow?w.runtime.verificationErrors:undefined;
      const instructions=host.instructions+'\n\n'+input.node.instructions+(priorFailures?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(priorFailures):'');
      const tools=access.supportsTools===false||planning?[]:host.tools.filter(t=>(!review||t.effect==='read')&&(!managed||t.name!=='workday_plan_update'));
-     const role=await host.role?.({nodeId:input.node.id,route,review,freshReview,instructions,tools,messages,context:review||input.candidate?context:[]});
+     const role=await host.role?.({nodeId:input.node.id,route,review,freshReview,instructions,tools,messages,context:review||input.candidate||input.debate?context:[]});
      const result=await runAgentLoop({route,...access,instructions,messages,tools,...role,revision,planStep:input.step,workingMemory:this.policy(id,input.node.id).memory,signal,usage:w.usage,operationScope:w.id+':'+key,checkpoint:w.runtime.agents[key],runModel:host.runModel,
       htmlRequested:()=>{const current=this.get(id);return !internal&&current.deliverable.required&&current.deliverable.format==='html'&&!current.artifacts.some(a=>a.mime==='text/html'&&a.validation.status==='valid');},
       authorize:async()=>{await authorize();host.resolve(route);},

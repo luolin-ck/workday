@@ -30,10 +30,10 @@ export async function executablePath() {
 }
 
 const probe=promisify(execFile);
-type CliVersion={core:string[];prerelease:string[]};
-async function cliVersion(file:string):Promise<CliVersion|undefined>{
+export type CliVersion={core:string[];prerelease:string[]};
+export async function cliVersion(file:string,timeout=1200):Promise<CliVersion|undefined>{
   try{
-    const {stdout}=await probe(file,['--version'],{timeout:1200,killSignal:'SIGKILL',maxBuffer:4096,
+    const {stdout}=await probe(file,['--version'],{timeout,killSignal:'SIGKILL',maxBuffer:4096,
       env:{...process.env,PATH:[path.dirname(file),process.env.PATH,'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].filter(Boolean).join(path.delimiter)}});
     const match=/^codex(?:-cli)?\s+v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(stdout.trim());
     if(!match)return;
@@ -42,7 +42,7 @@ async function cliVersion(file:string):Promise<CliVersion|undefined>{
     return {core:match.slice(1,4),prerelease};
   }catch{return undefined;}
 }
-function compareVersion(a:CliVersion,b:CliVersion){
+export function compareVersion(a:CliVersion,b:CliVersion){
   const left=[...a.core,...a.prerelease],right=[...b.core,...b.prerelease];
   for(let i=0;i<Math.min(left.length,right.length);i++){
     const x=left[i],y=right[i];if(x===y)continue;
@@ -62,21 +62,27 @@ async function candidate(file:string){
     if(info.isFile())return {file,real,mtime:info.mtimeMs,size:info.size};
   }catch{/* Not installed here. */}
 }
-let cachedChoice:{key:string;expires:number;choice:Promise<string>}|undefined;
+export const managedCodexPath=(directory:string)=>path.join(directory,'codex-cli','codex');
+function workdayDirectory():string|undefined{
+  return process.versions.electron ? require('electron').app.getPath('userData') : process.env.WORKDAY_DATA_DIR;
+}
+type Choice={file:string;version?:CliVersion};
+let cachedChoice:{key:string;expires:number;choice:Promise<Choice>}|undefined;
 /** Local accounts use the newest discoverable CLI so an older catalog cannot hide entitled models. */
-export async function localCodexExecutablePath(bundlePaths:readonly string[]=[
+async function selectCodex(bundlePaths:readonly string[]=[
   ...bundledCodexPaths,'/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex',
-]){
-  if(process.env.WORKDAY_CODEX_CLI)return executablePath();
-  const bundles=(await Promise.all(bundlePaths.map(candidate))).filter(c=>c!==undefined);
+],directory=workdayDirectory()):Promise<Choice>{
+  if(process.env.WORKDAY_CODEX_CLI)return {file:await executablePath()};
+  const paths=directory?[managedCodexPath(directory),...bundlePaths]:bundlePaths;
+  const bundles=(await Promise.all(paths.map(candidate))).filter(c=>c!==undefined);
   const byReal=new Map(bundles.map(c=>[c.real,c]));
   const options=[...byReal.values()];
   for(const file of new Set(standaloneCodexPaths())){
     const item=await candidate(file);
     if(item&&!byReal.has(item.real)){options.unshift(item);break;}
   }
-  if(!options.length)throw new AppError('UNAVAILABLE','未找到 Codex CLI，请安装 Codex CLI，或设置 WORKDAY_CODEX_CLI 的绝对路径');
-  if(options.length===1)return options[0].file;
+  if(!options.length)throw new AppError('UNAVAILABLE','未找到 Codex CLI，请在「设置 → 模型」的本地模型源中安装。');
+  if(options.length===1)return {file:options[0].file};
   const key=JSON.stringify(options);
   if(cachedChoice?.key===key&&cachedChoice.expires>Date.now())return cachedChoice.choice;
   const choice=Promise.all(options.map(c=>cliVersion(c.file))).then(versions=>{
@@ -85,10 +91,26 @@ export async function localCodexExecutablePath(bundlePaths:readonly string[]=[
       const next=versions[i],current=versions[best];
       if(next&&(!current||compareVersion(next,current)>0))best=i;
     }
-    return options[best].file;
+    return {file:options[best].file,version:versions[best]};
   });
   cachedChoice={key,expires:Date.now()+60000,choice};
   return choice;
+}
+
+export async function localCodexExecutablePath(bundlePaths?:readonly string[]){
+  return (await selectCodex(bundlePaths)).file;
+}
+
+export async function detectLocalCodex(directory:string):Promise<Choice|undefined>{
+  try{
+    const selected=await selectCodex(undefined,directory);
+    if(process.env.WORKDAY_CODEX_CLI&&!await candidate(selected.file))return;
+    if(!('version' in selected))selected.version=await cliVersion(selected.file);
+    return selected;
+  }catch(error){
+    if(error instanceof AppError&&error.code==='UNAVAILABLE')return;
+    throw error;
+  }
 }
 
 export type Frame = {id?:number|string; method?:string; params?:any; result?:any; error?:unknown};

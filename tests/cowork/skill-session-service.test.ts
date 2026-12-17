@@ -176,7 +176,7 @@ it('scopes discovered Skills and Harnesses through service IPC and strips virtua
 });
 
 it('reviews each replacement draft in a fresh read-only session and sends corrections only to its author',async()=>{
- const f=await fixture(),h=builtinHarnesses().find(h=>h.name==='对抗评审')!,version=h.versions.at(-1)!;
+ const f=await fixture(),h=builtinHarnesses().find(h=>h.name==='对抗评审')!,version=h.versions[1];
  const reviews:any[]=[],authors:any[]=[];
  vi.stubGlobal('fetch',installingResponder('chat-completions',[],body=>{
   const answer=(text:string)=>reply('chat-completions',undefined,text);
@@ -202,7 +202,9 @@ it('reviews each replacement draft in a fresh read-only session and sends correc
 });
 it('a new Harness review cannot inherit a previous author history with the same node ID',async()=>{
  const f=await fixture(),bodies:any[]=[];vi.stubGlobal('fetch',installingResponder('chat-completions',bodies,()=>reply('chat-completions',undefined,'PREVIOUS_AUTHOR_PRIVATE')));expect((await send(f,'first task')).status).toBe('complete');
- const standard=(await f.service.call('harness.list',{}))[0],graph=structuredClone(standard.versions[0].graph),author=graph.nodes[0];graph.nodes=[{...author,id:'new-author'}, {id:author.id,type:'review',label:'Review',instructions:'ISOLATED_REVIEW',model:null},graph.nodes[1]];
+ const standard=(await f.service.call('harness.list',{}))[0],graph=structuredClone(standard.versions[0].graph),author=graph.nodes[0];
+ if(author.type!=='agent')throw Error('Expected the v1 author');
+ graph.nodes=[{...author,id:'new-author'}, {id:author.id,type:'review',label:'Review',instructions:'ISOLATED_REVIEW',model:null},graph.nodes[1]];
  let harness=await f.service.call('harness.saveDraft',{name:'Role boundary',description:'Isolate same IDs across graphs',graph});await f.service.call('harness.validate',{id:harness.id});await f.service.call('harness.tryRun',{id:harness.id});harness=await f.service.call('harness.publish',{id:harness.id,expectedVersion:harness.version});
  let reviewBody:any;vi.stubGlobal('fetch',installingResponder('chat-completions',bodies,b=>{if(!b.messages[0].content.includes('ISOLATED_REVIEW'))return reply('chat-completions',undefined,'NEW_CANDIDATE');reviewBody=b;const candidate=b.messages.filter((m:any)=>m.role==='user').map((m:any)=>{try{return JSON.parse(typeof m.content==='string'?m.content:m.content.map((p:any)=>p.text??'').join('')).candidate;}catch{return null;}}).find(Boolean);return reply('chat-completions',undefined,JSON.stringify({candidateHash:candidate.hash,verdict:'pass',findings:[]}));}));
  const version=harness.versions[0];expect((await send(f,'review next task',{harness:{id:harness.id,version:version.version,hash:version.hash}})).status).toBe('complete');expect(reviewBody).toBeTruthy();expect(JSON.stringify(reviewBody)).not.toContain('PREVIOUS_AUTHOR_PRIVATE');expect(JSON.stringify(reviewBody)).toContain('NEW_CANDIDATE');

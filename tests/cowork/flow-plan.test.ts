@@ -15,7 +15,7 @@ const evidence='{"status":"completed","result":"共有 3 个样本"}';
 async function fixture(otherAuthor=false,adversarial=false){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'wd-plan-')),store=await Store.open(path.join(dir,'test.sqlite'));
  cleanup.push(async()=>{store.close();await fs.rm(dir,{recursive:true,force:true});});
- const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[adversarial?1:0],v=standard.versions.at(-1)!;
+ const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[adversarial?1:0],v=standard.versions[1];
  const goal='整理样本并汇报',model={sourceId:'source',modelId:'model'};
  const author=v.graph.nodes[1];
  if(otherAuthor&&author.type==='agent')author.model={sourceId:otherSource,modelId:'model'};

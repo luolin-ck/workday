@@ -196,3 +196,16 @@ it('reports same-name sources without replacing or falling back from an exact id
  const local=items.find(d=>d.source==='project')!;await fs.rm(directory,{recursive:true});await f.registry.refresh(f.first);
  expect(()=>f.registry.bind(reference(local),f.first)).toThrow();expect(f.registry.list(f.first).filter(d=>d.name==='Shared name')).toHaveLength(1);
 });
+
+it('reserves two-model dispatch for the exact built-in, including files and restored copies',async()=>{
+ const f=await fixture(),review=f.registry.get(BUILTIN_HARNESS_IDS.adversarial),latest=review.versions.at(-1)!;
+ expect(latest.version).toBe(3);
+ const ref={id:review.id,version:latest.version,hash:latest.hash};
+ expect(f.registry.bind(ref).graph).toEqual(latest.graph);
+ await pack(f.global,'debate-copy','File copy',latest.graph);
+ expect((await f.registry.refresh()).some(d=>d.name==='File copy')).toBe(false);
+ expect(()=>f.registry.save({name:'Copy',description:'',graph:latest.graph})).toThrow(/内置/);
+ const restored={...review,id:'fake',builtin:false,name:'Restored'};
+ await f.store.transaction(()=>f.store.put('harnesses',restored));
+ expect(()=>f.registry.bind({...ref,id:restored.id})).toThrow();
+});

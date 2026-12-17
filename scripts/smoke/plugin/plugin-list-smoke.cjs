@@ -3,7 +3,8 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
-const { launchWithWeatherFixture } = require('../../fixtures/electron-fixture-launch.cjs');
+const { launchWithWeatherFixture, getMainFixturePage } = require('../../fixtures/electron-fixture-launch.cjs');
+const { setFixtureTheme } = require('../../fixtures/appearance-fixture.cjs');
 const { checkCatalogLayout } = require('../../fixtures/catalog-list-fixture.cjs');
 
 async function main() {
@@ -25,11 +26,12 @@ async function main() {
       executablePath: process.env.WORKDAY_ELECTRON_EXECUTABLE || require('electron'),
       args: kind === 'source' ? [root] : [], env, timeout: 30000
     }, { mockHolidays: true });
-    page = await app.firstWindow();
+    page = await getMainFixturePage(app);
+    await (await app.browserWindow(page)).evaluate(win => {globalThis.__listWindow = win;});
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     await app.evaluate(({ dialog, BrowserWindow, ipcMain }) => {
-      const window = BrowserWindow.getAllWindows()[0];
+      const window = globalThis.__listWindow;
       window.hide(); window.webContents.setBackgroundThrottling(false);
       globalThis.__pluginList = { package: '', external: [], skillToggles: [] };
       dialog.showOpenDialog = async options => {
@@ -70,7 +72,7 @@ async function main() {
       throw new Error('Skill toggle did not settle: ' + JSON.stringify(toggleSnapshots.slice(-3)));
     };
     const frame = async name => {
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
+      await app.evaluate(() => globalThis.__listWindow.showInactive());
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const bytes = await page.screenshot({ animations: 'disabled' });
       assert.ok(bytes.length > 1000);
@@ -125,13 +127,21 @@ async function main() {
     await tab('Skill').click();
     await panel().locator('.plugin-list').waitFor();
     for (const width of [1500, 660]) {
-      await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 960), width);
+      await app.evaluate((_, width) => globalThis.__listWindow.setSize(width, width === 660 ? 620 : 960), width);
       await page.waitForFunction(width => innerWidth === width, width);
       for (const [name, fixtures] of [['Skill', skills], ['Plugin', plugins], ['MCP', servers]]) {
         await tab(name).click();
         const items = panel().locator('.plugin-list-item');
         assert.equal(await items.count(), fixtures.length, `${name}: owned components must not duplicate in independent lists`);
         const list = panel().locator('.plugin-list');
+        if (name === 'Skill') {
+          const [a,b] = await Promise.all([items.nth(0).boundingBox(),items.nth(1).boundingBox()]);
+          assert.equal(a.y === b.y, width > 970, 'Wide Skill lists use two columns, narrow ones use one');
+          assert.ok(Math.abs(a.width - b.width) <= 1);
+          const status = items.first().getByRole('img',{name:'已启用'});
+          assert.equal(await status.innerText(), '', 'Skill states use only SVG with an accessible label');
+          assert.equal(await status.locator('svg').count(), 1);
+        }
         const geometry = await checkCatalogLayout(list);
         const layout = await list.evaluate(list => {
           const rows = [...list.querySelectorAll('.plugin-list-item')].map(item => {
@@ -192,7 +202,7 @@ async function main() {
         return button && Number(getComputedStyle(button).opacity) === 1;
       }, skills[0].name);
       assert.equal(await opacity(more), 1, 'An open menu keeps its trigger visible');
-      assert.equal(await opacity(skillRow.locator('.plugin-item-summary-status')), 1, 'The state remains visible next to the description');
+      assert.equal(await opacity(skillRow.locator('.plugin-item-summary-status')), 1, 'The state remains visible beside the menu');
     };
     await page.getByRole('menuitem').first().focus();
     await assertOpenSlot();
@@ -212,9 +222,12 @@ async function main() {
     await openMenu(skills[0].name); await page.getByRole('menuitem', { name: '停用', exact: true }).click();
     await waitSkillEnabled(skills[0].id, false);
     await skillRow.getByRole('img', { name: '已停用' }).waitFor();
+    const paused = await skillRow.getByRole('img', { name: '已停用' }).locator('svg').innerHTML();
+    await frame('skill-disabled.png');
     await openMenu(skills[0].name); await page.getByRole('menuitem', { name: '启用', exact: true }).click();
     await waitSkillEnabled(skills[0].id, true);
     await skillRow.getByRole('img', { name: '已启用' }).waitFor();
+    assert.notEqual(await skillRow.getByRole('img', { name: '已启用' }).locator('svg').innerHTML(), paused);
     const skillToggleResponses = await app.evaluate(() => globalThis.__pluginList.skillToggles);
     assert.deepEqual(skillToggleResponses.map(result => result.ok), [true, true], 'Both toggle IPC responses complete successfully');
     assert.deepEqual(skillToggleResponses.map(result => result.enabled), [false, true], 'Completed toggle responses match the requested states');
@@ -266,6 +279,40 @@ async function main() {
     const state = await call('state.get');
     assert.equal(state.mcpServers.every(m => !m.enabled && !m.discoveredAt), true, 'Opening details/enable preview never connects MCP');
     assert.equal(state.skills.length, 6); assert.equal(state.plugins.length, 2); assert.equal(state.mcpServers.length, 4);
+    // Exercise short labels, mixed states and an odd last row as well as long overflowing labels.
+    const samples = [
+      ['meeting-notes','从会议记录中提炼结论、负责人和待办事项。'],
+      ['weekly-report','汇总本周项目进度和下周计划，生成周报。'],
+      ['design-review','检查界面布局、文字层级和交互反馈。'],
+      ['release-notes','根据提交记录整理用户能看懂的版本说明。'],
+      ['document-search','查找项目资料，回答问题并标出原文出处。'],
+      ['copy-editor','校对文字，统一术语和标点。'],
+      ['project-brief','梳理项目背景、关键决策和下一步安排。'],
+    ];
+    for (const [i,[name,description]] of samples.entries()) {
+      const old = state.skills.find(s=>s.id===skills[i]?.id);
+      const saved = await call('skills.save',{...(old ? {id:old.id,expectedVersion:old.version} : {}),name,description,content:description});
+      if (i===1 || i===4) await call('skills.toggle',{id:saved.id,expectedVersion:saved.version,enabled:false});
+    }
+    await tab('Skill').click();
+    await row(samples.at(-1)[0]).waitFor();
+    for (const width of [1500,660]) {
+      await app.evaluate((_,width) => globalThis.__listWindow.setSize(width,620),width);
+      await page.waitForFunction(width => innerWidth === width, width);
+      const layout = await checkCatalogLayout(panel().locator('.plugin-list'));
+      assert.equal(layout.rows.length, samples.length);
+      await frame(`skill-compact-${width}.png`);
+    }
+    await setFixtureTheme(page, 'dark', 'standard');
+    await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'插件',exact:true}).click();
+    await tab('Skill').click();
+    for (const width of [660,970,971,1500]) {
+      await app.evaluate((_,width) => globalThis.__listWindow.setSize(width,620),width);
+      await page.waitForFunction(width => innerWidth === width, width);
+      const geometry = await checkCatalogLayout(panel().locator('.plugin-list'));
+      checks.push({ kind:'layout',tab:'Skill',width,theme:'dark',density:'standard',geometry });
+      if (width === 1500 || width === 660) await frame(`skill-standard-${width}.png`);
+    }
     assert.deepEqual(await app.evaluate(() => globalThis.__pluginList.external), []);
     assert.deepEqual(errors, []);
     const runtime = await app.evaluate(({ app }) => ({ executable: process.execPath, data: app.getPath('userData') }));

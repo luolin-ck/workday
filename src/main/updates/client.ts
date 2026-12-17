@@ -26,7 +26,7 @@ export function newer(candidate: string, current: string) {
   return false;
 }
 
-async function* bytes(request: FetchUpdate, asset: string, limit: number, kind: 'manifest' | 'archive') {
+export async function* githubBytes(request: FetchUpdate, url: string, limit: number, kind: 'manifest' | 'archive' | 'api') {
   const controller = new AbortController();
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   // The small manifest has a fixed deadline. Archives only time out when the transfer stalls.
@@ -35,14 +35,17 @@ async function* bytes(request: FetchUpdate, asset: string, limit: number, kind: 
     void reader?.cancel().catch(() => {});
   }, kind === 'archive' ? 90_000 : 20_000);
   try {
-    const response = await request(releases + asset, {
+    const response = await request(url, {
       credentials: 'omit', cache: 'no-store', signal: controller.signal,
+      ...(kind === 'api' && {redirect:'error'}),
     });
     reader = response.body?.getReader();
     controller.signal.throwIfAborted();
     if (response.url) {
       const {origin} = new URL(response.url);
-      if (!['https://github.com','https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(origin))
+      const api = origin === 'https://api.github.com' && response.url === url;
+      if (kind === 'api' ? !api : !api &&
+          !['https://github.com','https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(origin))
         throw new UpdateError('更新包来源不正确。');
     }
     if (!response.ok || !reader) throw new UpdateError('暂时无法从 GitHub 获取更新，请稍后重试。');
@@ -71,7 +74,7 @@ async function* bytes(request: FetchUpdate, asset: string, limit: number, kind: 
 export async function readRelease(arch: string, request: FetchUpdate): Promise<Release> {
   if (arch !== 'arm64' && arch !== 'x64') throw new UpdateError('当前架构暂不支持更新。');
   const chunks: Uint8Array[] = [];
-  for await (const part of bytes(request, '/latest/download/WorkDay-mac-' + arch + '.json', 16384, 'manifest'))
+  for await (const part of githubBytes(request, releases + '/latest/download/WorkDay-mac-' + arch + '.json', 16384, 'manifest'))
     chunks.push(part);
   const release = manifest.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   if (release.arch !== arch) throw new UpdateError('更新包与这台 Mac 的架构不匹配。');
@@ -79,16 +82,21 @@ export async function readRelease(arch: string, request: FetchUpdate): Promise<R
 }
 
 export async function download(release: Release, file: string, request: FetchUpdate, progress: Progress) {
-  const {version, arch, size, sha256} = release;
+  const {version, arch} = release;
   const asset = '/download/v' + version + '/WorkDay-' + version + '-mac-' + arch + '.zip';
+  return downloadVerified(releases + asset, release, file, request, progress);
+}
+
+export async function downloadVerified(url: string, {size, sha256}: Pick<Release,'size'|'sha256'>,
+  file: string, request: FetchUpdate, progress?: Progress) {
   const hash = createHash('sha256');
   let total = 0, last = 0;
   const stream = async function* () {
-    for await (const part of bytes(request, asset, size, 'archive')) {
+    for await (const part of githubBytes(request, url, size, 'archive')) {
       hash.update(part);
       total += part.length;
       const percent = Math.floor(total * 100 / size);
-      if (percent !== last) progress(last = percent);
+      if (progress && percent !== last) progress(last = percent);
       yield part;
     }
   };

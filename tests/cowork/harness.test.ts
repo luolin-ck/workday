@@ -12,7 +12,7 @@ function options(graph:HarnessGraph,extra:Partial<HarnessRunOptions>={}):Harness
 it('has stable, valid builtins and content-based immutable hashes',()=>{
  const a=builtinHarnesses();expect(a.map(h=>h.name)).toEqual(['标准执行','对抗评审']);expect(a).toEqual(builtinHarnesses());
  expect(a[1].versions[0].hash).toBe('464500aa5dcbd24bee14b78b1d3c369ea520634ee5f7e98261de39d0f6db1e34');
- expect(a[1].versions.at(-1)).toMatchObject({version:2,graph:{nodes:[{type:'plan'},{type:'loop',mode:'at_most',iterations:2,body:[{type:'agent'},{type:'review',rubric:'evidence'}]},{type:'verify'}]}});
+ expect(a[1].versions[1]).toMatchObject({version:2,graph:{nodes:[{type:'plan'},{type:'loop',mode:'at_most',iterations:2,body:[{type:'agent'},{type:'review',rubric:'evidence'}]},{type:'verify'}]}});
  expect(a[0].versions[0].hash).toBe('6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88');
  expect(a[0].versions.at(-1)?.graph.nodes.map(n=>n.type)).toEqual(['plan','agent','verify']);
  for(const h of a){expect(h.id).toMatch(/^[a-f0-9-]{36}$/);for(const v of h.versions)expect(validateHarness(v.graph)).toEqual({valid:true,issues:[],hash:v.hash});}
@@ -25,7 +25,7 @@ const checks={
  edgeCases:{pass:true,evidence:'空分组用横线表示'}
 } as const;
 const missing={...checks,edgeCases:{pass:false,evidence:'第三组为空却显示 0%',fix:'空组改为横线'}} as const;
-const challenge=builtinHarnesses().find(h=>h.name==='对抗评审')!.versions.at(-1)!.graph;
+const challenge=builtinHarnesses().find(h=>h.name==='对抗评审')!.versions[1].graph;
 it('only permits evidence grading on review nodes',()=>{
  expect(validateHarness({nodes:[{...agent,rubric:'evidence'},verify]} as HarnessGraph).valid).toBe(false);
  expect(validateHarness(challenge).valid).toBe(true);
@@ -156,3 +156,64 @@ it.each([
  {nodes:[agent,{id:'verify',type:'verify',label:'Verify'},review]},
  {nodes:[{id:'loop',type:'loop',label:'Loop',mode:'exact',iterations:3,body:[{id:'nested',type:'loop',label:'Nested',mode:'exact',iterations:3,body:[agent]}]},{id:'verify',type:'verify',label:'Verify'}]}
 ])('rejects unsupported or unsafe graph structures %#',graph=>{expect(validateHarness(graph as HarnessGraph).valid).toBe(false);});
+
+function debateOptions(extra:Partial<HarnessRunOptions>={}):HarnessRunOptions{
+ const definition=builtinHarnesses()[1],version=definition.versions.at(-1)!;
+ return options(version.graph,{
+  binding:{ref:{id:definition.id,version:version.version,hash:version.hash},name:definition.name,graph:version.graph},
+  runDebate:vi.fn(async ({iteration})=>['A'+iteration,'B'+iteration] as [string,string]),
+  ...extra
+ });
+}
+it('binds debate exclusively to the immutable v3 graph and keeps the old evidence version intact',async()=>{
+ const o=debateOptions(),{graph,ref}=o.binding;
+ expect(ref.version).toBe(3);
+ expect(graph.nodes.map(n=>n.type)).toEqual(['debate','agent','verify']);
+ expect(graph.nodes[0]).toMatchObject({iterations:2});
+ expect(builtinHarnesses()[1].versions[1].hash).toBe('f8ac769ec392464d4542f573a005f626e987896bb6fb481a7e75eaeb7c395a7f');
+ expect(validateHarness({nodes:[graph.nodes[0],agent,verify]}).valid).toBe(false);
+ o.binding.ref.id='custom';
+ await expect(runHarness(o)).rejects.toMatchObject({code:'HARNESS_INVALID'});
+ expect(o.runDebate).not.toHaveBeenCalled();
+});
+it('moves both first drafts into round two and both revisions into a single checked delivery',async()=>{
+ const states:string[]=[],events:string[]=[];
+ const o=debateOptions({
+  persist:async(state,event)=>{states.push(state.plan?.map(s=>s.status).join('/')??'');events.push(event?.message??'');},
+  verify:vi.fn(async()=>({valid:false,errors:['没有文件']}))
+ });
+ const result=await runHarness(o);
+ expect(o.runDebate).toHaveBeenCalledTimes(2);
+ expect(o.runDebate).toHaveBeenNthCalledWith(1,{iteration:1});
+ expect(o.runDebate).toHaveBeenNthCalledWith(2,{iteration:2,previous:['A1','B1']});
+ expect(o.runAgent).toHaveBeenCalledTimes(1);
+ expect(o.runAgent).toHaveBeenCalledWith(expect.objectContaining({node:expect.objectContaining({id:'synthesis'}),debate:['A2','B2']}));
+ expect(o.verify).toHaveBeenCalledWith(candidate(),undefined);
+ expect(result.status).toBe('waiting_user');
+ expect([...new Set(states)]).toEqual(['running/pending/pending','completed/running/pending','completed/completed/running']);
+ expect(events.join('')).not.toMatch(/A1|B1|A2|B2/);
+});
+it.each([1,2])('resumes after round %i without repeating already committed model calls',async round=>{
+ const controller=new AbortController();
+ let checkpoint:HarnessRunOptions['checkpoint'];
+ const o=debateOptions({signal:controller.signal,persist:async state=>{
+  if(state.debate?.[0]==='A'+round){checkpoint=state;controller.abort();}
+ }});
+ await expect(runHarness(o)).rejects.toThrow();
+ expect(checkpoint?.index).toBe(round-1);
+ const resumed=debateOptions({checkpoint});
+ const result=await runHarness(resumed);
+ expect(resumed.runDebate).toHaveBeenCalledTimes(2-round);
+ expect(resumed.runAgent).toHaveBeenCalledTimes(1);
+ expect(result.checkpoint.plan?.map(s=>s.status)).toEqual(['completed','completed','completed']);
+ expect(result.status).toBe('completed');
+});
+it('rejects incomplete pairs, skipped rounds and missing dispatchers before synthesis',async()=>{
+ const complete=(await runHarness(debateOptions())).checkpoint;
+ const broken=debateOptions({runDebate:async()=>['valid',' ']});
+ const skipped=debateOptions({checkpoint:{...complete,completed:false,index:1,debate:undefined}});
+ for(const o of [broken,skipped,debateOptions({runDebate:undefined})]){
+  await expect(runHarness(o)).rejects.toThrow();
+  expect(o.runAgent).not.toHaveBeenCalled();expect(o.verify).not.toHaveBeenCalled();
+ }
+});

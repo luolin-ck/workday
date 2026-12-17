@@ -349,7 +349,7 @@ async function main() {
           labelOffset:Math.abs(rect('.reply-process>summary>span').left-rect('.message-status.running>span').left),
           detailsOffset:Math.abs(center('.message-status.running')-center('.message-action[aria-label="消息详情"]')),
           modelGap:rect('.send').left-rect('.work-model').right,
-          controlsOffset:Math.abs(center('.composer-context')-center('.send')),
+          controlsOffset:Math.abs(center('.work-model')-center('.send')),
           inset:rect('.composer-input').right-rect('.send').right,
           overflow:['.messages','.composer-input'].some(s=>{const el=document.querySelector(s);return el.scrollWidth>el.clientWidth+1;})
         };
@@ -368,9 +368,8 @@ async function main() {
       await field.fill('下一步检查资料来源');
       assert.deepEqual(await footer.getByRole('button',{name:'排队发送'}).boundingBox(),stop);
       await field.fill('');
-      await footer.getByRole('button',{name:'更多操作'}).click();
-      await page.getByRole('menuitem',{name:'暂停生成'}).waitFor();
-      await page.keyboard.press('Escape');
+      await footer.getByRole('button',{name:'停止',exact:true}).waitFor();
+      assert.equal(await footer.getByRole('button').count(),1);
       await page.emulateMedia({reducedMotion:'reduce'});
       assert.equal(await row.locator('.activity-pulse').evaluate(el=>el.getAnimations().length),0);
       await page.emulateMedia({reducedMotion:'no-preference'});
@@ -407,8 +406,8 @@ async function main() {
     await body.locator('table').waitFor();
     await page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true}).click();
     await page.getByRole('option',{name:'标准执行 · v2',exact:true}).waitFor();
-    await page.getByRole('option',{name:'对抗评审 · v2',exact:true}).waitFor();
-    assert.equal(await page.getByRole('option',{name:/标准执行 · v1|对抗评审 · v1|读知识库|迭代改进/}).count(),0);
+    await page.getByRole('option',{name:'对抗评审 · v3',exact:true}).waitFor();
+    assert.equal(await page.getByRole('option',{name:/标准执行 · v1|对抗评审 · v[12]|读知识库|迭代改进/}).count(),0);
     await page.keyboard.press('Escape');
     await openConversationFlows(page);
     await page.getByRole('button',{name:'规划 节点 流程规划',exact:true}).click();
@@ -418,22 +417,22 @@ async function main() {
     assert.deepEqual(await page.locator('.harness-node strong').allTextContents(),['流程规划','作者','交付验收']);
     assert.match(await page.locator('.harness-properties').innerText(),/待办清单/);
     await shot('flow-plan');
-    await catalog.getByRole('button',{name:/对抗评审 内置模板 · v2/}).click();
+    await catalog.getByRole('button',{name:/对抗评审 内置模板 · v3/}).click();
     const inspector=page.getByRole('complementary',{name:'节点详情'}), graph=page.locator('.harness-graph');
-    await inspector.getByRole('heading',{name:'评审规则'}).waitFor();
+    await inspector.getByRole('heading',{name:'双模型对抗'}).waitFor();
     assert.equal(await page.getByRole('combobox',{name:'对话流程版本'}).count(),0);
-    assert.deepEqual(await graph.locator('.harness-node strong').allTextContents(),['流程规划','对抗评审','作者','独立评审','交付验收']);
-    assert.match(await graph.innerText(),/附上证据，退回作者修改/);
-    assert.match(await inspector.innerText(),/评审和交付检查均通过.*最多 2 轮.*暂停，等你确认/s);
+    assert.deepEqual(await graph.locator('.harness-node strong').allTextContents(),['双模型对抗','汇总交付','交付验收']);
+    assert.match(await graph.innerText(),/并行作答.*互评修订.*模型 A/s);
+    assert.match(await inspector.innerText(),/选择模型.*第 1 轮.*独立作答.*第 2 轮.*交换初稿/s);
     await shot('flow-review');
-    await graph.getByRole('button',{name:/独立评审/}).click();
-    await inspector.getByText(/需求覆盖、事实与证据、边界与反例/).waitFor();
-    assert.match(await inspector.innerText(),/独立会话，仅使用只读工具/);
+    await graph.getByRole('button',{name:/汇总交付/}).click();
+    await inspector.getByText(/核实依据，解决分歧/).waitFor();
+    assert.match(await inspector.innerText(),/角色模型.*模型 A/s);
     await shot('flow-review-criteria');
     await resize(660,620);
     await inspector.scrollIntoViewIfNeeded();
     assert.ok(await graph.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1),
-      'Review nodes and feedback fit a narrow window');
+      'Debate and synthesis nodes fit a narrow window');
     await shot('flow-review-narrow');
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({passed:true,output,mode:executable?'stage':'source'}));

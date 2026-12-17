@@ -10,12 +10,15 @@ export function CatalogListItem({ className, buttonId, name, description, meta, 
   description: string;
   meta: string;
   icon: ReactNode;
-  status: { icon: IconName; label: string };
+  status: { icon: IconName; label: string; iconOnly?: boolean };
   onOpen: () => void;
   inlineActions?: boolean;
   children: ReactNode;
 }) {
   const summary = `${description} · ${status.label}`;
+  const indicator = <span className="plugin-item-summary-status" role="img" aria-label={status.label}>
+    <Icon name={status.icon} size={status.iconOnly ? 'md' : 'sm'} />{!status.iconOnly && status.label}
+  </span>;
   return <article className={className ? `plugin-list-item ${className}` : 'plugin-list-item'} role="listitem">
     <Hint label={[name, summary, meta].filter(Boolean).join('\n')} className="plugin-item-tooltip" interactive>
       <UnstyledButton id={buttonId} type="button" className="plugin-item-main" aria-label={`查看 ${name}`}
@@ -25,11 +28,10 @@ export function CatalogListItem({ className, buttonId, name, description, meta, 
           <span className="plugin-item-title">{name}</span>
           <span className="plugin-item-summary">
             <span className="plugin-item-description">{description}</span>
-            <span className="plugin-item-summary-status" role="img" aria-label={status.label}>
-              <Icon name={status.icon} size="sm" />{status.label}
-            </span>
+            {!status.iconOnly && indicator}
           </span>
         </span>
+        {status.iconOnly && indicator}
       </UnstyledButton>
     </Hint>
     {inlineActions ? <div className="plugin-item-actions" role="group" aria-label={`${name}操作`}>{children}</div> : <div className="plugin-item-end">

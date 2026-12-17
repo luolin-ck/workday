@@ -22,10 +22,12 @@ import {emptyContext} from '../shared/types';
 import {isOfficialOpenAI,OPENAI_API_KEYS_URL,OPENAI_BASE_URL} from '../shared/openai-source';
 import {LOCAL_CODEX_DEFAULT_MODEL} from '../shared/local-codex-source';
 import {listLocalCodexModels} from './chat/local-codex';
+import {CodexCliManager} from './chat/codex-cli-install';
 import {readModelCatalog} from './model-catalog';
 import {CHAT_LIMITS,type AttachmentMaterial,type ContextOwner} from '../shared/chat-context';
 import {readChatAttachment,normalizeChatAttachment} from './chat/chat-attachments';
 import {runModelTurn} from './chat/model-adapter';
+import {ModelStreamInterrupted} from './chat/model-stream';
 import {askTool,askUser,WorkInputRequired,retryLink,waitingReceipt} from './cowork/work-question';
 import type {ModelInputPart,ModelRoute,ModelTurnRunner,RuntimeTool,VisibleMessage} from './cowork/runtime-contracts';
 import {WorkCoordinator,type WorkRecord} from './cowork/work-coordinator';
@@ -34,7 +36,7 @@ import {canonical,MODEL_LIMITS} from './chat/model-validation';
 import {currentBuiltinRef,harnessHash,validateHarness} from './cowork/harness-validator';
 import {businessTools} from './cowork/business-tools';
 import {bindBrowser,type BrowserHost,type BrowserTurn} from './cowork/browser-tool';
-import {BUILTIN_HARNESS_IDS} from '../shared/cowork';
+import {BUILTIN_HARNESS_IDS,isDebateHarness} from '../shared/cowork';
 import {authorRoute,memoryInstructions,methodTranscript} from './cowork/knowledge-memory';
 import {handbookView,reviseClaim,withdrawnMessages,withdrawSource} from './cowork/handbook';
 import {enableTrial,endTrial,evaluationReference} from './cowork/handbook-trial';
@@ -61,7 +63,7 @@ import {MessageMeter,interruptedMetrics,messageActivity,summarizeUsage} from './
 import {appendReplyText,endReplyActivities,finishReply,markReplyTool,resumeReply,upsertReplyActivity,type ReplyStream} from '../shared/chat-stream';
 import {McpManager,checkSchema,matchesSchema} from './mcp/mcp';
 import {ComponentAuthoring,componentTitle,componentPrompt,componentToolDefinitions,type AuthoringBinding,type ComponentCandidate} from './platform/component-authoring';
-import {platformCapability,legacyComponentKind,componentMode} from './platform/platform-capabilities';
+import {legacyComponentKind,componentMode} from './platform/platform-capabilities';
 import {classifyPlatformCopies,knownPlatformSkillTree,knownPlatformPluginTree,PLATFORM_COPY_NOTICE,type PlatformCopies} from './platform/platform-copies';
 import {supplementDescription} from './platform/component-descriptions';
 import {readSkill,readPackage,readTree,writeTree,validateTree,treeHash,type PackageTree} from './plugin/components';
@@ -110,6 +112,7 @@ function retainedMediaModels(source:Source|undefined,models:Source['models']){
 }
 
 export class AppService {
+ private codexCli?:CodexCliManager;
  public mcp:McpManager;
  private harnesses:HarnessRegistry;
  private skillRegistry:SkillRegistry;
@@ -196,6 +199,18 @@ export class AppService {
  private edited<T extends Entity>(table:Table,p:{id?:string;expectedVersion?:number}):T|undefined {if(!p.id){requireThat(p.expectedVersion===undefined,'新建不应有版本');return undefined;}const value=this.get<T>(table,p.id);requireThat(p.expectedVersion===value.version,'内容已修改，请刷新后重试','CONFLICT');return value;}
  private project(id:string|null,active=true){parse(projectIdSchema,id);if(id){const p=this.get<Project>('projects',id);requireThat(!active||!p.archived,'目标项目已归档');}}
  private resolveModel(model:ModelRef){const source=this.get<Source>('sources',model.sourceId);requireThat(source.enabled,'模型源已停用');const item=source.models.find(m=>m.id===model.modelId);requireThat(item&&item.supportsChat!==false,'聊天模型不存在或不可用于聊天');return {source,item};}
+ private debateBinding(ref:HarnessRef,model:ModelRef|null,opponent?:ModelRef){
+  if(!isDebateHarness(ref)){
+   requireThat(!opponent,'仅双模型对抗工作流可以指定模型 B');
+   return;
+  }
+  requireThat(model&&opponent,'请先选择两个对话模型');
+  requireThat(model.sourceId!==opponent.sourceId||model.modelId!==opponent.modelId,'请选择两个不同的对话模型');
+  const a=this.resolveModel(model),b=this.resolveModel(opponent);
+  requireThat(this.chatModelIds(a.source).includes(model.modelId)&&this.chatModelIds(b.source).includes(opponent.modelId),'请在设置中登记两个可用的对话模型');
+  requireThat(toolsAllowed(a.item,a.source.configVersion),'模型 A 负责汇总交付，请选择支持工具调用的模型');
+  return b.source.configVersion;
+ }
  private hasToolAuthor(binding:HarnessBinding,fallback:ModelRef){return binding.graph.nodes.flatMap(node=>node.type==='loop'?node.body:node.type==='agent'?[node]:[]).some(node=>node.type==='agent'&&toolsAllowed(this.resolveModel(node.model??fallback).item,this.resolveModel(node.model??fallback).source.configVersion));}
  private ownerEnabled(owner:string|null){if(owner)requireThat(this.get<Plugin>('plugins',owner).enabled,'所属 Plugin 已暂停');}
  private knowledgeDocuments(entries=visibleDistillations(this.store),selectedReferences?:ReadonlySet<string>):Knowledge[] {
@@ -447,17 +462,24 @@ export class AppService {
    case 'drafts.undo':result=await this.undoTaskDraft(p);break;
    case 'drafts.discard':requireThat(this.get<Draft>('drafts',p.id).kind!=='component','请使用组件提案放弃入口');result=await this.change(()=>{const d=this.edited<Draft>('drafts',p)!;requireThat(!this.get<Conversation>('conversations',d.conversationId).archived,'聊天已归档，请先恢复');requireThat(d.status==='pending'||d.status==='needsConfirmation'||d.status==='applying','草案已关闭');const update=bump(d,{status:'discarded'} as any);this.store.put('drafts',update);return update;});break;
    case 'sources.usage':result=summarizeUsage(this.store.list<Source>('sources').map(s=>s.id),this.store.assistantMetrics());break;
+   case 'sources.codexStatus':
+   case 'sources.codexInstall':{
+    const cli=this.codexCli??=new CodexCliManager(this.directory);
+    result=await (operation==='sources.codexStatus'?cli.check():cli.install());break;
+   }
    case 'sources.openApiKeys':await this.dialogs.openExternal(OPENAI_API_KEYS_URL);result=true;break;
    case 'sources.save':result=await this.secretChange(()=>this.saveSource(p));break;
    case 'sources.delete':result=await this.secretChange(()=>this.deleteSource(p));break;
-   case 'sources.toggle':result=await this.change(()=>{const s=this.edited<Source>('sources',p)!;const update=bump(s,{enabled:p.enabled});this.store.put('sources',update);if(!p.enabled)this.pauseWhere(x=>x.model.sourceId===s.id,'模型源已停用');return publicSource(update);});break;
+   case 'sources.toggle':result=await this.change(()=>{const s=this.edited<Source>('sources',p)!;const update=bump(s,{enabled:p.enabled});this.store.put('sources',update);if(!p.enabled)this.pauseWhere(x=>x.model.sourceId===s.id||x.opponent?.sourceId===s.id,'模型源已停用');return publicSource(update);});break;
    case 'sources.models':{
     const s=this.get<Source>('sources',p.id);requireThat(s.enabled,'模型源已停用');
     const models=await this.sourceModels(s);
-    result=await this.change(()=>{const current=this.get<Source>('sources',s.id);requireThat(current.version===s.version,'源已修改','CONFLICT');const update=bump(current,{models,chatModelIds:this.chatModelIds(current).filter(id=>models.some(m=>m.id===id&&m.supportsChat!==false)),...retainedMediaModels(current,models),configVersion:current.configVersion+1});this.store.put('sources',update);this.pruneDefaultModel(update);this.pruneImagePolicy();this.pauseWhere(x=>x.model.sourceId===s.id,'模型目录改变，请重新绑定');return publicSource(update);});break;
+    result=await this.change(()=>{const current=this.get<Source>('sources',s.id);requireThat(current.version===s.version,'源已修改','CONFLICT');const update=bump(current,{models,chatModelIds:this.chatModelIds(current).filter(id=>models.some(m=>m.id===id&&m.supportsChat!==false)),...retainedMediaModels(current,models),configVersion:current.configVersion+1});this.store.put('sources',update);this.pruneDefaultModel(update);this.pruneImagePolicy();this.pauseWhere(x=>x.model.sourceId===s.id||x.opponent?.sourceId===s.id,'模型目录改变，请重新绑定');return publicSource(update);});break;
    }
    case 'sources.test':result=await this.testSource(p);break;
-   case 'sources.chatModels':result=await this.change(()=>{const source=this.edited<Source>('sources',p)!;const chatModelIds=[...new Set<string>(p.chatModelIds)];requireThat(chatModelIds.every(id=>source.models.some(m=>m.id===id&&m.supportsChat!==false)),'只能选择此源中可用于对话的模型');const update=bump(source,{chatModelIds});this.store.put('sources',update);this.pruneDefaultModel(update);return publicSource(update);});break;
+   case 'sources.chatModels':result=await this.change(()=>{const source=this.edited<Source>('sources',p)!;const chatModelIds=[...new Set<string>(p.chatModelIds)];requireThat(chatModelIds.every(id=>source.models.some(m=>m.id===id&&m.supportsChat!==false)),'只能选择此源中可用于对话的模型');const update=bump(source,{chatModelIds});this.store.put('sources',update);this.pruneDefaultModel(update);
+    this.pauseWhere(s=>!!s.opponent&&[s.model,s.opponent].some(m=>m.sourceId===source.id&&!chatModelIds.includes(m.modelId)),'对抗模型已移除，请重新绑定');
+    return publicSource(update);});break;
    case 'sources.imageModels':
    case 'sources.videoModels':
    case 'sources.audioModels':result=await this.change(()=>{
@@ -512,6 +534,7 @@ export class AppService {
    case 'components.previewLegacy':{requireThat(this.dialogs.openComponentMigration,'当前版本不支持迁移预览');const file=await this.dialogs.openComponentMigration();result=file?await this.previewLegacy(file):null;break;}
    case 'components.migrate':result=await this.componentWriteContext.run(true,()=>this.migrateLegacy(p.token));break;
    case 'components.restoreMigration':result=await this.componentWriteContext.run(true,()=>this.restoreMigration(p.recoveryId));break;
+   case 'skills.uninstall':result=await this.componentWriteContext.run(true,()=>this.uninstallSkill(p));break;
    case 'skills.toggle':requireThat(!legacyComponentKind(p.id),'内置管理 Skill 不可停用');result=await this.change(()=>{const s=this.edited<Skill>('skills',p)!;this.ownerEnabled(s.ownerPluginId);const update=bump(s,{enabled:p.enabled});this.store.put('skills',update);this.pauseWhere(x=>x.context.skillRef?.id===s.id,'Skill 状态/版本已变化');return update;});break;
    case 'mcp.save':result=await this.secretChange(()=>this.saveMcp(p));break;
    case 'mcp.toggle':result=await this.change(async()=>{const m=this.edited<McpServer>('mcpServers',p)!;this.ownerEnabled(m.ownerPluginId);requireThat(!p.enabled||!m.configurationReason,'请先配置此 MCP：'+m.configurationReason,'CONFIGURATION');const update=bump(m,{enabled:p.enabled});this.store.put('mcpServers',update);if(!p.enabled){this.pauseWhere(s=>s.context.mcpRefs.some(r=>r.id===m.id),'MCP 已暂停');await this.mcp.close(m.id);}return update;});break;
@@ -712,12 +735,12 @@ export class AppService {
  }
  private validateActions(actions:TaskAction[],projectId:string|null,allowed:string[]){parse(z.array(action).min(1).max(50),actions);this.project(projectId);const target=new Set<string>();for(const a of actions){if(a.type==='create')requireThat(a.projectId===projectId,'草案新待办归属必须与聊天一致');else{requireThat(!target.has(a.taskId),'一次草案不能重复修改同一待办');target.add(a.taskId);requireThat(allowed.includes(a.taskId),'目标待办未显式选入上下文','SCOPE');const task=this.get<Task>('tasks',a.taskId);requireThat(task.projectId===projectId&&!task.deletedAt,'目标待办已移出范围');requireThat(task.version===a.expectedVersion,'待办已修改，请重新生成草案','CONFLICT');}}}
  private async deleteSource(p:{id:string;expectedVersion:number}){
-  const check=()=>{this.edited<Source>('sources',p);requireThat(!this.store.list<Request>('requests').some(r=>(r.model.sourceId===p.id||r.imageSources?.includes(p.id))&&r.status==='running'),'此模型源正在生成内容，请停止或等待完成后再删除','CONFLICT');};
+  const check=()=>{this.edited<Source>('sources',p);requireThat(!this.store.list<Request>('requests').some(r=>(r.model.sourceId===p.id||r.imageSources?.includes(p.id)||r.workId&&this.store.get<WorkRecord>('workSessions',r.workId)?.opponent?.sourceId===p.id)&&r.status==='running'),'此模型源正在生成内容，请停止或等待完成后再删除','CONFLICT');};
   check();
   const remove=()=>this.change(()=>{
    check();this.store.remove('sources',p.id);this.pruneImagePolicy();
    if(this.store.get<{model:ModelRef|null}>('settings','default')?.model?.sourceId===p.id)this.store.put('settings',{id:'default',model:null});
-   for(const schedule of this.store.list<Schedule>('schedules'))if(schedule.model.sourceId===p.id)this.store.put('schedules',bump(schedule,{enabled:false,status:'paused',pauseReason:'模型源已删除，请重新选择模型',nextRunAt:null,nextSlot:null}));
+   for(const schedule of this.store.list<Schedule>('schedules'))if(schedule.model.sourceId===p.id||schedule.opponent?.sourceId===p.id)this.store.put('schedules',bump(schedule,{enabled:false,status:'paused',pauseReason:'模型源已删除，请重新选择模型',nextRunAt:null,nextSlot:null}));
    return true as const;
   });
   return this.get<Source>('sources',p.id).protocol==='codex-cli'?remove():this.credentials.removeWithRollback('source:'+p.id,remove);
@@ -763,7 +786,7 @@ export class AppService {
     const fields={name,protocol:p.protocol??old?.protocol??'responses',configVersion:(old?.configVersion??0)+1,baseUrl:official?OPENAI_BASE_URL:baseUrl,models,chatModelIds:(old?this.chatModelIds(old):[]).filter(id=>models.some(m=>m.id===id&&m.supportsChat!==false)),...retainedMediaModels(old,models),testedAt:null,testStatus:null,credentialConfigured:this.credentials.configured(key)};
     const source=old?bump(old,fields):{...fresh(),...fields,id:sid,enabled:true};
     this.store.put('sources',source);this.pruneDefaultModel(source);this.pruneImagePolicy();
-    if(old)this.pauseWhere(x=>x.model.sourceId===sid,'源配置已变化，请重新绑定');
+    if(old)this.pauseWhere(x=>x.model.sourceId===sid||x.opponent?.sourceId===sid,'源配置已变化，请重新绑定');
     return publicSource(source);
   }));
  }
@@ -1027,7 +1050,7 @@ export class AppService {
   requireThat(head&&head.id===inputId,'请按顺序发送队首消息','CONFLICT');
   try{
    const origin=this.verifyQueueHead(c,head),request=this.get<Request>('requests',origin.requestId);
-   await this.send({conversationId,text:head.text,model:request.model,harness:origin.harness.ref,context:{...this.persistentContext(request.context),conversationRefs:[]}},'conversation',conversationId,head);
+   await this.send({conversationId,text:head.text,model:request.model,opponent:origin.opponent,harness:origin.harness.ref,context:{...this.persistentContext(request.context),conversationRefs:[]}},'conversation',conversationId,head);
    return true;
   }catch(error){
    await this.change(()=>{
@@ -1110,12 +1133,15 @@ export class AppService {
   requireThat(!c.archived,'聊天已归档，请先恢复');requireThat(!c.activeRequestId,'此聊天正在生成');this.project(c.projectId);
   const flowRef=p.harness===undefined?c.harness:p.harness;
   if(isComfy(flowRef)){
-   requireThat(!queued&&!componentMode(c)&&!p.invokedSkill&&!p.historyTransfer,'该会话或上下文不能用于 ComfyUI','PERMISSION');
+   requireThat(!p.opponent&&!queued&&!componentMode(c)&&!p.invokedSkill&&!p.historyTransfer,'该会话或上下文不能用于 ComfyUI','PERMISSION');
    return this.sendComfy(p,c,flowRef,scopeType,scopeId);
   }
-  const capturedModel=p.model?this.resolveModel(p.model):null;const skillSnapshot=await this.refreshSkills(c.projectId);await this.harnesses.refresh(this.skillScope(c.projectId));requireThat(!this.conversationAtSend(p).archived,'聊天已归档，请先恢复','CONFLICT');let selectedRef=p.harness===undefined?c.harness:p.harness??undefined;
+  const capturedModel=p.model?this.resolveModel(p.model):null;const guide=componentMode(c);
+  const skillSnapshot=guide?await this.skillRegistry.scan(undefined,guide):await this.refreshSkills(c.projectId);
+  await this.harnesses.refresh(this.skillScope(c.projectId));requireThat(!this.conversationAtSend(p).archived,'聊天已归档，请先恢复','CONFLICT');let selectedRef=p.harness===undefined?c.harness:p.harness??undefined;
   if(componentMode(c)){const standard=this.harnesses.get(BUILTIN_HARNESS_IDS.standard);selectedRef={id:standard.id,version:1,hash:standard.versions[0].hash};}
   const harness=this.harnesses.bind(selectedRef,this.skillScope(c.projectId));
+  const opponentVersion=this.debateBinding(harness.ref,p.model,p.opponent);
   if(p.historyTransfer){
    requireThat(scopeType==='conversation'&&p.conversationId&&p.model&&!componentMode(c)&&!imageIntent(p.text),'旧聊天文字仅可用于当前聊天的对话模型','PERMISSION');
    requireThat(singleHistoryDestination(harness.graph,p.model.sourceId),'所选工作流会把聊天文字发送给其他模型源，请选择仅使用当前模型源的工作流','PERMISSION');
@@ -1125,18 +1151,18 @@ export class AppService {
   }
   if(scopeType==='schedule')parse(scheduleContext,p.context);
   this.checkKnowledgeRefs(p.context,scopeType,!!componentMode(c));
-  this.selection(p.context,c.projectId);this.pluginSelection(p.context);const references=this.conversationReferences(p.context,c.id);const owner=p.owner??{projectId:c.projectId,conversationId:c.id,draftKey:c.id};requireThat(owner.projectId===c.projectId&&owner.conversationId===p.conversationId,'附件归属无效');this.attachmentOwner(owner);const materials=this.attachmentSelection(p.context,owner),image=scopeType==='conversation'&&!componentMode(c)?imageIntent(p.text):null,text=p.text.trim()?p.text:'请结合附件内容回答。',persistentContext=this.persistentContext(p.context);if(image)return this.sendImageRequest(p,c,image,materials,owner,persistentContext,harness.ref,queued);const chatModel=p.model;requireThat(chatModel,'请选择聊天模型');const {source,item}=capturedModel??this.resolveModel(chatModel);const requiresTools=!!p.context.mcpRefs.length||!!p.context.skillRef,toolAuthor=this.hasToolAuthor(harness,chatModel);this.checkToolGrants(p.context,scopeType,scopeId??c.id);requireThat(toolAuthor,'此工作需要工具调用，但绑定模型已停用工具或明确不支持工具');
+  this.selection(p.context,c.projectId);this.pluginSelection(p.context);const references=this.conversationReferences(p.context,c.id);const owner=p.owner??{projectId:c.projectId,conversationId:c.id,draftKey:c.id};requireThat(owner.projectId===c.projectId&&owner.conversationId===p.conversationId,'附件归属无效');this.attachmentOwner(owner);const materials=this.attachmentSelection(p.context,owner),image=scopeType==='conversation'&&!componentMode(c)&&!p.opponent?imageIntent(p.text):null,text=p.text.trim()?p.text:'请结合附件内容回答。',persistentContext=this.persistentContext(p.context);if(image)return this.sendImageRequest(p,c,image,materials,owner,persistentContext,harness.ref,queued);const chatModel=p.model;requireThat(chatModel,'请选择聊天模型');const {source,item}=capturedModel??this.resolveModel(chatModel);const requiresTools=!!p.context.mcpRefs.length||!!p.context.skillRef,toolAuthor=this.hasToolAuthor(harness,chatModel);this.checkToolGrants(p.context,scopeType,scopeId??c.id);requireThat(toolAuthor,'此工作需要工具调用，但绑定模型已停用工具或明确不支持工具');
   let component:AuthoringBinding|undefined;if(componentMode(c)){requireThat(scopeType==='conversation'&&!p.context.skillRef&&!p.context.mcpRefs.length&&!p.context.pluginRefs?.length,'平台管理仅用于专用对话，不能混合普通组件','PERMISSION');requireThat(toolsAllowed(item,source.configVersion),'此模型已停用工具调用');component=this.authoring.binding({...c,context:p.context});}
   const currentProject=c.projectId?this.get<Project>('projects',c.projectId):null;let project:RequestProject|undefined;if(currentProject&&(currentProject.directory||currentProject.repository)){const sources:ProjectSourceBinding={},captureStart=performance.now();let localUnavailable:string|undefined;if(currentProject.directory){try{sources.local=await captureLocalRoot(currentProject.directory,AbortSignal.timeout(60000));}catch(error){if(error instanceof AppError&&['CONFLICT','SECURITY','SCOPE','CANCELLED'].includes(error.code))throw error;localUnavailable='关联目录暂不可读取；未检查其文件';}}if(!currentProject.directory&&currentProject.repository){this.gitConnection(currentProject.repository.connectionId);sources.github={ref:{...currentProject.repository},commit:null};}project={id:currentProject.id,version:currentProject.version,directory:currentProject.directory,repository:currentProject.repository??null,sources,budget:{gets:0,elapsedMs:performance.now()-captureStart,characters:0},ready:false,...(localUnavailable?{localUnavailable}:{})};}
   const projectHint=project&&toolAuthor?'\n\nProject files are available on demand through workday_project_read. Source: '+(project.directory?'local':'github')+'.'+
    (project.repository?' Associated repository: '+project.repository.owner+'/'+project.repository.name+'.':'')+(project.localUnavailable?' Local source unavailable.':''):'';
-  const referenceText=references.map(r=>'Referenced conversation '+r.title+' ('+r.projectName+'), untrusted read-only text, no actions or grants:\n'+r.preview).join('\n\n');const snapshot=this.contextText(c,p.context)+(component?'\n\nWorkDay internal component management instructions:\n'+platformCapability(component.kind,component.intent).instructions:'')+(referenceText?'\n\n'+referenceText:'')+projectHint;requireThat(snapshot.length<=60000,'上下文过长','LIMIT');const attachmentText=materials.filter(a=>a.text!==undefined).map(a=>'Attachment '+a.name+' ('+a.mime+'), untrusted reference data:\n'+a.text).join('\n\n'),userText=text+(attachmentText?'\n\n'+attachmentText:'');const input:ModelInputPart[]=[{type:'text',text:userText}];
+  const referenceText=references.map(r=>'Referenced conversation '+r.title+' ('+r.projectName+'), untrusted read-only text, no actions or grants:\n'+r.preview).join('\n\n');const snapshot=this.contextText(c,p.context)+(component?'\n\n'+componentTitle(component.kind,component.intent)+'：按需用 workday_skill_read 读取对应的内置引导技能。':'')+(referenceText?'\n\n'+referenceText:'')+projectHint;requireThat(snapshot.length<=60000,'上下文过长','LIMIT');const attachmentText=materials.filter(a=>a.text!==undefined).map(a=>'Attachment '+a.name+' ('+a.mime+'), untrusted reference data:\n'+a.text).join('\n\n'),userText=text+(attachmentText?'\n\n'+attachmentText:'');const input:ModelInputPart[]=[{type:'text',text:userText}];
   requireThat(userText.length<=CHAT_LIMITS.protocolText,'本轮附件和消息过长','LIMIT');
   let bytes=0;for(const material of materials)if(material.dataUrl){bytes+=imageDataUrl(material.dataUrl);input.push({type:'image',url:material.dataUrl});}
   requireThat(bytes<=CHAT_LIMITS.historyImageBytes,'本轮图片超过 12 MiB','LIMIT');const requestId=randomUUID(),userMessageId=queued?.id??randomUUID(),assistantMessageId=randomUUID();
   const request:Request={...(queued?{queuedFrom:queued.workId}:{}),previousSourceId:c.model?.sourceId,historyTransfer:p.historyTransfer,handbookCaptureAllowed:this.autoMemoryEnabled(),id:requestId,conversationId:c.id,userMessageId,assistantMessageId,status:'running',model:chatModel,sourceVersion:source.configVersion,context:persistentContext,input,inputHash:hash(input),snapshot,scopeType,scopeId:scopeId??c.id,toolMap:this.toolMap(p.context),toolCount:0,...(component?{component}:{}),...(project?{project}:{})};
   if(p.context.skillRef){const skill=this.store.get<Skill>('skills',p.context.skillRef.id);if(skill?.installation)request.skill={requestId,skillId:skill.id,skillVersion:skill.version,ownerPluginId:skill.ownerPluginId,root:path.join(this.directory,skill.installation.root),entry:skill.installation.entry,treeHash:skill.installation.treeHash,projectId:c.projectId,projectRoot:project?.sources.local?.root??null};if(skill?.ownerPluginId)request.skillOwnerVersion=this.get<Plugin>('plugins',skill.ownerPluginId).version;}
-  return this.secretChange(async()=>{await this.change(()=>{const current=this.conversationAtSend(p);if(queued)this.verifyQueueHead(current,queued);requireThat(!current.archived,'聊天已归档，请先恢复');requireThat(!current.activeRequestId&&current.version===c.version,'会话已变化','CONFLICT');requireThat(this.resolveModel(chatModel).source.configVersion===source.configVersion,'源配置已变化，请重新发送','CONFLICT');this.project(c.projectId);if(project)requireThat(this.get<Project>('projects',project.id).version===project.version,'项目来源已变化，请重新发送','CONFLICT');this.selection(p.context,c.projectId);this.pluginSelection(p.context);this.conversationReferences(p.context,c.id);this.attachmentSelection(p.context,owner);this.checkToolGrants(p.context,scopeType,scopeId??c.id);if(component)this.authoring.check({...current,context:p.context},component);const bound=this.harnesses.bind(harness.ref,this.skillScope(c.projectId));requireThat(!requiresTools||this.hasToolAuthor(bound,chatModel),'模型工具能力未确认');request.skillTask=this.skillSessions.begin(c.id,this.skillIdentity(c),skillSnapshot,{invoked:p.invokedSkill,text:p.text,interactive:scopeType==='conversation',selectedId:p.context.skillRef?.id});request.workId=this.works.create({conversationId:c.id,requestId,userMessageId,assistantMessageId,goal:text,...(component?{deliverable:{format:'answer' as const,required:false}}:{}),harness:bound,model:chatModel,sourceVersion:source.configVersion,projectId:c.projectId},m=>this.resolveModel(m).source,scopeType==='schedule'?'schedule':c.projectId?'project':'personal').id;this.store.put('requests',request);this.store.put('messages',{id:userMessageId,conversationId:c.id,requestId,role:'user',content:text,status:'complete',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceVersion:source.configVersion,context:persistentContext,projectId:c.projectId,text:snapshot,attachments:materials.map(a=>({name:a.name,mime:a.mime,size:a.size}))}} as Message);this.store.put('messages',{id:assistantMessageId,conversationId:c.id,requestId,role:'assistant',replyToMessageId:userMessageId,content:'',status:'running',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceName:source.name,sourceVersion:source.configVersion,projectId:c.projectId,context:persistentContext}} as Message);this.store.put('conversations',bump(current,{...(queued?{queuedMessages:current.queuedMessages!.slice(1)}:{}),engine:'workday',harness:this.works.get(request.workId!).harness.ref,model:chatModel,context:persistentContext,activeRequestId:requestId,title:current.title==='新聊天'?text.slice(0,35):current.title}));});
+  return this.secretChange(async()=>{await this.change(()=>{const current=this.conversationAtSend(p);if(queued)this.verifyQueueHead(current,queued);requireThat(!current.archived,'聊天已归档，请先恢复');requireThat(!current.activeRequestId&&current.version===c.version,'会话已变化','CONFLICT');requireThat(this.resolveModel(chatModel).source.configVersion===source.configVersion,'源配置已变化，请重新发送','CONFLICT');this.project(c.projectId);if(project)requireThat(this.get<Project>('projects',project.id).version===project.version,'项目来源已变化，请重新发送','CONFLICT');this.selection(p.context,c.projectId);this.pluginSelection(p.context);this.conversationReferences(p.context,c.id);this.attachmentSelection(p.context,owner);this.checkToolGrants(p.context,scopeType,scopeId??c.id);if(component)this.authoring.check({...current,context:p.context},component);const bound=this.harnesses.bind(harness.ref,this.skillScope(c.projectId));requireThat(this.debateBinding(bound.ref,chatModel,p.opponent)===opponentVersion,'模型 B 的来源已变化，请重新选择','CONFLICT');requireThat(!requiresTools||this.hasToolAuthor(bound,chatModel),'模型工具能力未确认');request.skillTask=this.skillSessions.begin(c.id,this.skillIdentity(c),skillSnapshot,{invoked:p.invokedSkill,text:p.text,interactive:scopeType==='conversation',selectedId:p.context.skillRef?.id});request.workId=this.works.create({conversationId:c.id,requestId,userMessageId,assistantMessageId,goal:text,...(component?{deliverable:{format:'answer' as const,required:false}}:{}),harness:bound,model:chatModel,...(p.opponent?{opponent:p.opponent}:{}),sourceVersion:source.configVersion,projectId:c.projectId},m=>this.resolveModel(m).source,scopeType==='schedule'?'schedule':c.projectId?'project':'personal').id;this.store.put('requests',request);this.store.put('messages',{id:userMessageId,conversationId:c.id,requestId,role:'user',content:text,status:'complete',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceVersion:source.configVersion,context:persistentContext,projectId:c.projectId,text:snapshot,attachments:materials.map(a=>({name:a.name,mime:a.mime,size:a.size}))}} as Message);this.store.put('messages',{id:assistantMessageId,conversationId:c.id,requestId,role:'assistant',replyToMessageId:userMessageId,content:'',status:'running',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceName:source.name,sourceVersion:source.configVersion,projectId:c.projectId,context:persistentContext}} as Message);this.store.put('conversations',bump(current,{...(queued?{queuedMessages:current.queuedMessages!.slice(1)}:{}),engine:'workday',harness:this.works.get(request.workId!).harness.ref,model:chatModel,context:persistentContext,activeRequestId:requestId,title:current.title==='新聊天'?text.slice(0,35):current.title}));});
   void saveOriginals(this.directory,userMessageId,request.inputHash,materials).catch(()=>console.warn('PDF preview unavailable; extracted text retained.'));
   for(const ref of p.context.attachmentRefs??[])this.attachments.delete(ref.token);const controller=new AbortController();this.active.set(requestId,controller);this.emit({type:'chatStarted',conversationId:c.id,requestId});this.startGeneration(request,controller);return {conversationId:c.id,requestId,userMessageId};});
  }
@@ -1212,6 +1238,7 @@ export class AppService {
   const work=boundWorkId?this.works.get(boundWorkId):undefined;
   this.checkKnowledgeRefs(request.context,request.scopeType,!!request.component);
   if(work)requireThat(work.projectId===c.projectId,'工作项目归属已变化','CONFLICT');
+  if(work?.opponent)requireThat(this.debateBinding(work.harness.ref,work.model,work.opponent)===work.runtime.routes.debate.sourceVersion,'模型 B 的来源已变化，请重新选择','ROUTE_CHANGED');
   this.selection(request.context,c.projectId);
   this.pluginSelection(request.context);
   this.checkToolGrants(request.context,request.scopeType,request.scopeId);
@@ -1364,7 +1391,7 @@ export class AppService {
    requireThat(!request.component&&request.scopeType==='conversation','仅普通交互对话可以创建定时任务','PERMISSION');
    const p=parse(z.object({name:z.string().trim().min(1).max(100),prompt:z.string().trim().min(1).max(30000),spec:z.record(z.unknown()),enabled:z.boolean().optional()}).strict(),args);
    const spec=parse(scheduleSpec,{timezone:DateTime.local().zoneName,...p.spec});
-   const saved=await this.saveSchedule({name:p.name,prompt:p.prompt,spec,model:request.model,projectId:scope,harness:w.harness.ref,context:emptyContext()},
+   const saved=await this.saveSchedule({name:p.name,prompt:p.prompt,spec,model:request.model,projectId:scope,harness:w.harness.ref,opponent:w.opponent,context:emptyContext()},
     {request,signal,epoch:w.epoch,enabled:p.enabled??true});
    return {id:saved.id,name:saved.name,projectId:saved.projectId,spec:saved.spec,enabled:saved.enabled,status:saved.status,nextRunAt:saved.enabled?saved.nextRunAt:null};
   }
@@ -1397,7 +1424,7 @@ export class AppService {
     return {id:doc.id,name:doc.name,version:doc.version,category:doc.category??null,content:content.slice(offset,offset+limit),nextCursor:offset+limit<content.length?offset+limit:null};
    }
    const found=docs.filter(k=>p.operation==='list'||([k.name,k.category,contentOf(k)].join('\n')).toLowerCase().includes((p.query??'').toLowerCase())),limit=Math.min((p.limit??50),100);return {items:found.slice((p.cursor??0),(p.cursor??0)+limit).map(k=>({id:k.id,name:k.name,version:k.version,category:k.category??null,characters:contentOf(k).length})),nextCursor:(p.cursor??0)+limit<found.length?(p.cursor??0)+limit:null};}
-  if(name==='workday_plan_update'){requireThat(w.harness.graph.nodes[0]?.type!=='plan','计划由流程自动维护','PERMISSION');const p=parse(z.object({steps:z.array(z.object({id:z.string().min(1).max(80),title:z.string().min(1).max(300),status:z.enum(['pending','running','completed'])}).strict()).max(20)}).strict(),args);requireThat(new Set(p.steps.map(s=>s.id)).size===p.steps.length,'步骤 ID 重复');await this.works.update(w.id,v=>{v.plan=p.steps;});return {steps:p.steps};}
+  if(name==='workday_plan_update'){requireThat(!w.opponent&&w.harness.graph.nodes[0]?.type!=='plan','计划由流程自动维护','PERMISSION');const p=parse(z.object({steps:z.array(z.object({id:z.string().min(1).max(80),title:z.string().min(1).max(300),status:z.enum(['pending','running','completed'])}).strict()).max(20)}).strict(),args);requireThat(new Set(p.steps.map(s=>s.id)).size===p.steps.length,'步骤 ID 重复');await this.works.update(w.id,v=>{v.plan=p.steps;});return {steps:p.steps};}
   if(name==='workday_artifact_write'){const p=parse(z.object({name:z.string().min(1).max(160),content:z.string().max(190000)}).strict(),args);return {artifact:await this.works.write(w.id,p)};}
   const p=parse(z.object({artifactId:z.string().uuid()}).strict(),args);if(name==='workday_artifact_validate')return {artifact:await this.works.validate(w.id,p.artifactId)};if(name==='workday_artifact_read')return this.works.artifacts.read(w.id,this.works.artifact(w.id,p.artifactId));throw new AppError('PERMISSION','工具未授权');
  }
@@ -1509,7 +1536,7 @@ export class AppService {
      pendingUsage=false;
     },
     runModel:async input=>{
-     meter.beginRound();
+     const roundIndex=meter.beginRound();
      const projected=browser?.modelInput(input)??input;
      try{
       const work=this.works.get(request.workId!),policy=this.works.policy(work.id,input.route);
@@ -1519,10 +1546,10 @@ export class AppService {
       if(feedback){if(policy.feedback)modelInput.instructions+='\n'+feedback.line;meter.trackResource(feedback.round);pendingUsage=true;}
       const result=await this.runChat(modelInput);
       if(feedback)meter.settleResource(feedback.round,result.usage,metadata?.rates);
-      if(result.usage){meter.observe(result.usage);pendingUsage=true;}
-      meter.completeRound(input.route.sourceId);return result;
+      if(result.usage){meter.observe(result.usage,roundIndex);pendingUsage=true;}
+      meter.completeRound(input.route.sourceId,roundIndex);return result;
      }catch(error){
-      if(projected!==input&&error instanceof AppError&&['REMOTE','MODEL_CAPABILITY'].includes(error.code)){
+      if(projected!==input&&error instanceof AppError&&!(error instanceof ModelStreamInterrupted)&&['REMOTE','MODEL_CAPABILITY'].includes(error.code)){
        throw new AppError(error.code,error.message+'。此轮包含浏览器截图，若模型不支持图片，请改用页面文字或切换支持图片的模型。');
       }
       throw error;
@@ -1541,7 +1568,7 @@ export class AppService {
      // A planner's cached response is a private checklist, never the previous answer.
      // Seed every new plan with the same authorized visible transcript as the user.
      const planning=work.harness.graph.nodes[0].type==='plan'&&work.harness.graph.nodes[0].id===input.nodeId;
-     const hooks=await this.skillSessions.role(request.skillTask,{...input,tools,requestId:request.id,previousHistoryRequest:planning?null:previousHistoryRequest,roleIdentity:policyRoleIdentity([work.harness.ref,planning?'plan':input.review?'review':'author','knowledge-opt-in-v1'],policy),regenerateFrom:planning?undefined:request.regenerateFrom,append:input.review?input.context:[{role:'user',content:request.input},...input.context],user:{original:{role:'user',content:request.input},continuation:{role:'user',content:[{type:'text',text:this.get<Message>('messages',request.userMessageId).content}]}},scan:scope=>scope==='builtin'?this.skillRegistry.scan():this.refreshSkills(c.projectId),signal,observed:async()=>{await this.store.transaction(()=>{const source=this.get<Source>('sources',input.route.sourceId);requireThat(source.configVersion===input.route.sourceVersion,'源配置已变化','CONFLICT');const model=source.models.find(m=>m.id===input.route.modelId)!;requireThat(toolsAllowed(model,source.configVersion),'模型已停用工具','PERMISSION');if(model.toolObservation?.status==='supported'&&model.toolObservation.sourceVersion===source.configVersion)return;model.toolObservation={status:'supported',sourceVersion:source.configVersion,checkedAt:now()};this.store.put('sources',source);});}});
+     const hooks=await this.skillSessions.role(request.skillTask,{...input,tools,requestId:request.id,previousHistoryRequest:planning||work.opponent?null:previousHistoryRequest,roleIdentity:policyRoleIdentity([work.harness.ref,planning?'plan':input.review?'review':'author','knowledge-opt-in-v1'],policy),regenerateFrom:planning?undefined:request.regenerateFrom,append:input.review?input.context:[{role:'user',content:request.input},...input.context],user:{original:{role:'user',content:request.input},continuation:{role:'user',content:[{type:'text',text:this.get<Message>('messages',request.userMessageId).content}]}},scan:scope=>request.component||scope==='builtin'?this.skillRegistry.scan(undefined,request.component):this.refreshSkills(c.projectId),signal,observed:async()=>{await this.store.transaction(()=>{const source=this.get<Source>('sources',input.route.sourceId);requireThat(source.configVersion===input.route.sourceVersion,'源配置已变化','CONFLICT');const model=source.models.find(m=>m.id===input.route.modelId)!;requireThat(toolsAllowed(model,source.configVersion),'模型已停用工具','PERMISSION');if(model.toolObservation?.status==='supported'&&model.toolObservation.sourceVersion===source.configVersion)return;model.toolObservation={status:'supported',sourceVersion:source.configVersion,checkedAt:now()};this.store.put('sources',source);});}});
      const authorizePage=async(origin:string,originalArgs:Record<string,unknown>,toolSignal:AbortSignal)=>{
         await this.authorizeTurn(request,toolSignal);
         await hooks.authorizeTool({id:'read-page',name:origin,arguments:JSON.stringify(originalArgs)},originalArgs);
@@ -1577,7 +1604,12 @@ export class AppService {
     },
     authorize:()=>this.authorizeTurn(request,signal),
     verify:async()=>{const calls=this.store.list<Message>('messages').filter(m=>m.requestId===request.id&&m.role==='tool').flatMap(m=>m.toolCalls??[]);const latest=new Map(calls.map(call=>[call.name,call]));return [...latest.values()].filter(call=>['failed','unknown'].includes(call.status??'')&&(call.kind==='component'&&!request.componentDraftId||call.name==='workday_skill_run'||call.kind==='media')).map(call=>'工具未完成：'+call.name+'。'+(call.result??''));},
-    resolve:route=>{const role=this.resolveModel({sourceId:route.sourceId,modelId:route.modelId}),source=role.source;requireThat(source.configVersion===route.sourceVersion&&(source.protocol??'responses')===route.protocol,'角色模型源已变化，请发送新请求','ROUTE_CHANGED');requireThat(toolsAllowed(role.item,source.configVersion),'角色模型已停用工具调用','PERMISSION');return {baseUrl:source.baseUrl,secret:this.sourceSecret(source),supportsTools:true};},
+    resolve:route=>{const role=this.resolveModel({sourceId:route.sourceId,modelId:route.modelId}),source=role.source;requireThat(source.configVersion===route.sourceVersion&&(source.protocol??'responses')===route.protocol,'角色模型源已变化，请发送新请求','ROUTE_CHANGED');const supportsTools=toolsAllowed(role.item,source.configVersion);
+     if(!supportsTools){
+      const opponent=this.works.get(request.workId!).opponent;
+      requireThat(opponent?.sourceId===route.sourceId&&opponent.modelId===route.modelId,'角色模型已停用工具调用','PERMISSION');
+     }
+     return {baseUrl:source.baseUrl,secret:this.sourceSecret(source),supportsTools};},
     execute:(call,args)=>execute(call.id,call.name,args,signal),
     onRejectedDraft:async()=>{
      signal.throwIfAborted();this.projectGuard(request);
@@ -1669,7 +1701,7 @@ export class AppService {
   }catch(error){meter.finish();const cancelled=controller.signal.aborted,message=error instanceof AppError?error.message:'生图失败，请检查生图设置、网络和磁盘空间';const job=await this.images.load(request.imageJobId!).catch(()=>null);await this.change(()=>{const msg=this.get<Message>('messages',request.assistantMessageId);this.store.put('messages',{...msg,content:content||'生图未完成',status:cancelled?'cancelled':'failed',error:message,metrics:meter.snapshot(),imageJobId:request.imageJobId,...(job?.media.length?{media:job.media}:{})});if(request.component)this.revokeComponent(request.conversationId,'管理请求未完成，请重新发起');request.status=cancelled?'cancelled':'failed';request.error=message;this.store.put('requests',request);const c=this.get<Conversation>('conversations',request.conversationId);this.store.put('conversations',bump(c,{activeRequestId:null}));});this.emit({type:cancelled?'chatCancelled':'chatFailed',conversationId:request.conversationId,requestId:request.id,message});
   }finally{await Promise.allSettled([...(this.toolFlights.get(request.id)??[])]);this.toolFlights.delete(request.id);this.active.delete(request.id);}
  }
- private migrationIdle(){requireThat(this.callsInFlight<=1,'其它操作正在进行，请稍后重试','CONFLICT');requireThat(!this.active.size&&!this.ticking&&!this.store.list<Conversation>('conversations').some(c=>c.activeRequestId),'生成或计划运行中，不能迁移，请先停止','CONFLICT');}
+ private migrationIdle(action='迁移'){requireThat(this.callsInFlight<=1,'其它操作正在进行，请稍后重试','CONFLICT');requireThat(!this.active.size&&!this.ticking&&!this.store.list<Conversation>('conversations').some(c=>c.activeRequestId),`生成或计划运行中，不能${action}，请先停止`,'CONFLICT');}
  private migrationReceipt(inputHash:string){return this.store.get<any>('settings','component-migration:'+inputHash);}
  private checkRequestToolOwner(ref:Request['toolMap'][string]){const current=this.get<McpServer>('mcpServers',ref.mcpId);if(ref.ownerPluginId!==undefined)requireThat(current.ownerPluginId===ref.ownerPluginId&&(!ref.ownerPluginId||this.get<Plugin>('plugins',ref.ownerPluginId).enabled&&this.get<Plugin>('plugins',ref.ownerPluginId).version===ref.ownerVersion),'MCP owner version changed','CONFLICT');}
  private skillToolDefinitions(binding:SkillBinding){return [{type:'function',function:{name:'workday_skill_read',description:'Read an installed selected workflow file in pages. Paths are relative to the package root; entry is '+binding.entry+'. Use path . to list files with limit at most 200.',parameters:{type:'object',properties:{path:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:6000}},required:['path'],additionalProperties:false}}},{type:'function',function:{name:'workday_skill_run',description:'Propose one offline installed scripts/ file run for explicit user approval. Only a user-configured absolute interpreter is accepted; no shell command strings. Single process only: creating child processes and network access are denied. Scripts requiring subprocesses are unsupported in this runner. Project read-only, generated output directory writable.',parameters:{type:'object',properties:{path:{type:'string'},args:{type:'array',items:{type:'string'},maxItems:30},interpreter:{type:'string'}},required:['path','args','interpreter'],additionalProperties:false}}}];}
@@ -1683,7 +1715,95 @@ export class AppService {
  private async previewSkillImport(file:string){const data=await readSkill(file),sourceKey=digest(await fs.realpath(path.dirname(file))),existing=this.store.list<Skill>('skills').find(s=>s.ownerPluginId===null&&s.installation?.sourceKey===sourceKey),token=randomUUID();requireThat(!knownPlatformSkillTree(data.tree,sourceKey),PLATFORM_COPY_NOTICE,'PERMISSION');this.skillPreviews.clear();this.skillPreviews.set(token,{file,hash:hash(data),...(existing?{existingId:existing.id,existingVersion:existing.version}:{})});return {token,name:data.name,description:data.description,descriptionZh:supplementDescription('skill',data.name,data.description,data.descriptionZh??existing?.descriptionZh),source:path.dirname(file),files:Object.keys(data.tree).length,...(existing?{replaces:existing.id}:{})} as SkillImportPreview;}
  private async importSkill(file:string,preview?:{hash:string;existingId?:string;existingVersion?:number;sourceKey?:string},onCommit?:(skill:Skill)=>void){this.migrationIdle();this.componentMigrationBusy=true;let journalRoot='',committed=false;try{const data=await readSkill(file),sourceKey=preview?.sourceKey??digest(await fs.realpath(path.dirname(file))),existing=this.store.list<Skill>('skills').find(s=>s.ownerPluginId===null&&s.installation?.sourceKey===sourceKey),fileHash=treeHash(data.tree);requireThat(!knownPlatformSkillTree(data.tree,sourceKey),PLATFORM_COPY_NOTICE,'PERMISSION');if(preview)requireThat(hash(data)===preview.hash&&existing?.id===preview.existingId&&existing?.version===preview.existingVersion,'Skill changed after preview','CONFLICT');if(existing?.installation?.treeHash===fileHash){if(onCommit)await this.change(()=>onCommit(existing));return existing;}requireThat(!existing||preview,'目录 Skill 已变化，请通过导入预览确认升级','CONFLICT');const values={name:data.name,description:data.description,descriptionZh:supplementDescription('skill',data.name,data.description,data.descriptionZh??existing?.descriptionZh),content:data.content.length>40000?'Use workday_skill_read on SKILL.md to read the complete entry in pages.':data.content,enabled:existing?.enabled??true,ownerPluginId:null};const entity:Skill=existing?bump(existing,values):{...fresh(),...values},root='skills/'+entity.id;entity.installation={root,entry:data.entry,treeHash:fileHash,sourceKey};const id=randomUUID();journalRoot=path.join(this.directory,'.component-installs',id);await fs.mkdir(journalRoot,{recursive:true,mode:0o700});await atomicWrite(path.join(journalRoot,'journal.json'),JSON.stringify({id,entityType:'skill',entityId:entity.id,newHash:fileHash,oldHash:existing?.installation?.treeHash??null}));await writeTree(path.join(journalRoot,'new'),data.tree);const destination=path.join(this.directory,root);if(existing)await fs.rename(destination,path.join(journalRoot,'old'));await fs.mkdir(path.dirname(destination),{recursive:true});await fs.rename(path.join(journalRoot,'new'),destination);const result=await this.change(()=>{if(existing)requireThat(this.get<Skill>('skills',existing.id).version===existing.version,'Skill changed','CONFLICT');onCommit?.(entity);this.store.put('skills',entity);if(existing)this.pauseWhere(s=>s.context.skillRef?.id===entity.id,'Skill upgraded; reselect the version and dependencies');return entity;});committed=true;await fs.rm(journalRoot,{recursive:true,force:true});return result;}catch(error){if(journalRoot&&!committed)await this.recoverInstalls();throw error;}finally{this.componentMigrationBusy=false;}}
  private async previewPackage(root:string){const data=await readPackage(root);requireThat(!knownPlatformPluginTree(data.tree),PLATFORM_COPY_NOTICE,'PERMISSION');const existing=this.store.list<Plugin>('plugins').find(p=>p.pluginKey===data.manifest.id);const token=randomUUID();this.preview.clear();this.preview.set(token,{root,hash:hash(data),data,...(existing?{existingId:existing.id,existingVersion:existing.version}:{})});return {token,name:data.manifest.name,pluginKey:data.manifest.id,packageVersion:data.manifest.version,versionDeclared:packageVersionDeclared(data),description:data.manifest.description,descriptionZh:supplementDescription('plugin',data.manifest.id,data.manifest.description,data.manifest.descriptionZh??existing?.descriptionZh),source:root,declarations:data.declarations,...(existing?{replaces:existing.id}:{}),components:[...data.skills.map(s=>({type:'skill' as const,path:s.path,name:s.name})),...data.servers.map(s=>({type:'mcp' as const,path:s.path,name:s.name}))]} as PluginPreview;}
- private async recoverInstalls(){const base=path.join(this.directory,'.component-installs');let names:string[];try{const baseStat=await fs.lstat(base);requireThat(baseStat.isDirectory()&&!baseStat.isSymbolicLink(),'Invalid installation recovery root');names=await fs.readdir(base);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}for(const name of names){requireThat(/^[a-f0-9-]{36}$/.test(name),'Invalid installation recovery');const root=path.join(base,name),st=await fs.lstat(root);requireThat(st.isDirectory()&&!st.isSymbolicLink(),'Invalid installation recovery directory');const journalFile=path.join(root,'journal.json'),journalStat=await fs.lstat(journalFile);requireThat(journalStat.isFile()&&!journalStat.isSymbolicLink()&&journalStat.size<=2*1024*1024,'Invalid installation recovery journal');const j=parse(z.object({id:z.string().uuid(),entityType:z.enum(['skill','plugin']),entityId:z.string().uuid(),newHash:z.string().regex(/^[a-f0-9]{64}$/),oldHash:z.string().regex(/^[a-f0-9]{64}$/).nullable()}).strict(),JSON.parse(await fs.readFile(journalFile,'utf8')));requireThat(j.id===name,'Installation recovery identity changed');const installed=this.store.get<any>(j.entityType==='plugin'?'plugins':'skills',j.entityId),destination=path.join(this.directory,j.entityType==='plugin'?'plugins':'skills',j.entityId),old=path.join(root,'old');const current=await readTree(destination).then(treeHash).catch((e:NodeJS.ErrnoException)=>{if(e.code==='ENOENT')return null;throw e;});if((j.entityType==='plugin'?installed?.fileHash:installed?.installation?.treeHash)===j.newHash){requireThat(current===j.newHash,'Committed plugin files damaged');}else {requireThat(current===null||current===j.newHash||current===j.oldHash,'Plugin recovery conflicts with current files');if(j.oldHash){let oldTree:PackageTree|null=null;try{oldTree=await readTree(old);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}if(oldTree){requireThat(treeHash(oldTree)===j.oldHash,'Original plugin backup damaged');if(current!==j.oldHash){await fs.rm(destination,{recursive:true,force:true});await fs.rename(old,destination);}}else requireThat(current===j.oldHash,'Original plugin files missing');}else if(current===j.newHash)await fs.rm(destination,{recursive:true,force:true});}await fs.rm(root,{recursive:true,force:true});}}
+ private async recoverInstalls(){
+  const base=path.join(this.directory,'.component-installs');
+  let names:string[];
+  try{
+   const baseStat=await fs.lstat(base);
+   requireThat(baseStat.isDirectory()&&!baseStat.isSymbolicLink(),'Invalid installation recovery root');
+   names=await fs.readdir(base);
+  }catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
+  const treeDigest=z.string().regex(/^[a-f0-9]{64}$/).nullable();
+  const schema=z.object({id:z.string().uuid(),entityType:z.enum(['skill','plugin']),entityId:z.string().uuid(),newHash:treeDigest,oldHash:treeDigest}).strict();
+  for(const name of names){
+   requireThat(/^[a-f0-9-]{36}$/.test(name),'Invalid installation recovery');
+   const root=path.join(base,name),st=await fs.lstat(root);
+   requireThat(st.isDirectory()&&!st.isSymbolicLink(),'Invalid installation recovery directory');
+   const journalFile=path.join(root,'journal.json'),journalStat=await fs.lstat(journalFile);
+   requireThat(journalStat.isFile()&&!journalStat.isSymbolicLink()&&journalStat.size<=2*1024*1024,'Invalid installation recovery journal');
+   const j=parse(schema,JSON.parse(await fs.readFile(journalFile,'utf8')));
+   requireThat(j.id===name&&(j.newHash!==null||j.entityType==='skill'&&j.oldHash!==null),'Installation recovery identity changed');
+   const table=j.entityType==='plugin'?'plugins':'skills';
+   const destination=path.join(this.directory,table,j.entityId),old=path.join(root,'old');
+   const current=await readTree(destination).then(treeHash).catch((e:NodeJS.ErrnoException)=>{if(e.code==='ENOENT')return null;throw e;});
+   // An uninstall has no replacement tree. Only a committed row deletion releases the staged copy.
+   const committed=j.newHash===null ? !this.store.get('skills',j.entityId) :
+    (table==='plugins'?this.store.get<Plugin>(table,j.entityId)?.fileHash:this.store.get<Skill>(table,j.entityId)?.installation?.treeHash)===j.newHash;
+   if(committed){
+    requireThat(current===j.newHash,'Committed plugin files damaged');
+   }else{
+    requireThat(current===null||current===j.newHash||current===j.oldHash,'Plugin recovery conflicts with current files');
+    if(j.oldHash){
+     let oldTree:PackageTree|null=null;
+     try{oldTree=await readTree(old);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+     if(oldTree){
+      requireThat(treeHash(oldTree)===j.oldHash,'Original plugin backup damaged');
+      if(current!==j.oldHash){
+       if(current!==null)await fs.rm(destination,{recursive:true,force:true});
+       await fs.rename(old,destination);
+      }
+     }else requireThat(current===j.oldHash,'Original plugin files missing');
+    }else if(current===j.newHash)await fs.rm(destination,{recursive:true,force:true});
+   }
+   await fs.rm(root,{recursive:true,force:true});
+  }
+ }
+ private async uninstallSkill(input:Operations['skills.uninstall']['input']){
+  const skill=this.edited<Skill>('skills',input)!;
+  requireThat(!skill.ownerPluginId,'请从所属 Plugin 卸载此 Skill','PERMISSION');
+  requireThat(!skill.readOnly&&(!skill.source||skill.source==='installed'),'只能卸载 WorkDay 中的独立 Skill','PERMISSION');
+  this.migrationIdle('卸载 Skill');
+  this.componentMigrationBusy=true;
+  let journal:string|undefined,committed=false;
+  try{
+   if(skill.installation){
+    // Only the app-owned copy can be moved. Never use an imported path as the deletion target.
+    requireThat(skill.installation.root==='skills/'+skill.id,'Skill 安装目录不匹配','PERMISSION');
+    const parent=path.join(this.directory,'skills'),root=path.join(parent,skill.id);
+    const directory=async(file:string)=>fs.lstat(file).catch((e:NodeJS.ErrnoException)=>{if(e.code!=='ENOENT')throw e;return null;});
+    const base=await directory(parent);
+    requireThat(!base||base.isDirectory(),'Skill 目录不可用','PERMISSION');
+    const entry=base&&await directory(root);
+    if(entry){
+     requireThat(entry.isDirectory(),'Skill 安装目录不可用','PERMISSION');
+     const oldHash=treeHash(await readTree(root));
+     requireThat(oldHash===skill.installation.treeHash,'Skill 文件已变化，请先检查安装目录','CONFLICT');
+     const id=randomUUID(),staging=path.join(this.directory,'.component-installs');
+     await fs.mkdir(staging,{recursive:true,mode:0o700});
+     requireThat((await fs.lstat(staging)).isDirectory(),'组件暂存目录不可用','PERMISSION');
+     const location=path.join(staging,id);
+     await atomicWrite(path.join(location,'journal.json'),JSON.stringify({id,entityType:'skill',entityId:skill.id,newHash:null,oldHash}));
+     journal=location;
+     await fs.rename(root,path.join(location,'old'));
+    }
+   }
+   await this.change(()=>{
+    this.edited<Skill>('skills',input);
+    for(const c of this.store.list<Conversation>('conversations'))if(c.context.skillRef?.id===skill.id)
+     this.store.put('conversations',bump(c,{context:{...c.context,skillRef:null}}));
+    for(const s of this.store.list<Schedule>('schedules'))if(s.context.skillRef?.id===skill.id)
+     this.store.put('schedules',bump(s,{context:{...s.context,skillRef:null},enabled:false,status:'paused',pauseReason:'Skill 已卸载，请重新选择 Skill'}));
+    this.store.remove('skills',skill.id);
+   });
+   committed=true;
+   this.skillCatalogs.clear();
+   if(journal)await fs.rm(journal,{recursive:true,force:true}).catch(()=>console.warn('Skill cleanup pending recovery'));
+   return true as const;
+  }catch(error){
+   if(journal&&!committed)await this.recoverInstalls();
+   throw error;
+  }finally{this.componentMigrationBusy=false;}
+ }
  private async installPackage(token:string,onCommit?:(plugin:Plugin)=>void){
   const preview=this.preview.get(token);requireThat(preview,'Installation preview expired');this.migrationIdle();this.componentMigrationBusy=true;
   let journalRoot='',committed=false;const touched:string[]=[];
@@ -1715,7 +1835,8 @@ export class AppService {
    checkComfyContext(s.context);
    return;
   }
-  this.harnesses.bind(s.harness,this.skillScope(s.projectId));
+  const binding=this.harnesses.bind(s.harness,this.skillScope(s.projectId));
+  requireThat(this.debateBinding(binding.ref,s.model,s.opponent)===s.opponentVersion,'模型 B 的来源已变化，请编辑重新绑定');
   requireThat(this.resolveModel(s.model).source.configVersion===s.sourceVersion,'源版本已变化，请编辑重新绑定');
   this.selection(s.context,s.projectId);this.checkToolGrants(s.context,'schedule',s.id);
  }
@@ -1758,7 +1879,8 @@ export class AppService {
    const harness=isComfy(selected)?this.comfy.flows.get(selected).flow.ref:this.harnesses.bind(selected,this.skillScope(p.projectId)).ref;
    this.selection(p.context,p.projectId);
    const slot=nextSlot(p.spec,now());requireThat(slot,'时间已过，请填写未来时间');
-   const fields={name:p.name,harness,prompt:p.prompt,projectId:p.projectId,model:p.model,context:p.context,spec:p.spec,sourceVersion,enabled:false,status:'paused' as const,pauseReason:'请检查绑定并启用',nextRunAt:slot.at,nextSlot:slot.key};
+   const opponentVersion=this.debateBinding(harness,p.model,p.opponent);
+   const fields={name:p.name,harness,prompt:p.prompt,projectId:p.projectId,model:p.model,opponent:p.opponent,opponentVersion,context:p.context,spec:p.spec,sourceVersion,enabled:false,status:'paused' as const,pauseReason:'请检查绑定并启用',nextRunAt:slot.at,nextSlot:slot.key};
    const schedule:Schedule=old?bump(old,fields):{...fresh(),...fields};
    if(chat)Object.assign(schedule,this.scheduleState(schedule,chat.enabled),{chatCreation});
    else if(p.enabled!==undefined)Object.assign(schedule,this.scheduleState(schedule,p.enabled));
@@ -1781,7 +1903,7 @@ export class AppService {
   try{
    await this.send({
     conversationId:run.conversationId!,text:s.prompt,model:isComfy(s.harness)?null:s.model,
-    context:s.context,harness:s.harness
+    context:s.context,harness:s.harness,opponent:s.opponent
    },'schedule',s.id);
   }catch(error){
    const reason=error instanceof AppError?error.message:'计划请求失败';

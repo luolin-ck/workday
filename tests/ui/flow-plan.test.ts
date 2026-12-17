@@ -53,18 +53,19 @@ it('keeps ordinary chat separate from planned execution and preserves existing p
 
 it('offers the latest review only, while keeping exact older bindings and hiding retired iteration', () => {
   const review: HarnessDefinition = {
-    id: BUILTIN_HARNESS_IDS.adversarial, version: 2, name: '对抗评审', createdAt: '', updatedAt: '', description: '', builtin: true, archived: false, draft: null,
-    versions: [1, 2].map(version => ({ version, hash: String(version).repeat(64), graph, publishedAt: '' }))
+    id: BUILTIN_HARNESS_IDS.adversarial, version: 3, name: '对抗评审', createdAt: '', updatedAt: '', description: '', builtin: true, archived: false, draft: null,
+    versions: [1, 2, 3].map(version => ({ version, hash: String(version).repeat(64), graph, publishedAt: '' }))
   };
   const retired = { ...review, id: BUILTIN_HARNESS_IDS.iteration, name: '迭代改进' };
   const old = { id: review.id, version: 1, hash: review.versions[0].hash };
   const labels = (ref: typeof old | null) => harnessOptions([retired, review], ref).map(item => item.label);
-  expect(labels(null)).toEqual(['对抗评审 · v2']);
+  expect(labels(null)).toEqual(['对抗评审 · v3']);
   expect(labels({ ...old, hash: review.versions[1].hash })).toEqual(labels(null));
-  expect(labels(old)).toEqual(['对抗评审 · v2', '对抗评审 · v1']);
+  expect(labels(old)).toEqual(['对抗评审 · v3', '对抗评审 · v1']);
+  expect(labels({ ...old, version: 2, hash: review.versions[1].hash })).toEqual(['对抗评审 · v3', '对抗评审 · v2']);
 });
 
-it('shows evidence feedback and both completion checks only on the new review loop', () => {
+it('shows evidence feedback and both completion checks only on the pinned evidence review loop', () => {
   const renderReview = (evidence: boolean) => renderToStaticMarkup(createElement(HarnessGraph, {
     graph: { nodes: [graph.nodes[0], {
       id: 'challenge', type: 'loop', mode: 'at_most', iterations: 2, label: '对抗评审', body: [
@@ -103,4 +104,15 @@ it.each([
   expect(html).toContain('已完成 1/3');
   expect(html).toContain(label);
   expect(html).not.toMatch(/进行中|activity-pulse|aria-current/);
+});
+
+it('shows both rounds and identifies model A as the only synthesizer',()=>{
+ const html=renderToStaticMarkup(createElement(HarnessGraph,{graph:{nodes:[
+  {id:'debate',type:'debate',label:'双模型对抗',iterations:2},
+  {id:'synthesis',type:'agent',label:'汇总交付',instructions:'',model:null},
+  graph.nodes[2]
+ ]},currentNodeId:'debate',iteration:2}));
+ expect(html).toMatch(/双模型对抗.*并行.*互评.*第 2 轮.*汇总交付.*模型 A.*交付验收/);
+ expect(html.match(/<button /g)).toHaveLength(3);
+ expect(html).not.toMatch(/退回作者|通过即结束/);
 });

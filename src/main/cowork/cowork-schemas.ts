@@ -8,8 +8,9 @@ export const harnessRefSchema=z.object({id:z.string().min(1).max(100),version:z.
 const legacyWorkBudgetSchema=z.object({maxModelCalls:z.number().int().min(1).max(100),maxToolCalls:z.number().int().min(1).max(200),maxDurationMs:z.number().int().min(1000).max(3600000),maxAgentRounds:z.number().int().min(1).max(30)}).strict();
 export const harnessAgentSchema=z.object({id:nodeId,type:z.enum(['agent','review']),label,instructions:text(6000),model:model.nullable(),rubric:z.literal('evidence').optional()}).strict()
  .refine(node=>!node.rubric||node.type==='review','只有评审节点可设置检查标准');
+const debateNode=z.object({id:z.literal('debate'),type:z.literal('debate'),label,iterations:z.literal(2)}).strict();
 export const harnessGraphSchema=z.object({
- nodes:z.array(z.union([harnessAgentSchema,z.object({id:nodeId,type:z.literal('plan'),label}).strict(),z.object({id:nodeId,type:z.literal('loop'),label,mode:z.enum(['exact','at_most']),iterations:z.number().int().min(1).max(10),body:z.array(harnessAgentSchema).min(1).max(10)}).strict(),z.object({id:nodeId,type:z.literal('verify'),label}).strict()])).min(2).max(20),
+ nodes:z.array(z.union([harnessAgentSchema,debateNode,z.object({id:nodeId,type:z.literal('plan'),label}).strict(),z.object({id:nodeId,type:z.literal('loop'),label,mode:z.enum(['exact','at_most']),iterations:z.number().int().min(1).max(10),body:z.array(harnessAgentSchema).min(1).max(10)}).strict(),z.object({id:nodeId,type:z.literal('verify'),label}).strict()])).min(2).max(20),
  budget:legacyWorkBudgetSchema.optional()
 }).strict();
 const candidateHash=z.string().regex(/^[a-f0-9]{64}$/);

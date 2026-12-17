@@ -306,8 +306,9 @@ async function main() {
     await until(() => mock.control.pauseHeld, 'delayed real HTTP request'); const beforePause = await readWork(pauseChat.id);
     assert.equal(await page.getByRole('region', { name: 'Cowork 工作状态' }).count(), 0);
     const composer = page.locator('.composer-footer');
-    await composer.getByRole('button', { name: '更多操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    await composer.getByRole('button', { name: '停止', exact: true }).waitFor();
+    assert.equal(await composer.getByRole('button').count(), 1);
+    await call('work.pause', { id: beforePause.id });
     await composer.getByRole('button', { name: '继续生成', exact: true }).waitFor();
     const supplement=page.getByRole('textbox', { name: '消息输入', exact: true });
     await supplement.fill('也列出逾期事项');

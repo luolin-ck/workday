@@ -6,7 +6,8 @@ import { ActivityPulse, ReplyFlow, WorkPlan, replyStatus } from './TurnActivity'
 import { appendReplyText, markReplyTool, resumeReply, upsertReplyActivity } from '../../shared/chat-stream';
 import {toolsAllowed} from '../../shared/model-capability';
 import {messageModel as historyModel,previousHistorySource,singleHistoryDestination} from '../../shared/chat-history';
-import { contextForComponent, type HarnessRef, type WorkArtifact, type WorkSession } from '../../shared/cowork';
+import { contextForComponent, isDebateHarness, type HarnessRef, type WorkArtifact, type WorkSession } from '../../shared/cowork';
+import { DebateDialog, type DebatePair } from './DebateDialog';
 import {COMFY_MODEL,isComfy} from '../../shared/comfy';
 import { HarnessPicker, flowPromptHint, selectedFlow } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
@@ -39,6 +40,7 @@ import { ComponentMaterials } from '../shared/ComponentMaterials';
 const {inputDrafts,pendingModels,pendingContexts,pendingHarnesses,draftKey}=composerDrafts;
 export function prepareChatInput(conversationId: string, text: string) { inputDrafts.set(conversationId, text); }
 type ComposerError = { owner: string; key: string; text: string; scope?: string };
+type RestoredDraft = { id: string; text: string };
 const chatFeedback=createFeedbackStore();
 
 function useHomeComposer(home: boolean) {
@@ -177,6 +179,9 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const managerChat=managerSelected||!!componentSession;
   const { works, activeWork } = useCowork(conversationId, !managerChat);
   const comfy=!managerChat&&!activeWork&&isComfy(harness);
+  const selectedHarness=harness??state.defaultHarness;
+  const debate=!managerChat&&!activeWork&&isDebateHarness(selectedHarness);
+  const [debateTarget,setDebateTarget]=useState<{draft?:RestoredDraft}|null>(null);
   const flow=selectedFlow(state.comfyWorkflows,harness);
   const [shareChoice,setShareChoice]=useState<string|null>(null);
   const [contextValue, setContext] = useState<ContextSelection>(() => pendingContexts.get(pendingKey) ?? conversation?.context ?? { ...emptyContext(), date });
@@ -187,8 +192,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const owner:ContextOwner={projectId:conversation?conversation.projectId:newProjectId,conversationId,draftKey:draftKey(pendingKey)};
   const [uploading,setUploading]=useState(false);
   const uploadLock=useRef(false);const uploadBusy=useCallback((value:boolean)=>{uploadLock.current=value;setUploading(value);},[]);
-  const [materialBusy,setMaterialBusy]=useState(false);
-  const materialLock=useRef(false);const materialsBusy=useCallback((value:boolean)=>{materialLock.current=value;setMaterialBusy(value);},[]);
+  const {busy:materialBusy,run:runMaterial}=useAction();
   const [componentSessionLoaded,setComponentSessionLoaded]=useState(false);
   const [modelOpenRequest,setModelOpenRequest]=useState(0);
   const inputRef=useRef<HTMLTextAreaElement>(null),composerRef=useRef<HTMLDivElement>(null);
@@ -421,27 +425,54 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   }, [conversationId,deltas]);
   const runningRequest = localRequest ?? conversation?.activeRequestId ?? null;
   const running = requestEvent.current.status === 'terminal' && requestEvent.current.requestId === runningRequest ? null : runningRequest;
+  useEffect(()=>setDebateTarget(null),[commandScope,debate,selectedHarness?.hash,running]);
   const source = state.sources.find(s => s.id === model?.sourceId);
   const selectedModel = source?.models.find(m => m.id === model?.modelId);
   const validModel = !!source?.enabled && !!selectedModel && selectedModel.supportsChat!==false && (!!conversationId || !!source.chatModelIds?.includes(selectedModel.id));
-  const imageRequest=!comfy&&!managerChat&&isImageRequest(input);
+  const imageRequest=!debate&&!comfy&&!managerChat&&isImageRequest(input);
   const imagePrimary=state.imageGeneration?.primary;
   const imageReady=imageRequest&&!!imagePrimary&&state.sources.some(s=>s.id===imagePrimary.sourceId&&s.enabled&&s.imageModelIds?.includes(imagePrimary.modelId));
-  const validSendModel=comfy?!!flow:validModel||imageReady;
+  const validSendModel=comfy?!!flow:debate||validModel||imageReady;
   const selectedSkill=state.skills.find(s=>s.id===context.skillRef?.id);
-  const needsSkillTools=!imageRequest&&(!!selectedSkill?.installation||managerSelected)&&(!selectedModel||!toolsAllowed(selectedModel));
+  const needsSkillTools=!debate&&!imageRequest&&validModel&&(!!selectedSkill?.installation||managerSelected)&&!toolsAllowed(selectedModel,source.configVersion);
+  const needsMcpTools=!debate&&!imageRequest&&(!selectedModel||!toolsAllowed(selectedModel))&&context.mcpRefs.length>0;
   const workRunning=activeWork?.status==='running';
   const asked=activeWork?.status==='waiting_user'&&activeWork.question;
-  const canShareHistory=!comfy&&!activeWork&&!running&&!imageRequest&&!managerChat;
+  const canShareHistory=!debate&&!comfy&&!activeWork&&!running&&!imageRequest&&!managerChat;
   const destination=state.sources.find(s=>s.id===model?.sourceId);
   const previousSource=useMemo(()=>canShareHistory&&destination?previousHistorySource(messages,conversationId,{sourceId:destination.id,sourceVersion:destination.configVersion}):undefined,[canShareHistory,messages,conversationId,destination?.id,destination?.configVersion]);
   const previousSourceId=previousSource?.sourceId;
-  const selectedHarness=harness??state.defaultHarness;
   const graph=state.harnesses?.find(h=>h.id===selectedHarness?.id)?.versions.find(v=>v.hash===selectedHarness?.hash)?.graph;
   const shareKey=previousSource&&destination&&singleHistoryDestination(graph,destination.id)?JSON.stringify([conversationId,previousSource,destination.id,destination.configVersion]):null;
   const previousName=state.sources.find(s=>s.id===previousSourceId)?.name??(visibleMessages.find(m=>previousSourceId&&historyModel(m)?.sourceId===previousSourceId&&m.role==='assistant')?.snapshot as {sourceName?:string}|undefined)?.sourceName??'此前模型源';
   const destinationName=destination?.name;
   const componentReady=!!componentSession?.active&&componentSession.conversationId===conversationId&&managerSelected&&!context.skillRef&&!context.mcpRefs.length&&!context.pluginRefs?.length;
+  const componentActions=componentReady&&conversationId?{
+    choose:()=>void runMaterial(async()=>{
+      if(await call('components.chooseMaterial',{conversationId}))await refreshComponentSession();
+    }),
+    remove:(token:string)=>void runMaterial(async()=>{
+      await call('components.removeMaterial',{conversationId,token});
+      await refreshComponentSession();
+    }),
+    end:()=>void runMaterial(async()=>{
+      await call('components.end',{conversationId});
+      await refreshComponentSession();
+    })
+  }:undefined;
+  useEffect(()=>{
+    if(!managerSelected||!conversationId)return;
+    const seed=inputDrafts.get(conversationId);
+    if(!seed)return;
+    const frame=requestAnimationFrame(()=>{
+      const field=inputRef.current;
+      if(field?.value===seed){
+        field.focus({preventScroll:true});
+        field.setSelectionRange(seed.length,seed.length);
+      }
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[conversationId,managerSelected]);
   const projectId = conversation ? conversation.projectId : newProjectId;
   const drafts = state.drafts.filter(d => d.conversationId === conversationId);
   const calendarTaskCount=useMemo(()=>(homeDate||context.calendarTasks)?
@@ -511,7 +542,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     if(onProjectChange)onProjectChange(id);else browseProject(id);
   }
   function changeProject(id:string|null,saveCopy=false) {
-    if(projectDisabled||uploadLock.current||materialLock.current||id===projectId)return;
+    if(projectDisabled||uploadLock.current||materialBusy||id===projectId)return;
     if(conversation){
       void run(async()=>{
         await call('conversations.move',{id:conversation.id,expectedVersion:conversation.version,projectId:id});
@@ -552,17 +583,18 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   });
   const commandAvailability=useRef(commandsDisabled);commandAvailability.current=commandsDisabled||comfy;
   function executeCommand(command:ComposerCommand){
-    if(commandAvailability.current||uploadLock.current||materialLock.current)return;
+    if(commandAvailability.current||uploadLock.current||materialBusy)return;
     if(command==='attach'){contextPickerRef.current?.upload();return;}
     if(command==='skill'||command==='plugin'){contextPickerRef.current?.open(command==='skill'?'skills':'plugins');return;}
     if(command==='model'){
+      if(debate){report('双模型对抗会在发送时选择两个模型。');return;}
       if(!state.sources.some(source=>source.enabled&&source.models.length))go('设置','models');
       else setModelOpenRequest(value=>value+1);
       return;
     }
     browseProject(projectId);
   }
-  const blockedContext=missingTask||needsSkillTools||(!imageRequest&&(!selectedModel||!toolsAllowed(selectedModel))&&context.mcpRefs.length>0);
+  const blockedContext=missingTask||needsSkillTools||needsMcpTools;
   const attachments=useComposerAttachments({owner,scope:commandScope,value:context,onChange:chooseContext,onBusyChange:uploadBusy,disabled:comfy||busy||materialBusy||!!running||!!activeWork||!!conversation?.archived});
   const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||comfy,management:managerChat,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
   const collapsed = home && !composer.active && !input && !hasReferences(context) && !context.calendarTasks &&
@@ -582,14 +614,21 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   }
   function submitInput(interrupt=false) {
     if (activeWork) void run(()=>submitWork(interrupt?'steer':'queue'));
+    else if (debate) setDebateTarget({});
     else runRequest(send);
   }
-  async function send(isCurrent: () => boolean) {
-    if (activeWork || uploadLock.current || materialLock.current || conversation?.archived || blockedContext || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || running)
+  async function sendRestoredDraft(draft: RestoredDraft, pair?: DebatePair) {
+    if (!conversation || activeWork || running || conversation.archived) return;
+    if (debate && !pair) { setDebateTarget({draft}); return; }
+    await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,
+      ...(pair??{model}),context:emptyContext(),harness:managerChat?null:harness});
+  }
+  async function send(isCurrent: () => boolean, pair?: DebatePair) {
+    if (activeWork || uploadLock.current || materialBusy || conversation?.archived || blockedContext || (managerChat&&!componentReady) || (!input.trim()&&!context.attachmentRefs?.length) || !validSendModel || running)
       return;
-    const outgoingModel=!comfy&&validModel?model:null;
+    const outgoingModels=pair??{model:!comfy&&validModel?model:null};
     const historyTransfer=shareKey&&shareChoice===shareKey&&previousSource&&destination?{...previousSource,destinationVersion:destination.configVersion}:undefined;
-    const sent = await call('chat.send', { conversationId, text: input, model:outgoingModel, context, ...(historyTransfer?{historyTransfer}:{}), ...(!comfy&&invokedSkill.current?{invokedSkill:invokedSkill.current}:{}), owner, harness:managerChat?null:harness });
+    const sent = await call('chat.send', { conversationId, text: input, ...outgoingModels, context, ...(historyTransfer?{historyTransfer}:{}), ...(!comfy&&invokedSkill.current?{invokedSkill:invokedSkill.current}:{}), owner, harness:managerChat?null:harness });
     setShareChoice(null);
     const id = sent.conversationId;
     const sentContext={...context,attachmentRefs:[]};
@@ -659,6 +698,10 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     </Hint>}
   </div>;
   return <section className={onProjectChange ? 'chat new-chat' : 'chat'} aria-label={onProjectChange ? '新聊天' : '聊天'}>
+    {debate && debateTarget && !running && !conversation?.archived && <DebateDialog
+      text={debateTarget.draft?.text ?? input} attachments={debateTarget.draft ? undefined : context.attachmentRefs}
+      initialModel={model} onClose={()=>setDebateTarget(null)}
+      onSend={pair=>runRequest(isCurrent=>debateTarget.draft ? sendRestoredDraft(debateTarget.draft,pair) : send(isCurrent,pair))} />}
     {conflict&&<Modal title="目标项目已有草稿" onClose={()=>setConflict(null)} footerActions={<>
       <Button type="button" disabled={projectDisabled} onClick={()=>openProjectDraft(conflict.id)}>打开原稿</Button>
       <Button type="button" className="primary" disabled={projectDisabled} onClick={()=>changeProject(conflict.id,true)}>另存为新草稿</Button>
@@ -710,23 +753,25 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       {missingTask&&<p className="notice">已选待办已移除或不在当前项目。<Button type="button" size="compact-sm" variant="subtle" disabled={commandsDisabled}
         onClick={()=>contextPickerRef.current?.open('tasks')}>重新选择待办</Button></p>}
       {needsSkillTools&&<p className="notice">{managerSelected?'创建和导入需要支持工具的模型。请选择支持工具的模型后继续。':'所选 Skill 需要支持工具的模型。请先在模型源确认能力，或切换模型。'}</p>}
-      {!imageRequest && (!selectedModel||!toolsAllowed(selectedModel)) && context.mcpRefs.length > 0 && <p className="notice">
+      {needsMcpTools && <p className="notice">
         此模型不支持工具调用，请清除所选 MCP 工具后发送。
       </p>}
-      {conversationId&&managerChat&&(componentSessionLoaded?<ComponentMaterials key={conversationId} session={componentReady?componentSession:componentSession?{...componentSession,active:false}:null} conversationId={conversationId} disabled={busy||uploading||!!running} onBusyChange={materialsBusy} onChange={refreshComponentSession}/>:<p className="muted" role="status">正在准备对话…</p>)}
       {composerError && <div className="composer-error" role="alert">
         <span>{composerError.text}</span>
         <ActionIcon variant="subtle" size="sm" type="button" aria-label="关闭错误提示" onClick={() => dismissError(composerError)}><Icon name="x" size="sm" /></ActionIcon>
       </div>}
-      {conversation&&!comfy&&<QueuedMessages key={conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
+      {conversation&&!comfy&&<QueuedMessages key={'queue:'+conversation.id} conversation={conversation} canSend={!running&&!activeWork&&!busy}
         steerWorkId={!asked?activeWork?.id:undefined}
-        onSendDraft={validModel&&(!managerChat||componentReady)?async draft=>{
-          await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,model,context:emptyContext(),harness:managerChat?null:harness});
-        }:undefined}/>}
+        onSendDraft={(debate||validModel)&&(!managerChat||componentReady)?sendRestoredDraft:undefined}/>}
       {!comfy && attachments.error && <div className="composer-error composer-attachment-error" role="alert">{attachments.error}</div>}
       {home && draftControls}
       <div className="composer-input" ref={composerRef}>
         {!home && draftControls}
+        {componentActions&&componentSession&&<ComponentMaterials materials={componentSession.materials} disabled={commandsDisabled} onRemove={componentActions.remove}/>}
+        {managerChat&&componentSessionLoaded&&!componentReady&&<div className="component-session-notice muted" role="status">
+          <span>此引导对话已结束，请从插件页重新开始。</span>
+          <Button type="button" variant="subtle" onClick={()=>go('插件')}>前往插件</Button>
+        </div>}
         {!comfy&&<ComposerAttachments attachments={context.attachmentRefs??[]} previews={attachments.previews} preparing={attachments.preparing} disabled={busy||materialBusy||!!running||!!activeWork||!!conversation?.archived} onRemove={attachments.remove}/>}
         <Textarea ref={inputRef} data-composer-paste aria-label="消息输入" {...suggestions.aria} disabled={busy} autosize minRows={collapsed ? 1 : 2} maxRows={8}
           placeholder={collapsed ? '问 AI 或安排今天…' : comfy?flowPromptHint(flow):asked?'在此排队后续消息，在上方回答当前问题':activeWork?'输入后续消息，回车排队…' : '输入消息，@ 引用资料，/ 选择命令'} value={input}
@@ -750,14 +795,14 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
               }else if(!e.repeat&&!busy&&activeWork&&input.trim()&&!conversation?.archived){
                 const interrupt=e.metaKey||e.ctrlKey;
                 if(!asked||!interrupt)submitInput(interrupt);
-              }else if(!e.repeat&&!busy&&!uploadLock.current&&!materialLock.current&&!blockedContext&&(input.trim()||context.attachmentRefs?.length)&&validSendModel&&!running&&!(managerChat&&!componentReady)&&!conversation?.archived)submitInput();
+              }else if(!e.repeat&&!busy&&!uploadLock.current&&!materialBusy&&!blockedContext&&(input.trim()||context.attachmentRefs?.length)&&validSendModel&&!running&&!(managerChat&&!componentReady)&&!conversation?.archived)submitInput();
             }
           }}/>
         {suggestions.menu}
         <div className="composer-footer">
           {activeWork ? <WorkControls work={activeWork} hasText={!!input.trim()} busy={busy} onQueue={()=>submitInput()}
             onControl={action=>void run(()=>call(action,{id:activeWork.id}))}/> : <>
-            {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}
+            {!comfy&&<ContextPicker homeDate={homeDate} management={managerChat} componentActions={componentActions} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}
               history={shareKey&&destinationName?{
                 from:previousName,to:destinationName,pressed:shareChoice===shareKey,disabled:busy||!!conversation?.archived,
                 onToggle:()=>setShareChoice(shareChoice===shareKey?null:shareKey)
@@ -777,6 +822,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
             </>}
             <div className="composer-model-controls">
             {comfy ? <span className="composer-comfy" role="status">ComfyUI · {!flow?'工作流不可用，请重新选择':running?'正在本机运行':flow.usesPrompt?'仅使用本次输入':'按原有参数运行'}</span>
+            : debate ? <span className="composer-debate" role="status">发送时选择双模型</span>
             : onProjectChange && !state.sources.some(s => s.enabled && s.chatModelIds?.length) ? <UnstyledButton type="button" className="configure-model" onClick={() => go('设置', 'models')}>{state.sources.length ? '添加对话模型' : '配置模型源'}</UnstyledButton> : <ModelPicker openRequest={modelOpenRequest} width="content" value={model} onChange={next => { setShareChoice(null);setModel(next); pendingModels.set(pendingKey, next); }} disabled={busy} />}
             {running ? <Hint label={busy?'正在停止…':'停止'}><span className="hint-target"><ActionIcon type="button" className="primary send stop" aria-label="停止" disabled={busy} onClick={() => void run(async () => {
               await call('chat.cancel', { requestId: running });

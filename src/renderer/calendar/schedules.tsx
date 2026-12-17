@@ -2,6 +2,8 @@ import { ActionIcon, Button, Menu, NativeSelect, TextInput, Textarea } from '@ma
 import { Icon, type IconName } from '../shared/icons';
 import { CatalogListItem } from '../shared/CatalogListItem';
 import { useMemo, useRef, useState } from 'react';
+import { isDebateHarness } from '../../shared/cowork';
+import { DebateModels, validDebateModels } from '../harness/DebateModels';
 import { sameScheduleBinding } from '../../shared/schedule-edit';
 import { McpManager } from '../plugin/plugins';
 import { emptyContext, type Schedule, type ScheduleRun, type ScheduleSpec } from '../../shared/types';
@@ -29,6 +31,8 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   const [chatModel, setModel] = useState(isComfy(schedule?.harness) ? state.defaultModel : schedule?.model ?? state.defaultModel);
   const [harness, setHarness] = useState(schedule?.harness ?? state.defaultHarness ?? null);
   const comfy=isComfy(harness);
+  const debate=isDebateHarness(harness);
+  const [opponent,setOpponent]=useState(schedule?.opponent??null);
   const flow=selectedFlow(state.comfyWorkflows,harness);
   const model=comfy?COMFY_MODEL:chatModel;
   const [context, setContext] = useState(() => schedule?.context ?? emptyContext());
@@ -39,13 +43,14 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   const [timezone, setTimezone] = useState(schedule?.spec.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [weekday, setWeekday] = useState(schedule?.spec.kind === 'weekly' ? schedule.spec.weekday : 1);
   const spec: ScheduleSpec = kind === 'once' ? { kind, date, time, timezone } : kind === 'weekly' ? { kind, weekday, time, timezone } : kind === 'biweekly' ? { kind, startDate, time, timezone } : { kind, time, timezone };
-  const fields = { name: name.trim(), prompt, projectId, context:comfy?emptyContext():context, spec };
+  const fields = { name: name.trim(), prompt, projectId, ...(debate&&opponent?{opponent}:{}), context:comfy?emptyContext():context, spec };
   const unchanged = !!(schedule && model && harness && sameScheduleBinding(schedule, {...fields, model, harness}));
   async function save(enabled?: boolean) {
     if (locked.current) throw new InputError('正在保存计划，请稍候。');
     if (!fields.name || !prompt.trim()) throw new InputError('请填写计划名称和提示词。');
     if (!harness) throw new InputError('请选择固定的工作流。');
     if (comfy && !flow) throw new InputError('此 ComfyUI 工作流已不可用，请重新选择。');
+    if (debate&&!validDebateModels(state.sources,model,opponent)) throw new InputError('请选择两个不同的对话模型，模型 A 需要支持工具调用。');
     if (!model) throw new InputError('请选择固定的模型源与模型。');
     locked.current = true;
     setSaving(true);
@@ -128,11 +133,15 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
           setContext({ ...emptyContext(), date: context.date, skillRef: context.skillRef });
         }} />
       </Field>
-      {!comfy&&<Field label="固定模型 · 模型源">
+      {!comfy&&!debate&&<Field label="固定模型 · 模型源">
         <ModelPicker value={model} onChange={setModel} required />
       </Field>}
     </div>
     <Field label="固定工作流"><HarnessPicker projectId={projectId} value={harness} onChange={setHarness} simple={false} /></Field>
+    {debate&&<>
+      <DebateModels model={chatModel} opponent={opponent} onModel={setModel} onOpponent={setOpponent} />
+      <p className="notice">每次执行时，两个模型会收到本次提示词并交换方案，由模型 A 汇总交付。</p>
+    </>}
     <Field label="提示词" hint={comfy?'ComfyUI · '+flowPromptHint(flow):undefined}>
       <Textarea required rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={comfy?(flow?.usesPrompt?'每次执行时使用这段文字':'填写运行备注'):'例如：根据选择的资料，生成今天的工作摘要与待办草案。'} />
     </Field>
@@ -276,7 +285,8 @@ export function Schedules({initialScheduleId}:{initialScheduleId?:string}={}) {
           <div><dt>执行时区</dt><dd>{s.spec.timezone}</dd></div>
           {s.enabled && s.nextRunAt && <div><dt>下次执行</dt><dd>{new Date(s.nextRunAt).toLocaleString('zh-CN', { timeZone: s.spec.timezone, hour12: false })}</dd></div>}
           {s.pauseReason && <div><dt>暂停原因</dt><dd>{s.pauseReason}</dd></div>}
-          {!isComfy(s.harness)&&<div><dt>固定模型</dt><dd>{s.model.modelId} · {state.sources.find(src => src.id === s.model.sourceId)?.name ?? '源失效'}</dd></div>}
+          {!isComfy(s.harness)&&<div><dt>{s.opponent?'模型 A · 汇总':'固定模型'}</dt><dd>{s.model.modelId} · {state.sources.find(src => src.id === s.model.sourceId)?.name ?? '源失效'}</dd></div>}
+          {s.opponent&&<div><dt>模型 B</dt><dd>{s.opponent.modelId} · {state.sources.find(src => src.id === s.opponent?.sourceId)?.name ?? '源失效'}</dd></div>}
           {s.harness && <div><dt>工作流</dt><dd>{isComfy(s.harness)
             ? `ComfyUI · ${selectedFlow(state.comfyWorkflows,s.harness)?.name??'工作流不可用'} · ${s.harness.hash.slice(0,8)}`
             : `${state.harnesses?.find(item => item.id === s.harness?.id)?.name ?? '工作流不可用'} · v${s.harness.version}`}</dd></div>}

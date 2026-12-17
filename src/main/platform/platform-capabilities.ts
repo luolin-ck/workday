@@ -29,10 +29,13 @@ export function loadPlatformCapability(root:string,kind:ComponentKind,intent:Com
  }
  return {key:'workday.components.'+skill.name,kind,intent,version:2,name:skill.name,description:skill.description,instructions:skill.content,files,digest:createHash('sha256').update(JSON.stringify(files)).digest('hex')};
 }
-export function platformCapability(kind:ComponentKind,intent:ComponentIntent='create'):PlatformCapability {
+export function platformCapabilityRoot(kind:ComponentKind,intent:ComponentIntent) {
  requireThat(kinds.includes(kind)&&(intent==='create'||intent==='import'),'系统技能入口无效');
  const name=kind==='skill'?'skill-'+(intent==='create'?'creator':'installer'):kind+'-manager';
- return loadPlatformCapability(path.join(__dirname,'..',kind,'capability',name),kind,intent);
+ return path.join(__dirname,'..',kind,'capability',name);
+}
+export function platformCapability(kind:ComponentKind,intent:ComponentIntent='create'):PlatformCapability {
+ return loadPlatformCapability(platformCapabilityRoot(kind,intent),kind,intent);
 }
 /** Read/reject compatibility only; no legacy ID resolves to a Skill or grants a session. */
 export const legacyComponentKind=(id:string|null|undefined):ComponentKind|undefined=>kinds.find((_,i)=>id===`b17d0000-0000-4000-8000-00000000000${i+1}`);

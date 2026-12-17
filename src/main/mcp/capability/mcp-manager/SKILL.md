@@ -3,11 +3,15 @@ name: mcp-manager
 description: 在 WorkDay 的 MCP 添加或导入管理对话中，整理服务需求或已选本地 JSON，生成受支持连接配置的确认提案。用于“添加 MCP”“导入 MCP 配置”；不测试连接、不发现工具，不在模型对话收集凭证或直接授权调用。
 allowed-tools: [workday_component_read, workday_component_propose]
 metadata:
+  tier: L2
   description_zh: 在 WorkDay 的 MCP 添加或导入管理对话中，整理服务需求或已选本地 JSON，生成受支持连接配置的确认提案。用于“添加 MCP”“导入 MCP 配置”；不测试连接、不发现工具，不在模型对话收集凭证或直接授权调用。
   version: "1.0.0"
 ---
 
 # MCP Manager
+
+## 对话引导
+如果用户只发了开场提示，先问「你想连接哪个服务，用它做什么？」。根据已有信息继续了解服务地址或本地启动方式。一次只问一个必要问题，等用户回复再继续。允许用户直接描述需求，不要求先准备 JSON。需要导入时，引导用户点输入框的「＋」再选「选择本地材料」。资料不足时不要虚构连接或生成占位提案。
 
 ## 使用条件与输入
 使用 WorkDay MCP 页的添加或导入入口。先明确服务名称及 stdio/HTTP 连接方式，只追问影响配置的缺失项。读取 [工具契约](references/tools.md) 与 [MCP 格式](references/format.md)：用 `workday_component_read`、`source: "builtin"` 和对应相对路径。缺少工具时说明宿主要求，不编造调用。

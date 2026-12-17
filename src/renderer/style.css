@@ -1515,11 +1515,6 @@ button.message-markdown-link:hover {text-decoration-color:currentColor}
   row-gap:var(--space-8);
   .mantine-Textarea-input {padding:var(--space-4) var(--space-6)}
   .composer-context {width:28px;min-width:28px;height:28px;padding:0}
-  .composer-context.work-options {
-    width:auto;gap:var(--space-8);padding-inline:var(--space-6) var(--space-10);
-    border-radius:var(--radius-control);background:transparent;font-size:var(--text-chatControl)
-  }
-  .composer-context.work-options:is(:hover,:focus-visible,[data-expanded]) {background:var(--button-hover);color:var(--text)}
   .composer-picker>.icon,.composer-context>.icon,.work-model>.icon {flex:none;stroke-width:1.75}
   .composer-model-controls {gap:var(--space-10)}
   .composer-model-controls:has(.work-model) {gap:var(--space-14)}
@@ -1530,13 +1525,11 @@ button.message-markdown-link:hover {text-decoration-color:currentColor}
   color:var(--muted);font-size:var(--text-chatControl);line-height:var(--line-tight)
 }
 .work-model>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.composer-input:has(.work-model) {grid-template-columns:max-content minmax(0,1fr)}
+.composer-input:has(.work-model) {grid-template-columns:minmax(0,1fr)}
 @container composer (max-width:420px) {
   .workspace.projects .composer-input {
     column-gap:var(--space-6);
     .composer-model-controls:not(:has(.work-model)) {gap:var(--space-6)}
-    .composer-context.work-options {width:28px;padding:0}
-    .work-options>span {display:none}
   }
 }
 .composer-input:has(.configure-model) {--model-controls-min:122px}
@@ -1775,6 +1768,12 @@ html[data-theme="dark"] .component-badge {box-shadow:inset 0 1px 0 #ffffff12}
 .plugin-item-description {font-size:var(--text-sm);color:var(--muted)}
 .plugin-item-summary {display:flex;align-items:center;gap:var(--space-10);min-width:0}
 .plugin-item-summary-status {display:inline-flex;align-items:center;gap:var(--space-6);flex:none;color:var(--muted);font-size:var(--text-sm);white-space:nowrap}
+.plugin-list.skill-list {max-width:none;column-gap:var(--space-24)}
+@media (width > 970px) {
+  .plugin-list.skill-list {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.skill-list .plugin-item-copy {flex:1}
+.skill-list .plugin-item-summary-status .lucide-circle-check {color:var(--soft-text)}
 .plugin-list.schedule-list {max-width:none}
 .schedule-list .plugin-item-copy {flex:1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:var(--space-16)}
 .schedule-list .plugin-item-description {flex:1;font-variant-numeric:tabular-nums}
@@ -3048,6 +3047,12 @@ legend {
 .settings-page .source-facts>div {min-width:0;grid-template-columns:var(--size-settingsFactLabel) minmax(0,1fr);gap:var(--space-12)}
 .settings-page .source-facts dt,.settings-page .source-facts dd {font-size:var(--text-sm);line-height:var(--line-normal)}
 .settings-page .source-facts dd {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.codex-cli {display:grid;gap:var(--space-5);min-width:0;font-size:var(--text-sm);overflow-wrap:anywhere}
+.source-detail>.codex-cli {margin-bottom:var(--space-16)}
+.codex-cli-row,.codex-cli-version {display:flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
+.codex-cli-row {justify-content:space-between}
+.codex-cli-version strong {font-weight:var(--weight-medium)}
+.codex-cli>.muted,.codex-cli>.error {font-size:var(--text-xs);line-height:var(--line-normal)}
 .settings-page .model-heading {margin-bottom:var(--space-8);flex-wrap:nowrap}
 .settings-page .model-heading h3 {font-size:var(--text-md);font-weight:var(--weight-medium)}
 .settings-page .model-heading h3 span {margin-left:var(--space-6);color:var(--muted);font-size:var(--text-sm);font-weight:normal}
@@ -3201,10 +3206,7 @@ legend {
 .plugin-management .mcp-manager-embedded>.section-heading>.actions {margin:0}
 
 /* Component authoring uses the regular composer and a readable install preview. */
-.component-materials {display:grid;gap:var(--space-6);margin-bottom:var(--space-8);min-width:0}
-.component-materials-toolbar {display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);min-width:0;font-size:var(--text-xs);color:var(--muted)}
-.component-materials-toolbar>.mantine-Button-root {flex:none;font-size:var(--text-xs)}
-.component-material-list {display:grid;gap:var(--space-4);max-height:var(--size-componentMaterials);overflow:auto;overscroll-behavior:contain}
+.component-material-list {display:grid;gap:var(--space-4);min-width:0;margin-bottom:var(--space-8);max-height:var(--size-componentMaterials);overflow:auto;overscroll-behavior:contain}
 .component-material {display:flex;gap:var(--space-6);align-items:start;padding:var(--space-6) var(--space-8);border-radius:var(--radius-md);background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);min-width:0}
 .component-material>details {flex:1;min-width:0;font-size:var(--text-xs)}
 .component-material>.mantine-ActionIcon-root {flex:none}

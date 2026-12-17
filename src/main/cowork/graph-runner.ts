@@ -1,4 +1,4 @@
-import type {HarnessAgentNode,HarnessNode,WorkCandidate} from '../../shared/cowork';
+import {isDebateHarness,type HarnessAgentNode,type HarnessNode,type WorkCandidate,type WorkPlanStep} from '../../shared/cowork';
 import type {HarnessCheckpoint,HarnessRunOptions,HarnessRunResult,HarnessRuntimeEvent} from './runtime-contracts';
 import {requireThat} from '../validation';
 import {boundedString,MODEL_LIMITS} from '../chat/model-validation';
@@ -12,11 +12,37 @@ function reviews(nodes:HarnessNode[]){
  return nodes.flatMap(node=>node.type==='loop'?node.body:node.type==='review'?[node]:[]).filter(node=>node.type==='review');
 }
 
+function debatePlan(state:HarnessCheckpoint):WorkPlanStep[]{
+ const active=state.completed?3:state.index>0?2:state.debate?1:0;
+ return ['两个模型独立作答','交换初稿，互评修订','汇总并验收交付'].map((title,i)=>({
+  id:'step-'+(i+1),title,status:i<active?'completed':i===active?'running':'pending'
+ }));
+}
+
+function checkPair(pair:[string,string]){
+ requireThat(Array.isArray(pair)&&pair.length===2,'双模型输出不完整','HARNESS_INVALID');
+ for(const text of pair)requireThat(boundedString(text,MODEL_LIMITS.textBytes,'模型输出超过上限').trim(),'未收到两份有效答复','HARNESS_INVALID');
+}
+
+function checkDebateState(state:HarnessCheckpoint){
+ requireThat(!state.loop&&!state.review&&!!state.candidate===(state.index>=2),'双模型对抗进度无效','HARNESS_INVALID');
+ if(state.debate!==undefined)checkPair(state.debate);
+ else requireThat(state.index===0,'缺少双模型修订稿','HARNESS_INVALID');
+ if(!state.debate&&!state.plan)return;
+ const plan=state.plan,expected=debatePlan(state);
+ requireThat(plan&&validSavedPlan(plan,state.completed)&&plan.length===expected.length&&
+  plan.every((s,i)=>s.title===expected[i].title&&s.status===expected[i].status),'双模型计划进度与执行位置不一致','HARNESS_INVALID');
+}
+
 /** Serial structured graph. Each saved node and loop iteration performs real work. */
 export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunResult>{
  const binding=structuredClone(options.binding),validation=validateHarness(binding.graph);requireThat(validation.valid,'工作图无效：'+validation.issues.map(issue=>issue.message).join('；'),'HARNESS_INVALID');requireThat(binding.ref.hash===harnessHash(binding.graph),'固定工作图哈希不匹配','HARNESS_INVALID');
  const state:HarnessCheckpoint=options.checkpoint?structuredClone(options.checkpoint):{index:0,completed:false};const nodes=binding.graph.nodes;
  requireThat(Number.isInteger(state.index)&&state.index>=0&&state.index<=nodes.length,'工作图检查点无效','HARNESS_INVALID');if(state.candidate)candidateValid(state.candidate);
+ const debate=nodes[0].type==='debate';
+ requireThat(debate===isDebateHarness(binding.ref),'双模型对抗仅支持内置流程','HARNESS_INVALID');
+ if(debate)checkDebateState(state);
+ else requireThat(state.debate===undefined,'当前流程不支持双模型输出','HARNESS_INVALID');
  const reviewers=reviews(nodes);
  if(state.review){
   // Checkpoints between two different review nodes must use the last executed rubric.
@@ -33,7 +59,7 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  const event=(type:HarnessRuntimeEvent['type'],nodeId:string,iteration:number,message:string):HarnessRuntimeEvent=>({type,nodeId,iteration,message});
  const runId=(id:string,iteration:number)=>`${binding.ref.id}:${binding.ref.version}:${id}:${iteration}`;
  const planned=nodes[0].type==='plan'&&state.index>0;
- requireThat(planned?validSavedPlan(state.plan,state.completed):state.plan===undefined,'计划进度与执行位置不一致','HARNESS_INVALID');
+ if(!debate)requireThat(planned?validSavedPlan(state.plan,state.completed):state.plan===undefined,'计划进度与执行位置不一致','HARNESS_INVALID');
  const runSteps=async(node:HarnessAgentNode)=>{
   const plan=state.plan!;
   for(let i=0;i<plan.length;i++){
@@ -61,9 +87,9 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
   await authorize();if(node.type==='review')requireThat(state.candidate,'独立评审没有作者候选','HARNESS_REVIEW');
   const boundNode=structuredClone(node);
   if(node.type==='review')boundNode.instructions+='\n'+reviewInstructions(node);
-  await persist(event('node_started',node.id,iteration,node.type==='review'?'独立评审开始':'作者执行开始'));await authorize();
-  if(state.plan&&!state.candidate&&state.index===1&&iteration===1&&(!state.loop||state.loop.index===0))return runSteps(boundNode);
-  const result=await options.runAgent({node:boundNode,nodeRunId:runId(node.id,iteration),iteration,goal:options.goal,...(state.candidate?{candidate:structuredClone(state.candidate)}:{}),...(node.type==='agent'&&state.review?{review:structuredClone(state.review)}:{})});
+  await persist(event('node_started',node.id,iteration,debate?'模型 A 正在汇总两份修订稿':node.type==='review'?'独立评审开始':'作者执行开始'));await authorize();
+  if(!debate&&state.plan&&!state.candidate&&state.index===1&&iteration===1&&(!state.loop||state.loop.index===0))return runSteps(boundNode);
+  const result=await options.runAgent({node:boundNode,nodeRunId:runId(node.id,iteration),iteration,goal:options.goal,...(state.debate?{debate:structuredClone(state.debate)}:{}),...(state.candidate?{candidate:structuredClone(state.candidate)}:{}),...(node.type==='agent'&&state.review?{review:structuredClone(state.review)}:{})});
   await authorize();candidateValid(result);
   if(node.type==='review')state.review=parseReview(result.text,state.candidate!,node.rubric);else{state.candidate=structuredClone(result);delete state.review;}
  };
@@ -95,6 +121,22 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  await authorize();if(state.completed){requireThat(state.index===nodes.length,'完成检查点位置无效','HARNESS_INVALID');return {status:'completed',checkpoint:state};}requireThat(state.index<nodes.length,'工作图检查点未经过验收','HARNESS_INVALID');
  while(state.index<nodes.length){
   const node=nodes[state.index];
+  if(node.type==='debate'){
+   requireThat(options.runDebate,'双模型对抗不可用','HARNESS_INVALID');
+   await authorize();
+   // Commit both outputs atomically. At index 0 a saved pair is the first round.
+   const previous=state.debate,iteration=previous?2:1;
+   state.plan=debatePlan(state);
+   await persist(event(previous?'step_started':'node_started',node.id,iteration,previous?'交换初稿，双方互评修订':'两个模型正在并行作答'));
+   await authorize();
+   const pair=await options.runDebate(previous?{iteration:2,previous:structuredClone(previous)}:{iteration:1});
+   await authorize();checkPair(pair);
+   state.debate=structuredClone(pair);
+   if(previous)state.index++;
+   state.plan=debatePlan(state);
+   await persist(event(previous?'node_completed':'step_completed',node.id,iteration,previous?'已收到两份修订稿':'已收到两份初稿'));
+   continue;
+  }
   if(node.type==='plan'){
    await authorize();await persist(event('node_started',node.id,1,'正在规划步骤'));await authorize();
    const result=await options.runAgent({node:{...node,instructions:planningInstructions},nodeRunId:runId(node.id,1),iteration:1,goal:options.goal});

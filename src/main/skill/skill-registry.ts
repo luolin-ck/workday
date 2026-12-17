@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {parseDocument,isMap} from 'yaml';
-import type {Skill} from '../../shared/types';
+import type {ComponentIntent,ComponentKind,Skill} from '../../shared/types';
+import {platformCapabilityRoot} from '../platform/platform-capabilities';
 import {readTree,treeHash,skillContent,PACKAGE_LIMITS,type PackageTree} from '../plugin/components';
 import {AppError,requireThat} from '../validation';
 import {readSkillResource,type SkillRead} from './skill-runtime';
@@ -59,7 +60,7 @@ export class SkillRegistry {
  private readonly globalRoot:string|null;
  private readonly builtinRoot:string;
  constructor(options:{globalRoot?:string|null;builtinRoot?:string}={}){this.globalRoot=options.globalRoot===undefined?path.join(os.homedir(),'.agents','skills'):options.globalRoot;this.builtinRoot=options.builtinRoot??path.join(__dirname,'../cowork/capability');}
- async scan(input?:{projectRoot?:string|null;installed:Skill[];directory:string}):Promise<SkillSnapshot>{
+ async scan(input?:{projectRoot?:string|null;installed:Skill[];directory:string},guide?:{kind:ComponentKind;intent:ComponentIntent}):Promise<SkillSnapshot>{
   const skills:RegisteredSkill[]=[],diagnostics:SkillSnapshot['diagnostics']=[];let bytes=0,packages=0,characters=0;
   const report=(source:string,error:unknown)=>diagnostics.push({source,message:error instanceof AppError?error.message:'读取 Skill 来源失败'});
   const capacity=()=>requireThat(packages<LIMITS.packages&&bytes<LIMITS.scanBytes,'Skill 扫描数量或总字节已达上限','LIMIT');
@@ -77,18 +78,25 @@ export class SkillRegistry {
    installedPackages.set(root,snapshot);return snapshot;
   };
   const add=(skill:RegisteredSkill)=>{const size=skill.name.length+skill.description.length+skill.id.length;requireThat(characters+size<=LIMITS.catalogueCharacters,'Skill 目录描述总长度超过上限','LIMIT');characters+=size;skills.push(skill);};
+  const registerFolder=async(source:'builtin'|'global'|'project',folder:string)=>{
+   const tree=await loadTree(folder),entry='SKILL.md',fields=metadata(treeText(tree,entry),source,entry,tree);
+   requireThat(source!=='builtin'||fields.name!=='workday-system'||folder===path.join(this.builtinRoot,'workday-system'),'系统 Skill 必须来自固定内置目录','PERMISSION');
+   const hash=treeHash(tree);
+   add({id:stableId(source+'\0'+folder+'\0'+entry),...fields,source,version:Number.parseInt(hash.slice(0,12),16)+1,hash,entry,root:folder});
+  };
   const folders=async(source:'builtin'|'global'|'project',root:string)=>{
    try{
     await ordinaryDirectory(root);const names:string[]=[];const entries=await fs.opendir(root);let count=0;
     for await(const entry of entries){if(++count>LIMITS.entries){report(source,new AppError('LIMIT','Skill 来源目录项超过上限'));break;}if(entry.isDirectory()||entry.isSymbolicLink())names.push(entry.name);}
     for(const name of names.sort()){
      if(packages>=LIMITS.packages||bytes>=LIMITS.scanBytes){report(source,new AppError('LIMIT','Skill 扫描数量或总字节已达上限'));break;}
-     try{const folder=path.join(root,name),tree=await loadTree(folder),entry='SKILL.md',raw=treeText(tree,entry),fields=metadata(raw,source,entry,tree);requireThat(source!=='builtin'||fields.name!=='workday-system'||name==='workday-system','系统 Skill 必须来自固定内置目录','PERMISSION');const hash=treeHash(tree);add({id:stableId(source+'\0'+folder+'\0'+entry),...fields,source,version:Number.parseInt(hash.slice(0,12),16)+1,hash,entry,root:folder});}
+     try{await registerFolder(source,path.join(root,name));}
      catch(error){report(source+':'+name,error);}
     }
    }catch(error){if(source==='builtin'||(error as NodeJS.ErrnoException).code!=='ENOENT')report(source,error);}
   };
   await folders('builtin',this.builtinRoot);
+  if(guide)await registerFolder('builtin',platformCapabilityRoot(guide.kind,guide.intent));
   if(input)for(const stored of input.installed){
    if(!stored.enabled)continue;
    try{

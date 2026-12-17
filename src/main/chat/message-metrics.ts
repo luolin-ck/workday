@@ -68,10 +68,11 @@ export class MessageMeter {
  private completedAt?:string;
  private durationMs?:number;
  private readonly rounds:{usage?:TokenUsage;complete:boolean;activity?:TokenActivity}[]=[];
- beginRound(){this.rounds.push({complete:false});}
- observe(usage:TokenUsage){const round=this.rounds.at(-1);if(round)round.usage={...usage};}
- completeRound(sourceId?:string){
-  const round=this.rounds.at(-1);
+ // Parallel model completions can arrive in either order.
+ beginRound(){return this.rounds.push({complete:false})-1;}
+ observe(usage:TokenUsage,index=-1){const round=this.rounds.at(index);if(round)round.usage={...usage};}
+ completeRound(sourceId?:string,index=-1){
+  const round=this.rounds.at(index);
   if(!round||round.complete)return;
   round.complete=true;
   if(sourceId&&round.usage)round.activity=activityEntry(sourceId,new Date().toISOString(),round.usage);

@@ -27,6 +27,8 @@ it('shows CLI authentication and chat models in local source settings', () => {
   const html = renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono',
     children: createElement(RuntimeContext.Provider, { value: runtime }, settings) }));
   expect(html).toContain('本地 Codex CLI');
+  expect(html).toContain('正在检测 Codex CLI');
+  expect(html).toContain('aria-label="重新检测 Codex CLI"');
   expect(html).toContain('CLI 默认模型');
   expect(html).toContain('aria-label="对话模型列表"');
   expect(html).toContain('测试连接');

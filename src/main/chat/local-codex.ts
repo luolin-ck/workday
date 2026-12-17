@@ -57,7 +57,7 @@ async function withCli<T>(signal:AbortSignal,work:(peer:CodexProcess,cwd:string)
 export async function listLocalCodexModels():Promise<Model[]>{
  return withCli(AbortSignal.timeout(30000),async peer=>{
   const login=await peer.request('account/read',{refreshToken:false});
-  requireThat(login&&(!login.requiresOpenaiAuth||login.account),'请先在终端运行 codex login，再测试本地 Codex CLI','UNAVAILABLE');
+  requireThat(login&&(!login.requiresOpenaiAuth||login.account),'请先在终端运行 codex login。若通过 WorkDay 安装，请在 WorkDay 数据目录中运行 ./codex-cli/codex login。','UNAVAILABLE');
   const catalog=await peer.request('model/list',{limit:100,includeHidden:false});
   requireThat(Array.isArray(catalog?.data),'Codex CLI 模型目录无效','MODEL_PROTOCOL');
   return catalog.data.filter((m:any)=>!m?.hidden).map((m:any)=>{

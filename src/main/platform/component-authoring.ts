@@ -8,7 +8,11 @@ import {parse,requireThat,strictUtf8,remoteUrl} from '../validation';
 const sha=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex');
 import {platformCapability,componentMode} from './platform-capabilities';
 export const componentTitle=(kind:ComponentKind,intent:ComponentIntent)=>(intent==='import'?'导入 ':kind==='mcp'?'添加 ':'创建 ')+({skill:'Skill',mcp:'MCP',plugin:'Plugin'}[kind]);
-export const componentPrompt=(kind:ComponentKind,intent:ComponentIntent)=>intent==='import'?`请帮我导入${{skill:' Skill',mcp:' MCP 配置',plugin:' Plugin'}[kind]}。先检查我选择的本地材料，说明将安装的内容，并生成可确认的安装提案。`:`请帮我${kind==='mcp'?'添加 MCP 连接':'创建 '+(kind==='skill'?'Skill':'Plugin')}。我的需求是：`;
+export function componentPrompt(kind:ComponentKind,intent:ComponentIntent){
+ if(intent==='import')return `请帮我导入${{skill:' Skill',mcp:' MCP 配置',plugin:' Plugin'}[kind]}。先检查我选择的本地材料，说明将安装的内容，并生成可确认的安装提案。`;
+ const action={skill:'创建一个 Skill',mcp:'添加一个 MCP 连接',plugin:'创建一个 Plugin'}[kind];
+ return `请引导我${action}。我的需求是：`;
+}
 const relative=z.string().min(1).max(1000).refine(v=>!v.includes('\\')&&!v.startsWith('/')&&!/^[A-Za-z]:/.test(v)&&!v.includes('\0')&&v.split('/').every(p=>p&&p!=='.'&&p!=='..'),'只能使用材料中的相对文件路径');
 const readSchema=z.object({source:z.enum(['builtin','materials']),token:z.string().uuid().optional(),path:z.union([z.literal('.'),relative]),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(12000).optional()}).strict();
 const serverSchema=z.object({name:z.string().min(1).max(200),transport:z.enum(['stdio','http']),command:z.string().max(1000),args:z.array(z.string().max(2000)).max(50),url:z.string().max(1000)}).strict();

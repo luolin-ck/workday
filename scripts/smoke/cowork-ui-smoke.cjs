@@ -193,8 +193,8 @@ async function main() {
     assert.equal(steering.length, 1); assert.match(steering[0].input.inputId, /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i);
     assert.equal(steering[0].input.interrupt,true);
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.modelRequests), 0);
-    await page.locator('.composer-footer').getByRole('button', { name: '更多操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '暂停生成', exact: true }).click();
+    assert.equal(await page.locator('.composer-footer').getByRole('button', { name: '更多操作', exact: true }).count(), 0);
+    await call('work.pause', { id: steering[0].input.id });
     await page.locator('.composer-footer').getByRole('button', { name: '继续生成', exact: true }).waitFor();
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.works[0].status), 'paused');
     await page.locator('.composer-footer').getByRole('button', { name: '继续生成', exact: true }).click();
@@ -215,7 +215,7 @@ async function main() {
     assert.equal(await app.evaluate(() => globalThis.__coworkUI.opened.length), 1);
     await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
     await app.evaluate(()=>{delete globalThis.__coworkUI.archivedId;globalThis.__coworkUI.emit();});
-    record('Controlled IPC: execution details stay hidden; composer steers/pauses/resumes the same work; artifact IDs reach main IPC; preview blocks scripts, bridge, forms and navigation');
+    record('Controlled IPC: execution details stay hidden; composer steers and resumes the same work after an IPC pause; artifact IDs reach main IPC; preview blocks scripts, bridge, forms and navigation');
 
     for (const theme of ['mono', 'dark']) {
       await setFixtureTheme(page, theme);

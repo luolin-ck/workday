@@ -20,9 +20,13 @@ export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;
 export interface HarnessLoopNode {id:string;type:'loop';label:string;mode:'exact'|'at_most';iterations:number;body:HarnessAgentNode[]}
 export interface HarnessVerifyNode {id:string;type:'verify';label:string}
 export interface HarnessPlanNode {id:string;type:'plan';label:string}
-export type HarnessNode = HarnessPlanNode | HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
+export interface HarnessDebateNode {id:'debate';type:'debate';label:string;iterations:2}
+export type HarnessNode = HarnessDebateNode | HarnessPlanNode | HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
 export interface HarnessGraph {nodes:HarnessNode[];budget?:WorkBudget}
 export interface HarnessRef {id:string;version:number;hash:string}
+export function isDebateHarness(ref?:HarnessRef|null):boolean {
+ return ref?.id===BUILTIN_HARNESS_IDS.adversarial&&ref.version===3;
+}
 export function contextForComponent(context:ContextSelection):ContextSelection{
  return context.knowledgeRefs.length?{...context,knowledgeRefs:[]}:context;
 }
@@ -54,7 +58,7 @@ export interface WorkSession {
  canResumeTimeLimit?:boolean;
  id:string;conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;
  goal:string;revision:number;epoch:number;status:WorkStatus;createdAt:string;updatedAt:string;
- harness:HarnessBinding;model:ModelRef;sourceVersion:number;projectId:string|null;
+ harness:HarnessBinding;model:ModelRef;opponent?:ModelRef;sourceVersion:number;projectId:string|null;
  deliverable:DeliverableSpec;usage:WorkUsage;events:WorkEvent[];inbox:WorkInput[];
  currentNodeId?:string;iteration?:number;stopReason?:string;artifacts:WorkArtifact[];plan?:WorkPlanStep[];
 }

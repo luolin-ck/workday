@@ -106,6 +106,39 @@ const chatReply=(message:any)=>new Response(JSON.stringify({id:randomUUID(),choi
 const call=(id:string,name:string,args:any)=>({content:null,tool_calls:[{id,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
 async function configured(f:Awaited<ReturnType<typeof fixture>>){const source=await f.service.call('sources.save',{name:'Local API',baseUrl:'https://mock.invalid/v1',protocol:'chat-completions',models:[{id:'agent',name:'Agent',supportsTools:true}]});const model={sourceId:source.id,modelId:'agent'},conversation=await f.service.call('conversations.create',{projectId:null,date:null,model});return {model,conversation,source};}
 function settled(f:Awaited<ReturnType<typeof fixture>>,id:string){return settledRequest(f.service,id);}
+it('continues a disconnected reply in the same message without replaying the completed tool',async()=>{
+ noProcesses();
+ const f=await fixture(),{model,conversation}=await configured(f);
+ const bodies:any[]=[],deltas:string[]=[];
+ const unsubscribe=f.service.subscribe(event=>{if(event.type==='chatDelta')deltas.push(event.text??'');});
+ cleanup.push(async()=>unsubscribe());
+ vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:RequestInit)=>{
+  bodies.push(JSON.parse(String(init.body)));
+  if(bodies.length===1)return chatReply(call('query','workday_tasks_list',{}));
+  if(bodies.length===2){
+   let sent=false;
+   return new Response(new ReadableStream<Uint8Array>({pull(sink){
+    if(sent){sink.error(new Error('synthetic reset'));return;}
+    sent=true;
+    sink.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"清单中有"}}]}\n\n'));
+   }}),{headers:{'content-type':'text/event-stream'}});
+  }
+  return chatReply({content:'零个待办。'});
+ }));
+ const {requestId}=await f.service.call('chat.send',{conversationId:conversation.id,text:'List my tasks',model,context:emptyContext()});
+ const request=await settled(f,requestId);
+ expect(request.status,request.error).toBe('complete');
+ expect(bodies).toHaveLength(3);
+ expect(bodies[2].tools).toBeUndefined();
+ expect(bodies[2].messages.filter((m:any)=>m.role==='tool'&&m.tool_call_id==='query')).toHaveLength(1);
+ expect(bodies[2].messages.at(-2)).toMatchObject({role:'assistant',content:'清单中有'});
+ expect(deltas.join('')).toBe('清单中有零个待办。');
+ expect(f.store.list<any>('messages').filter(m=>m.role==='assistant')).toMatchObject([{
+  id:request.assistantMessageId,content:'清单中有零个待办。',status:'complete',metrics:{rounds:4,completedRounds:3}
+ }]);
+ const [work]=await f.service.call('work.list',{conversationId:conversation.id});
+ expect(work).toMatchObject({status:'completed',usage:{modelCalls:4,toolCalls:2}});
+});
 it('maps old iteration conversation and schedule references for new work without rewriting historical jobs or backups',async()=>{
  noProcesses();
  const f=await fixture(),{model,conversation}=await configured(f);
@@ -485,4 +518,37 @@ it('previews task changes from the current authorized version without applying t
  expect(f.store.get<any>('tasks',task.id).title).toBe('之前');
  await f.store.transaction(()=>f.store.put('tasks',{...task,version:2}));
  expect(compare).toThrow('待办已修改');
+});
+
+it('sends two registered models on one API source distinct tool-free prompts and only one final answer',async()=>{
+ noProcesses();
+ const {service,store}=await fixture();
+ const src=await service.call('sources.save',{name:'演示',baseUrl:'https://debate.invalid/v1',protocol:'chat-completions',
+  models:[{id:'alpha',name:'Alpha',supportsTools:true},{id:'beta',name:'Beta',supportsTools:false,toolPolicy:'disabled'}]});
+ await service.call('sources.chatModels',{id:src.id,expectedVersion:src.version,chatModelIds:['alpha','beta']});
+ const model={sourceId:src.id,modelId:'alpha'},opponent={sourceId:src.id,modelId:'beta'};
+ const {id}=await service.call('conversations.create',{projectId:null,date:null,model});
+ const h=await service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial}),v=h.versions.at(-1)!;
+ await service.call('harness.setDefault',{ref:{id:h.id,version:v.version,hash:v.hash}});
+ const text='比较两条徒步路线',prompts:Array<{model:string;messages:string}>=[],finals:string[]=[];
+ vi.stubGlobal('fetch',mockModel(async(_url:string,init:RequestInit)=>{
+  const body=JSON.parse(String(init.body)),messages=JSON.stringify(body.messages);
+  if(!body.tools?.length){
+   prompts.push({model:body.model,messages});
+   return chatReply({content:'draft-'+body.model+'-'+prompts.filter(item=>item.model===body.model).length});
+  }
+  finals.push(messages);
+  return chatReply({content:'综合后优先选择河边路线。'});
+ }));
+ const sent=await service.call('chat.send',{conversationId:id,text,model,opponent,harness:null,context:emptyContext()});
+ const result=await settledRequest(service,sent.requestId);
+ expect(result.status,result.error).toBe('complete');
+ expect(prompts.map(p=>p.model).sort()).toEqual(['alpha','alpha','beta','beta']);
+ expect(prompts.every(p=>p.messages.includes(text))).toBe(true);
+ for(const p of prompts.slice(0,2))expect(p.messages).not.toContain('draft-');
+ for(const p of prompts.slice(2))for(const name of ['alpha','beta'])expect(p.messages).toContain('draft-'+name+'-1');
+ expect(finals).toHaveLength(1);
+ for(const name of ['alpha','beta'])expect(finals[0]).toContain('draft-'+name+'-2');
+ const replies=store.conversationMessages(id).filter(m=>m.role==='assistant');
+ expect(replies.map(m=>m.content)).toEqual(['综合后优先选择河边路线。']);
 });
