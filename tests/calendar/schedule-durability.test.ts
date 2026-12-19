@@ -1,22 +1,22 @@
 import {randomUUID} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
-import {COMFY_MODEL} from '../../src/shared/comfy';
 import {emptyContext,type Schedule,type ScheduleRun,type Message} from '../../src/shared/types';
 import {fixture} from '../fixtures/chat-service';
 import {AppError} from '../../src/main/validation';
 
 async function setup(){
  const f=await fixture();
- const demo=(await f.service.call('state.get',{})).comfyWorkflows!.find(flow=>flow.builtin)!;
- const input={name:'离线计划',projectId:null,prompt:'测试',model:COMFY_MODEL,harness:demo.ref,
+ const harness=(await f.service.call('state.get',{})).defaultHarness!;
+ const input={name:'离线计划',projectId:null,prompt:'测试',model:f.model,harness,
   spec:{kind:'once',date:'2099-03-21',time:'08:30',timezone:'Asia/Shanghai'},context:emptyContext(),enabled:true};
  const s=await f.service.call('schedules.save',input);
- const execute=vi.spyOn(f.service.comfy,'execute').mockResolvedValue({text:'OK',images:[]});
+ const execute=vi.fn(async()=>{});
+ f.response(async turn=>{await execute();await turn.onDelta('OK');});
  return {...f,s,execute};
 }
 it.each(['success','failed'] as const)('commits each due slot and terminal result atomically (%s)',async status=>{
  const f=await setup();
- if(status==='failed')f.execute.mockRejectedValueOnce(new AppError('COMFY','无法连接'));
+ if(status==='failed')f.execute.mockRejectedValueOnce(new AppError('MODEL','无法连接'));
  const gaps:string[]=[];
  const off=f.service.subscribe(e=>{
   if(e.type!=='stateChanged')return;
@@ -38,7 +38,7 @@ it('recovery resolves interrupted one-time schedules instead of leaving an activ
  const at=f.s.nextRunAt;
  await f.store.transaction(()=>{
   f.store.put('schedules',{...f.s,enabled:false,nextRunAt:null,nextSlot:null});
-  f.store.put('runs',{id:randomUUID(),triggerId:null,triggerType:'auto',scheduleId:f.s.id,scheduledFor:at,startedAt:at!,endedAt:null,status:'running',model:COMFY_MODEL,conversationId:null,error:null} satisfies ScheduleRun);
+  f.store.put('runs',{id:randomUUID(),triggerId:null,triggerType:'auto',scheduleId:f.s.id,scheduledFor:at,startedAt:at!,endedAt:null,status:'running',model:f.model,conversationId:null,error:null} satisfies ScheduleRun);
  });
  await f.service.recover();
  expect(f.store.list('runs')).toMatchObject([{status:'interrupted'}]);

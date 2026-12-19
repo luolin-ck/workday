@@ -11,7 +11,7 @@ function prepare(root) {
   const call = Service.prototype.call;
   globalThis.__unexpected = [];
   Service.prototype.call = async function(op, input) {
-    if (/^(chat\.(send|retry|continue)|work\.start|sources\.(models|test)|schedules\.(run|toggle)|comfy\.open)$/.test(op)) {
+    if (/^(chat\.(send|retry|continue)|work\.start|sources\.(models|test)|schedules\.(run|toggle))$/.test(op)) {
       globalThis.__unexpected.push(op);
       throw Error('Unexpected execution');
     }
@@ -121,15 +121,22 @@ function prepare(root) {
     await button('返回定时任务').click();
     await choose('月度复盘');
     await page.getByRole('article',{name:'月度复盘 定时任务详情'}).waitFor();
-    await choose('文字色卡');
-    await page.getByRole('dialog',{name:'文字色卡'}).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({state:'hidden'});
+    for (const query of ['文字色卡', '生图工作流', 'ComfyUI', '画布']) {
+      await open(query);
+      await page.locator('.quick-picker [role=status]').waitFor();
+      assert.equal(await page.locator('.quick-choice').count(), 0, query);
+      await box.press('Escape');
+      await box.waitFor({state:'hidden'});
+    }
+    await choose('工作流');
+    await page.getByRole('heading',{name:'工作流',level:1,exact:true}).waitFor();
+    await page.getByRole('complementary',{name:'对话流程目录',exact:true}).waitFor();
+    await page.locator('.harness-canvas').waitFor();
     await choose('日历');
     await draft.waitFor();
     assert.deepEqual(await app.evaluate(()=>globalThis.__unexpected),[]);
     assert.deepEqual(errors,[]);
-    console.log('IME protected, direct schedule and workflow detail jumps, no generation or schedule mutation');
+    console.log('IME protected, schedule details and native workflow page reachable, retired shortcuts absent, no generation or schedule mutation');
   }catch(error){
     await page?.screenshot({path:path.join(output,'failure.png'),scale:'css'}).catch(()=>{});
     throw error;

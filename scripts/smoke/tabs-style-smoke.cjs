@@ -35,7 +35,7 @@ async function main() {
       globalThis.__tabsExternalCalls = [];
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, input) => {
-        if (['comfy.open', 'comfy.load', 'chat.send', 'sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call'].includes(op)) {
+        if (['chat.send', 'sources.models', 'sources.test', 'schedules.run', 'mcp.discover', 'mcp.call'].includes(op)) {
           globalThis.__tabsExternalCalls.push(op); throw new Error('External calls blocked in tab fixture');
         }
         return original(event, op, input);
@@ -57,13 +57,12 @@ async function main() {
         const heading = name => page.getByRole('heading', { name, level: 1, exact: true }).boundingBox();
         await go('定时任务');
         const reference = await heading('定时任务');
-        for (const [name, label] of [['设置', '设置分类'], ['插件', '插件类型'], ['知识库', '知识库分类'], ['工作流', '工作流视图']]) {
+        for (const [name, label] of [['设置', '设置分类'], ['插件', '插件类型'], ['知识库', '知识库分类']]) {
           await go(name);
           const title = await heading(name);
           assert.ok(Math.abs(title.x - reference.x) < 1 && Math.abs(title.y - reference.y) < 1, name + ' title position');
-          const workflow = name === '工作流';
-          const list = page.getByRole(workflow ? 'group' : 'tablist', { name: label });
-          const tabs = list.getByRole(workflow ? 'button' : 'tab');
+          const list = page.getByRole('tablist', { name: label });
+          const tabs = list.getByRole('tab');
           assert.equal(await tabs.count(), 3);
           await tabs.first().click(); await page.mouse.move(0, 0);
           const selected = await styleOf(tabs.first()), idle = await styleOf(tabs.nth(1));
@@ -73,7 +72,7 @@ async function main() {
           const bounds = await list.evaluate(element => {
             const s = getComputedStyle(element), r = element.getBoundingClientRect();
             const rects = [...element.children].map(e => e.getBoundingClientRect());
-            const active = element.querySelector('[data-active],[aria-pressed=true]');
+            const active = element.querySelector('[data-active]');
             const panel = document.getElementById(active.getAttribute('aria-controls'));
             return { gap: s.gap, padding: s.padding, background: s.backgroundColor, radius: s.borderRadius,
               divider: s.borderBottomWidth, before: getComputedStyle(element, '::before').display,
@@ -89,24 +88,18 @@ async function main() {
           assert.notEqual(hover.color, idle.color, 'Hover should emphasize the label');
           assert.equal(hover.height, idle.height, 'Hover must not shift the row');
           await page.mouse.move(0, 0); await tabs.first().focus();
-          if (workflow) {
-            await tabs.nth(1).press('Enter');
-            assert.equal(await tabs.nth(1).getAttribute('aria-pressed'), 'true');
-            await page.locator('.comfy-list').waitFor();
-          } else {
-            await page.keyboard.press('ArrowRight');
-            assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true', 'ArrowRight must select the next tab');
-            assert.equal(await tabs.nth(1).evaluate(e => document.activeElement === e), true);
-            const focus = await tabs.nth(1).evaluate(e => ({ visible: e.matches(':focus-visible'), width: getComputedStyle(e).outlineWidth }));
-            assert.ok(focus.visible && parseFloat(focus.width) > 0, 'Keyboard focus must remain visible');
-            await page.keyboard.press('ArrowLeft');
-            assert.equal(await tabs.first().getAttribute('aria-selected'), 'true', 'ArrowLeft must select the previous tab');
-            for (let i = 0; i < await tabs.count(); i++) {
-              await tabs.nth(i).click();
-              const panel = page.getByRole('tabpanel');
-              assert.equal(await panel.count(), 1);
-              assert.equal(await panel.getAttribute('id'), await tabs.nth(i).getAttribute('aria-controls'));
-            }
+          await page.keyboard.press('ArrowRight');
+          assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true', 'ArrowRight must select the next tab');
+          assert.equal(await tabs.nth(1).evaluate(e => document.activeElement === e), true);
+          const focus = await tabs.nth(1).evaluate(e => ({ visible: e.matches(':focus-visible'), width: getComputedStyle(e).outlineWidth }));
+          assert.ok(focus.visible && parseFloat(focus.width) > 0, 'Keyboard focus must remain visible');
+          await page.keyboard.press('ArrowLeft');
+          assert.equal(await tabs.first().getAttribute('aria-selected'), 'true', 'ArrowLeft must select the previous tab');
+          for (let i = 0; i < await tabs.count(); i++) {
+            await tabs.nth(i).click();
+            const panel = page.getByRole('tabpanel');
+            assert.equal(await panel.count(), 1);
+            assert.equal(await panel.getAttribute('id'), await tabs.nth(i).getAttribute('aria-controls'));
           }
           await tabs.first().click(); await page.mouse.move(0, 0);
           pages.push({ name, selected, idle, hover, bounds });
@@ -121,12 +114,21 @@ async function main() {
           assert.ok(p.bounds.fits && p.bounds.sameRow && !p.bounds.pageOverflow, JSON.stringify(p.bounds));
           assert.equal(p.bounds.divider, '1px');
           assert.equal(p.bounds.before, 'none', 'Mantine must not add another divider');
-          if (p.name !== '工作流') assert.equal(p.bounds.panelBorder, '0px');
+          assert.equal(p.bounds.panelBorder, '0px');
           assert.ok(Math.abs(p.bounds.overlap) < 0.5, 'Active underline must overlap the divider');
           assert.match(p.selected.shadow, /inset/);
           assert.equal(p.idle.shadow, 'none');
           assert.equal(p.selected.background, p.idle.background);
           assert.ok(Number(p.selected.weight) > Number(p.idle.weight));
+        }
+        await go('工作流');
+        const workflows = await heading('工作流');
+        assert.ok(Math.abs(workflows.x - reference.x) < 1 && Math.abs(workflows.y - reference.y) < 1, '工作流 title position');
+        await page.getByRole('complementary', { name: '对话流程目录' }).waitFor();
+        assert.equal(await page.getByRole('tablist').count(), 0);
+        assert.equal(await page.getByRole('group', { name: '工作流视图' }).count(), 0);
+        if (theme === 'mono') {
+          await page.screenshot({ path: path.join(output, `工作流-${width}.png`), animations: 'disabled' });
         }
         checks.push({ theme, width, pages }); console.log(JSON.stringify({ passed: true, theme, width }));
       }

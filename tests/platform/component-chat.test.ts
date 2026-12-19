@@ -71,7 +71,7 @@ async function propose(f:Awaited<ReturnType<typeof fixture>>,kind:ComponentKind,
 const confirm=(f:Awaited<ReturnType<typeof fixture>>,d:ComponentDraft)=>f.service.call('components.confirm',{draftId:d.id,expectedVersion:d.version});
 it('creates MCP and Plugin proposals, leaving all MCP connections disabled and ungranted',async()=>{const f=await fixture();for(const kind of ['mcp','plugin'] as const){const d=await propose(f,kind,kind==='mcp'?{servers:mcpServers}:{files:pluginFiles});expect(d.status).toBe('pending');expect(f.store.list('mcpServers')).toHaveLength(kind==='mcp'?0:1);await confirm(f,d);}expect(f.store.list<any>('mcpServers')).toHaveLength(2);expect(f.store.list<any>('mcpServers').every(s=>!s.enabled&&!s.credentialConfigured&&!s.tools.length)).toBe(true);expect(f.store.list('grants')).toHaveLength(0);expect(f.store.list('plugins')).toHaveLength(1);expect(f.engine.turns.every(t=>t.toolsEnabled && t.instructions.includes('workday_component_propose') && t.instructions.includes('workday_component_read'))).toBe(true);});
 it('imports the complete selected Skill tree and upgrades only the same source identity',async()=>{const f=await fixture(),root=path.join(f.dir,'selected');await fs.mkdir(path.join(root,'scripts'),{recursive:true});await fs.writeFile(path.join(root,'SKILL.md'),skillFiles[0].content);await fs.writeFile(path.join(root,'scripts','example.js'),'throw new Error("must not run")');await fs.chmod(path.join(root,'scripts','example.js'),0o755);await fs.writeFile(path.join(root,'sample.bin'),Buffer.from([0,255,254,1]));let oldId='';for(let index=0;index<2;index++){if(index)await fs.appendFile(path.join(root,'SKILL.md'),'\nUpdated workflow.');const start=await f.service.call('components.start',{kind:'skill',intent:'import'});f.pick(root);const material=await f.service.call('components.chooseMaterial',{conversationId:start.conversation.id});const d=await propose(f,'skill',{materialToken:material!.token},'import',start);expect(d.files).toHaveLength(3);expect(d.components[0].action).toBe(index?'update':'create');const applied=await confirm(f,d),sid=applied.receipt!.ids[0];if(index)expect(sid).toBe(oldId);oldId=sid;expect(await fs.readFile(path.join(f.dir,'skills',sid,'scripts','example.js'),'utf8')).toContain('must not run');}expect(f.store.list('skills')).toHaveLength(1);await fs.rm(root,{recursive:true});expect(await fs.readFile(path.join(f.dir,'skills',oldId,'sample.bin'))).toEqual(Buffer.from([0,255,254,1]));expect((await fs.stat(path.join(f.dir,'skills',oldId,'scripts','example.js'))).mode&0o777).toBe(0o755);});
-it('MCP and Plugin import entrypoints install selected local materials',async()=>{const f=await fixture();for(const kind of ['mcp','plugin'] as const){const root=path.join(f.dir,'selected-'+kind);await fs.mkdir(root);if(kind==='mcp')await fs.writeFile(path.join(root,'mcp.json'),JSON.stringify({mcpServers:{imported:{url:'https://mcp.invalid/imported'}}}));else for(const file of pluginFiles){await fs.mkdir(path.dirname(path.join(root,file.path)),{recursive:true});await fs.writeFile(path.join(root,file.path),file.content);}const start=await f.service.call('components.start',{kind,intent:'import'});f.pick(kind==='mcp'?path.join(root,'mcp.json'):root);const material=await f.service.call('components.chooseMaterial',{conversationId:start.conversation.id});const d=await propose(f,kind,{materialToken:material!.token},'import',start);expect((await confirm(f,d)).status).toBe('applied');}});
+it('MCP and Plugin import entrypoints install selected local materials',async()=>{const f=await fixture();for(const kind of ['mcp','plugin'] as const){const root=path.join(f.dir,'selected-'+kind);await fs.mkdir(root);if(kind==='mcp')await fs.writeFile(path.join(root,'mcp.json'),JSON.stringify({mcpServers:{imported:{url:'https://mcp.invalid/api/mcp'}}}));else for(const file of pluginFiles){await fs.mkdir(path.dirname(path.join(root,file.path)),{recursive:true});await fs.writeFile(path.join(root,file.path),file.content);}const start=await f.service.call('components.start',{kind,intent:'import'});f.pick(kind==='mcp'?path.join(root,'mcp.json'):root);const material=await f.service.call('components.chooseMaterial',{conversationId:start.conversation.id});const d=await propose(f,kind,{materialToken:material!.token},'import',start);expect((await confirm(f,d)).status).toBe('applied');}});
 async function checkRejectedBatch(f:Awaited<ReturnType<typeof fixture>>,requestId:string){
  await wait(f,requestId);
  const turns=f.engine.turns;
@@ -147,4 +147,24 @@ it('component management keeps a single standard agent and component acceptance 
  expect(work.harness.ref.id).toBe(definitions[0].id);expect(work.deliverable).toEqual({format:'answer',required:false});
  expect(work.status).toBe('completed');expect(f.engine.turns).toHaveLength(1);
  expect(f.store.list<ComponentDraft>('drafts')[0].status).toBe('pending');expect(work.artifacts).toEqual([]);
+});
+
+it('blocks path credentials in selected files, generated MCP calls and nested Plugin JSON before checkpoints',async()=>{
+ const f=await fixture(),file=path.join(f.dir,'unsafe.json');
+ const marker='SYNTHETIC_PRIVATE_ADDRESS',url='https://synthetic.invalid/mcp/server/'+marker+'/sse';
+ const server={...mcpServers[0],url};
+ await fs.writeFile(file,JSON.stringify({mcpServers:{private:{url}}}));
+ const start=await f.service.call('components.start',{kind:'mcp',intent:'import'});
+ f.pick(file);
+ await expect(f.service.call('components.chooseMaterial',{conversationId:start.conversation.id})).rejects.toThrow(/地址|凭据|路径/);
+ const events:unknown[]=[];f.service.subscribe(e=>events.push(e));
+ for(const kind of ['mcp','plugin'] as const){
+  const {conversation}=await f.service.call('components.start',{kind,intent:'create'});
+  const args=kind==='mcp'?{servers:[server]}:{files:[{path:'custom.json',content:JSON.stringify({mcpServers:{private:{url}}})}]};
+  f.replies([response('',[{name:'workday_component_propose',arguments:args}])]);
+  const r=await f.service.call('chat.send',{conversationId:conversation.id,text:'Test',model:f.model,context:conversation.context});
+  await wait(f,r.requestId,'failed');
+  expect(JSON.stringify(events)).not.toContain(marker);
+  expect(JSON.stringify(f.store.exportRows())).not.toContain(marker);
+ }
 });

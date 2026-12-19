@@ -97,13 +97,11 @@ async function main() {
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     await page.route(/^https?:/, route => { errors.push('Unexpected external request'); return route.abort(); });
-    // Review the local workflow library without opening a native canvas.
     await app.evaluate(({ipcMain}) => {
       const original = ipcMain._invokeHandlers.get('workday:call');
       ipcMain.removeHandler('workday:call');
       ipcMain.handle('workday:call', (event, op, payload) => {
-        if (['comfy.open','comfy.viewport'].includes(op)) return {ok:true,value:true};
-        if (['chat.send','chat.retry','sources.test','sources.models','schedules.run','schedules.toggle','comfy.load'].includes(op))
+        if (['chat.send','chat.retry','sources.test','sources.models','schedules.run','schedules.toggle'].includes(op))
           throw Error('Disabled in visual review: ' + op);
         return original(event, op, payload);
       });
@@ -115,10 +113,10 @@ async function main() {
       await win.evaluate((w, size) => w.setContentSize(...size), [width, height]);
       await page.waitForFunction(width => innerWidth === width, width);
     };
-    const pages = { Home:'home', 项目:'projects', 定时任务:'schedules', 知识库:'knowledge', 插件:'plugins', 工作流:'comfy', 设置:'settings' };
+    const pages = { Home:'home', 项目:'projects', 定时任务:'schedules', 知识库:'knowledge', 插件:'plugins', 工作流:'chat-flows', 设置:'settings' };
     const action = {
-      Home: '今天', 项目: '创建项目', 定时任务: '创建计划', 知识库: '新建资料',
-      插件: '新增 Skill', 工作流: '导入 API', 设置: '添加模型源'
+      Home: '今天', 项目: '创建项目', 定时任务: '创建计划',
+      插件: '新增 Skill', 设置: '添加模型源'
     };
     async function capture(file) {
       await page.mouse.move(1,1);
@@ -166,14 +164,16 @@ async function main() {
           assert.ok(Math.abs(x - firstHeading.x) < 1 && Math.abs(y - firstHeading.y) < 1, name + ' header alignment');
         }
         if (name === '工作流') {
-          assert.equal(await button(page, '对话流程').getAttribute('aria-pressed'), 'true');
+          const catalog = page.getByRole('complementary', {name:'对话流程目录', exact:true});
+          await catalog.locator('.harness-catalog-item').first().click({trial:true});
+          assert.equal(await page.getByRole('group',{name:'工作流视图'}).count(), 0);
+          for (const retired of ['生图工作流', '画布', '导入 API', '保存工作流']) {
+            assert.equal(await button(page, retired).count(), 0, retired);
+          }
           assert.ok(await page.locator('.harness-canvas').evaluate(node => {
             const style = getComputedStyle(node);
             return style.backgroundImage.includes('radial-gradient') && style.backgroundSize === '16px 16px' && style.borderTopWidth === '1px';
           }));
-          await capture(prefix + '-chat-flows.png');
-          await button(page, '生图工作流').click();
-          await page.locator('.catalog-sample .plugin-item-description').filter({hasText:/^示例 · /}).first().waitFor();
         }
         await capture(prefix + '-' + pages[name] + '.png');
         if (name === 'Home') {
@@ -268,10 +268,11 @@ async function main() {
           for (const name of [/^项目经验/, /^我的工作链路/]) {
             await page.getByRole('tab', {name}).click();
             await page.getByRole('tabpanel').locator('.empty-compact svg.empty-art[data-empty-art="knowledge"]').waitFor();
-            await button(page, '新建资料').waitFor({state:'hidden'});
+            await page.getByRole('textbox',{name:'搜索资料'}).waitFor({state:'hidden'});
           }
           await docs.click();
-          await button(page, '新建资料').waitFor();
+          await page.getByRole('textbox',{name:'搜索资料'}).click({trial:true});
+          for (const label of ['新建资料','导入文件']) assert.equal(await button(page,label).count(),0);
           await capture(prefix + '-references.png');
         }
         if (name === '设置') {
@@ -282,7 +283,7 @@ async function main() {
           assert.ok(await y('.source-heading') < await y('.source-test') && await y('.source-test') < await y('.source-activity'));
           assert.equal(await page.locator('.default-models').count(), 0);
         }
-        await button(page, action[name]).click({trial:true});
+        if (name !== '工作流' && name !== '知识库') await button(page, action[name]).click({trial:true});
         if (name === 'Home') await button(page, '新增待办').click({trial:true});
         if (name === 'Home' || name === '项目') {
           await page.getByRole('textbox', {name:'消息输入',exact:true}).click({trial:true});
@@ -300,16 +301,16 @@ async function main() {
     await review('narrow', Object.keys(pages));
     await resize(1320, 780);
     await setFixtureTheme(page, 'system');
-    await review('system', ['Home','项目','设置']);
+    await review('system', ['Home','项目','工作流','设置']);
     await setFixtureTheme(page, 'dark');
     await go('设置');
     await page.getByRole('tab', {name:'系统',exact:true}).click();
     await button(page,'标准').click();
     await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', {name:'标准',exact:true,pressed:true}).waitFor();
     assert.equal(await page.locator('.workspace-surface').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 25, 28)');
-    await review('dark', ['Home','项目','设置']);
+    await review('dark', ['Home','项目','工作流','设置']);
     await resize(660, 620);
-    await review('dark-narrow', ['Home','项目','设置']);
+    await review('dark-narrow', ['Home','项目','工作流','设置']);
     assert.deepEqual(errors,[]);
     await fs.writeFile(path.join(output,'result.json'), JSON.stringify({screens,errors}, null, 2));
   } finally {

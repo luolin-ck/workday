@@ -1,14 +1,12 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { WorkArtifact, WorkSession } from '../../shared/cowork';
-import { COMFY_MODEL } from '../../shared/comfy';
-import { messageModel } from '../../shared/chat-history';
 import type { Message, MessageActivity, ToolCall } from '../../shared/types';
 import { Icon, type IconName } from '../shared/icons';
 import { MessageBody } from './ChatMessageContent';
 
 const actions: Record<string, [IconName, string]> = {
-  workday_skill_read: ['folder', '读取技能文件'],
-  workday_skill_run: ['terminal', '运行脚本'],
+  workday_skill_read: ['skill', '读取技能文件'],
+  workday_skill_run: ['skill', '运行脚本'],
   workday_time: ['alarm-clock', '查询本地时间'],
   workday_ask_user: ['info', '询问用户'],
   workday_read_link: ['globe', '读取网页文字'],
@@ -49,7 +47,7 @@ function toolAction(tool: ToolCall): [IconName, string] {
     const action = op === 'propose' ? '准备文件修改草案' : op === 'list' ? '查看项目目录' : op === 'search' ? '搜索项目文件' : '读取项目文件';
     return ['folder', action];
   }
-  return actions[tool.name] ?? ['puzzle', '调用 ' + (tool.capabilityName || tool.name)];
+  return actions[tool.name] ?? [tool.mcpId ? 'mcp' : 'puzzle', '调用 ' + (tool.capabilityName || tool.name)];
 }
 
 export function ActivityPulse() {
@@ -220,12 +218,10 @@ export function replyStatus(message: Message, work?: WorkSession) {
   }
   if (message.status === 'failed' && ['模型调用已达到工作或节点预算','工具调用批次超过工作剩余预算','工作时长预算已用完','工作已达到总时限'].includes(message.error ?? ''))
     return {label:'回复未完成',status:'interrupted'};
-  const comfy=messageModel(message)?.sourceId===COMFY_MODEL.sourceId;
-  if (message.status === 'failed') return {label:comfy?'ComfyUI 运行失败':'回复失败',reason:message.error,status:message.status};
+  if (message.status === 'failed') return {label:'回复失败',reason:message.error,status:message.status};
   if (message.status === 'waiting_user') return {label:'等待回答',status:message.status};
   if (message.status === 'cancelled') return {label:'已停止',reason:message.error,status:message.status};
   if (message.status === 'running' || work?.status === 'running') {
-    if (comfy) return {label:'正在运行 ComfyUI 工作流',status:'running',phase:'waiting'};
     if (message.toolCalls?.some(tool => tool.status === 'running')) return;
     const snapshot = message.snapshot as {mediaTool?: boolean; continuationPrefix?: string} | undefined;
     if (message.status === 'running' && message.imageJobId && !snapshot?.mediaTool && !message.toolCalls?.some(isMediaTool)) {

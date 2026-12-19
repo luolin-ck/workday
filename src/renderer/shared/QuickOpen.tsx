@@ -10,7 +10,7 @@ import './quick-open.css';
 
 const pageSize=60;
 const icons:Record<Exclude<QuickResult['kind'],'页面'>,IconName>={
-  项目:'folder',聊天:'messages-square',事项:'calendar-clock',定时任务:'alarm-clock',工作流:'image'
+  项目:'folder',聊天:'messages-square',事项:'calendar-clock',定时任务:'alarm-clock'
 };
 const keyFor=(item:QuickResult)=>item.kind+':'+item.id;
 const composing=(event:KeyboardEvent)=>event.isComposing||event.keyCode===229;
@@ -43,7 +43,7 @@ export function QuickOpen({onOpen,children}:{
     window.addEventListener('keydown',shortcut);
     return ()=>window.removeEventListener('keydown',shortcut);
   },[bindings]);
-  const index=useMemo(()=>opened?quickIndex(state):[],[opened,state.projects,state.conversations,state.tasks,state.schedules,state.comfyWorkflows]);
+  const index=useMemo(()=>opened?quickIndex(state):[],[opened,state.projects,state.conversations,state.tasks,state.schedules]);
   const matches=useMemo(()=>quickResults(index,query),[index,query]);
   // Background updates can reorder chats. Preserve the keyboard selection by identity.
   const active=!matches.length?-1:selected?Math.max(0,matches.findIndex(m=>keyFor(m)===selected)):0;
@@ -73,7 +73,7 @@ export function QuickOpen({onOpen,children}:{
       }}
       size="var(--size-modal)" closeButtonProps={{'aria-label':'关闭快速打开'}} classNames={{content:'modal',header:'modal-header',body:'modal-container'}}>
       <div className="quick-picker modal-body">
-        <TextInput ref={input} data-autofocus placeholder="搜索项目、聊天、事项、计划、工作流或页面" aria-label="快速搜索" value={query} maxLength={256}
+        <TextInput ref={input} data-autofocus placeholder="搜索项目、聊天、事项、计划或页面" aria-label="快速搜索" value={query} maxLength={256}
           role="combobox" aria-expanded="true" aria-controls="quick-choices" aria-autocomplete="list"
           aria-activedescendant={active>=0?'quick-choice-'+active:undefined}
           onChange={e=>{setQuery(e.currentTarget.value);setSelected('');}}

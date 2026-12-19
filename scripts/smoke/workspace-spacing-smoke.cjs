@@ -287,9 +287,9 @@ async function main() {
     const history = Array.from({length:24}, (_, i) => ({id:randomUUID(),conversationId:chat.id,requestId:randomUUID(),role:i % 2 ? 'assistant':'user',content: i % 2 ? '已核对首页、目录和设置中的布局。交互验收记录保存在本次迭代中。':'请核对第 ' + (i+1) + ' 项验收记录。',status:'complete',createdAt:new Date().toISOString()}));
     await app.evaluate((_, {id,history}) => { globalThis.__surfaceFixture.histories[id]=history; }, {id:chat.id,history});
 
-    for (const [label, slug] of [['Home','home'],['项目','projects'],['定时任务','schedules'],['知识库','knowledge'],['插件','plugins'],['工作流','comfy'],['设置','settings']]) {
+    for (const [label, slug] of [['Home','home'],['项目','projects'],['定时任务','schedules'],['知识库','knowledge'],['插件','plugins'],['工作流','workflows'],['设置','settings']]) {
       await nav(label);
-      if (label === '工作流') await page.getByRole('button',{name:'对话流程',exact:true,pressed:true}).waitFor();
+      if (label === '工作流') await page.getByRole('complementary',{name:'对话流程目录',exact:true}).waitFor();
       if (label === '知识库') {
         await page.getByRole('tab',{name:/^我的资料/,selected:true}).waitFor();
         await page.getByRole('tab',{name:/^项目经验/}).waitFor();

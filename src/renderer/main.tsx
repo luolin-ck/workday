@@ -25,7 +25,7 @@ import { UsageGuide } from './settings/UsageGuide';
 import { claimGuide, examples, guideStep, type GuideSetup, type GuideTrack } from './settings/usage-guide';
 import { Schedules } from './calendar/schedules';
 import { PluginsPage } from './plugin/plugins';
-import { ComfyPage } from './comfy/ComfyPage';
+import { HarnessPage } from './harness/HarnessPage';
 import { Icon } from './shared/icons';
 import { defaultAppearance, readAppearance, saveAppearance, type AppearancePatch } from './shared/appearance';
 import { createAppearanceStorage } from './shared/appearance-storage';
@@ -161,7 +161,6 @@ function App() {
       case '事项': openDay(item.date,item.id); break;
       case '页面': go(item.id, undefined, {}); break;
       case '定时任务': go('定时任务', undefined, {id:item.id}); break;
-      case '工作流': go('ComfyUI', undefined, {id:item.id}); break;
     }
   }
   function go(next: Page, tab?: SettingsTarget, target?: {id?:string}) {
@@ -283,7 +282,7 @@ function App() {
               {page === '定时任务' && <Schedules key={jump} initialScheduleId={initialId} />}
 
               {page === '插件' && <PluginsPage />}
-              {page === 'ComfyUI' && <ComfyPage key={jump} initialFlowHash={initialId} />}
+              {page === '工作流' && <section className="page"><h1>工作流</h1><HarnessPage key={jump} /></section>}
             </div>
             <aside className="conversation-column" hidden={!conversationPage}>
               <div className="daily-wrapper" hidden={page !== 'Home'}>

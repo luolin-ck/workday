@@ -3,19 +3,20 @@ import type { ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
 import { Hint } from './ui';
 
-export function CatalogListItem({ className, buttonId, name, description, meta, icon, status, onOpen, inlineActions = false, children }: {
+export function CatalogListItem({ className, buttonId, name, description, meta, typeLabel, icon, status, onOpen, inlineActions = false, children }: {
   className?: string;
   buttonId?: string;
   name: string;
   description: string;
-  meta: string;
+  meta?: string;
+  typeLabel?: string;
   icon: ReactNode;
   status: { icon: IconName; label: string; iconOnly?: boolean };
   onOpen: () => void;
   inlineActions?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
-  const summary = `${description} · ${status.label}`;
+  const summary = `${typeLabel ? typeLabel + ' · ' : ''}${description} · ${status.label}`;
   const indicator = <span className="plugin-item-summary-status" role="img" aria-label={status.label}>
     <Icon name={status.icon} size={status.iconOnly ? 'md' : 'sm'} />{!status.iconOnly && status.label}
   </span>;
@@ -34,7 +35,7 @@ export function CatalogListItem({ className, buttonId, name, description, meta, 
         {status.iconOnly && indicator}
       </UnstyledButton>
     </Hint>
-    {inlineActions ? <div className="plugin-item-actions" role="group" aria-label={`${name}操作`}>{children}</div> : <div className="plugin-item-end">
+    {children === undefined ? null : inlineActions ? <div className="plugin-item-actions" role="group" aria-label={`${name}操作`}>{children}</div> : <div className="plugin-item-end">
       <Menu position="bottom-end" withinPortal width="var(--size-pluginListMenu)">
         <Menu.Target>
           <ActionIcon type="button" className="plugin-item-more" size="var(--size-pluginListAction)" aria-label={`更多操作 ${name}`}>

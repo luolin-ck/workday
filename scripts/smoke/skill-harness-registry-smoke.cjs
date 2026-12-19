@@ -1,7 +1,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright');
 const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cjs');
-const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
+const { openConversationFlows } = require('./workflow-navigation.cjs');
 const {selectDropdown}=require('../fixtures/model-picker-fixture.cjs');
 const {setFixtureTheme}=require('../fixtures/appearance-fixture.cjs');
 
@@ -23,7 +23,7 @@ function prepare(root){
  const env={...process.env,WORKDAY_DATA_DIR:data};for(const key of Object.keys(env))if(/TOKEN|SECRET|API_KEY|PASSWORD/.test(key)||key==='ELECTRON_RUN_AS_NODE')delete env[key];
  const result={passed:false,checks:[]};let app,page;
  try{
-  app=await launchWithWeatherFixture(_electron,{executablePath:require('electron'),args:[root],env,timeout:30000},{mockHolidays:true,credentials:true},offlineCanvas('('+prepare.toString()+')('+JSON.stringify(root)+')'));
+  app=await launchWithWeatherFixture(_electron,{executablePath:require('electron'),args:[root],env,timeout:30000},{mockHolidays:true,credentials:true},'('+prepare.toString()+')('+JSON.stringify(root)+')');
   for(let n=0;n<100&&!page;n++){for(const candidate of app.windows())if(await candidate.evaluate(()=>!!window.workday&&!window.workdayMenubar).catch(()=>false)){page=candidate;break;}if(!page)await new Promise(r=>setTimeout(r,50));}
   assert.ok(page);page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.getByRole('button',{name:'Home',exact:true}).waitFor();
   const call=async(op,input)=>page.evaluate(async({op,input})=>{const r=await window.workday.call(op,input);if(!r.ok)throw Error(JSON.stringify(r));return r.value;},{op,input});
@@ -51,11 +51,28 @@ function prepare(root){
   const publish=async input=>{const draft=await call('harness.saveDraft',input);await call('harness.validate',{id:draft.id});await call('harness.tryRun',{id:draft.id});return call('harness.publish',{id:draft.id,expectedVersion:draft.version});};
   const graph=structuredClone(builtinHarnesses()[0].versions[0].graph);let custom=await publish({name:'对话创建的流程',description:'隔离宿主配置变更',graph});
   await catalog.getByRole('button',{name:/对话创建的流程/}).click();await page.getByRole('heading',{name:'对话创建的流程',exact:true}).waitFor();
+  const detail=page.locator('.harness-detail'),versionPicker=detail.getByRole('combobox',{name:'对话流程版本'});
+  const checkVersion=async(label,switchable)=>{
+   assert.equal(await versionPicker.count(),switchable?1:0);
+   const version=switchable?versionPicker:detail.getByText(label,{exact:true});
+   if(switchable){
+    assert.equal(await version.inputValue(),label);
+    assert.equal(await detail.getByText(/^已发布 v\d+$/).count(),0,'Do not repeat the selected version');
+   }
+   const title=await detail.locator('h2').boundingBox(),box=await version.boundingBox();
+   assert.ok(title&&box&&box.x>=title.x+title.width&&Math.abs(box.y+box.height/2-title.y-title.height/2)<=2,'Keep the version beside the flow title');
+  };
+  await page.screenshot({path:path.join(output,'single-version.png')});
+  await checkVersion('已发布 v1',false);
   graph.nodes[0].label='更新后的作者';custom=await publish({id:custom.id,expectedVersion:custom.version,name:custom.name,description:custom.description,graph});
   await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
-  await selectDropdown(page.getByRole('combobox',{name:'对话流程版本'}),'1');await page.getByRole('button',{name:'Agent 节点 作者',exact:true}).waitFor();
-  await selectDropdown(page.getByRole('combobox',{name:'对话流程版本'}),'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
-  result.checks.push('Real Registry changes refresh the viewer while immutable historical versions remain browsable');
+  await checkVersion('最新版本 · v2',true);
+  await page.screenshot({path:path.join(output,'multiple-versions.png')});
+  await selectDropdown(versionPicker,'1');await page.getByRole('button',{name:'Agent 节点 作者',exact:true}).waitFor();
+  await checkVersion('已发布 v1',true);
+  await selectDropdown(versionPicker,'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
+  await checkVersion('最新版本 · v2',true);
+  result.checks.push('Single and multiple versions stay beside the title as the registry refreshes and the viewer switches v2 → v1 → v2');
 
   await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-footer').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
   await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');
@@ -79,6 +96,7 @@ function prepare(root){
    await page.screenshot({path:path.join(output,'viewer-'+theme+'.png')});
   }
   result.narrowViewport=await resize(720,780);
+  await checkVersion('已发布 v3',false);
   assert.ok(await page.locator('.harness-properties').isVisible());
   const scopeBox=await catalog.getByRole('combobox',{name:'所属项目'}).boundingBox(),firstBox=await catalog.locator('.harness-catalog-item').first().boundingBox();
   assert.ok(scopeBox.width>100&&scopeBox.y+scopeBox.height<=firstBox.y,'Project picker must occupy its own row above narrow catalog items');

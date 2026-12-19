@@ -3,7 +3,7 @@ import {Fragment,useEffect,useState} from 'react';
 import Markdown,{defaultUrlTransform} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type {MediaArtifact,Message,TokenUsage} from '../../shared/types';
-import {COMFY_MODEL} from '../../shared/comfy';
+import {isRetiredModel} from '../../shared/retired-workflow';
 import {messageModel} from '../../shared/chat-history';
 import type {WorkArtifact} from '../../shared/cowork';
 import {Icon} from '../shared/icons';
@@ -28,8 +28,8 @@ export function messageDetailRows(message:Message,model:string):DetailRow[]{
   {label:'完成时间',value:message.status==='waiting_user'?'尚未结束':metrics?.completedAt?stamp(metrics.completedAt):running?'尚未结束':'未记录'},
   {label:'耗时',value:running?'计时中':durationLabel(metrics?.durationMs)},
  ];
- if(messageModel(message)?.sourceId===COMFY_MODEL.sourceId){
-  rows.push({label:'工作流',value:model||'ComfyUI',section:true,secondary:true});
+ if(isRetiredModel(messageModel(message))){
+  rows.push({label:'工作流',value:model||'历史工作流',section:true,secondary:true});
   return rows;
  }
  const fields:{key:keyof TokenUsage;label:string;optional?:boolean;cache?:boolean;section?:boolean}[]=[

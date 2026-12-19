@@ -9,7 +9,7 @@ import type { AppState, ModelRef, ContextSelection, Task } from '../../shared/ty
 import type { BrowserTarget } from '../../shared/browser';
 import { EmptyArt, type EmptyArtKind } from './art';
 import { RepositorySnapshot } from '../settings/git-links';
-export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | 'ComfyUI' | '设置';
+export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | '工作流' | '设置';
 export type SettingsTarget = 'models' | 'system' | 'weather' | 'links';
 export type Runtime = {
   state: AppState;
@@ -183,7 +183,7 @@ export function ModalFooter({ onClose, closeLabel = '关闭', disabled, autoFocu
 }
 export function Modal({ title, onClose, onSubmit, children, submit = '保存', submitDisabled = false,
   closeLabel, footerActions, wide = false, confirmation = false, alternate, pending = false }: {
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   onSubmit?: () => Promise<void>;
   children: ReactNode;

@@ -5,7 +5,7 @@ import {pages,pageLinks} from './navigation';
 
 export type QuickResult =
   | {kind:'页面';id:Page;title:string;detail:string}
-  | {kind:'项目'|'聊天'|'定时任务'|'工作流';id:string;title:string;detail:string}
+  | {kind:'项目'|'聊天'|'定时任务';id:string;title:string;detail:string}
   | {kind:'事项';id:string;title:string;detail:string;date:string};
 
 const normalize = (text:string) => text.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
@@ -35,10 +35,6 @@ export function quickIndex(state:AppState):Indexed[] {
   for(const s of state.schedules) {
     const name=scope(s.projectId);
     if(name)add({id:s.id,kind:'定时任务',title:s.name,detail:['计划',s.spec.time,name].join(' · ')},s.updatedAt,'定时任务');
-  }
-  for(const flow of state.comfyWorkflows??[]){
-    const id=flow.ref.hash;
-    add({id,kind:'工作流',title:flow.name,detail:'工作流 · '+(flow.builtin?'内置':id.slice(0,8))},'','ComfyUI');
   }
   rows.sort((a,b)=>a.updated>b.updated?-1:a.updated<b.updated?1:0);
   for(const id of pages){

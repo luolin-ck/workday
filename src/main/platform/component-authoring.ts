@@ -1,3 +1,5 @@
+import {MCP_ADDRESS_NOTICE} from '../../shared/mcp-address';
+import {unsafeMaterial,requireSafeServer,assertProposal} from '../mcp/address-policy';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -41,12 +43,12 @@ function normalizeMcp(input:unknown){
  const config=z.object({name:z.string().min(1).max(200).optional(),transport:z.enum(['stdio','http']).optional(),type:z.enum(['stdio','http','streamable-http']).optional(),command:z.string().max(1000).optional(),args:z.array(z.string().max(2000)).max(50).optional(),url:z.string().max(1000).optional()}).strict();
  const values=input&&typeof input==='object'&&!Array.isArray(input)&&Object.hasOwn(input,'mcpServers')?Object.entries(parse(outer,input).mcpServers).map(([name,v])=>({name,...parse(config,v)})):[parse(config,input)];
  requireThat(values.length>0&&values.length<=20,'一次可导入 1 至 20 个 MCP 配置');
- const servers=values.map(v=>{const transport=v.transport??(v.type==='streamable-http'?'http':v.type)??(v.command?'stdio':'http');const server=parse(serverSchema,{name:v.name,transport,command:v.command??'',args:v.args??[],url:v.url??''});validateServerSecrets(server);if(server.transport==='http'){remoteUrl(server.url);requireThat(!server.command&&!server.args.length,'HTTP 配置不能包含程序参数');}else {requireThat(server.command.trim()&&!server.url,'stdio 配置需要程序且不应包含 URL');}return server;});
+ const servers=values.map(v=>{const transport=v.transport??(v.type==='streamable-http'?'http':v.type)??(v.command?'stdio':'http');const server=parse(serverSchema,{name:v.name,transport,command:v.command??'',args:v.args??[],url:v.url??''});validateServerSecrets(server);requireSafeServer(server);if(server.transport==='http'){remoteUrl(server.url);requireThat(!server.command&&!server.args.length,'HTTP 配置不能包含程序参数');}else {requireThat(server.command.trim()&&!server.url,'stdio 配置需要程序且不应包含 URL');}return server;});
  requireThat(new Set(servers.map(s=>s.name.toLowerCase())).size===servers.length,'MCP 配置名称重复');return servers;
 }
-function assertSafeTree(tree:PackageTree){
+export function assertSafeTree(tree:PackageTree){
  validateTree(tree);
- for(const [name,file] of Object.entries(tree)){requireThat(!/(^|\/)(?:\.env(?:\..*)?|credentials(?:\.json)?|id_rsa|id_ed25519)$/i.test(name),'组件材料包含凭证文件，请先移除','SECURITY');let text:string;try{text=strictUtf8(Buffer.from(file.data,'base64'));}catch{continue;}rejectCredentialText(text);if(/(?:^|\/)(?:mcp[^/]*|[^/]*mcp)\.json$/.test(name)){const value=JSON.parse(text);normalizeMcp(value);}}
+ for(const [name,file] of Object.entries(tree)){requireThat(!/(^|\/)(?:\.env(?:\..*)?|credentials(?:\.json)?|id_rsa|id_ed25519)$/i.test(name),'组件材料包含凭证文件，请先移除','SECURITY');let text:string;try{text=strictUtf8(Buffer.from(file.data,'base64'));}catch{continue;}rejectCredentialText(text);requireThat(!unsafeMaterial(text),MCP_ADDRESS_NOTICE,'SECURITY');if(/(?:^|\/)(?:mcp[^/]*|[^/]*mcp)\.json$/.test(name)){const value=JSON.parse(text);normalizeMcp(value);}}
 }
 function validatePackage(data:PackageData){for(const ref of data.manifest.mcp)normalizeMcp(JSON.parse(strictUtf8(Buffer.from(data.tree[ref].data,'base64'))));for(const server of data.servers)validateServerSecrets(server);return data;}
 function fileList(tree:PackageTree){return Object.entries(tree).map(([path,file])=>({path,bytes:Buffer.from(file.data,'base64').length}));}
@@ -66,7 +68,7 @@ export class ComponentAuthoring {
  remove(c:Conversation,token:string){const s=this.binding(c);requireThat(!c.activeRequestId,'生成中不能移除材料');requireThat(s.materials.delete(token),'材料不属于当前聊天','PERMISSION');return true as const;}
  async readSelected(kind:ComponentKind,selected:string):Promise<Material>{
   const stat=await fs.lstat(selected);requireThat(!stat.isSymbolicLink(),'材料不能是符号链接','SECURITY');let tree:PackageTree,sourcePath:string,sourceKey:string|undefined;
-  if(kind==='mcp'){requireThat(stat.isFile()&&path.extname(selected).toLowerCase()==='.json','请选择 MCP JSON 文件');const text=await boundedFile(path.dirname(selected),path.basename(selected));const servers=normalizeMcp(JSON.parse(text));tree={'mcp.json':textFile(JSON.stringify({mcpServers:Object.fromEntries(servers.map(({name,...server})=>[name,server]))},null,2))};sourcePath=await fs.realpath(selected);}
+  if(kind==='mcp'){requireThat(stat.isFile()&&path.extname(selected).toLowerCase()==='.json','请选择 MCP JSON 文件');const text=await boundedFile(path.dirname(selected),path.basename(selected));requireThat(!unsafeMaterial(text),MCP_ADDRESS_NOTICE,'SECURITY');const servers=normalizeMcp(JSON.parse(text));tree={'mcp.json':textFile(JSON.stringify({mcpServers:Object.fromEntries(servers.map(({name,...server})=>[name,server]))},null,2))};sourcePath=await fs.realpath(selected);}
   else if(kind==='skill'){const file=stat.isDirectory()?path.join(selected,'SKILL.md'):selected;const data=await readSkill(file);tree=data.tree;sourcePath=await fs.realpath(file);sourceKey=sha(await fs.realpath(path.dirname(file)));}
   else {requireThat(stat.isDirectory(),'请选择 Plugin 包目录');const data=validatePackage(await readPackage(selected));tree=data.tree;sourcePath=await fs.realpath(selected);}
   assertSafeTree(tree);return {token:randomUUID(),name:path.basename(kind==='skill'?path.dirname(sourcePath):sourcePath),kind,sourcePath,sourceKey,tree,digest:treeHash(tree),files:fileList(tree)};
@@ -77,7 +79,7 @@ export class ComponentAuthoring {
   else {if(q.path==='.'&&!q.token)return {untrusted:true,materials:[...s.materials.values()].map(({token,name,digest,files})=>({token,name,digest,totalFiles:files.length}))};requireThat(q.token,'请指定已选择的材料 token');const material=s.materials.get(q.token);requireThat(material,'材料不属于当前管理对话','PERMISSION');await this.checkMaterial(material);tree=material.tree;}
   this.check(c,binding);if(q.path==='.')return {untrusted:true,files:fileList(tree).slice(q.offset??0,(q.offset??0)+Math.min(q.limit??20,20)),total:Object.keys(tree).length};return {untrusted:true,path:q.path,...page(tree,q.path,q.offset,q.limit)};
  }
- async prepare(c:Conversation,binding:AuthoringBinding,args:unknown):Promise<ComponentCandidate>{const s=this.check(c,binding),p=parse(proposalSchema,args);let tree:PackageTree,material:Material|undefined;const id=randomUUID(),root=path.join(this.directory,'.component-proposals',id);
+ async prepare(c:Conversation,binding:AuthoringBinding,args:unknown):Promise<ComponentCandidate>{const s=this.check(c,binding),p=parse(proposalSchema,args);assertProposal(p);let tree:PackageTree,material:Material|undefined;const id=randomUUID(),root=path.join(this.directory,'.component-proposals',id);
   if('materialToken'in p){material=s.materials.get(p.materialToken);requireThat(material,'材料不属于当前管理对话','PERMISSION');await this.checkMaterial(material);tree=material.tree;if(p.descriptionsZh){requireThat(s.kind!=='mcp','MCP 不支持中文描述叠加');tree=addDescriptionsZh(tree,s.kind,p.descriptionsZh);}}
   else if('servers'in p){requireThat(s.kind==='mcp','当前管理对话不能创建其它类型');requireThat(new Set(p.servers.map(v=>v.name.toLowerCase())).size===p.servers.length,'MCP 配置名称重复');const servers=normalizeMcp({mcpServers:Object.fromEntries(p.servers.map(({name,...value})=>[name,value]))});tree={'mcp.json':textFile(JSON.stringify({mcpServers:Object.fromEntries(servers.map(({name,...value})=>[name,value]))},null,2))};}
   else {requireThat(s.kind!=='mcp','MCP 请使用 servers 配置');requireThat(p.files.reduce((n,f)=>n+Buffer.byteLength(f.content),0)<=128*1024,'生成文件合计超过 128 KiB','LIMIT');requireThat(new Set(p.files.map(f=>f.path)).size===p.files.length,'文件路径重复');tree=Object.fromEntries(p.files.map(f=>[f.path,textFile(f.content)]));}

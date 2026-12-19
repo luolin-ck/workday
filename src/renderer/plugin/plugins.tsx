@@ -1,3 +1,5 @@
+import {containsHttpAddress,MCP_ADDRESS_NOTICE,safeMcpAddress} from '../../shared/mcp-address';
+import {instanceEndpoint,n8nEndpoint} from '../../shared/n8n';
 import { ActionIcon, Button, Menu, NativeSelect, Tabs, TextInput, Textarea } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { ComponentIcon } from '../shared/ComponentIcon';
@@ -6,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Grant, McpServer, Plugin, ComponentMigrationPreview, ComponentKind, ComponentIntent, Skill } from '../../shared/types';
 import { InputError, Confirm, Empty, Field, Hint, Modal, stamp, useAction, useApp } from '../shared/ui';
 import { SkillDetail } from '../skill/SkillDetail';
+import { ExternalSkills } from '../skill/ExternalSkills';
 import { PluginDetail } from './PluginDetail';
 import { planPluginTrial, preparePluginPicker, takePluginManagement } from './plugin-trial';
 import type { Conversation } from '../../shared/types';
@@ -93,15 +96,24 @@ function McpEditor({ server, onClose }: {
   onClose: () => void;
 }) {
   const { call } = useApp();
-  const [name, setName] = useState(server?.name ?? '');
-  const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'stdio');
+  const [name, setName] = useState(server?.name ?? 'n8n');
+  const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'http');
   const [command, setCommand] = useState(server?.command ?? '');
   const [args, setArgs] = useState(JSON.stringify(server?.args ?? [], null, 2));
-  const [url, setUrl] = useState(server?.url ?? '');
+  const [url, setUrl] = useState(server&&safeMcpAddress(server.url)?server.url:'');
+  const [invalidAddress,setInvalidAddress]=useState(false);
+  const rejectAddress=()=>{setUrl('');setInvalidAddress(true)};
+  function update(value:string,apply:(v:string)=>void){
+    if(containsHttpAddress(value)&&!(apply===setName&&value===url&&safeMcpAddress(url))){setInvalidAddress(true);return}
+    setInvalidAddress(false);apply(value);
+  }
   const [secret, setSecret] = useState('');
   const owned = false;
-  return <Modal title={owned ? '查看 Plugin MCP 配置' : server ? '编辑 MCP 连接' : '添加 MCP 连接'} wide onClose={onClose} {...(owned ? {} : {
+  return <Modal title={owned ? '查看 Plugin MCP 配置' : server ? '编辑 MCP 连接' : '添加 n8n 连接'} wide onClose={onClose} {...(owned ? {} : {
     onSubmit: async () => {
+      if(invalidAddress||(transport==='http'&&!safeMcpAddress(url)))throw new InputError(MCP_ADDRESS_NOTICE);
+      if(!server&&(!n8nEndpoint({transport,url})||!secret.trim()))
+        throw new InputError('请填写实例根地址下的 /mcp-server/http 和独立访问令牌。');
       const parsed: unknown = JSON.parse(args);
       if (!Array.isArray(parsed) || parsed.some(a => typeof a !== 'string'))
         throw new InputError('参数必须是 JSON 字符串数组。');
@@ -110,10 +122,10 @@ function McpEditor({ server, onClose }: {
     }
   })}>
     <Field label="连接名称">
-      <TextInput required maxLength={100} value={name} onChange={e => setName(e.target.value)} readOnly={owned} data-autofocus />
+      <TextInput required maxLength={100} value={name} onChange={e => update(e.target.value,setName)} readOnly={owned} data-autofocus />
     </Field>
     <Field label="传输方式">
-      <NativeSelect value={transport} onChange={e => setTransport(e.target.value as McpServer['transport'])} disabled={owned}>
+      <NativeSelect value={transport} onChange={e => setTransport(e.target.value as McpServer['transport'])} disabled={owned||!server}>
         <option value="stdio">
           本地 stdio
         </option>
@@ -123,16 +135,32 @@ function McpEditor({ server, onClose }: {
       </NativeSelect>
     </Field>
     {transport === 'stdio' ? <><Field label="程序绝对路径" hint="明确的可执行程序；不会通过 shell 解析。保存后需预览并启用。">
-      <TextInput required value={command} onChange={e => setCommand(e.target.value)} placeholder="/absolute/path/to/program" readOnly={owned} />
+      <TextInput required value={command} onChange={e => update(e.target.value,setCommand)} placeholder="/absolute/path/to/program" readOnly={owned} />
     </Field><Field label="参数（JSON 字符串数组）">
-        <Textarea className="code" rows={5} value={args} onChange={e => setArgs(e.target.value)} spellCheck={false} readOnly={owned} />
+        <Textarea className="code" rows={5} value={args} onChange={e => update(e.target.value,setArgs)} spellCheck={false} readOnly={owned} />
       </Field></> : <><Field label="HTTP 服务地址">
-        <TextInput type="url" required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://server.example.com/mcp" readOnly={owned} />
+        <TextInput type="password" autoComplete="off" spellCheck={false} required maxLength={1000} value={url}
+          onPaste={e=>{
+            const field=e.currentTarget;
+            const next=url.slice(0,field.selectionStart??0)+e.clipboardData.getData('text/plain')+url.slice(field.selectionEnd??url.length);
+            if(!safeMcpAddress(next)){e.preventDefault();rejectAddress()}
+          }}
+          onChange={e=>{
+            const next=e.currentTarget.value;
+            if(Math.abs(next.length-url.length)>1&&next&&!safeMcpAddress(next)){rejectAddress();return}
+            setInvalidAddress(false);setUrl(next);
+          }}
+          onBlur={()=>{if(url&&!safeMcpAddress(url))rejectAddress()}}
+          placeholder={server?'https://server.example.com/mcp':'https://example.com/mcp-server/http'} readOnly={owned} />
       </Field>{!owned && <Field label="认证密钥" hint={server?.credentialConfigured ? '已配置；留空保留，输入新密钥更新。' : '按服务要求填入，不回读。'}>
-        <TextInput type="password" autoComplete="new-password" value={secret} onChange={e => setSecret(e.target.value)} />
+        <TextInput type="password" autoComplete="new-password" value={secret} onChange={e=>{
+          if(containsHttpAddress(e.target.value)){setSecret('');setInvalidAddress(true);return}
+          setInvalidAddress(false);setSecret(e.target.value);
+        }} />
       </Field>}</>}
+    {invalidAddress&&<p role="alert" className="error">{MCP_ADDRESS_NOTICE}</p>}
     <p className="notice">
-      启用只允许连接。发现能力后，仍需按具体聊天或定时计划分别授予只读权限。
+      {!server||instanceEndpoint({transport,url})?'填写实例级地址和专用令牌，勿把密钥写进地址。保存后请预览并启用。仅在对话的工作流发现中逐次确认。':'启用只允许连接。发现能力后，仍需按具体聊天或定时计划分别授予只读权限。'}
     </p>
   </Modal>;
 }
@@ -187,6 +215,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
   const authoring = useComponentChat();
   const [selected, setSelected] = useState<string | null>(initialServerId);
   const [edit, setEdit] = useState<McpServer | null>(null);
+  const [addN8n,setAddN8n]=useState(false);
   const [enabling, setEnabling] = useState<McpServer | null>(null);
   const [scopeType, setScopeType] = useState<Scope['scopeType']>(scheduleId ? 'schedule' : 'conversation');
   const [scopeId, setScopeId] = useState(scheduleId ?? initialConversationId ?? '');
@@ -207,7 +236,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
       <p className="muted">
         连接、能力发现和具体授权分别进行。
       </p>
-      <div className="actions">{server && <Button type="button" onClick={() => setSelected(null)}>返回 MCP 列表</Button>}{!ownerPluginId && !scheduleId && <ComponentActions kind="MCP" busy={authoring.busy} onCreate={() => authoring.start('mcp', 'create')} onImport={() => authoring.start('mcp', 'import')} />}</div>
+      <div className="actions">{server && <Button type="button" onClick={() => setSelected(null)}>返回 MCP 列表</Button>}{!server&&!ownerPluginId&&!scheduleId&&<Button type="button" variant="subtle" onClick={()=>setAddN8n(true)}>添加 n8n 连接</Button>}{!ownerPluginId && !scheduleId && <ComponentActions kind="MCP" busy={authoring.busy} onCreate={() => authoring.start('mcp', 'create')} onImport={() => authoring.start('mcp', 'import')} />}</div>
     </div>}
     {!servers.length && (ownerPluginId ? <p className="plugin-management-empty">此插件未包含 MCP 服务</p> : <Empty art="mcp" title="连接一个可信的 MCP 服务">
       {scheduleId ? '在插件页添加 MCP 服务后，可回到这份计划授予只读权限。' : '配置明确的本地程序或 HTTP 地址。'}
@@ -236,12 +265,12 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
             }}>
               {server.enabled ? '停用' : '预览并启用'}
             </Button>
-            <Button type="button" disabled={busy || !server.enabled} onClick={() => void run(async () => {
+            {!instanceEndpoint(server)&&<Button type="button" disabled={busy || !server.enabled} onClick={() => void run(async () => {
               await call('mcp.discover', { id: server.id });
               report('MCP 能力发现完成。');
             })}>
               连接 / 发现能力
-            </Button>
+            </Button>}
           </div>
         </div>
         {server.configurationReason&&<p className="notice">需配置：{server.configurationReason}</p>}
@@ -250,8 +279,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
         </p>
         <p className="muted">
           {server.credentialConfigured ? '凭证已配置 · ' : ''}
-          上次发现：
-          {stamp(server.discoveredAt)}
+          {instanceEndpoint(server)?'实例级 MCP':'上次发现：'+stamp(server.discoveredAt)}
         </p>
         {!scheduleId && <div className="scope-selector">
           <Field label="授权所属范围">
@@ -285,6 +313,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
             创建无项目聊天
           </Button>}
         </div>}
+        {instanceEndpoint(server)?<p className="notice">仅供对话内「工作流发现 → n8n 实例」使用，通用授权不生效。</p>:<>
         <h3>
           发现的工具 ·
           {server.tools.length}
@@ -345,6 +374,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
         {!server.discoveredAt && <p className="notice">
           启用连接后点击“连接 / 发现能力”，读取真实的 tools、resources 与 prompts。
         </p>}
+        </>}
         <h3>
           此范围的只读授权 ·
           {grants.length}
@@ -371,7 +401,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
             </details>
           </div>
           <div className="actions">
-            <Button type="button" disabled={busy || g.configVersion !== server.configVersion} onClick={() => {
+            <Button type="button" disabled={busy || instanceEndpoint(server) || g.configVersion !== server.configVersion} onClick={() => {
               const capability = capabilities.find(c => c.type === g.capabilityType && c.name === g.capabilityName);
               if (capability)
                 setGrantEdit({ capability, grant: g });
@@ -389,6 +419,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
           此范围尚无授权。服务启用不会自动授予任何能力。
         </p>}
       </div>}
+    {addN8n&&<McpEditor onClose={()=>setAddN8n(false)}/>}
     {edit && <McpEditor server={edit} onClose={() => setEdit(null)} />}
 
     {enabling && <Confirm title="预览并启用 MCP 连接" submit="确认启用" onClose={() => setEnabling(null)} onConfirm={async () => {
@@ -404,7 +435,7 @@ export function McpManager({ownerPluginId=null,initialServerId=null,initialConve
         {enabling.transport === 'stdio' ? JSON.stringify({ command: enabling.command, args: enabling.args }, null, 2) : enabling.url}
       </pre>
       <p className="notice">
-        确认你信任此程序或服务。启用后仍需对发现的具体只读能力授权。
+        {instanceEndpoint(enabling)?'仅启用可信实例。请在对话中查询和绑定已发布流程，执行前需单次确认。':'确认你信任此程序或服务。启用后仍需对发现的具体只读能力授权。'}
       </p>
     </Confirm>}
 
@@ -419,6 +450,8 @@ export function PluginsPage() {
   const {busy,run}=useAction(setError);
   const authoring=useComponentChat();
   const [tab,setTab]=useState<'Skill'|'MCP'|'Plugin'>('Skill');
+  const [browsing,setBrowsing]=useState(false);
+  const [addedId,setAddedId]=useState<string|null>(null);
   const [skillDetailId,setSkillDetailId]=useState<string|null>(null);
   const [uninstallSkill,setUninstallSkill]=useState<Skill|null>(null);
   const [skillEdit,setSkillEdit]=useState<Skill|null>(null),[uninstall,setUninstall]=useState<Plugin|null>(null),[componentPluginId,setComponentPluginId]=useState<string|null>(null),[migration,setMigration]=useState<ComponentMigrationPreview|null>(null);
@@ -450,7 +483,15 @@ export function PluginsPage() {
     if(plan.needsPicker)preparePluginPicker(updated.id,componentPlugin.id);
     openChat(updated.id,null);
   }
+  if(browsing)return <section className="page">
+    <ExternalSkills onBack={()=>setBrowsing(false)} onAdded={skill=>{
+      setTab('Skill');
+      setAddedId(skill.id);
+      setBrowsing(false);
+    }}/>
+  </section>;
   const independent=state.skills.filter(s=>s.ownerPluginId===null);
+  const added=independent.find(s=>s.id===addedId&&!s.enabled);
   const skillDetail=state.skills.find(s=>s.id===skillDetailId);
   function skillItem(s:Skill){return <PluginListItem key={s.id} name={s.name} description={componentDescription(s)} meta={`v${s.version} · ${s.installation?'已安装指令与资源，依赖未验证':'独立指令'}`} kind="skill" enabled={s.enabled} onOpen={()=>setSkillDetailId(s.id)}>
     <Menu.Item onClick={()=>s.installation?setSkillDetailId(s.id):setSkillEdit(s)}>{s.installation?'查看':'查看 / 编辑'}</Menu.Item><Menu.Item disabled={busy} onClick={()=>void run(()=>call('skills.toggle',{id:s.id,expectedVersion:s.version,enabled:!s.enabled}))}>{s.enabled?'停用':'启用'}</Menu.Item>
@@ -467,11 +508,22 @@ export function PluginsPage() {
       onToggle={()=>void run(()=>call('plugins.toggle',{id:componentPlugin.id,expectedVersion:componentPlugin.version,enabled:!componentPlugin.enabled}))}
       onOpenSkill={s=>setSkillDetailId(s.id)} onOpenMcp={m=>setManagement({serverId:m.id,conversationId:null})}
       onTry={(skill,prompt)=>void run(()=>tryPlugin(skill,prompt))}/> : <>
-    <div className="section-heading"><h1>插件</h1></div>
+    <div className="section-heading">
+      <h1>插件</h1>
+      <Button type="button" leftSection={<Icon name="star" size="sm"/>}
+        onClick={()=>{setError('');setAddedId(null);setBrowsing(true);}}>插件市场</Button>
+    </div>
     {error&&<p className="error" role="alert">{error}</p>}
     <Tabs value={tab} onChange={v=>{if(v)setTab(v as typeof tab);}} keepMounted={false}>
       <Tabs.List className="tabs" aria-label="插件类型">{(['Skill','MCP','Plugin'] as const).map(t=><Tabs.Tab type="button" key={t} value={t}>{t}</Tabs.Tab>)}</Tabs.List>
-      <Tabs.Panel value="Skill"><div className="section-heading"><p className="muted">独立 Skill；插件组件在所属 Plugin 中管理。</p><ComponentActions kind="Skill" busy={authoring.busy} onCreate={()=>authoring.start('skill','create')} onImport={()=>authoring.start('skill','import')}/></div><div className="plugin-list skill-list" role="list" aria-label="Skill 列表">{independent.map(skillItem)}</div>{!independent.length&&<Empty art="skills" title="为 AI 准备一套工作方法">创建指令或导入包含资源的 Skill 目录，在聊天中主动选用。</Empty>}</Tabs.Panel>
+      <Tabs.Panel value="Skill">
+        <div className="section-heading">
+          {added ? <p className="muted break" role="status">已加入 {added.name}，默认停用。</p> : <p className="muted">独立 Skill；插件组件在所属 Plugin 中管理。</p>}
+          <ComponentActions kind="Skill" busy={authoring.busy} onCreate={()=>authoring.start('skill','create')} onImport={()=>authoring.start('skill','import')}/>
+        </div>
+        <div className="plugin-list skill-list" role="list" aria-label="Skill 列表">{independent.map(skillItem)}</div>
+        {!independent.length&&<Empty art="skills" title="为 AI 准备一套工作方法">创建指令或导入包含资源的 Skill 目录，在聊天中主动选用。</Empty>}
+      </Tabs.Panel>
       <Tabs.Panel value="MCP"><McpManager/></Tabs.Panel>
       <Tabs.Panel value="Plugin"><div className="section-heading"><p className="muted">统一管理包内 Skill、MCP 与资源，连接和执行分别授权。</p><ComponentActions kind="Plugin" busy={authoring.busy} onCreate={()=>authoring.start('plugin','create')} onImport={()=>authoring.start('plugin','import')}>
         {state.plugins.some(p=>/^codex-skills-0[1-6]$/.test(p.pluginKey)) ? <Menu.Item disabled={busy} onClick={()=>void run(async()=>{const p=await call('components.previewLegacy',{});if(p)setMigration(p);})}>整理旧导入</Menu.Item> : null}

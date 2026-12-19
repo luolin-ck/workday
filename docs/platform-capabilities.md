@@ -7,6 +7,7 @@
 | 能力 | 入口与规则 | 执行器 | 状态与授权 |
 | --- | --- | --- | --- |
 | 创建 / 导入 Skill | Skill 页；`src/main/skill/capability/` | `components.start`、`workday_component_read/propose`、`components.confirm` | 完整目录复制、版本化预览；用户确认后安装，脚本不自动执行 |
+| 插件市场 | 插件 → 插件市场 | `src/main/skill/external-skills.ts`、`github-skill-archive.ts`、`src/renderer/plugin/featured/` | 匿名读取 Skill 清单，用户预览并确认后保存完整目录，默认停用。MCP 和 Plugin 支持离线浏览清单 |
 | 创建 / 导入 MCP | MCP 页；`src/main/mcp/capability/` | 相同提案链，原生 MCP 配置 | 安装后停用；连接、发现与具体调用授权分开 |
 | 创建 / 导入 Plugin | Plugin 页；`src/main/plugin/capability/` | 相同提案链，完整包验证与安装事务 | 保留资源、检查依赖；原生页面管理启停和卸载 |
 | 中文描述补充 | 创建 / 导入时；`src/main/platform/description-zh.md`、`src/main/platform/component-descriptions.ts` | 描述叠加和现有精确描述目录 | 保留原描述与已有中文；缺少中文时补充，显示优先中文、否则回退原文 |
@@ -17,6 +18,25 @@
 | 业务 MCP 调用 | 上下文选择及原生授权 | `src/main/mcp/mcp.ts`、`src/main/service.ts` | 校验服务版本、归属和作用域内的只读授权 |
 
 后五项本来就是 WorkDay 原生功能，本轮只梳理职责，没有新增执行工具或扩展权限。
+
+## 插件市场来源
+
+「插件市场」位于「插件」标题右侧。三类条目共用搜索、类型筛选和详情入口。悬停和读屏说明包含类型。浏览时不会发起管理对话。
+
+### Skill
+
+打开或手动刷新时，主进程从固定的 GitHub codeload 地址读取 [huggingface/skills](https://github.com/huggingface/skills) 的 main 归档，以同一次提交的 `.claude-plugin/marketplace-internal.json` 和 `skills/<名称>/` 为准。清单格式可能发生变化，未承诺与其他发布渠道实时一致。归档限压缩 8 MiB、展开 16 MiB，拒绝链接、异常路径及不支持的条目类型。公开归档缓存位于应用数据目录的 `hf-skills-cache.json`。只在成功获取并解析后更新同步时间。
+
+搜索在本机进行。展示使用来源已有的中文简介或原文，不补写中文描述。确认凭据绑定预览时的提交和目录摘要，15 分钟内仅可使用一次。已有同名技能、许可不明确或单独声明其他许可时仅供浏览。确认后通过 `AppService.importSkill` 复用目录校验、安装日志、写入与恢复逻辑，记录来源提交，保留文件字节及可执行标记。刷新不会更新已加入的副本。不会自动安装依赖、运行脚本或授予执行权限。
+
+### MCP 和 Plugin
+
+[只读目录](../src/renderer/plugin/featured/references.ts) 随应用提供四份原始清单。展开「许可与归属」可查看作者、固定提交地址和许可全文。仅渲染文本，不下载包、不请求连接、不生成确认凭据。刷新按钮只更新 Skill，手动刷新失败时保留已有结果并提示。
+
+- [MCP 参考服务器](https://github.com/modelcontextprotocol/servers/tree/27190e142ff46b7795382ebdb54bff916d751726/src) 中 Memory 和 Filesystem 的 `server.json` 描述 npm 包和 stdio 传输。WorkDay 另需本机程序绝对路径。Memory 涉及持久化，Filesystem 需要明确读写目录。两项使用相同的过渡期许可，保留 Apache-2.0、MIT 和文档 CC BY 4.0 声明。
+- [OpenAI 插件目录](https://github.com/openai/plugins/tree/9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4/plugins) 中 Expo 和 Temporal 各自包含 `.codex-plugin/plugin.json` 和 MIT 许可。WorkDay 能识别清单格式。导入需单独核验每个插件的完整本地目录及其依赖。
+
+更新固定清单时，核对同一提交下各目录的清单、许可、署名、适配条件和目录结构，更新对应的原文、许可、提交及烟测摘要。使用已有 Skill 归档并设置 `WORKDAY_DISCOVERY_ONLY=1` 可在独立数据目录运行 [只读烟测](../scripts/smoke/skill/external-skills-smoke.cjs)。
 
 ## 平台规则与业务组件的分界
 

@@ -6,7 +6,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
-const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
+const { openConversationFlows } = require('./workflow-navigation.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
@@ -110,8 +110,7 @@ async function main() {
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' };
     delete env.ELECTRON_RUN_AS_NODE;
     const exe=process.env.WORKDAY_ELECTRON_EXECUTABLE;
-    const appRoot=exe?path.resolve(path.dirname(exe),'../Resources/app'):root;
-    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas('',appRoot));
+    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true });
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) { if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } } return false; }, 'main application bridge');
     page.setDefaultTimeout(7000);
@@ -119,7 +118,7 @@ async function main() {
     await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     assert.equal(await nav('工作流').count(), 1);
     assert.equal(await nav('Harness').count(), 0);
-    record('工作流 groups conversation and image workflows in the main navigation');
+    record('工作流 is the single navigation entry for conversation workflows');
     if (process.env.WORKDAY_COWORK_UI_RED) { result = { passed: true, mode: 'navigation', checks, errors }; return; }
     const names = await page.getByRole('navigation', { name: '全局导航' }).getByRole('button').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')));
     assert.equal(names.indexOf('工作流'), names.indexOf('插件') + 1);

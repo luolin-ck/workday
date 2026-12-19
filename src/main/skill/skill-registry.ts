@@ -28,7 +28,7 @@ function treeText(tree:PackageTree,entry:string){
  const file=tree[relative(entry)];requireThat(file,'Skill 入口不存在','NOT_FOUND');const bytes=Buffer.from(file.data,'base64');requireThat(bytes.length<=LIMITS.textBytes,'Skill 文本超过 1 MiB','LIMIT');
  try{const value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);requireThat(!/[\0-\x08\x0e-\x1f]/.test(value),'Skill 文本包含二进制内容');return value;}catch(error){if(error instanceof AppError)throw error;throw new AppError('INVALID','Skill 文本不是有效 UTF-8');}
 }
-function metadata(raw:string,source:RegisteredSkill['source'],entry:string,tree?:PackageTree){
+export function inspectSkillEntry(raw:string,source:RegisteredSkill['source'],entry:string,tree?:PackageTree){
  requireThat(Buffer.byteLength(raw)<=LIMITS.textBytes,'Skill 文本超过 1 MiB','LIMIT');
  const parsed=skillContent(raw),header=raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)![1];
  // skillContent validates tags, aliases, map keys and depth before governance fields are read.
@@ -52,6 +52,10 @@ function metadata(raw:string,source:RegisteredSkill['source'],entry:string,tree?
  if(extra.tier==='L1'||extra.tier==='L3')requireThat(typeof extra['policy-reason']==='string'&&extra['policy-reason'].trim().length>0&&extra['policy-reason'].length<=2000,'L1 / L3 Skill 缺少有效 policy-reason');
  if(approved)requireThat(!explicit&&(extra.tier===undefined||extra.tier==='L3'),'系统入口 Skill 的层级声明无效');
  const tier:RegisteredSkill['tier']=approved?'L3':explicit?'L1':extra.tier as 'L1'|'L2'|undefined??'L2';
+ return {parsed,tier,license:front.license};
+}
+function metadata(raw:string,source:RegisteredSkill['source'],entry:string,tree?:PackageTree){
+ const {parsed,tier}=inspectSkillEntry(raw,source,entry,tree);
  return {name:parsed.name,description:parsed.description,tier};
 }
 export function discovery(snapshot:SkillSnapshot){return snapshot.skills.filter(s=>s.tier!=='L1').map(s=>({name:s.name,description:s.description,loadRef:s.id}));}

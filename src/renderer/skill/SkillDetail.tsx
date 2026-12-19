@@ -28,7 +28,8 @@ export function SkillDetail({ skill, onClose, onEdit, onUninstall }: {
   const preparedChat = useRef<Conversation | null>(null);
   const owner = state.plugins.find(p => p.id === skill.ownerPluginId);
   const ownerEnabled = !skill.ownerPluginId || !!owner?.enabled;
-  const description = componentDescription(skill);
+  const description = source ? skill.description : componentDescription(skill);
+  const origin = skill.installation?.origin;
   useEffect(() => setOpened(true), []);
   function close() { if (!busy) setOpened(false); }
   async function trySkill() {
@@ -80,7 +81,9 @@ export function SkillDetail({ skill, onClose, onEdit, onUninstall }: {
         </div>
         {error && <p className="error skill-detail-error" role="alert">{error}</p>}
         <ModalFooter className="skill-detail-footer" onClose={close} disabled={busy}
-          note={<span className="muted">{owner ? `来自 ${owner.name}` : skill.installation ? '已安装' : '独立 Skill'}</span>}>
+          note={<span className="muted">{owner ? `来自 ${owner.name}` : source && origin
+            ? `${origin.repository} · ${origin.license} · ${origin.revision.slice(0, 8)}`
+            : skill.installation ? '已安装' : '独立 Skill'}</span>}>
           <Hint label={ownerEnabled && skill.enabled ? '在新聊天中使用此 Skill' : '启用后即可试用'}>
             <span><Button type="button" className="primary" radius="md" disabled={busy || !skill.enabled || !ownerEnabled} loading={busy}
               leftSection={<Icon name="messages-square" size="sm" />} onClick={() => void run(trySkill)}>立即试用</Button></span>

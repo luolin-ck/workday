@@ -3,30 +3,31 @@ import {harnessGraphSchema,harnessRefSchema,modelProtocolSchema} from './cowork/
 import {z} from 'zod';
 import {DateTime} from 'luxon';
 import {id,text,date,holidayYear,taskPriority,projectId,knowledgeCategory,projectDirectory,repositoryRef,model,context,contextOwner,scheduleContext,edit,expected,action,spec} from './validation';
+import {workflowId} from './mcp/n8n-protocol';
+const n8nScope={conversationId:id,projectId};
+const n8nTarget={...n8nScope,serverId:id,serverVersion:z.number().int().positive()};
+const n8nRef={...n8nScope,bindingId:id};
 const object=(shape:z.ZodRawShape)=>z.object(shape).strict();const toggle=expected.extend({enabled:z.boolean()});
 const scope={scopeType:z.enum(['conversation','schedule']),scopeId:id};
 const executionPolicy=object({version:z.literal(2),compactCatalog:z.boolean(),discovery:z.boolean(),feedback:z.boolean(),memory:z.boolean()});
 const modelEntry=object({id:text(200).min(1),name:text(200).min(1),resources:modelResourcesSchema.optional(),supportsTools:z.boolean(),supportsChat:z.boolean().optional(),toolPolicy:z.enum(['auto','disabled']).optional(),toolObservation:z.object({status:z.enum(['supported','unsupported']),sourceVersion:z.number().int().positive(),checkedAt:z.string().datetime({offset:true})}).strict().optional()});
 const weatherText=z.string().max(120).refine(v=>v.trim().length>0&&!/[\u0000-\u001f\u007f]/.test(v)).transform(v=>v.trim());
 export const weatherLocation=z.object({name:weatherText,country:weatherText,region:weatherText.optional(),latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),timezone:z.string().max(100).refine(v=>{if(!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(v))return false;try{new Intl.DateTimeFormat('en',{timeZone:v});return true;}catch{return false;}})}).strict();
-export const comfyNetworkSchema=z.discriminatedUnion('mode',[
- z.object({mode:z.literal('local')}).strict(),
- z.object({mode:z.literal('system')}).strict(),
- z.object({mode:z.literal('proxy'),port:z.number().int().min(1).max(65535).refine(port=>port!==8188)}).strict()
-]);
 export const schemas:Record<string,z.ZodTypeAny>={
- 'comfy.setNetwork':object({network:comfyNetworkSchema}),
- 'comfy.openCloud':object({}),
- 'comfy.open':object({}),
- 'comfy.install':object({}),
- 'comfy.load':object({ref:harnessRefSchema}),
- 'comfy.viewport':object({bounds:object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive()}).nullable()}),
- 'comfy.save':object({name:text(100).min(1),json:z.string().max(2*1024*1024).optional()}),
- 'comfy.remove':object({ref:harnessRefSchema}),
  'settings.executionPolicies':object({}),
  'settings.executionDefaults':object({}),
  'settings.setExecutionDefaults':object({policy:executionPolicy}),
  'settings.executionPolicy':object({model,scope:z.enum(['personal','project','schedule']),policy:executionPolicy.nullable()}),
+ 'harness.discover':object({projectId,conversationId:id.nullable(),model:model.nullable(),ref:harnessRefSchema.optional()}),
+ 'workflow.n8nSearch':object({...n8nTarget,query:z.string().trim().max(100).regex(/^[^\p{Cc}\p{Cf}]*$/u)}),
+ 'workflow.n8nBind':object({...n8nTarget,workflowId,previous:id.nullable()}),
+ 'workflow.n8nCurrent':object(n8nScope),
+ 'workflow.n8nRelease':object(n8nRef),
+ 'workflow.n8nPreview':object({...n8nRef,input:z.string().max(4000).refine(s=>s.trim().length>0&&!/[\p{Cf}\x00-\x08\x0b-\x1f\x7f]/u.test(s))}),
+ 'workflow.n8nCancel':object({...n8nRef,ticket:id}),
+ 'workflow.n8nRun':object({...n8nRef,ticket:id,confirmed:z.literal(true)}),
+ 'workflow.n8nStatus':object(n8nRef),
+ 'workflow.openSource':object({key:z.enum(['n8n','dify'])}),
  'harness.list':object({projectId:projectId.optional()}),'harness.get':object({projectId:projectId.optional(),id:text(100).min(1)}),
  'harness.saveDraft':object({projectId:projectId.optional(),...edit,name:text(100).min(1),description:text(1000),graph:harnessGraphSchema}),
  'harness.validate':object({projectId:projectId.optional(),id:text(100).min(1)}),'harness.tryRun':object({projectId:projectId.optional(),id:text(100).min(1)}),
@@ -67,7 +68,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'chat.editRestoredDraft':object({conversationId:id,id,expectedText:text(30000).min(1),text:text(30000).trim().min(1).nullable()}),
  'chat.dequeue':object({conversationId:id,inputId:id}),
  'chat.sendQueued':object({conversationId:id,inputId:id}),
- 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),opponent:model.optional(),context,restoredDraftId:id.optional(),historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional()})
+ 'chat.send':object({conversationId:id.nullable(),text:text(30000),model:model.nullable(),opponent:model.optional(),context,restoredDraftId:id.optional(),historyTransfer:object({sourceId:id,sourceVersion:z.number().int().positive(),destinationVersion:z.number().int().positive()}).optional(),invokedSkill:object({id,version:z.number().int().positive()}).optional(),owner:contextOwner.optional(),harness:harnessRefSchema.nullable().optional(),discoveryRouteHash:z.string().regex(/^[a-f0-9]{64}$/).optional()})
   .refine(p=>p.conversationId!==null||p.owner?.conversationId===null,'新聊天需要有效的草稿归属')
   .refine(p=>p.text.trim().length>0||!!p.context.attachmentRefs?.length,'请输入消息或添加附件'),
  'chat.retry':object({conversationId:id,userMessageId:id}),'chat.continue':object({conversationId:id,requestId:id}),'chat.cancel':object({requestId:id}),
@@ -92,8 +93,13 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'knowledge.reviseClaim':object({claimId:id,expectedVersion:z.number().int().positive(),action:z.enum(['adopt','project','exception','reject','global']),caseId:id.optional(),sharedText:text(600).trim().min(1).optional(),sharedTrigger:text(160).trim().min(2).optional()}),
  'knowledge.withdrawSource':object({sourceId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.setAutoMemory':object({enabled:z.boolean()}),
+ 'knowledge.capture':object({owner:contextOwner,text:text(30000).min(1),replyId:id.optional()}),
  'knowledge.save':object({...edit,name:text(200).min(1),content:text(1000000),projectId,category:knowledgeCategory}),'knowledge.import':object({projectId,category:knowledgeCategory}),'knowledge.remove':expected,
  'skills.runtime':object({interpreters:z.array(projectDirectory).max(8)}),'skills.approveRun':object({id,digest:z.string().regex(/^[a-f0-9]{64}$/),approved:z.boolean()}),'components.previewLegacy':object({}),'components.migrate':object({token:id}),'components.restoreMigration':object({recoveryId:id}),
+ 'skills.externalList':object({refresh:z.boolean()}),
+ 'skills.externalPreview':object({name:z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),revision:z.string().regex(/^[a-f0-9]{40}$/)}),
+ 'skills.externalConfirm':object({token:id}),
+ 'skills.externalOpen':object({}),
  'skills.catalog':object({projectId:projectId.optional()}),
  'skills.save':object({...edit,name:text(100).min(1),description:text(1000),descriptionZh:text(20000).optional(),content:text(100000)}),'skills.previewImport':object({}),'skills.import':object({token:id.optional()}),'skills.toggle':toggle,
  'skills.uninstall':expected,

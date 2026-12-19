@@ -33,8 +33,8 @@ it('opens references directly with three counted tabs and compact empty collecti
   expect(buttons[0]).toContain('aria-selected="true"');
   expect(html.match(/class="empty empty-compact"/g)).toHaveLength(2);
   expect(html.match(/data-empty-art="knowledge"/g)).toHaveLength(2);
-  for (const label of ['知识库', '旧资料文件', '新建资料', '对话中有依据的项目结论', '你在对话中采用的步骤']) expect(html).toContain(label);
-  for (const label of ['reference-toggle', '已移除', '项目资料', '影子验证', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
+  for (const label of ['知识库', '旧资料文件', '未分类', '按分类筛选资料', '编辑', '移除', '对话中有依据的项目结论', '你在对话中采用的步骤']) expect(html).toContain(label);
+  for (const label of ['新建资料', '导入文件', '导入至', 'reference-toggle', '已移除', '项目资料', '影子验证', '创建资料', '任务案例', '从已有对话提炼', '搜索知识库', '项目范围', '全部项目', '自动沉淀', 'role="status"', 'knowledge-toolbar']) expect(html).not.toContain(label);
 });
 it('separates references and both collections with their steps and checkable quotes', () => {
   const html = render([example, workflow]);

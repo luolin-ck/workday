@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ComponentIcon } from '../../src/renderer/shared/ComponentIcon';
+import { ComponentIcon, componentNames } from '../../src/renderer/shared/ComponentIcon';
+import { Icon } from '../../src/renderer/shared/icons';
+import { pageLinks } from '../../src/renderer/shared/navigation';
+import { contextIcons, slashCommands } from '../../src/renderer/chat/composer-commands';
 import { Empty } from '../../src/renderer/shared/ui';
 import { WorkDayMark } from '../../src/renderer/shared/workday-mark';
 
@@ -35,6 +38,26 @@ describe('inline illustrations', () => {
     expect(html).toContain(`<span class="component-badge" data-kind="${kind}"`);
     expect(html).toContain('stroke-width="1.6"');
     expect(html).toContain('stroke="currentColor"');
+  });
+
+  it('uses a distinct drawing and the matching display name for each component kind', () => {
+    const kinds = ['skill', 'mcp', 'plugin'] as const;
+    expect(kinds.map(kind => componentNames[kind])).toEqual(['Skill', 'MCP', 'Plugin']);
+    const drawings = kinds.map(kind => renderToStaticMarkup(createElement(ComponentIcon, { kind }))
+      .match(/<svg\b.*?<\/svg>/s)?.[0]);
+    expect(new Set(drawings).size).toBe(kinds.length);
+  });
+
+  it('reuses component drawings in navigation, commands and context icons', () => {
+    expect(pageLinks.插件.icon).toBe('plugin');
+    for (const kind of ['skill', 'mcp', 'plugin'] as const) {
+      expect(contextIcons[kind]).toBe(kind);
+      if (kind !== 'mcp') expect(slashCommands.find(command => command.id === kind)?.icon).toBe(kind);
+      const badge = renderToStaticMarkup(createElement(ComponentIcon, { kind }));
+      const compact = renderToStaticMarkup(createElement(Icon, { name: contextIcons[kind], size: 'sm' }));
+      const paths = (html: string) => html.match(/<svg\b[^>]*>(.*?)<\/svg>/s)?.[1];
+      expect(paths(compact)).toEqual(paths(badge));
+    }
   });
 
   it('keeps the paths and optical weights in sync between the UI mark and the brand file', () => {

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
-const { offlineCanvas, openConversationFlows } = require('./comfy-navigation.cjs');
+const { openConversationFlows } = require('./workflow-navigation.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 const { toolOutput } = require('../fixtures/mock-responses.cjs');
@@ -187,7 +187,7 @@ async function main() {
     buildBefore = await builtSnapshot(); await fs.writeFile(path.join(evidence, 'build-manifest.json'), JSON.stringify(buildBefore, null, 2));
     mock = await createModelServer();
     const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: '/__workday_no_codex__/missing' }; delete env.ELECTRON_RUN_AS_NODE;
-    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, offlineCanvas(`require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`,appRoot));
+    app = await launchWithWeatherFixture(_electron, { executablePath: exe || require('electron'), args: exe ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, `require(${JSON.stringify(path.join(__dirname, 'cowork-no-codex-probe.cjs'))})`);
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } return false; }, 'main application bridge');
     page.setDefaultTimeout(10000); page.on('pageerror', error => pageErrors.push(error.message));

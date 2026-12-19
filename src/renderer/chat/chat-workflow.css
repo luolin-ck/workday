@@ -18,13 +18,6 @@
 .composer .composer-calendar button:not(:disabled):hover {text-decoration:underline;}
 .composer .composer-calendar button:disabled {opacity:.65;}
 .dropdown-menu.workflow-menu {max-width:min(var(--size-modelMenu), calc(100vw - var(--space-24)));}
-.composer-model-controls > .composer-comfy {
-  flex:1;
-  min-width:0;
-  color:var(--muted);
-  font-size:var(--text-sm);
-  overflow-wrap:anywhere;
-}
 .composer-model-controls > .composer-debate {
   min-width:0;
   color:var(--muted);
@@ -104,3 +97,52 @@
 .activity-log>:is(.tool-result,.model-activity-line)::before {top:calc((var(--size-messageAction) - 5px) / 2)}
 .activity-log>:is(:last-child,[open],[data-active=true])::before {background:var(--text)}
 .reply-flow > .model-commentary {font-size:var(--text-content);line-height:var(--line-content);}
+
+.workflow-discovery {
+  max-height:min(30vh, 20rem);
+  overflow:auto;
+  padding:var(--space-8) var(--space-12);
+  margin-bottom:var(--space-6);
+  background:var(--composer-background);
+  border:var(--border-width-thin) solid var(--border);
+  border-radius:var(--radius-lg);
+  color:var(--soft-text);
+  font-size:var(--text-sm);
+  overflow-wrap:anywhere;
+}
+@media(max-width:970px) {
+  .workspace.home .workflow-discovery {max-height:clamp(7rem,calc(100vh - 570px),22vh)}
+}
+.workflow-discovery strong {color:var(--text);font-weight:var(--weight-medium)}
+.workflow-heading,.workflow-result {display:flex;align-items:center;gap:var(--space-6)}
+.workflow-heading {flex-wrap:wrap}
+.workflow-heading strong {margin-right:auto}
+.workflow-result {padding-block:var(--space-6)}
+.workflow-result + .workflow-result,.workflow-heading + div + .workflow-result {border-top:var(--border-width-thin) solid var(--border-subtle)}
+.workflow-result > :first-child {flex:1;min-width:0}
+.workflow-result > button {flex:none}
+.workflow-description summary {cursor:pointer;color:var(--muted);font-variant-numeric:tabular-nums}
+.workflow-description details[open] {user-select:text}
+.workflow-warning {color:var(--danger)}
+
+.n8n-workflows {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--space-10);
+  color:var(--soft-text);
+  font-size:var(--text-sm);
+  line-height:var(--line-normal);
+  overflow-wrap:anywhere;
+  user-select:text;
+}
+.n8n-workflows strong,.n8n-workflows [role=status] {color:var(--text);font-weight:var(--weight-medium)}
+.n8n-workflows summary {cursor:pointer;color:var(--muted)}
+.n8n-workflows pre {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  padding:var(--space-10);
+  border:var(--border-width-thin) solid var(--border);
+  border-radius:var(--radius-md);
+  margin:0;
+  color:var(--text);
+}

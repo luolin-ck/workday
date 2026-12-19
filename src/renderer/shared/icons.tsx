@@ -1,16 +1,17 @@
 import { createElement, type CSSProperties } from 'react';
+import { componentGlyphs } from './ComponentIcon';
 import type { ThemeTokens } from './theme';
 
 // Lucide SVG geometry and custom controls on the same 24px grid: https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
 const iconNodes = {
+  "star": [["path",{"d":"m12 2.5 3 6.1 6.7 1-4.85 4.7L18 21l-6-3.15L6 21l1.15-6.7-4.85-4.7 6.7-1Z"}]],
   "file-diff": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v5a1 1 0 0 0 1 1h5M8 11h5m-2.5-2.5v5M8 17h7"}]],
   "eye": [["path",{"d":"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"}],["circle",{"cx":12,"cy":12,"r":3}]],
   // WorkDay chat controls. Keep only the strokes that read at 14–16 px.
   "message-round": [["path",{"d":"M12 3.5c-5.4 0-9.5 3.4-9.5 8 0 2.3 1 4.2 2.8 5.7L4 21l5.2-1.9c.9.3 1.8.4 2.8.4 5.4 0 9.5-3.4 9.5-8s-4.1-8-9.5-8Z"}],["path",{"d":"M8.5 11.5h7"}]],
   "square-check": [["rect",{"x":3.5,"y":3.5,"width":17,"height":17,"rx":4.5}],["path",{"d":"m8 12 2.8 2.8 5.5-5.6"}]],
   "sparkle": [["path",{"d":"M10 4.5c1.2 6 2.8 7.6 8.5 8.8-5.7 1.2-7.3 2.8-8.5 8.7-1.2-5.9-2.8-7.5-8.5-8.7C7.2 12.1 8.8 10.5 10 4.5Z"}],["path",{"d":"M18.5 2v6m-3-3h6"}]],
-  "blocks": [["rect",{"x":3,"y":4,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":3,"y":14,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":13.2,"y":14,"width":6.7,"height":6.7,"rx":1.8}],["rect",{"x":14,"y":3.3,"width":6.4,"height":6.4,"rx":1.6,"transform":"rotate(30 17.2 6.5)"}]],
   "pen-line": [["path",{"d":"M3 20.8l1-4.6L16.7 3.5a2.4 2.4 0 0 1 3.4 3.4L7.4 19.6 3 20.8ZM14.5 20.5h6.4"}]],
   "move-right": [["path",{"d":"M3.5 18.5v-3a6 6 0 0 1 6-6h11m-5.5-5.5 5.5 5.5L15 15"}]],
   "archive": [["rect",{"x":2.5,"y":3.75,"width":19,"height":4.75,"rx":1.5}],["path",{"d":"M4.25 8.5v9.25a2.5 2.5 0 0 0 2.5 2.5h10.5a2.5 2.5 0 0 0 2.5-2.5V8.5M10 13h4"}]],
@@ -81,7 +82,11 @@ const iconNodes = {
   "x": [["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],
 } as const;
 
-export type IconName = keyof typeof iconNodes;
+export type IconName = keyof typeof iconNodes | keyof typeof componentGlyphs;
+
+function isComponentIcon(name: IconName): name is keyof typeof componentGlyphs {
+  return Object.hasOwn(componentGlyphs, name);
+}
 
 export function Icon({ name, size = 'default', className = '' }: {
   name: IconName;
@@ -91,6 +96,6 @@ export function Icon({ name, size = 'default', className = '' }: {
   return <svg className={`icon lucide lucide-${name} ${className}`} viewBox="0 0 24 24"
     style={{ '--icon-size': `var(--icon-${size})` } as CSSProperties} fill="none" stroke="currentColor" strokeWidth={2}
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    {iconNodes[name].map(([tag, attributes], index) => createElement(tag, { ...attributes, key: index }))}
+    {isComponentIcon(name) ? componentGlyphs[name] : iconNodes[name].map(([tag, attributes], index) => createElement(tag, { ...attributes, key: index }))}
   </svg>;
 }

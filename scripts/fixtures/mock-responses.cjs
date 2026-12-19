@@ -17,7 +17,9 @@ function defaultReply(body, user, failures) {
     if(name&&body.tools?.some(tool=>tool.name==='workday_tool'))return {tool:{name:'workday_tool',args:{name,argumentsJson:JSON.stringify({topic:'WorkDay'})}}};
   }
   if(user.includes('失败一次')&&!failures.has(user)){
-    failures.add(user);return {text:'部分回复',truncate:true};
+    // A truncated draft now auto-continues. This scenario needs a terminal
+    // response.failed so manual retry can verify that a tool is not run twice.
+    failures.add(user);return {text:'部分回复',finish:Promise.resolve(false)};
   }
   if(gotTool)return {text:'已读取授权工具结果。'};
   let text='这是本地模拟服务的回复：'+user;

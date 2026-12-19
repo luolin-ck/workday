@@ -7,7 +7,7 @@ const path = require('node:path');
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture, getMainFixturePage } = require('../fixtures/electron-fixture-launch.cjs');
 const { setFixtureTheme, assertBackground } = require('../fixtures/appearance-fixture.cjs');
-const { openConversationFlows } = require('./comfy-navigation.cjs');
+const { openConversationFlows } = require('./workflow-navigation.cjs');
 
 function planAt(titles, current) {
   return titles.map((title, i) => ({id:'step-' + i, title, status:i < current ? 'completed' : i === current ? 'running' : 'pending'}));

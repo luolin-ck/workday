@@ -1,10 +1,10 @@
 import { Button } from '@mantine/core';
 import { useState } from 'react';
-import type { ComponentDraft, ComponentKind } from '../../shared/types';
+import type { ComponentDraft } from '../../shared/types';
+import { componentNames } from './ComponentIcon';
 import { Hint, stamp, useAction, useApp } from './ui';
 import { componentDescription } from '../../shared/component-description';
 
-export const componentNames: Record<ComponentKind, string> = { skill: 'Skill', mcp: 'MCP', plugin: 'Plugin' };
 const statusNames: Record<ComponentDraft['status'], string> = {
   preparing: '准备中', pending: '待确认', applying: '安装中', applied: '已安装', discarded: '已放弃', unavailable: '已失效',
 };

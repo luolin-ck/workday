@@ -27,6 +27,8 @@ const work: WorkSession = {
 const reply: Message = { id: 'assistant', conversationId: 'chat', requestId: 'request', role: 'assistant', status: 'running', content: '', createdAt: '' };
 const render = (overrides: Partial<WorkSession> = {}) => renderToStaticMarkup(createElement(WorkPlan, { work: { ...work, ...overrides } }));
 
+const graphIcons = (html: string) => [...html.matchAll(/lucide-([\w-]+)/g)].map(match => match[1]);
+
 it('shows a distinct planning node and the planning phase before a list exists', () => {
   const html = renderToStaticMarkup(createElement(HarnessGraph, { graph, currentNodeId: 'plan' }));
   expect(html).toContain('aria-label="规划 节点 流程规划"');
@@ -78,7 +80,9 @@ it('shows evidence feedback and both completion checks only on the pinned eviden
   expect(html).toMatch(/流程规划.*最多 2 轮.*作者.*独立评审.*第 2 轮.*附上证据，退回作者修改.*交付验收/);
   expect(html).toContain('评审和交付检查均通过');
   expect(html.match(/<button /g)).toHaveLength(5);
-  expect(renderReview(false)).not.toMatch(/附上证据|评审和交付检查均通过/);
+  const ordinary = renderReview(false);
+  expect(ordinary).not.toMatch(/附上证据|评审和交付检查均通过/);
+  expect(graphIcons(ordinary)).toEqual(['square-pen', 'list-checks', 'refresh-cw', 'sparkle', 'search', 'circle-check']);
 });
 
 it('opens the list in progress, tracks just the current step and collapses only after completion', () => {
@@ -113,6 +117,7 @@ it('shows both rounds and identifies model A as the only synthesizer',()=>{
   graph.nodes[2]
  ]},currentNodeId:'debate',iteration:2}));
  expect(html).toMatch(/双模型对抗.*并行.*互评.*第 2 轮.*汇总交付.*模型 A.*交付验收/);
+ expect(graphIcons(html)).toEqual(['square-pen','message-round','sparkle','circle-check']);
  expect(html.match(/<button /g)).toHaveLength(3);
  expect(html).not.toMatch(/退回作者|通过即结束/);
 });

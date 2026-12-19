@@ -119,7 +119,7 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
  for(const ref of value.knowledgeRefs)chips.push({key:'knowledge'+ref.id,label:state.knowledge.find(k=>k.id===ref.id)?.name??'资料已移除',icon:'library-big',remove:()=>onChange({...value,knowledgeRefs:value.knowledgeRefs.filter(k=>k.id!==ref.id)})});
  for(const ref of value.mcpRefs)for(const name of ref.capabilityNames){
   if(value.pluginRefs?.some(p=>p.mcpRefs.some(m=>m.id===ref.id&&m.capabilityNames.includes(name))))continue;
-  chips.push({key:JSON.stringify(['mcp',ref.id,name]),label:`${state.mcpServers.find(m=>m.id===ref.id)?.name??'MCP 已移除'} · ${name}`,icon:'settings',remove:()=>onChange({...value,mcpRefs:value.mcpRefs.map(m=>m.id===ref.id?{...m,capabilityNames:m.capabilityNames.filter(n=>n!==name)}:m).filter(m=>m.capabilityNames.length)})});
+  chips.push({key:JSON.stringify(['mcp',ref.id,name]),label:`${state.mcpServers.find(m=>m.id===ref.id)?.name??'MCP 已移除'} · ${name}`,icon:contextIcons.mcp,remove:()=>onChange({...value,mcpRefs:value.mcpRefs.map(m=>m.id===ref.id?{...m,capabilityNames:m.capabilityNames.filter(n=>n!==name)}:m).filter(m=>m.capabilityNames.length)})});
  }
  const matchesDescription=(component:{name:string;description:string;descriptionZh?:string})=>[component.name,component.description,component.descriptionZh??''].some(text=>text.toLowerCase().includes(query.toLowerCase()));
  const tasks=panel==='tasks'?state.tasks.filter(item=>!item.deletedAt&&item.projectId===owner.projectId&&

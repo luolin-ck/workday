@@ -1,3 +1,4 @@
+import {requireSafeServer,assertPackageAddresses} from '../mcp/address-policy';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -90,6 +91,7 @@ function credentials(value:unknown){
 function serverValue(ref:string,name:string,input:unknown):PackageServer{
  requireThat(plain(input),'MCP 配置无效');credentials(input);requireThat(name.length>0&&name.length<=200,'MCP 名称无效');const reasons:string[]=[];const rawTransport=input.transport??input.type;const transport=rawTransport==='stdio'||rawTransport===undefined&&typeof input.command==='string'?'stdio':'http';if(rawTransport!==undefined&&!['stdio','http','streamable-http'].includes(String(rawTransport)))reasons.push('MCP transport 暂不支持，请配置 WorkDay 连接');
  const command=typeof input.command==='string'?input.command:'';const url=typeof input.url==='string'?input.url:'';requireThat(Array.isArray(input.args??[])&&((input.args??[]) as unknown[]).length<=50,'MCP 参数无效');const args=(input.args??[]) as unknown[];requireThat(args.every(arg=>typeof arg==='string'&&arg.length<=2000&&!arg.includes('\0')),'MCP 参数无效');
+ requireSafeServer({name,transport,command,args:args as string[],url});
  if(transport==='http'){remoteUrl(url);if(input.headers!==undefined){requireThat(plain(input.headers)&&Object.values(input.headers).every(value=>typeof value==='string'),'MCP headers 无效');reasons.push('MCP 请求头需在 WorkDay 单独配置');}}
  else {requireThat(command.length>0&&command.length<=1000&&!command.includes('\0'),'MCP 程序无效');if(!path.isAbsolute(command)&&!command.startsWith('${PLUGIN_ROOT}/'))reasons.push('请配置 WorkDay MCP 程序的绝对路径');if(input.cwd!==undefined)reasons.push('MCP 工作目录需在 WorkDay 单独配置');}
  if(input.env!==undefined){requireThat(plain(input.env),'MCP env 无效');for(const [key,value] of Object.entries(input.env))if(/token|secret|password|key/i.test(key))requireThat(placeholder(value),'包内不得包含凭证，请在 WorkDay 单独配置');reasons.push('MCP 环境变量需在 WorkDay 单独配置');}
@@ -100,7 +102,7 @@ function mcpValues(tree:PackageTree,declarations:unknown,portable=false){const s
 function appNames(tree:PackageTree,declarations:unknown){let names:string[]=[];if(plain(declarations))names=Object.keys(declarations);else for(const ref of refs(declarations)){const data=treeJson(tree,ref);credentials(data);requireThat(plain(data.apps),'Apps 声明无效');names.push(...Object.keys(data.apps));}return [...new Set(names)].sort();}
 export async function readPackage(root:string):Promise<PackageData>{return parsePackageTree(await readTree(root));}
 export function parsePackageTree(tree:PackageTree):PackageData{
- validateTree(tree);const rootManifest=tree['plugin.json']?treeJson(tree,'plugin.json'):null;let format:PackageData['format'],metadata:Record<string,unknown>,overlay:Record<string,unknown>,skillRefs:string[],mcpRefs:string[];
+ validateTree(tree);assertPackageAddresses(tree);const rootManifest=tree['plugin.json']?treeJson(tree,'plugin.json'):null;let format:PackageData['format'],metadata:Record<string,unknown>,overlay:Record<string,unknown>,skillRefs:string[],mcpRefs:string[];
  if(rootManifest?.$schema===PLUGIN_SCHEMA){format='portable';metadata=parse(portableManifestSchema,rootManifest);const extensions=plain(metadata.extensions)?metadata.extensions:null;const inline=extensions?.['com.openai'];if(inline!==undefined)requireThat(plain(inline),'OpenAI overlay 无效');overlay=plain(inline)?inline:tree['.codex-plugin/plugin.json']?treeJson(tree,'.codex-plugin/plugin.json'):{};skillRefs=skillPaths(tree,Object.keys(tree).some(ref=>ref.startsWith('skills/')&&path.posix.basename(ref)==='SKILL.md')?'skills':undefined);mcpRefs=tree['mcp.json']?['mcp.json']:[];
  }else if(tree['.codex-plugin/plugin.json']){format='legacy';metadata=treeJson(tree,'.codex-plugin/plugin.json');overlay=metadata;skillRefs=skillPaths(tree,metadata.skills);mcpRefs=refs(metadata.mcpServers);
  }else {requireThat(!rootManifest?.$schema,'Plugin schema 不支持');format='workday';const legacy=parse(manifestSchema,treeJson(tree,'workday-plugin.json'));metadata=legacy;overlay={};skillRefs=skillPaths(tree,legacy.skills);mcpRefs=legacy.mcp;}

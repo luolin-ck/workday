@@ -1,3 +1,5 @@
+import {hasPrivateMcpLink,MCP_ADDRESS_NOTICE} from '../../shared/mcp-address';
+import {assertProposal} from '../mcp/address-policy';
 import {checkSchema,matchesSchema} from '../mcp/mcp';
 import {AppError,requireThat} from '../validation';
 import type {NativeItem,RuntimeTool,RuntimeToolCall} from '../cowork/runtime-contracts';
@@ -36,6 +38,8 @@ export function validateToolBatch(calls:RuntimeToolCall[],tools:RuntimeTool[]):R
   boundedString(call.arguments,MODEL_LIMITS.argumentBytes,'工具参数超过上限');
   let args:unknown;try{args=JSON.parse(call.arguments);}catch{throw new AppError('MODEL_PROTOCOL','模型工具参数不是完整 JSON');}
   requireThat(isRecord(args),'模型工具参数必须为对象','MODEL_PROTOCOL');checkJsonDepth(args);
+  requireThat(!hasPrivateMcpLink(JSON.stringify(args)),MCP_ADDRESS_NOTICE,'SECURITY');
+  if(call.name==='workday_component_propose')assertProposal(args);
   try{matchesSchema(tool.parameters,args);}
   catch(error){
    if(error instanceof AppError&&error.code==='SCOPE')throw new ToolInputMismatch();

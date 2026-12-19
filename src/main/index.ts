@@ -3,8 +3,6 @@ import {confirmUpdateReady} from './updates/swap';
 import {openShortcuts} from './screenshots/global-shortcut';
 import {trustedCapture} from './screenshots/geometry';
 import {createScreenshots} from './screenshots/controller';
-import {ComfyCloudWindow} from './comfy/cloud-window';
-import {WorkflowCanvas} from './comfy/canvas';
 import {ProjectBrowser} from './browser/project-browser';
 import {scheme} from './browser/resources';
 import {pruneOriginals} from './browser/attachments';
@@ -68,7 +66,6 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   };
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
-  service.comfy.cloud=new ComfyCloudWindow();
   composer=new ComposerVault(directory);
   registerUpdates(()=>window,allowedUrl,service,showMain);
   ipcMain.handle('workday:composer-draft',async(event,command)=>{
@@ -101,15 +98,11 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   });
   function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:15}}:{}),backgroundColor:nativeTheme.shouldUseDarkColors ? '#111214' : '#f3f3f0',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
-   const canvas=new WorkflowCanvas(window);service!.comfy.canvas=canvas;
    window.on('blur',stopRecording);
    window.on('hide',stopRecording);
    window.on('closed',stopRecording);
    window.webContents.on('did-start-loading',stopRecording);
    window.webContents.on('render-process-gone',stopRecording);
-   window.webContents.on('did-start-loading',()=>canvas.viewport(null));
-   window.webContents.on('render-process-gone',()=>canvas.viewport(null));
-   window.on('closed',()=>{canvas.dispose();if(service?.comfy.canvas===canvas)service.comfy.canvas=undefined;});
    browser=new ProjectBrowser(window,service!);service!.browserHost=browser;
    window.on('hide',()=>browser?.suspend());window.on('minimize',()=>browser?.suspend());
    window.webContents.on('did-start-loading',()=>browser?.clear());

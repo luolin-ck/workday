@@ -7,6 +7,18 @@ import { ReplyFlow, replyStatus } from '../../src/renderer/chat/TurnActivity';
 const reply: Message = { id:'a', conversationId:'c', requestId:'r', role:'assistant', status:'running', content:'', createdAt:'' };
 const tool: ToolCall = { id:'tool', name:'workday_media_generate', arguments:'{}', kind:'media', status:'running' };
 
+it('uses the component drawing for Skill and MCP calls without relabelling other tools', () => {
+  const calls: ToolCall[] = [
+    {id:'read', name:'workday_skill_read', kind:'skill', status:'success', arguments:'{}'},
+    {id:'run', name:'workday_skill_run', kind:'skill', status:'success', arguments:'{}'},
+    {id:'service', name:'lookup', mcpId:'server', status:'success', arguments:'{}'},
+    {id:'file', name:'workday_artifact_read', status:'success', arguments:'{}'},
+  ];
+  const message: Message = {...reply, status:'complete', toolCalls:calls, parts:calls.map(({id})=>({type:'tool', id}))};
+  const html = renderToStaticMarkup(createElement(ReplyFlow, {message}));
+  expect(html).toMatch(/lucide-skill .*已读取技能文件.*lucide-skill .*已运行脚本.*lucide-mcp .*已调用 lookup.*lucide-folder .*已读取文件/s);
+});
+
 it('distinguishes waiting for the first character from streaming the current text segment', () => {
   expect(replyStatus(reply)).toMatchObject({phase:'waiting',label:'正在等待回复'});
   expect(replyStatus({...reply,content:'已收到的首段'})).toMatchObject({phase:'streaming',label:'正在回复'});

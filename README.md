@@ -12,7 +12,7 @@ WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI c
 - **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay manages conversation workflows through Cowork.
 - **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
 - **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
-- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can also run a saved ComfyUI workflow while WorkDay is running.
+- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can use a pinned local conversation workflow and model while WorkDay is running.
 - **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus light, dark and system appearance modes with compact or standard density.
 
 These features are still evolving. Their presence in the source does not imply that the first version has passed a complete acceptance review.
@@ -20,20 +20,18 @@ These features are still evolving. Their presence in the source does not imply t
 ## Everyday shortcuts
 
 - While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
-- Press **⌘K** to find projects, chats, tasks, schedules, ComfyUI workflows and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
+- Press **⌘K** to find projects, chats, tasks, schedules and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
 - On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
 - Click the illustrated banner above the Home agenda to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click. The banner shows your progress until you change dates or reload.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
-- Import Markdown or TXT files in **知识库 → 我的资料**. Add a reference to the current chat in the same project or open a new chat in the corresponding project. You can review the message before sending it.
+- In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local Markdown or TXT file (up to 1 MiB). New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
 
-## Local ComfyUI workflows
+## Local conversation workflows
 
-On Apple silicon with macOS 14 or later, open **工作流 → 画布** and choose **安装并启动** to install ComfyUI. The initial download requires internet access. WorkDay keeps the runtime across updates. Supply your own models. WorkDay first checks for an existing ComfyUI server at `127.0.0.1:8188`, which also works on Intel Macs. Choose **保存工作流** to save an executable copy of the canvas or **导入 API** to import an API-format JSON file. Saved versions appear under **生图工作流**, above the built-in example.
+Open **工作流** to review workflow versions and steps by project. Select a published version in chat or when editing a schedule. See the [conversation workflow guide](docs/cowork.md).
 
-ComfyUI starts in local-only mode. The editor, chats and schedules work without a Comfy account. To use Comfy Cloud separately, open the globe menu, choose the system network or a local HTTP proxy, save and click **打开云端**. These [network settings](docs/comfyui.md#本机和云端) apply only to the isolated cloud window. WorkDay does not automatically upload local workflows.
-
-In chat or a scheduled task, open **选择工作流** and choose **ComfyUI → 文字色卡**. Enter any text to generate a matching color swatch without a model. Custom workflows can use `{{prompt}}` and `{{seed}}`. WorkDay saves text and up to six PNGs per run. Backups include saved results. Keep workflow files, models and the runtime separately. See the [setup and usage guide (Chinese)](docs/comfyui.md) and [ComfyUI’s own license](https://github.com/Comfy-Org/ComfyUI/blob/v0.48.0/LICENSE).
+Legacy image workflows are retired. Saved tasks, past runs and image results remain available. Choose a conversation workflow to continue a chat. To resume a schedule, select its workflow and model and enable it explicitly. Local workflow files and installed runtimes stay on disk.
 
 ## Screenshots and scrolling capture
 
@@ -115,6 +113,14 @@ In WorkDay, open **设置 → 模型** (Settings → Models) and add a source ma
 After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **设置 → 系统 → 默认模型** (Settings → System → Default models).
 
 This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
+
+### Browse the plugin marketplace
+
+Open **插件 → 插件市场** and search the [official Hugging Face Skills](https://github.com/huggingface/skills) for a term such as `papers`. Review the instructions, original text and file list. WorkDay shows a Chinese description when the source provides one. **确认加入** copies the original Skill directory into WorkDay and leaves it disabled. Check tool, account and billing requirements before use.
+
+Opening or refreshing the catalog requests the latest Skill list. If unavailable, WorkDay keeps the last snapshot and its sync time. Without a cache, Skills stay hidden until a sync succeeds. Refreshing never replaces an installed Skill. Entries with conflicting names or licenses that need review are view-only.
+
+Filter by MCP or Plugin to browse four pinned manifests and their licenses offline. The Skill refresh leaves these entries unchanged. The listed MCP servers require local configuration. Plugins require a complete local package and compatibility checks. The catalog cannot install or launch these entries.
 
 ### Generate the example Plugin
 

@@ -15,7 +15,7 @@ export function consumeComposerTrigger(text:string,trigger:ComposerTrigger) {
   return {text:text.slice(0,trigger.start)+text.slice(trigger.end),caret:trigger.start};
 }
 export const contextIcons = {
-  attach:'paperclip', conversation:'message-round', task:'square-check', skill:'sparkle', plugin:'blocks',
+  attach:'paperclip', conversation:'message-round', task:'square-check', skill:'skill', mcp:'mcp', plugin:'plugin',
 } as const satisfies Record<string, IconName>;
 
 export const slashCommands:{id:'attach'|'skill'|'plugin'|'model'|'new';title:string;description:string;icon:IconName}[]=[

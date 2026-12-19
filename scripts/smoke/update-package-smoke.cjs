@@ -28,8 +28,7 @@ async function main(){
     const app=await unpack(archive,temp,release);
     assert.equal(app,path.join(temp,'WorkDay.app'));
     await fs.access(path.join(app,'Contents/Resources/app/dist/main/updates/swap.js'));
-    assert.deepEqual(await fs.readFile(path.join(app,'Contents/Resources/app/dist/main/comfy/macos-arm64.lock')),
-      await fs.readFile(path.resolve(__dirname,'../../src/main/comfy/macos-arm64.lock')),'ComfyUI 安装清单缺失或内容不一致');
+    await assert.rejects(fs.lstat(path.join(app,'Contents/Resources/app/dist/main/comfy')), {code:'ENOENT'}, '更新包应排除已移除的工作流运行时');
     console.log(JSON.stringify({version:release.version,arch:release.arch,bytes:release.size,sha256:release.sha256,verified:true}));
   } finally { await fs.rm(temp,{recursive:true,force:true}); }
 }

@@ -32,24 +32,25 @@ it('finds terms in any order across titles, scope and date, including full-width
   expect(ids('已删除')).toEqual([]);
   expect(ids('归档')).toEqual([]);
 });
-it('resolves real schedules and pinned workflows, without indexing private prompt contents',()=>{
+it('resolves real schedules without indexing retired workflows, without indexing private prompt contents',()=>{
   expect(ids('８：３０ 上海 周报')).toEqual(['s']);
   expect(ids('私人提示词')).toEqual([]);
-  expect(ids('图片处理')).toEqual(['abcdef123456','0123456789ab']);
-  expect(ids('工作流 abcdef12')).toEqual(['abcdef123456']);
-  expect(ids('ComfyUI 图片').length).toBe(2);
+  expect(ids('图片处理')).toEqual([]);
+  expect(ids('工作流 abcdef12')).toEqual([]);
+  expect(ids('ComfyUI 图片').length).toBe(0);
 });
 it('offers built-in destinations even with an empty account and supports common search aliases',()=>{
   const empty={projects:[],tasks:[],conversations:[],schedules:[]} as unknown as AppState;
-  expect(quickResults(empty,'').map(item=>item.id)).toEqual(expect.arrayContaining(['Home','项目','定时任务','ComfyUI','插件','知识库','设置']));
+  expect(quickResults(empty,'').map(item=>item.id)).toEqual(expect.arrayContaining(['Home','项目','定时任务','工作流','插件','知识库','设置']));
   expect(ids('日历')[0]).toBe('Home');
   expect(ids('计划')[0]).toBe('定时任务');
   expect(ids('缺失关键词')).toEqual([]);
 });
-it('keeps the workflow destination ahead of image flows for its title and aliases',()=>{
-  expect.soft(pageLinks.ComfyUI.icon).toBe('workflow');
-  for(const query of ['工作流','ｃｏｍｆｙｕｉ','画布','对话流程']){
-    expect.soft(quickResults(state,query)[0],query).toMatchObject({kind:'页面',id:'ComfyUI',title:'工作流'});
+it('keeps the workflow destination available for its title and aliases',()=>{
+  expect.soft(pageLinks.工作流.icon).toBe('workflow');
+  for(const query of ['ｃｏｍｆｙｕｉ','画布','生图工作流'])expect(ids(query)).toEqual([]);
+  for(const query of ['工作流','对话流程']){
+    expect.soft(quickResults(state,query)[0],query).toMatchObject({kind:'页面',id:'工作流',title:'工作流'});
   }
 });
 it('keeps matches beyond the first 60 available and prioritizes exact titles before recency',()=>{

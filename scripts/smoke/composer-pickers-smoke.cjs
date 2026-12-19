@@ -2,7 +2,6 @@ const fs = require('node:fs/promises'), path = require('node:path'), os = requir
 const { _electron } = require(process.env.WORKDAY_PLAYWRIGHT_MODULE || 'playwright');
 const { launchWithWeatherFixture } = require('../fixtures/electron-fixture-launch.cjs');
 const { selectDropdown } = require('../fixtures/model-picker-fixture.cjs');
-const { resolveLiveApp } = require('../release/archive-builds.cjs');
 const { setFixtureTheme } = require('../fixtures/appearance-fixture.cjs');
 
 function prepare(root) {
@@ -14,20 +13,22 @@ function prepare(root) {
   globalThis.fetch = deny('network');
   for (const protocol of ['node:http', 'node:https']) for (const method of ['request', 'get']) require(protocol)[method] = deny('network');
   const Service = require(root + '/dist/main/service.js').AppService, call = Service.prototype.call;
-  const named = (h, i) => i === 1 ? { ...h, name: '用于验证动态宽度的很长工作流名称'.repeat(5) } : h;
+  function catalog(items) {
+    const standard = items.find(h => h.builtin && h.name === '标准执行');
+    const variants = Array.from({length: 16}, (_, i) => ({
+      ...standard, id: 'c5cbc39b-4d7e-4f0b-9aab-' + String(i).padStart(12,'0'),
+      version: 1, versions: [standard.versions[0]], source: 'user', builtin: false,
+      name: i === 15 ? '用于验证动态宽度的很长工作流名称'.repeat(5) : '对话流程 ' + (i+1)
+    }));
+    return [...items, ...variants];
+  }
   Service.prototype.call = async function (op, input) {
     if (/^(chat\.(send|retry|continue)|work\.start|sources\.(models|test)|schedules\.run)$/.test(op)) return deny('model')();
     const result = await call.call(this, op, input);
-    if (op === 'harness.list') return result.map(named);
+    if (op === 'harness.list') return catalog(result);
     if (op !== 'state.get') return result;
     const projects = result.projects.slice().sort((a,b)=>a.name.length-b.name.length);
-    const harnesses = result.harnesses.map(named);
-    const demo = result.comfyWorkflows.find(flow => flow.builtin);
-    const variants = Array.from({length:14}, (_, i) => ({
-      ...demo, builtin:false, name:i ? '图像创作 ' + i : '用于验证换行和截断的图像工作流'.repeat(5),
-      ref:{...demo.ref, hash:i.toString(16).padStart(64, '0')}
-    }));
-    return { ...result, projects, harnesses, comfyWorkflows:[demo,...variants] };
+    return { ...result, projects, harnesses:catalog(result.harnesses) };
   };
 }
 
@@ -36,14 +37,14 @@ function prepare(root) {
   await fs.chmod(data, 0o700);
   const output = path.join(root, 'output/playwright/composer-pickers', process.env.WORKDAY_CHECK_LABEL || 'current');
   await fs.mkdir(output, { recursive: true });
-  const env = { ...process.env, WORKDAY_DATA_DIR: data };
+  const env = { ...process.env, WORKDAY_DATA_DIR: data, WORKDAY_CODEX_CLI: path.join(data,'missing-codex') };
   for (const key of Object.keys(env)) if (/TOKEN|SECRET|API_KEY|PASSWORD/.test(key) || key === 'ELECTRON_RUN_AS_NODE') delete env[key];
-  const stage = process.env.WORKDAY_STAGE_APP || resolveLiveApp(root), fixtureRoot = path.join(stage, 'Contents/Resources/app');
-  const executablePath = path.join(stage, 'Contents/MacOS/Electron');
+  const stage = process.env.WORKDAY_STAGE_APP, fixtureRoot = stage ? path.join(stage, 'Contents/Resources/app') : root;
+  const executablePath = stage ? path.join(stage, 'Contents/MacOS/Electron') : require('electron');
   const result = { passed: false, checks: [], geometry: [] };
   let app, page;
   try {
-    app = await launchWithWeatherFixture(_electron, { executablePath, args: [], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, '(' + prepare.toString() + ')(' + JSON.stringify(fixtureRoot) + ')');
+    app = await launchWithWeatherFixture(_electron, { executablePath, args: stage ? [] : [root], env, timeout: 30000 }, { mockHolidays: true, credentials: true }, '(' + prepare.toString() + ')(' + JSON.stringify(fixtureRoot) + ')');
     for (let n = 0; n < 100 && !page; n++) {
       for (const candidate of app.windows()) if (await candidate.evaluate(() => !!window.workday && !window.workdayMenubar).catch(() => false)) { page = candidate; break; }
       if (!page) await new Promise(resolve => setTimeout(resolve, 30));
@@ -61,34 +62,39 @@ function prepare(root) {
       assert.equal(saved.ok,true,JSON.stringify(saved.error));
     }
     const state = await page.evaluate(async () => (await window.workday.call('state.get', {})).value);
-    const longHarness = state.harnesses[1], version = longHarness.versions.at(-1);
+    const longHarness = state.harnesses.at(-1), version = longHarness.versions.at(-1);
     const longRef = JSON.stringify([longHarness.id, version.version, version.hash]);
-    const {ref:flowRef,name:flowName} = state.comfyWorkflows[1];
-    const longFlow = JSON.stringify([flowRef.id,flowRef.version,flowRef.hash]);
+    const longLabel = longHarness.name + ' · v' + version.version;
     async function checkWorkflowMenu() {
       await harness().click();
       const menu = page.locator('.dropdown-menu:visible');
-      await menu.getByRole('option',{name:flowName,exact:true}).waitFor();
+      const first = menu.getByRole('option', {name:'普通聊天', exact:true});
+      const last = menu.getByRole('option', {name:longLabel, exact:true});
+      await last.waitFor();
+      assert.equal(await menu.getByRole('option', {name:/文字色卡|ComfyUI/}).count(), 0);
       const measure = () => menu.evaluate(el => {
-        const left = node => {
-          const range = document.createRange(); range.selectNodeContents(node);
+        const options = [...el.querySelectorAll('[role=option]')];
+        const left = option => {
+          const range = document.createRange(); range.selectNodeContents(option.querySelector('span') || option);
           return range.getBoundingClientRect().left;
         };
-        return [...el.querySelectorAll('.mantine-Select-groupLabel')].map(label => {
-          const option = label.parentElement.querySelector('[role=option]');
-          return {group:label.textContent,delta:Math.abs(left(label)-left(option.querySelector('span')||option))};
-        });
+        const bounds = el.getBoundingClientRect();
+        const last = options.at(-1).getBoundingClientRect();
+        return {aligned:options.every(o=>Math.abs(left(o)-left(options[0]))<=1),
+          fits:el.scrollWidth<=el.clientWidth+1, lastVisible:last.top>=bounds.top-1 && last.bottom<=bounds.bottom+1};
       });
+      await first.scrollIntoViewIfNeeded();
       const start = await measure();
-      assert.deepEqual(start.map(row=>row.group),['ComfyUI','对话工作流']);
-      await menu.getByRole('option').last().scrollIntoViewIfNeeded();
+      assert.deepEqual(start, {aligned:true, fits:true, lastVisible:false});
+      await last.scrollIntoViewIfNeeded();
       const end = await measure();
-      assert.ok([...start,...end].every(row=>row.delta<=1), JSON.stringify({start,end}));
+      assert.deepEqual(end, {aligned:true, fits:true, lastVisible:true});
       const box = await menu.boundingBox();
       const viewport = await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
       assert.ok(box.x>=0 && box.x+box.width<=viewport.width+1 && box.y>=0 && box.y+box.height<=viewport.height+1);
       assert.ok(box.width<=420,'Very long workflow names must wrap in a compact menu');
-      await page.keyboard.press('Escape');
+      await last.click();
+      assert.equal(await harness().inputValue(), longLabel);
     }
     async function geometry() {
       return page.evaluate(() => {
@@ -137,17 +143,13 @@ function prepare(root) {
           await selectDropdown(harness(), '');
           const short = await geometry();
           await checkWorkflowMenu();
-          await selectDropdown(harness(),longFlow);
-          assert.equal(await harness().inputValue(),flowName);
           const flow = await geometry();
-          assert.ok(!flow.overflow && flow.harness.right<=flow.input.right+1 && !flow.calendar);
-          assert.ok(flow.project.width>=short.project.width-1,'A long ComfyUI label must not hide a short project name');
-          assert.equal(await page.getByRole('button',{name:'添加上下文',exact:true}).count(),0);
-          assert.equal(await page.getByRole('combobox',{name:'选择模型与模型源'}).count(),0);
-          await field.fill('生成图片');
-          assert.ok(await page.getByRole('button',{name:'发送消息',exact:true}).isEnabled());
-          await page.screenshot({path:path.join(output,[theme,width,surface,'comfy.png'].join('-')),animations:'disabled'});
-          await field.fill('');
+          assert.ok(!flow.overflow && flow.harness.right<=flow.input.right+1);
+          assert.equal(!!flow.calendar, surface === 'Home');
+          assert.ok(flow.project.width>=short.project.width-1,'A long workflow label must not hide a short project name');
+          assert.ok(await page.getByRole('button',{name:'添加上下文',exact:true}).isVisible());
+          assert.ok(await footer.locator('.model-picker,.configure-model').isVisible());
+          await page.screenshot({path:path.join(output,[theme,width,surface,'workflow.png'].join('-')),animations:'disabled'});
           await selectDropdown(harness(),'');
           assert.ok(await page.getByRole('button',{name:'添加上下文',exact:true}).isVisible());
           assert.ok(Math.abs(short.project.y - short.harness.y) < 1, 'Project and Harness share one row: ' + JSON.stringify(short));
@@ -179,7 +181,7 @@ function prepare(root) {
     result.guard = await app.evaluate(() => ({ ...globalThis.__pickerGuard, credential: globalThis.__credentialFixture.credentialCalls }));
     assert.deepEqual(result.guard, { child: 0, network: 0, model: 0, credential: 0 });
     result.checks.push('Home and chat: single row, shared sizing/styles, expands and shrinks, long labels truncate, calendar preserved, menu bounded at 1500/660px in dark/mono', 'keyboard dropdown opens and closes');
-    result.checks.push('ComfyUI: group labels align with options before and after scrolling, text-only mode enables send, switching back restores context controls');
+    result.checks.push('Native workflow menu scrolls to its last item, aligns options and keeps context and model controls available');
     result.passed = true;
   } catch (error) {
     result.error = error.stack;

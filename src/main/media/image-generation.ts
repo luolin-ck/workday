@@ -39,20 +39,6 @@ export class ImageJobs {
  private async save(job:ImageManifest){job.updatedAt=new Date().toISOString();manifestSchema.parse(job);await atomicWrite(path.join(this.root(job.id),'manifest.json'),JSON.stringify(job));}
  async load(id:string){const data=await readImageFile(this.directory,`image-jobs/${uuid.parse(id)}/manifest.json`,100000);return manifestSchema.parse(JSON.parse(data.toString('utf8')));}
  async create(owner:{conversationId:string;userMessageId:string},prompt:string,intent:ImageIntent,references:AttachmentMaterial[]=[],routing?:ImageRouting){const id=randomUUID(),root=this.root(id);await fs.mkdir(path.join(this.directory,'image-jobs'),{recursive:true,mode:0o700});await realDirectory(path.join(this.directory,'image-jobs'));await fs.mkdir(root,{mode:0o700});await fs.mkdir(path.join(root,'references'),{mode:0o700});const refs:string[]=[];for(const material of references.filter(a=>a.dataUrl)){requireThat(refs.length<6,'参考图片过多','LIMIT');const match=material.dataUrl!.match(/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/);requireThat(match,'参考图片格式无效');const bytes=Buffer.from(match[2],'base64');requireThat(bytes.length<=4*1024*1024&&bytes.toString('base64')===match[2],'参考图片超限或编码无效');requireThat(match[1]==='png'?bytes.length>=33&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&bytes.toString('ascii',12,16)==='IHDR'&&bytes.readUInt32BE(16)>0&&bytes.readUInt32BE(20)>0:bytes[0]===255&&bytes[1]===216&&bytes[2]===255,'参考图像数据无效','IMAGE');const name=`references/${String(refs.length+1).padStart(3,'0')}.${match[1]==='png'?'png':'jpg'}`;await atomicWrite(path.join(root,name),bytes);refs.push(name);}const time=new Date().toISOString();const job:ImageManifest={version:1,id,...owner,prompt,...intent,stage:'pending',generation:'pending',createdAt:time,updatedAt:time,references:refs,media:[],...(routing?{routing:{adapter:'images-v1',...structuredClone(routing)},attempts:[]}:{})};await this.save(job);return id;}
- async saveComfy(owner:{conversationId:string;userMessageId:string},images:Buffer[],signal:AbortSignal){
-  requireThat(images.length>0&&images.length<=6,'ComfyUI 单次最多保存 6 张图片','LIMIT');
-  const id=await this.create(owner,'',{mode:'single',frameCount:1});
-  const job=await this.load(id);
-  for(const [index,bytes] of images.entries()){
-   abort(signal);
-   requireThat(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'工作流已执行，请使用 SaveImage 输出 PNG 以便在聊天中查看','IMAGE');
-   const name=(['source.png','comfy-2.png','comfy-3.png','comfy-4.png','comfy-5.png','comfy-6.png'] as const)[index];
-   await atomicWrite(path.join(this.root(id),name),bytes);
-   job.media.push(await this.artifact(job,name,1,signal));
-  }
-  job.source=job.media[0];job.generation='complete';job.stage='complete';await this.save(job);
-  return job;
- }
  async recover(){let names:string[];try{names=await fs.readdir(path.join(this.directory,'image-jobs'));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}for(const id of names){if(!uuid.safeParse(id).success)continue;const job=await this.load(id);if(job.stage==='generating'||job.stage==='composing'){if(job.generation==='running'){job.generation='unknown';for(const attempt of job.attempts??[])if(attempt.status==='running'){attempt.status='unknown';attempt.endedAt=new Date().toISOString();attempt.errorCode='IMAGE_UNKNOWN';}}job.stage=job.generation==='unknown'?'unknown':'failed';job.error='应用退出造成中断；不会自动重新生图';await this.save(job);}}}
  async canRetry(id:string){const job=await this.load(id);requireThat(job.generation!=='running'&&job.generation!=='unknown','上次生图结果不确定，可能已经计费；请检查服务端生成记录后发送新请求','IMAGE_UNKNOWN');if(job.generation!=='complete')requireThat(job.routing&&!(job.attempts?.length),'此生图任务已结束或属于旧版，请发送新的生图请求','IMAGE_EXHAUSTED');return job;}
  private async native(input:Record<string,unknown>,signal?:AbortSignal){return (this.options.native??runImageNative)(input,signal);}

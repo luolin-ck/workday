@@ -42,6 +42,8 @@ export function HarnessPage() {
   const current = nodes.find(node => node.id === nodeId) ?? review ?? nodes[0];
   const heading = current && (review || debate ? current.label : `${nodeTypeLabel[current.type]} 详情`);
   const fileSource = selected?.source === 'global' || selected?.source === 'project';
+  const historicalVersions = !selected || selected.id === BUILTIN_HARNESS_IDS.adversarial ? []
+    : selected.draft ? selected.versions : selected.versions.slice(0, -1);
   const versionLabel = currentView && selected?.draft ? '当前草稿' : fileSource ? '当前文件版本' : published ? `已发布 v${published.version}` : '';
   const model = current && (current.type === 'agent' || current.type === 'review') ? current.model : null;
   const modelSource = model && state.sources.find(source => source.id === model.sourceId);
@@ -58,10 +60,21 @@ export function HarnessPage() {
         {!loading && !definitions.length && <p className="muted">暂无对话流程</p>}
       </aside>
       {selected && graph && <div className="harness-detail">
-        <div className="section-heading harness-detail-heading"><div><h2>{selected.name}</h2><span className="muted">{versionLabel}{selected.archived ? ' · 已归档' : ''}</span>{currentView && selected.description && <p className="muted">{selected.description}</p>}</div></div>
-        {selected.id !== BUILTIN_HARNESS_IDS.adversarial && selected.versions.length + Number(!!selected.draft) > 1 && <div className="harness-version-row"><Dropdown aria-label="对话流程版本" value={selection!.view} allowDeselect={false}
-          data={[{ value: 'current', label: selected.draft ? '当前草稿' : `最新版本 · v${selected.versions.at(-1)!.version}` }, ...selected.versions.filter((_, index) => !!selected.draft || index < selected.versions.length - 1).map(item => ({ value: String(item.version), label: `已发布 v${item.version}${isDefault(selected, item) ? ' · 默认' : ''}` }))]}
-          onChange={value => { if (value) { setSelection({ id: selected.id, view: value }); setNodeId(null); } }} /></div>}
+        <div className="section-heading harness-detail-heading">
+          <div className="harness-title">
+            <h2 title={selected.name}>{selected.name}</h2>
+            {historicalVersions.length ? <Dropdown aria-label="对话流程版本" width="content" value={selection?.view} allowDeselect={false}
+              comboboxProps={{ width: 'max-content', position: 'bottom-start' }} checkIconPosition="right"
+              data={[
+                { value: 'current', label: selected.draft ? '当前草稿' : `最新版本 · v${selected.versions.at(-1)!.version}` },
+                ...historicalVersions.map(item => ({ value: String(item.version), label: `已发布 v${item.version}${isDefault(selected, item) ? ' · 默认' : ''}` }))
+              ]}
+              onChange={value => { if (value) { setSelection({ id: selected.id, view: value }); setNodeId(null); } }} />
+              : <small>{versionLabel}</small>}
+            {selected.archived && <small>已归档</small>}
+          </div>
+          {currentView && selected.description && <p>{selected.description}</p>}
+        </div>
         <div className="harness-editor">
           <div className="harness-canvas"><HarnessGraph graph={graph} selectedId={current?.id} onSelect={setNodeId} /></div>
           <aside className="harness-properties" aria-label="节点详情">
