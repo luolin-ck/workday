@@ -1,7 +1,7 @@
+import type {ArticleRecord} from '../knowledge/articles';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import type {KnowledgeDistillation} from '../../shared/handbook';
-import type {Conversation,Message,Project} from '../../shared/types';
+import type {Conversation,Entity,Message,Project} from '../../shared/types';
 import type {Store} from '../storage/store';
 import {requireThat} from '../validation';
 import {original,withdrawnMessages} from './handbook';
@@ -16,7 +16,13 @@ export const distillationContent=z.object({
  steps:z.array(z.object({text:z.string().trim().min(1).max(1000),evidence:z.array(passage).min(1).max(6)}).strict()).min(1).max(12)
 }).strict();
 type Content=z.infer<typeof distillationContent>;
-export interface DistillationRecord extends KnowledgeDistillation {routeHash:string}
+// Private working notes only. Article authors receive the checked points, never the passages.
+export interface DistillationRecord extends Entity, Content {
+ projectId:string|null;
+ conversationId:string;
+ routeHash:string;
+ superseded?:true;
+}
 type ChatSource=MethodTranscript['sources'][number];
 type Source=Omit<ChatSource,'role'>&{role:ChatSource['role']|'tool'};
 type Reader=Pick<Store,'get'|'list'>;
@@ -59,10 +65,10 @@ export function withProjectResults(store:Store,sources:ChatSource[],conversation
 function supportedContent(output:string,sources:Map<string,Source>):Content[]{
  let raw:unknown;
  try{raw=JSON.parse(output.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i,'$1'));}catch{throw new Error('知识整理未返回有效 JSON，可重试');}
- const parsed=z.array(distillationContent).max(2).safeParse(raw);
+ const parsed=z.array(distillationContent).max(12).safeParse(raw);
  requireThat(parsed.success,'知识整理格式无效，可重试');
- requireThat(new Set(parsed.data.map(d=>d.kind)).size===parsed.data.length,'同一类知识需要合并为一条，可重试');
- return parsed.data.filter(draft=>{
+ requireThat(new Set(parsed.data.map(d=>d.kind+':'+d.title)).size===parsed.data.length,'同一主题的材料需要合并，可重试');
+ const accepted=parsed.data.filter(draft=>{
   if(credential.test(JSON.stringify(draft))||JSON.stringify(draft).includes(redaction))return false;
   return draft.steps.every(step=>{
    const quotes=step.evidence.map(e=>e.quote);
@@ -77,6 +83,8 @@ function supportedContent(output:string,sources:Map<string,Source>):Content[]{
    });
   });
  });
+ requireThat(!parsed.data.length||accepted.length,'未能核实经验材料，保留上一版');
+ return accepted;
 }
 
 // Bound each model call while carrying forward an evidence-checked synthesis from earlier turns.
@@ -105,22 +113,32 @@ export async function synthesizeConversation(sources:Source[],run:(input:string)
 
 export function replaceDistillations(store:Store,projectId:string|null,conversationId:string,routeHash:string,contents:Content[]){
  const existing=store.list<DistillationRecord>('distillations').filter(d=>d.conversationId===conversationId&&d.routeHash===routeHash&&d.projectId===projectId);
+ const published=new Set(store.list<ArticleRecord>('knowledgeArticles').flatMap(article=>article.members.map(m=>m.id)));
  const now=new Date().toISOString();
+ let changed=false;
  for(const content of contents){
-  const previous=existing.find(d=>d.kind===content.kind);
-  const row={id:previous?.id??randomUUID(),version:(previous?.version??0)+1,createdAt:previous?.createdAt??now,updatedAt:now,
-   projectId,conversationId,routeHash,...content};
-  store.put('distillations',row);
+  const index=existing.findIndex(d=>!d.superseded&&d.kind===content.kind&&d.title===content.title&&JSON.stringify(d.steps)===JSON.stringify(content.steps));
+  if(index>=0){existing.splice(index,1);continue;}
+  changed=true;
+  store.put('distillations',{id:randomUUID(),version:1,createdAt:now,updatedAt:now,
+   projectId,conversationId,routeHash,...content});
  }
- for(const old of existing)if(!contents.some(d=>d.kind===old.kind))store.remove('distillations',old.id);
+ // Keep the previous checked edition readable during a rewrite, including after a failed request.
+ // A withdrawal or archive still immediately hides it through hasDistillationEvidence.
+ for(const old of existing){
+  if(published.has(old.id)&&(changed||old.superseded&&contents.length))store.put('distillations',{...old,superseded:true});
+  else store.remove('distillations',old.id);
+ }
 }
 
-export function hasDistillationEvidence(store:Reader,row:KnowledgeDistillation,withdrawn:Set<string>,works?:readonly WorkRecord[]){
+export function hasDistillationEvidence(store:Reader,row:DistillationRecord,withdrawn:Set<string>,works?:readonly WorkRecord[]){
  const chat=store.get<Conversation>('conversations',row.conversationId);
  if(!chat||chat.archived||row.projectId!==chat.projectId||row.kind==='projectExperience'&&!row.projectId||
     row.projectId&&store.get<Project>('projects',row.projectId)?.archived!==false)return false;
  return row.steps.every(step=>step.evidence.every(e=>{
   if(withdrawn.has(e.messageId)||e.quote.includes(redaction))return false;
+  const requestId=store.get<Message>('messages',e.messageId.split(':input:')[0])?.requestId;
+  if(requestId&&store.get('settings','handbook-optout:'+requestId))return false;
   const source=original(store,row.conversationId,e.messageId,row.projectId,works);
   if(source)return source.role==='user'&&source.text.includes(e.quote)&&!reportedSpeech(source.text,e.quote)&&!acknowledgment.test(e.quote);
   if(row.kind!=='projectExperience')return false;
@@ -130,18 +148,23 @@ export function hasDistillationEvidence(store:Reader,row:KnowledgeDistillation,w
   return !!work&&![work.userMessageId,work.assistantMessageId,...work.inbox.filter(i=>i.applied).map(i=>work.assistantMessageId+':input:'+i.id)].some(id=>withdrawn.has(id));
  }));
 }
-export function visibleDistillations(store:Store,snapshot?:readonly WorkRecord[]):KnowledgeDistillation[]{
+// Reprocessing a chat must not make an older preference newer than a later correction.
+export function evidenceTime(store:Store,note:DistillationRecord){
+ let latest='';
+ for(const step of note.steps)for(const ref of step.evidence){
+  const [id,input]=ref.messageId.split(':input:');
+  const message=store.get<Message>('messages',id);
+  const workId=input&&message&&store.get<{workId:string}>('requests',message.requestId)?.workId;
+  const time=(workId&&store.get<WorkRecord>('workSessions',workId)?.inbox.find(i=>i.id===input)?.createdAt)||message?.createdAt;
+  if(time&&time>latest)latest=time;
+ }
+ return latest||note.updatedAt;
+}
+
+export function knowledgeMaterials(store:Store,snapshot?:readonly WorkRecord[]):DistillationRecord[]{
  const records=store.list<DistillationRecord>('distillations');
  if(!records.length)return [];
  const withdrawn=withdrawnMessages(store);
  const works=snapshot??store.list<WorkRecord>('workSessions');
- const anchors=new Map(works.map(w=>[w.requestId,w.assistantMessageId]));
- return records.filter(row=>hasDistillationEvidence(store,row,withdrawn,works)).map(({routeHash,...row})=>({
-  ...row,steps:row.steps.map(step=>({...step,evidence:step.evidence.map(e=>{
-   const [messageId,steerId]=e.messageId.split(':input:');
-   const message=store.get<Message>('messages',messageId);
-   const anchor=steerId?messageId:message?.role==='tool'?anchors.get(message.requestId):undefined;
-   return anchor?{...e,anchorMessageId:anchor}:e;
-  })}))
- }));
+ return records.filter(row=>hasDistillationEvidence(store,row,withdrawn,works));
 }

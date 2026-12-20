@@ -121,7 +121,5 @@ jobs:
             release/WorkDay-mac-arm64.json release/WorkDay-mac-x64.json
           )
           for asset in "${assets[@]}"; do test -s "$asset"; done
-          notes=(--generate-notes --title "WorkDay $VERSION_TAG")
-          file="docs/releases/$version.md"
-          if [[ -s "$file" ]]; then notes+=(--notes "$(cat "$file")"); fi
-          gh release create "$VERSION_TAG" --verify-tag "${notes[@]}" "${assets[@]}"
+          test -s "docs/releases/$version.md"
+          gh release create "$VERSION_TAG" --verify-tag --title "WorkDay $VERSION_TAG" --notes-file "docs/releases/$version.md" "${assets[@]}"

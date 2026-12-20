@@ -101,7 +101,9 @@ async function run() {
     await message.press('Enter');
     await page.locator('.chat-feedback').filter({hasText:'迭代要求'}).waitFor();
     await nav('知识库');
-    await page.getByRole('tab',{name:/^我的资料/,selected:true}).waitFor();
+    await page.getByRole('tab',{name:/^知识树\s*0$/,selected:true}).waitFor();
+    const references=page.getByRole('tab',{name:/^我的资料\s*1$/});
+    await references.click();
     assert.equal(await btn('新建资料').count(),0);
     assert.equal(await btn('导入文件').count(),0);
     await btn('插入当前对话').waitFor();
@@ -115,8 +117,9 @@ async function run() {
     assert.equal(doc.projectId,p.id);
     assert.equal(doc.content,'评审完成标准');
     await role('textbox','搜索资料').fill('评审');
-    await page.getByRole('tab',{name:/^项目经验/}).click();
-    await page.getByRole('tab',{name:/^我的资料\s*1$/}).click();
+    await page.getByRole('tab',{name:/^知识树\s*0$/}).click();
+    await role('textbox','搜索资料').waitFor({state:'hidden'});
+    await references.click();
     assert.equal(await role('textbox','搜索资料').inputValue(),'评审');
     await win.evaluate(w=>w.setContentSize(660,620));
     await screenshot('knowledge-small');

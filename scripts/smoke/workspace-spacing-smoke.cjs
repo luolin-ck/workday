@@ -291,9 +291,8 @@ async function main() {
       await nav(label);
       if (label === '工作流') await page.getByRole('complementary',{name:'对话流程目录',exact:true}).waitFor();
       if (label === '知识库') {
-        await page.getByRole('tab',{name:/^我的资料/,selected:true}).waitFor();
-        await page.getByRole('tab',{name:/^项目经验/}).waitFor();
-        await page.getByRole('tab',{name:/^我的工作链路/}).waitFor();
+        await page.getByRole('tab',{name:/^知识树\s*0$/,selected:true}).waitFor();
+        await page.getByRole('tab',{name:/^我的资料\s*0$/,selected:false}).waitFor();
       }
       if (label === '项目') {
         const group = button(projectFixture.name);

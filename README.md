@@ -25,6 +25,7 @@ These features are still evolving. Their presence in the source does not imply t
 - Click the illustrated banner above the Home agenda to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click. The banner shows your progress until you change dates or reload.
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
+- Open **知识库 → 知识树** to browse experience by topic. With automatic memory enabled, the original model synthesizes related lessons across chats within the same scope. Choose **整理** to organize previously extracted notes.
 - In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local Markdown or TXT file (up to 1 MiB). New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
 
 ## Local conversation workflows

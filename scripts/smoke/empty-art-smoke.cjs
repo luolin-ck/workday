@@ -68,18 +68,17 @@ async function main(){
   for(const theme of ['mono','system','dark']){
    await setFixtureTheme(page,theme);
    for(const width of [1500,660]){
+    const before=checks.length;
     await win.evaluate((w,width)=>w.setSize(width,960),width);await page.waitForFunction(width=>innerWidth===width,width);await mode('empty');
     await nav('Home').click();checks.push(await svgCheck(page.locator('.day-empty svg.empty-art[data-empty-art="tasks"]'),'tasks-'+theme+'-'+width));
     await nav('插件').click();for(const [name,art,title] of [['Skill','skills','为 AI 准备一套工作方法'],['MCP','mcp','连接一个可信的 MCP 服务'],['Plugin','plugins','以组合包管理能力']]){await tab(name).click();await emptyCheck(art,title,name+'-'+theme+'-'+width);assert.equal(await page.getByRole('button',{name:'新增 '+name,exact:true}).isVisible(),true);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-${art}.png`);}
     await nav('知识库').click();
-    for(const [name,title] of [['项目经验','暂无项目经验'],['我的工作链路','暂无工作链路']]){
-     await page.getByRole('tab',{name:new RegExp('^'+name+'\\s*0$')}).click();
-     await emptyCheck('knowledge',title,name+'-'+theme+'-'+width,true);
-    }
+    await page.getByRole('tab',{name:/^知识树\s*0$/,selected:true}).waitFor();
+    await emptyCheck('knowledge','知识树还没有内容','knowledge-'+theme+'-'+width,true);
     await nav('定时任务').click();await emptyCheck('schedules','为重复工作建立一个节奏','schedules-'+theme+'-'+width);
     await nav('设置').click();await tab('模型').click();await emptyCheck('models','添加模型源','models-compact-'+theme+'-'+width,true);await emptyCheck('models','还没有模型源','models-'+theme+'-'+width);assert.equal(await page.getByRole('button',{name:'添加模型源',exact:true}).isVisible(),true);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-models.png`);
     await mode('history');await nav('定时任务').click();assert.equal(await page.locator('.empty:visible').count(),0);await page.getByRole('button',{name:'运行记录',exact:true}).click();await emptyCheck('runHistory','还没有运行记录','history-'+theme+'-'+width);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-history.png`);await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
-    console.log(JSON.stringify({theme,width,passed:true,images:10}));
+    console.log(JSON.stringify({theme,width,passed:true,images:checks.length-before}));
    }
   }
   await mode('populated');await nav('插件').click();

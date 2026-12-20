@@ -88,6 +88,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'knowledge.evalReference':object({claimId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.endTrial':object({claimId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.trial':object({claimId:id,expectedVersion:z.number().int().positive(),conversationId:id}),
+ 'knowledge.organize':object({}),
  'knowledge.rebuild':object({conversationId:id}),
  'knowledge.organizeCase':object({caseId:id,expectedVersion:z.number().int().positive(),targetCaseId:id.optional(),targetVersion:z.number().int().positive().optional(),conversationId:id.optional(),title:text(200).min(1).optional(),deliverable:text(200).min(1).optional()}),
  'knowledge.reviseClaim':object({claimId:id,expectedVersion:z.number().int().positive(),action:z.enum(['adopt','project','exception','reject','global']),caseId:id.optional(),sharedText:text(600).trim().min(1).optional(),sharedTrigger:text(160).trim().min(2).optional()}),

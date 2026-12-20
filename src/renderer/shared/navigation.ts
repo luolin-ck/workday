@@ -5,7 +5,7 @@ export const pageLinks:Record<Page,{icon:IconName;title?:string;aliases?:string[
   Home:{icon:'house',title:'首页',aliases:['home','日历']},
   项目:{icon:'folders'},
   定时任务:{icon:'alarm-clock',aliases:['计划']},
-  知识库:{icon:'library-big',aliases:['资料']},
+  知识库:{icon:'library-big',aliases:['资料','知识树']},
   插件:{icon:'plugin'},
   工作流:{icon:'workflow',aliases:['对话流程']},
   设置:{icon:'settings',aliases:['偏好设置']}

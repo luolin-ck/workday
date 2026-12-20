@@ -8,7 +8,7 @@ import initSqlJs, {type Database} from 'sql.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {AsyncLocalStorage} from 'node:async_hooks';
-export const TABLES=['tasks','projects','conversations','messages','sources','knowledge','skills','mcpServers','grants','plugins','drafts','schedules','runs','requests','settings','harnesses','workSessions','handbookCases','handbookClaims','handbookSources','handbookPredictions','distillations'] as const;
+export const TABLES=['tasks','projects','conversations','messages','sources','knowledge','skills','mcpServers','grants','plugins','drafts','schedules','runs','requests','settings','harnesses','workSessions','handbookCases','handbookClaims','handbookSources','handbookPredictions','distillations','knowledgeArticles'] as const;
 export type Table=(typeof TABLES)[number];
 export async function atomicWrite(file:string,data:Uint8Array|string) {
  await fs.mkdir(path.dirname(file),{recursive:true});

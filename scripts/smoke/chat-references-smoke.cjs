@@ -107,7 +107,12 @@ function prepare(root){
   await list.getByRole('option').filter({hasText:'接口文档.md'}).waitFor();
   assert.equal(await list.getByRole('option').filter({hasText:'个人备忘'}).count(),0);
   await input.press('Escape');await input.fill('');
-  await button('知识库').click();
+  const openReferences=async()=>{
+   await button('知识库').click();
+   await page.getByRole('tab',{name:/^知识树\s*0$/,selected:true}).waitFor();
+   await page.getByRole('tab',{name:/^我的资料\s*6$/}).click();
+  };
+  await openReferences();
   const row=name=>page.locator('.reference-row').filter({hasText:name});
   await row(legacy.name).waitFor();
   for(const label of ['新建资料','导入文件','直接添加'])assert.equal(await button(label).count(),0);
@@ -154,7 +159,7 @@ function prepare(root){
   await button('移除上下文 迭代要求').waitFor();await shot('reference');
   assert.equal(await snapshot(),editedSnapshot);
   await setFixtureTheme(page,'dark','standard');
-  await button('知识库').click();await row('个人备忘').waitFor();
+  await openReferences();await row('个人备忘').waitFor();
   await shot('dark-narrow');
   assert.ok(await page.locator('.reference-toolbar').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   const state=await call('state.get');

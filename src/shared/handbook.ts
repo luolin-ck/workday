@@ -65,10 +65,12 @@ export interface HandbookView {
 export interface OrganizeCase {caseId:string;expectedVersion:number;targetCaseId?:string;targetVersion?:number;conversationId?:string;title?:string;deliverable?:string}
 export interface ReviseClaim {claimId: string; expectedVersion: number; action: ClaimAction; caseId?: string; sharedText?: string; sharedTrigger?: string}
 
-export interface KnowledgeDistillation extends Entity {
+/** The reader and chat share the same published edition, without the editor's private notes. */
+export interface KnowledgeArticle extends Entity {
   projectId: string | null;
-  conversationId: string;
-  kind: 'projectExperience' | 'workflow';
+  category: string;
+  topic: string;
   title: string;
-  steps: {text: string; evidence: {messageId: string; quote: string; anchorMessageId?: string}[]}[];
+  lead: string;
+  sections: {heading: string; body: string}[];
 }

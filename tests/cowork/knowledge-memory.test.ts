@@ -126,13 +126,21 @@ it('cites verified project results by message id and keeps failed or foreign res
   f.store.put('workSessions',work);
  });
  f.host.replyToMemory(async t=>{
+  const {materials}=JSON.parse((t.input[0] as {text:string}).text);
+  if(materials){
+   await t.onDelta(JSON.stringify([{keys:['1'],category:'质量控制',topic:'交付检查',title:'怎样判断交付物通过校验？',
+    lead:'验收要看交付物本身。',sections:[{heading:'校验范围',body:'校验通过只对接受检查的那份交付物有效。'}]}]));
+   return;
+  }
   const input=JSON.stringify(t.input);expect(input).toContain('LOCAL_VALIDATION');expect(input).not.toContain('FOREIGN_RESULT');expect(input).not.toContain('FAILED_RESULT');
   const steps=[{text:'交付物经过校验。',evidence:[{messageId:evidenceId,quote:'LOCAL_VALIDATION'}]}];
   await t.onDelta(JSON.stringify([{kind:'projectExperience',title:'交付验证',steps},{kind:'workflow',title:'我的工作流程',steps}]));
  });
  const result=await f.service.call('knowledge.rebuild',{conversationId:chat.id});expect(result.findings).toBe(1);
  const entries=(await f.service.call('state.get',{})).distillations!;
- expect(entries).toMatchObject([{kind:'projectExperience',steps:[{evidence:[{messageId:evidenceId,anchorMessageId:reply.id}]}]}]);
+ expect(entries).toMatchObject([{topic:'交付检查'}]);
+ expect(JSON.stringify(entries)).not.toContain(evidenceId);
+ expect(f.store.list('distillations')).toMatchObject([{kind:'projectExperience',steps:[{evidence:[{messageId:evidenceId}]}]}]);
  expect((await f.service.backup()).rows.distillations).toHaveLength(1);
 });
 

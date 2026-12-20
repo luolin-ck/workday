@@ -8,9 +8,13 @@ import {RuntimeContext,type Runtime} from '../../src/renderer/shared/ui';
 import {Projects} from '../../src/renderer/projects/projects';
 import {KnowledgePage} from '../../src/renderer/knowledge/knowledge';
 const state={projects:[{id:'a',name:'项目甲'},{id:'b',name:'已归档',archived:true}],conversations:[{id:'c',projectId:'a',title:'项目周报',updatedAt:'2026-11-01'},{id:'z',projectId:'b',title:'项目已收起',updatedAt:'2026-11-02'}],tasks:[{id:'t',title:'项目跟进',date:'2026-12-11',projectId:'a'},{id:'d',title:'项目删除',deletedAt:'old'}],knowledge:[],schedules:[],distillations:[]} as unknown as AppState;
-it('displays direct project compose, recoverable archive and document entry points',()=>{
+it('displays direct project compose, recoverable archive and knowledge tree before personal documents',()=>{
  const html=renderToStaticMarkup(createElement(MantineProvider,{children:createElement(RuntimeContext.Provider,{value:{state} as Runtime},createElement(Projects,{selected:null,onSelect:vi.fn(),activeChat:null}),createElement(KnowledgePage))}));
- expect(html).toContain('查看归档');expect(html).toContain('在项目甲中新建聊天');expect(html).toContain('我的资料');
+ expect(html).toContain('查看归档');expect(html).toContain('在项目甲中新建聊天');
+ const library=html.slice(html.indexOf('aria-label="知识库分类"'));
+ const tabs=[...library.matchAll(/<button[^>]*role="tab"[^>]*>[\s\S]*?<\/button>/g)].map(match=>match[0]);
+ expect(tabs.map(tab=>tab.replace(/<[^>]*>|\s/g,''))).toEqual(['知识树0','我的资料0']);
+ expect(tabs[0]).toContain('aria-selected="true"');
 });
 it('finds active projects, conversations and tasks while keeping archived or deleted records out',async()=>{
  const {quickResults}=await import('../../src/renderer/shared/quick-results');

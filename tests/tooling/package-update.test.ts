@@ -31,12 +31,8 @@ it('publishes from version tags only after both macOS architectures have passed 
   const verify=build.steps.findIndex((step:{run?:string})=>step.run?.includes('node scripts/smoke/update-package-smoke.cjs'));
   expect(upload).toBeGreaterThan(verify);
   const steps=commands(publish);
-  if (steps.includes('--notes-file')) {
-    expect(steps).toContain('--notes-file "docs/releases/$version.md"');
-    expect(steps).not.toContain('--generate-notes');
-  } else {
-    expect(steps).toMatch(/file="docs\/releases\/\$version\.md"[\s\S]*--notes "\$\(cat "\$file"\)"[\s\S]*gh release create/);
-  }
+  expect(steps).toContain('--notes-file "docs/releases/$version.md"');
+  expect(steps).not.toContain('--generate-notes');
   for (const flag of ['gh release create', '--verify-tag', 'WorkDay-mac-arm64.json', 'WorkDay-mac-x64.json']) {
     expect(steps).toContain(flag);
   }

@@ -42,6 +42,7 @@ it('resolves real schedules without indexing retired workflows, without indexing
 it('offers built-in destinations even with an empty account and supports common search aliases',()=>{
   const empty={projects:[],tasks:[],conversations:[],schedules:[]} as unknown as AppState;
   expect(quickResults(empty,'').map(item=>item.id)).toEqual(expect.arrayContaining(['Home','项目','定时任务','工作流','插件','知识库','设置']));
+  expect(ids('知识树')[0]).toBe('知识库');
   expect(ids('日历')[0]).toBe('Home');
   expect(ids('计划')[0]).toBe('定时任务');
   expect(ids('缺失关键词')).toEqual([]);

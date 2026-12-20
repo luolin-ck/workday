@@ -30,7 +30,7 @@
 | 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务。[执行记录](../src/main/calendar/schedule-runs.ts)与[时间点计算](../src/shared/dates.ts)由调度器在事务内写入结果 | [日历、日程与计划](../src/renderer/calendar/)、[天气界面](../src/renderer/weather/weather.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx) |
 | 媒体 | [`src/main/media/`](../src/main/media/)：生图和媒体备份 | 展示复用对话模块 |
 | 存储 | [`src/main/storage/`](../src/main/storage/)：数据库、凭证存储及备份校验。[草稿加密存储](../src/main/storage/composer-vault.ts)独立于业务备份 | 设置页面在 [`src/renderer/settings/`](../src/renderer/settings/) |
-| 知识库 | [资料导入与分类](../src/main/knowledge/)、[对话指令](../src/shared/reference-request.ts)及主进程服务编排 | [`src/renderer/knowledge/`](../src/renderer/knowledge/) |
+| 知识库 | [主题归并与写作](../src/main/knowledge/articles.ts)、[经验核验](../src/main/cowork/knowledge-distillation.ts)、[资料导入与分类](../src/main/knowledge/)、[对话指令](../src/shared/reference-request.ts)及主进程服务编排 | [`src/renderer/knowledge/`](../src/renderer/knowledge/) |
 
 通用界面组件、图标、主题和外观存储放在 `src/renderer/shared/`。[空态场景](../src/renderer/shared/art.tsx)、[组件徽章](../src/renderer/shared/ComponentIcon.tsx)和[窗口品牌标识](../src/renderer/shared/workday-mark.tsx)均为内联 SVG。空态用 `.art-plane`、`.art-face`、`.art-line` 和 `.art-ink` 表现层次，与徽章及天气共用 `.art-accent` 和 `.art-accent-soft`，详见[图层样式](theming.md#保留在-css--素材中的部分)。[品牌资源](../assets/branding/)保留独立 SVG、正式 PNG、macOS 应用图标和菜单栏模板。
 

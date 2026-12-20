@@ -1,3 +1,4 @@
+import {articleInstructions,articleText,editArticles,inScope,librarySnapshot,publishArticles,type ArticleScope} from './knowledge/articles';
 import {classifyReference} from './knowledge/reference-category';
 import {readReferenceFile} from './knowledge/reference-file';
 import {referenceReply,referenceRequest} from '../shared/reference-request';
@@ -44,7 +45,7 @@ import {authorRoute,memoryInstructions,methodTranscript} from './cowork/knowledg
 import {handbookView,reviseClaim,withdrawnMessages,withdrawSource} from './cowork/handbook';
 import {enableTrial,endTrial,evaluationReference} from './cowork/handbook-trial';
 import {organizeCase} from './cowork/handbook-cases';
-import {replaceDistillations,synthesizeConversation,visibleDistillations,withProjectResults} from './cowork/knowledge-distillation';
+import {evidenceTime,replaceDistillations,synthesizeConversation,withProjectResults} from './cowork/knowledge-distillation';
 import {readHarness,writeHarness} from './cowork/harness-tools';
 import {SkillRegistry,type SkillSnapshot} from './skill/skill-registry';
 import {SkillSessions,skillReadTool,type SkillTaskBinding} from './skill/skill-session';
@@ -294,13 +295,12 @@ export class AppService {
    return this.saveKnowledge(input);
   });
  }
- private knowledgeDocuments(entries=visibleDistillations(this.store),selectedReferences?:ReadonlySet<string>):Knowledge[] {
+ private knowledgeDocuments(entries=librarySnapshot(this.store).articles,selectedReferences?:ReadonlySet<string>):Knowledge[] {
   const references=this.store.list<Knowledge>('knowledge').filter(d=>!selectedReferences||selectedReferences.has(d.id));
   return references.concat(entries.map(entry=>({
    id:entry.id,version:entry.version,createdAt:entry.createdAt,updatedAt:entry.updatedAt,
    projectId:entry.projectId,removed:false,name:entry.title,
-   category:entry.kind==='workflow'?'我的工作链路':'项目经验',
-   content:entry.steps.map((step,index)=>entry.kind==='workflow'?(index+1)+'. '+step.text:step.text).join('\n')
+   category:entry.category,content:articleText(entry)
   })));
  }
  private selectedKnowledge(ref:ContextSelection['knowledgeRefs'][number],docs:Knowledge[]){
@@ -382,7 +382,7 @@ export class AppService {
    ?{...s,enabled:false,status:'paused',pauseReason:RETIRED_WORKFLOW_NOTICE,nextRunAt:null,nextSlot:null}:s;
   return s.harness?{...s,harness:currentBuiltinRef(s.harness)}:s;
  }
- private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),distillations=visibleDistillations(this.store,works);return {distillations,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>hidePrivateLinks(this.works.public(work))),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>visibleServer(m,this.credentials.configured('mcp:'+m.id))),grants:read<Grant>('grants').map(hidePrivateLinks),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)).map(hidePrivateLinks),drafts:read<Draft>('drafts').filter(d=>d.kind!=='component'||!unsafeDraft(d)).map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read<Schedule>('schedules').map(s=>this.publicSchedule(s)),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion,releaseGuide,componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
+ private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),{articles:distillations,pending}=librarySnapshot(this.store,works);return {distillations,knowledgePending:pending.length+this.failedExtractions().length,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>hidePrivateLinks(this.works.public(work))),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>visibleServer(m,this.credentials.configured('mcp:'+m.id))),grants:read<Grant>('grants').map(hidePrivateLinks),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)).map(hidePrivateLinks),drafts:read<Draft>('drafts').filter(d=>d.kind!=='component'||!unsafeDraft(d)).map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read<Schedule>('schedules').map(s=>this.publicSchedule(s)),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion,releaseGuide,componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
  async call<K extends keyof Operations>(operation:K,payload:unknown):Promise<Operations[K]['output']> {
   if(operation==='state.get'||/^(?:skills|plugins|components|schedules|conversations|chat|context)\./.test(operation)&&operation!=='chat.cancel')await this.refreshPlatformCopies();requireThat(schemas[operation],'操作不在白名单');requireThat(!this.componentMigrationBusy||operation==='state.get'||operation==='components.confirm'&&this.authoring.confirming.has((payload as any)?.draftId),'组件迁移正在进行，请稍候','CONFLICT');const p:any=parse(schemas[operation],payload);if(operation.startsWith('harness.')&&operation!=='harness.discover'){this.project(p.projectId??null);await this.harnesses.refresh(this.skillScope(p.projectId??null));}if(operation==='components.confirm'&&this.authoring.confirming.has(p.draftId))return this.authoring.confirming.get(p.draftId)! as any;requireThat(!this.updating,'正在安装更新，请稍候','CONFLICT');
   // Refreshing a public catalog only writes its own cache. It must not hold the component
@@ -574,6 +574,7 @@ export class AppService {
     result=file?await this.call('knowledge.save',{...await readReferenceFile(file),projectId:p.projectId,category:p.category}):null;
     break;
    }
+   case 'knowledge.organize':result=await this.organizeKnowledge();break;
    case 'knowledge.rebuild':result=await this.rebuildHandbook(p.conversationId);break;
    case 'knowledge.organizeCase':result=await this.change(()=>organizeCase(this.store,p));break;
    case 'knowledge.evalReference':result={version:p.claimId+'@'+p.expectedVersion,reference:evaluationReference(this.store,p.claimId,p.expectedVersion)};break;
@@ -902,6 +903,89 @@ export class AppService {
   const update=await this.change(()=>{const current=this.get<Source>('sources',s.id);requireThat(current.configVersion===s.configVersion,'源已修改','CONFLICT');const update=bump(current,{testedAt:now(),testStatus:failure?'测试失败：连接或响应不兼容':'连接成功'});this.store.put('sources',update);return update;});
   if(failure)throw new AppError('REMOTE',failure instanceof AppError?failure.message:'连接测试失败，请检查源配置');return publicSource(update);
  }
+ private editorialQueue=new Map<string,Promise<number>>();
+ private organizeScope(scope:ArticleScope,route:ModelRoute,signal:AbortSignal){
+  const key=hash([scope.projectId,scope.routeHash]);
+  const previous=this.editorialQueue.get(key)??Promise.resolve(0);
+  const job=previous.catch(()=>0).then(()=>this.editScope(scope,route,signal)).finally(()=>{
+   if(this.editorialQueue.get(key)===job)this.editorialQueue.delete(key);
+  });
+  this.editorialQueue.set(key,job);
+  return job;
+ }
+ private async editScope(scope:ArticleScope,route:ModelRoute,signal:AbortSignal){
+  const snapshot=librarySnapshot(this.store);
+  if(!snapshot.pending.some(row=>inScope(row,scope)))return 0;
+  const materials=snapshot.materials.filter(row=>inScope(row,scope))
+   .map(note=>({note,time:evidenceTime(this.store,note)})).sort((a,b)=>a.time.localeCompare(b.time)).map(item=>item.note);
+  const catalog=snapshot.records.filter(row=>inScope(row,scope));
+  const versions=new Map(materials.map(row=>[row.id,row.version]));
+  const check=()=>{
+   signal.throwIfAborted();
+   requireThat(!this.disposed&&this.autoMemoryEnabled(),'自动整理已停止','CANCELLED');
+   this.project(scope.projectId);
+   const {source}=this.resolveModel(route);
+   requireThat(hash([source.id,source.configVersion,route.modelId,source.protocol??'responses'])===scope.routeHash,'原模型配置已变化','CONFLICT');
+   const current=librarySnapshot(this.store).materials.filter(row=>inScope(row,scope));
+   requireThat(current.length===materials.length&&current.every(row=>versions.get(row.id)===row.version),
+    '经验已更新，放弃过时的稿件','CONFLICT');
+   return source;
+  };
+  const articles=await editArticles(materials,catalog,async input=>{
+   const source=check();
+   const response=await this.runChat({route,baseUrl:source.baseUrl,secret:this.sourceSecret(source),instructions:articleInstructions,
+    messages:[{role:'user',content:[{type:'text',text:input}]}],nativeHistory:[],tools:[],signal:AbortSignal.any([signal,AbortSignal.timeout(120000)])});
+   return response.text;
+  });
+  return this.change(()=>{
+   check();
+   return publishArticles(this.store,scope,articles);
+  });
+ }
+ private failedExtractions(){
+  return this.store.list<{id:string;retry?:string;projectId:string|null;routeHash:string;conversationId:string}>('settings').filter(row=>{
+   if(!row.id.startsWith('knowledge-distillation:v1:')||!row.retry)return false;
+   const chat=this.store.get<Conversation>('conversations',row.conversationId);
+   if(!chat||chat.archived||chat.projectId!==row.projectId||row.projectId&&this.store.get<Project>('projects',row.projectId)?.archived!==false)return false;
+   return this.memoryGroups(chat.id).get(row.routeHash)?.at(-1)?.assistantMessageId===row.retry;
+  });
+ }
+ private async organizeKnowledge(){
+  requireThat(this.autoMemoryEnabled(),'请先开启自动记忆');
+  const signal=this.memoryShutdown.signal;
+  const routes=new Map<string,ModelRoute>();
+  for(const source of this.store.list<Source>('sources')){
+   if(!source.enabled)continue;
+   for(const model of source.models){
+    const route={sourceId:source.id,sourceVersion:source.configVersion,modelId:model.id,protocol:source.protocol??'responses' as const};
+    routes.set(hash([route.sourceId,route.sourceVersion,route.modelId,route.protocol]),route);
+   }
+  }
+  const counts={updated:0,skipped:0,failed:0};
+  // Retry only previously failed, still eligible turns. Never sweep unprocessed chat history.
+  const retries=this.failedExtractions();
+  if(retries.length){
+   const before=new Map(librarySnapshot(this.store).articles.map(a=>[a.id,a.version]));
+   for(const retry of retries){
+    signal.throwIfAborted();
+    if(!routes.has(retry.routeHash)){counts.skipped++;continue;}
+    try{await this.extractMemory(retry.retry!,signal);}
+    catch{signal.throwIfAborted();counts.failed++;}
+   }
+   counts.updated=librarySnapshot(this.store).articles.filter(a=>before.get(a.id)!==a.version).length;
+  }
+  const scopes=new Map<string,ArticleScope>();
+  for(const {projectId,routeHash} of librarySnapshot(this.store).pending)scopes.set(hash([projectId,routeHash]),{projectId,routeHash});
+  for(const scope of scopes.values()){
+   if(retries.some(row=>inScope(row,scope)))continue;
+   signal.throwIfAborted();
+   const route=routes.get(scope.routeHash);
+   if(!route){counts.skipped++;continue;}
+   try{counts.updated+=await this.organizeScope(scope,route,signal);}
+   catch{signal.throwIfAborted();counts.failed++;}
+  }
+  return counts;
+ }
  private memoryGroups(conversationId:string){
   const attempts=this.store.list<Request>('requests').filter(r=>r.conversationId===conversationId);
   const latest=new Map(attempts.map(r=>[r.userMessageId,r.id]));
@@ -966,20 +1050,32 @@ export class AppService {
   const sources=readSources();
   if(!sources.some(s=>s.current&&s.role==='user'))return null;
   const fingerprint=hash(sources);
-  if(this.store.get<{fingerprint:string}>('settings',checkpoint)?.fingerprint===fingerprint)return null;
+  if(this.store.get<{fingerprint:string}>('settings',checkpoint)?.fingerprint===fingerprint){
+   await this.organizeScope({projectId,routeHash},route,signal);
+   return null;
+  }
   const entries=await synthesizeConversation(sources,async input=>{
    check();requireThat(current()&&hash(readSources())===fingerprint,'来源已变化，请重试','CONFLICT');
    const result=await this.runChat({route,baseUrl:source.baseUrl,secret:this.sourceSecret(source),instructions:memoryInstructions,
     messages:[{role:'user',content:[{type:'text',text:input}]}],nativeHistory:[],tools:[],signal:AbortSignal.any([signal,AbortSignal.timeout(60000)])});
    return result.text;
-  },!!projectId);
-  return this.change(()=>{
+  },!!projectId).catch(async error=>{
+   if(!signal.aborted&&!this.disposed)await this.change(()=>{
+    if(!signal.aborted&&this.autoMemoryEnabled()&&current()&&hash(readSources())===fingerprint){
+     this.store.put('settings',{id:checkpoint,retry:reply.id,conversationId:reply.conversationId,projectId,routeHash});
+    }
+   });
+   throw error;
+  });
+  const count=await this.change(()=>{
    check();if(!current())return null;
    requireThat(hash(readSources())===fingerprint,'来源已变化，请重试','CONFLICT');
    replaceDistillations(this.store,projectId,reply.conversationId,routeHash,entries);
    this.store.put('settings',{id:checkpoint,fingerprint});
    return entries.length;
   });
+  if(count!==null)await this.organizeScope({projectId,routeHash},route,signal);
+  return count;
  }
  private async saveMcp(p:any){
   requireSafeServer(p);
@@ -1463,7 +1559,7 @@ export class AppService {
    requireThat(!request.component&&this.knowledgeAllowed(request.scopeType),'当前工作没有知识库读取权限','PERMISSION');
    const p=parse(z.object({operation:z.enum(['list','search','read']),id:z.string().optional(),query:z.string().max(300).optional(),category:z.string().trim().min(1).max(80).nullable().optional(),cursor:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(10000).optional()}).strict(),args);
    const selectedReferences=new Set(request.context.knowledgeRefs.map(ref=>ref.id));
-   const docs=this.knowledgeDocuments(visibleDistillations(this.store),selectedReferences).filter(k=>!k.removed&&k.projectId===scope&&(p.category===undefined||(k.category??null)===p.category));
+   const docs=this.knowledgeDocuments(librarySnapshot(this.store).articles,selectedReferences).filter(k=>!k.removed&&k.projectId===scope&&(p.category===undefined||(k.category??null)===p.category));
    const contentOf=(doc:Knowledge)=>{
     const ref=request.context.knowledgeRefs.find(item=>item.id===doc.id);
     requireThat(!ref||ref.version===doc.version,'选定知识条目已更新，请重新选择','CONFLICT');
@@ -1630,7 +1726,7 @@ export class AppService {
         if(origin==='workday_project'||origin==='workday_project_read')await this.checkProject(request,toolSignal);
         if(origin==='workday_dingtalk_read')requireThat(typeof originalArgs.url==='string'&&documentUrls.includes(canonicalDingTalkDocumentUrl(originalArgs.url)),'原文档未授权','PERMISSION');
         if(origin==='workday_knowledge'&&originalArgs.operation==='read'){
-         const doc=this.knowledgeDocuments(visibleDistillations(this.store),new Set(request.context.knowledgeRefs.map(ref=>ref.id))).find(k=>k.id===originalArgs.id);
+         const doc=this.knowledgeDocuments(librarySnapshot(this.store).articles,new Set(request.context.knowledgeRefs.map(ref=>ref.id))).find(k=>k.id===originalArgs.id);
          requireThat(doc&&!doc.removed&&doc.projectId===work.projectId,'原知识条目已撤回','PERMISSION');
         }
         if(ref){this.checkRequestToolOwner(ref);const server=this.get<McpServer>('mcpServers',ref.mcpId);requireThat(server.configVersion===ref.configVersion,'MCP 配置已变化','CONFLICT');this.grant(server,'tool',ref.name,request.scopeType,request.scopeId,originalArgs);}
@@ -2114,7 +2210,9 @@ export class AppService {
   // The portable v6 format predates per-model tariffs and per-round diagnostics.
   for(const row of rows.messages)if(row.metrics)delete row.metrics.resourceRounds;
   for(const source of rows.sources)for(const model of source.models)delete model.resources;
-  filterHandbookBackup(this.store,rows);rows.skills=rows.skills.filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id));rows.plugins=rows.plugins.filter(p=>!this.platformCopies.plugins.has(p.id));rows.settings=rows.settings.filter(row=>row.id==='knowledge-memory'&&row.enabled===false||row.id==='default'||row.id==='image-generation'||row.id==='default-harness');rows.grants=[];rows.requests=[];filterLegacyChatBackup(rows);rows.drafts=rows.drafts.map(d=>d.kind==='component'?Object.fromEntries(Object.entries({...d,status:'unavailable',error:'备份提案仅供查看，请重新生成'}).filter(([key])=>key!=='receipt')):d.kind==='file'?{...d,binding:null,status:'unavailable',error:'备份草案仅供查看，请在当前项目重新生成'}:d);rows.sources=rows.sources.map(s=>({...publicSource(s),enabled:false,credentialConfigured:false,testedAt:null,testStatus:null}));rows.mcpServers=rows.mcpServers.map(s=>({...s,...(s.ownerPluginId?{command:s.command.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'),args:s.args.map((a:string)=>a.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'))}:{}),enabled:false,credentialConfigured:false,tools:[],resources:[],prompts:[],discoveredAt:null}));rows.schedules=rows.schedules.map(s=>({...s,context:this.publicContext(s.context),enabled:false,status:'paused',pauseReason:'恢复后需要重新绑定',nextRunAt:null,nextSlot:null}));rows.conversations=rows.conversations.map(({queuedMessages,waitingRequestId,...c})=>({...c,...(componentMode(c)?{componentMode:componentMode(c)}:{}),context:this.publicContext(this.persistentContext(c.context)),activeRequestId:null}));for(const row of [...rows.conversations,...rows.schedules])if(row.context?.skillRef&&!rows.skills.some(s=>s.id===row.context.skillRef.id))row.context={...row.context,skillRef:null};rows.messages=rows.messages.map(m=>this.backupMessage(m));rows.runs=rows.runs.map(r=>r.status==='running'?{...r,status:'interrupted',endedAt:now(),error:'备份时运行未完成'}:r);const packages:Record<string,PackageTree>={},skillFiles:Record<string,PackageTree>={};for(const plugin of rows.plugins){try{packages[plugin.id]=await readTree(path.join(this.directory,'plugins',plugin.id));assertPackageAddresses(packages[plugin.id]);}catch(error){if(error instanceof AppError&&error.code==='SECURITY')throw error;throw new AppError('BACKUP','插件文件不完整，无法创建一致备份');}}for(const skill of rows.skills)if(skill.installation&&!skill.ownerPluginId)skillFiles[skill.id]=await readTree(path.join(this.directory,skill.installation.root));componentFileBudget([...Object.values(packages),...Object.values(skillFiles)]);const images=await backupImages(rows.messages,this.images);rows.workSessions=rows.workSessions.map((w:WorkRecord)=>{const safe=this.works.public(w,false);return {...safe,status:['completed','failed','stopped','budget_exhausted'].includes(safe.status)?safe.status:'stopped',stopReason:safe.status==='completed'?safe.stopReason:'备份工作仅供查看，请发送新消息开始新工作'};});const artifacts:Record<string,unknown>={};let artifactBytes=0;for(const w of rows.workSessions){const exported=[];for(const a of w.artifacts){const entry=await this.works.artifacts.export(w.id,a);artifactBytes+=entry.artifact.bytes;requireThat(artifactBytes<=WORK_ARTIFACT_BACKUP_BYTES,'工作产物备份超过64MiB','LIMIT');artifacts[a.id]=entry;exported.push(entry.artifact);}w.artifacts=exported;}const value={format:'WorkDay',version:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6,rows,packages,skillFiles,images,artifacts};const backup={...value,sha256:hash(value)};requireThat(Buffer.byteLength(JSON.stringify(backup,null,2))<=BACKUP_BYTES,'备份超过384MiB，请减少历史材料后重试','LIMIT');return backup;}
+  filterHandbookBackup(this.store,rows);rows.skills=rows.skills.filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id));rows.plugins=rows.plugins.filter(p=>!this.platformCopies.plugins.has(p.id));rows.settings=rows.settings.filter(row=>row.id==='knowledge-memory'&&row.enabled===false||row.id==='default'||row.id==='image-generation'||row.id==='default-harness');rows.grants=[];rows.requests=[];filterLegacyChatBackup(rows);rows.drafts=rows.drafts.map(d=>d.kind==='component'?Object.fromEntries(Object.entries({...d,status:'unavailable',error:'备份提案仅供查看，请重新生成'}).filter(([key])=>key!=='receipt')):d.kind==='file'?{...d,binding:null,status:'unavailable',error:'备份草案仅供查看，请在当前项目重新生成'}:d);rows.sources=rows.sources.map(s=>({...publicSource(s),enabled:false,credentialConfigured:false,testedAt:null,testStatus:null}));rows.mcpServers=rows.mcpServers.map(s=>({...s,...(s.ownerPluginId?{command:s.command.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'),args:s.args.map((a:string)=>a.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'))}:{}),enabled:false,credentialConfigured:false,tools:[],resources:[],prompts:[],discoveredAt:null}));rows.schedules=rows.schedules.map(s=>({...s,context:this.publicContext(s.context),enabled:false,status:'paused',pauseReason:'恢复后需要重新绑定',nextRunAt:null,nextSlot:null}));rows.conversations=rows.conversations.map(({queuedMessages,waitingRequestId,...c})=>({...c,...(componentMode(c)?{componentMode:componentMode(c)}:{}),context:this.publicContext(this.persistentContext(c.context)),activeRequestId:null}));for(const row of [...rows.conversations,...rows.schedules])if(row.context?.skillRef&&!rows.skills.some(s=>s.id===row.context.skillRef.id))row.context={...row.context,skillRef:null};rows.messages=rows.messages.map(m=>this.backupMessage(m));rows.runs=rows.runs.map(r=>r.status==='running'?{...r,status:'interrupted',endedAt:now(),error:'备份时运行未完成'}:r);const packages:Record<string,PackageTree>={},skillFiles:Record<string,PackageTree>={};for(const plugin of rows.plugins){try{packages[plugin.id]=await readTree(path.join(this.directory,'plugins',plugin.id));assertPackageAddresses(packages[plugin.id]);}catch(error){if(error instanceof AppError&&error.code==='SECURITY')throw error;throw new AppError('BACKUP','插件文件不完整，无法创建一致备份');}}for(const skill of rows.skills)if(skill.installation&&!skill.ownerPluginId)skillFiles[skill.id]=await readTree(path.join(this.directory,skill.installation.root));componentFileBudget([...Object.values(packages),...Object.values(skillFiles)]);const images=await backupImages(rows.messages,this.images);rows.workSessions=rows.workSessions.map((w:WorkRecord)=>{const safe=this.works.public(w,false);return {...safe,status:['completed','failed','stopped','budget_exhausted'].includes(safe.status)?safe.status:'stopped',stopReason:safe.status==='completed'?safe.stopReason:'备份工作仅供查看，请发送新消息开始新工作'};});const artifacts:Record<string,unknown>={};let artifactBytes=0;for(const w of rows.workSessions){const exported=[];for(const a of w.artifacts){const entry=await this.works.artifacts.export(w.id,a);artifactBytes+=entry.artifact.bytes;requireThat(artifactBytes<=WORK_ARTIFACT_BACKUP_BYTES,'工作产物备份超过64MiB','LIMIT');artifacts[a.id]=entry;exported.push(entry.artifact);}w.artifacts=exported;}const version=rows.knowledgeArticles.length?8:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6;
+  if(version<8)Reflect.deleteProperty(rows,'knowledgeArticles');
+  const value={format:'WorkDay',version,rows,packages,skillFiles,images,artifacts};const backup={...value,sha256:hash(value)};requireThat(Buffer.byteLength(JSON.stringify(backup,null,2))<=BACKUP_BYTES,'备份超过384MiB，请减少历史材料后重试','LIMIT');return backup;}
  private checkMcpBackup(rows:ReturnType<Store['exportRows']>){
   requireThat(!rows.mcpServers.some(m=>!safeMcpFields(m)||hasPrivateMcpLink(JSON.stringify(m)))&&
    !rows.drafts.some(d=>d.kind==='component'&&unsafeDraft(d))&&
@@ -2123,9 +2221,10 @@ export class AppService {
    '备份包含可能携带凭据的 MCP 地址，已阻止导出或恢复。原始记录未修改。','SECURITY');
  }
  private async validateBackup(backup:any){
-  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
+  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7,8].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
   requireThat(hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})})===backup.sha256,'备份校验和不一致');
   requireThat(backup.rows&&backup.packages&&typeof backup.packages==='object'&&!Array.isArray(backup.packages),'备份缺少数据');
+  if(backup.version<8)backup.rows.knowledgeArticles??=[];
   if(backup.version<6)backup.rows.distillations??=[];
   if(backup.version<4){backup.rows.harnesses??=[];backup.rows.workSessions??=[];}
   if(backup.version<5&&handbookTables.every(t=>!Object.hasOwn(backup.rows,t)))for(const t of handbookTables)backup.rows[t]=[];

@@ -63,7 +63,7 @@ async function main() {
           assert.ok(Math.abs(title.x - reference.x) < 1 && Math.abs(title.y - reference.y) < 1, name + ' title position');
           const list = page.getByRole('tablist', { name: label });
           const tabs = list.getByRole('tab');
-          assert.equal(await tabs.count(), 3);
+          assert.equal(await tabs.count(), name === '知识库' ? 2 : 3);
           await tabs.first().click(); await page.mouse.move(0, 0);
           const selected = await styleOf(tabs.first()), idle = await styleOf(tabs.nth(1));
           await tabs.first().hover();

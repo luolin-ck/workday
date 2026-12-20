@@ -263,14 +263,12 @@ async function main() {
           await checkCatalogLayout(page.locator('.schedule-list'));
         }
         if (name === '知识库') {
-          const docs = page.getByRole('tab', {name: /^我的资料\s*3$/});
-          assert.equal(await docs.getAttribute('aria-selected'), 'true');
-          for (const name of [/^项目经验/, /^我的工作链路/]) {
-            await page.getByRole('tab', {name}).click();
-            await page.getByRole('tabpanel').locator('.empty-compact svg.empty-art[data-empty-art="knowledge"]').waitFor();
-            await page.getByRole('textbox',{name:'搜索资料'}).waitFor({state:'hidden'});
-          }
-          await docs.click();
+          const library = page.getByRole('tablist', {name:'知识库分类'});
+          assert.equal(await library.getByRole('tab').count(), 2);
+          await library.getByRole('tab', {name:/^知识树\s*0$/,selected:true}).waitFor();
+          await page.getByRole('tabpanel').locator('.empty-compact svg.empty-art[data-empty-art="knowledge"]').waitFor();
+          await page.getByRole('textbox',{name:'搜索资料'}).waitFor({state:'hidden'});
+          await library.getByRole('tab', {name:/^我的资料\s*3$/}).click();
           await page.getByRole('textbox',{name:'搜索资料'}).click({trial:true});
           for (const label of ['新建资料','导入文件']) assert.equal(await button(page,label).count(),0);
           await capture(prefix + '-references.png');
@@ -301,16 +299,16 @@ async function main() {
     await review('narrow', Object.keys(pages));
     await resize(1320, 780);
     await setFixtureTheme(page, 'system');
-    await review('system', ['Home','项目','工作流','设置']);
+    await review('system', ['Home','项目','知识库','工作流','设置']);
     await setFixtureTheme(page, 'dark');
     await go('设置');
     await page.getByRole('tab', {name:'系统',exact:true}).click();
     await button(page,'标准').click();
     await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', {name:'标准',exact:true,pressed:true}).waitFor();
     assert.equal(await page.locator('.workspace-surface').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 25, 28)');
-    await review('dark', ['Home','项目','工作流','设置']);
+    await review('dark', ['Home','项目','知识库','工作流','设置']);
     await resize(660, 620);
-    await review('dark-narrow', ['Home','项目','工作流','设置']);
+    await review('dark-narrow', ['Home','项目','知识库','工作流','设置']);
     assert.deepEqual(errors,[]);
     await fs.writeFile(path.join(output,'result.json'), JSON.stringify({screens,errors}, null, 2));
   } finally {
