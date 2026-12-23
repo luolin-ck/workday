@@ -1,0 +1,2658 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="圣诞树、三份礼物和雪人。愿圣诞树上的每盏灯，都照亮一个心愿。" viewBox="0 0 800 500" width="800" height="500" class="wdink" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<radialGradient id="day-g">
+<stop stop-color="var(--wd-gilt)" stop-opacity=".26"/>
+<stop offset=".42" stop-color="var(--wd-gilt)" stop-opacity=".075"/>
+<stop offset="1" stop-color="var(--wd-gilt)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-glacier" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-brass)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-brass)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-mist)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-mist)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-mist)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-snow" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-shine)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-shine)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-mist)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-mist)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-mist)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-gold" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-shine)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-shine)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-halo)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-halo)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-halo)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-berry" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-rose)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-rose)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-rose)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-rose)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-rose)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-shade" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-deep)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-deep)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-deep)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-deep)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-deep)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-pine" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-pine)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-pine)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-pine)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-pine)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-pine)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-jade" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-pine)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-pine)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-pine)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-pine)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-pine)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-pearl" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-shine)" stop-opacity="0.96"/>
+<stop offset="0.23" stop-color="var(--wd-shine)" stop-opacity="0.77"/>
+<stop offset="0.49" stop-color="var(--wd-gilt)" stop-opacity="0.45"/>
+<stop offset="0.76" stop-color="var(--wd-gilt)" stop-opacity="0.142"/>
+<stop offset="1" stop-color="var(--wd-gilt)" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="day-paint-light" cx=".5" cy=".5" r=".5">
+<stop offset="0" stop-color="var(--wd-shine)" stop-opacity="1"/>
+<stop offset="0.58" stop-color="var(--wd-gilt)" stop-opacity="1"/>
+<stop offset="0.92" stop-color="var(--wd-halo)" stop-opacity="1"/>
+<stop offset="1" stop-color="var(--art-accent)" stop-opacity="1"/>
+</radialGradient>
+<linearGradient id="day-paint-hearth" x1="0" y1="0" x2=".02" y2="1">
+<stop offset="0" stop-color="var(--wd-halo)" stop-opacity="0.38"/>
+<stop offset="0.57" stop-color="var(--wd-brass)" stop-opacity="0.21"/>
+<stop offset="1" stop-color="var(--wd-brass)" stop-opacity="0"/>
+</linearGradient>
+<radialGradient id="day-paint-fir" cx=".53" cy=".49" r=".58">
+<stop offset="0" stop-color="var(--wd-pine)" stop-opacity="0.42"/>
+<stop offset="0.45" stop-color="var(--rest-text)" stop-opacity="0.33"/>
+<stop offset="0.83" stop-color="var(--wd-pine)" stop-opacity="0.165"/>
+<stop offset="1" stop-color="var(--wd-pine)" stop-opacity="0.07"/>
+</radialGradient>
+<mask id="day-wrapped" x="95" y="210" width="240" height="180" maskUnits="userSpaceOnUse">
+<rect x="95" y="210" width="240" height="180" fill="white"/>
+<path fill="black" d="M235 309L270 305V360H235Z M130 318L164 324V365H130Z"/>
+</mask>
+<radialGradient id="day-paint-snowman" cx=".36" cy=".3" r=".7">
+<stop offset="0" stop-color="var(--wd-shine)" stop-opacity="0.93"/>
+<stop offset="0.58" stop-color="var(--wd-shine)" stop-opacity="0.39"/>
+<stop offset="0.95" stop-color="var(--wd-brass)" stop-opacity="0.36"/>
+<stop offset="1" stop-color="var(--wd-brass)" stop-opacity="0.11"/>
+</radialGradient>
+<linearGradient id="day-paint-scarf" x1="0" y1="0" x2="1" y2=".15">
+<stop offset="0" stop-color="var(--wd-rose)" stop-opacity="0.41"/>
+<stop offset="0.26" stop-color="var(--wd-rose)" stop-opacity="0.73"/>
+<stop offset="0.62" stop-color="var(--wd-rose)" stop-opacity="0.4"/>
+<stop offset="0.95" stop-color="var(--wd-rose)" stop-opacity="0.6"/>
+</linearGradient>
+</defs>
+<g transform="translate(399 235) rotate(3) scale(1)" opacity="0.23">
+<g style="animation:wdDye 1770ms ease-in-out 350ms both">
+<ellipse rx="326" ry="184" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g transform="translate(396 339) rotate(0) scale(1)" opacity="0.11">
+<g style="animation:wdDye 1480ms ease-in-out 1260ms both">
+<ellipse rx="341" ry="47" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.54">
+<g style="animation:wdIn 1540ms ease-in-out 935ms both">
+<path fill="url(#day-paint-hearth)" d="M99 276 Q154 229 227 231L251 216L269 221L294 202L323 223L387 274L497 204L509 213L539 190L593 215Q633 238 704 232L699 316H99Z"/>
+</g>
+</g>
+<g transform="translate(223 216) rotate(-2) scale(1)" opacity="0.14">
+<g style="animation:wdDye 1280ms ease-in-out 1120ms both">
+<ellipse rx="69" ry="93" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(637 229) rotate(7) scale(1)" opacity="0.12">
+<g style="animation:wdDye 1480ms ease-in-out 1200ms both">
+<ellipse rx="63" ry="93" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(203 357) rotate(0) scale(1)" opacity="0.17">
+<g style="animation:wdDye 1340ms ease-in-out 1720ms both">
+<ellipse rx="136" ry="20" fill="url(#day-paint-shade)"/>
+</g>
+</g>
+<g transform="translate(397 350) rotate(0) scale(1)" opacity="0.17">
+<g style="animation:wdDye 1300ms ease-in-out 1980ms both">
+<ellipse rx="134" ry="15" fill="url(#day-paint-shade)"/>
+</g>
+</g>
+<g transform="translate(572 362) rotate(0) scale(1)" opacity="0.21">
+<g style="animation:wdDye 1370ms ease-in-out 2010ms both">
+<ellipse rx="103" ry="15" fill="url(#day-paint-shade)"/>
+</g>
+</g>
+<g transform="translate(399 347) rotate(0) scale(1)" opacity="0.12">
+<g style="animation:wdDye 1400ms ease-in-out 3560ms both">
+<ellipse rx="127" ry="13" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(398 228) rotate(0) scale(1)" opacity="0.22">
+<g style="animation:wdDye 1940ms ease-in-out 1630ms both">
+<ellipse rx="149" ry="167" fill="url(#day-paint-jade)"/>
+</g>
+</g>
+<g opacity="0.98">
+<g style="animation:wdIn 1580ms ease-in-out 2070ms both">
+<path fill="url(#day-paint-fir)" d="M400 79Q416 117 440 135L422 132Q434 162 462 178L437 174Q450 200 477 221L447 216Q466 250 497 263L459 258Q492 298 516 305Q483 298 468 302Q449 311 438 305Q425 313 410 307L400 311L390 307Q377 316 362 305Q350 312 332 302L284 305Q312 290 341 257L302 263Q334 249 354 216L322 221Q349 195 363 174L340 178Q365 155 378 132L360 135Q386 113 400 79Z"/>
+</g>
+</g>
+<g transform="translate(394 128) rotate(4) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1250ms ease-in-out 2852ms both">
+<ellipse rx="30" ry="34" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(399 137) rotate(0) scale(1)" opacity="0.15">
+<g style="animation:wdDye 1340ms ease-in-out 3492ms both">
+<ellipse rx="35" ry="7" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g transform="translate(396 170.7) rotate(2.5) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1250ms ease-in-out 2544ms both">
+<ellipse rx="49" ry="37.6" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(399 179.7) rotate(0) scale(1)" opacity="0.15">
+<g style="animation:wdDye 1340ms ease-in-out 3184ms both">
+<ellipse rx="52" ry="8.1" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g transform="translate(398 213.4) rotate(1) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1250ms ease-in-out 2236ms both">
+<ellipse rx="68" ry="41.2" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(399 222.4) rotate(0) scale(1)" opacity="0.15">
+<g style="animation:wdDye 1340ms ease-in-out 2876ms both">
+<ellipse rx="69" ry="9.2" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g transform="translate(400 256.1) rotate(-0.5) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1250ms ease-in-out 1928ms both">
+<ellipse rx="87" ry="44.8" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(399 265.1) rotate(0) scale(1)" opacity="0.15">
+<g style="animation:wdDye 1340ms ease-in-out 2568ms both">
+<ellipse rx="86" ry="10.3" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g transform="translate(402 298.8) rotate(-2) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1250ms ease-in-out 1620ms both">
+<ellipse rx="106" ry="48.4" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g transform="translate(399 307.8) rotate(0) scale(1)" opacity="0.15">
+<g style="animation:wdDye 1340ms ease-in-out 2260ms both">
+<ellipse rx="103" ry="11.4" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g transform="translate(402 59) rotate(0) scale(1)" opacity="0.47">
+<g style="animation:wdDye 1940ms ease-in-out 3950ms both">
+<ellipse rx="117" ry="102" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(400 60) rotate(0) scale(1)" opacity="0.76">
+<g style="animation:wdWarm 1300ms ease-in-out 4390ms both">
+<ellipse rx="44" ry="44" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(122 189) rotate(0) scale(1)" opacity="0.45">
+<g style="animation:wdDye 976ms ease-in-out 1230ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g opacity="0.49">
+<g style="animation:wdIn 693ms ease-in-out 1335ms both">
+<circle cx="122" cy="189" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(176 226) rotate(0) scale(1)" opacity="0.5">
+<g style="animation:wdDye 976ms ease-in-out 1651ms both">
+<ellipse rx="5.3" ry="5.3" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.54">
+<g style="animation:wdIn 693ms ease-in-out 1756ms both">
+<circle cx="176" cy="226" r="1.431" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(169 136) rotate(0) scale(1)" opacity="0.61">
+<g style="animation:wdDye 976ms ease-in-out 2072ms both">
+<ellipse rx="3" ry="3" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.65">
+<g style="animation:wdIn 693ms ease-in-out 2177ms both">
+<circle cx="169" cy="136" r="0.81" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(201 181) rotate(0) scale(1)" opacity="0.46">
+<g style="animation:wdDye 976ms ease-in-out 2493ms both">
+<ellipse rx="3.3" ry="3.3" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g opacity="0.5">
+<g style="animation:wdIn 693ms ease-in-out 2598ms both">
+<circle cx="201" cy="181" r="0.891" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(223 104) rotate(0) scale(1)" opacity="0.58">
+<g style="animation:wdDye 976ms ease-in-out 1357ms both">
+<ellipse rx="4" ry="4" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g opacity="0.62">
+<g style="animation:wdIn 693ms ease-in-out 1462ms both">
+<circle cx="223" cy="104" r="1.08" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(280 150) rotate(0) scale(1)" opacity="0.4">
+<g style="animation:wdDye 976ms ease-in-out 1778ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.44">
+<g style="animation:wdIn 693ms ease-in-out 1883ms both">
+<circle cx="280" cy="150" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(247 181) rotate(0) scale(1)" opacity="0.54">
+<g style="animation:wdDye 976ms ease-in-out 2199ms both">
+<ellipse rx="3" ry="3" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g opacity="0.5800000000000001">
+<g style="animation:wdIn 693ms ease-in-out 2304ms both">
+<circle cx="247" cy="181" r="0.81" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(349 108) rotate(0) scale(1)" opacity="0.49">
+<g style="animation:wdDye 976ms ease-in-out 2620ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.53">
+<g style="animation:wdIn 693ms ease-in-out 2725ms both">
+<circle cx="349" cy="108" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(668 180) rotate(0) scale(1)" opacity="0.61">
+<g style="animation:wdDye 976ms ease-in-out 1484ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g opacity="0.65">
+<g style="animation:wdIn 693ms ease-in-out 1589ms both">
+<circle cx="668" cy="180" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(530 148) rotate(0) scale(1)" opacity="0.46">
+<g style="animation:wdDye 976ms ease-in-out 1905ms both">
+<ellipse rx="4" ry="4" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g opacity="0.5">
+<g style="animation:wdIn 693ms ease-in-out 2010ms both">
+<circle cx="530" cy="148" r="1.08" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(483 109) rotate(0) scale(1)" opacity="0.48">
+<g style="animation:wdDye 976ms ease-in-out 2326ms both">
+<ellipse rx="3.2" ry="3.2" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.52">
+<g style="animation:wdIn 693ms ease-in-out 2431ms both">
+<circle cx="483" cy="109" r="0.8640000000000001" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(453 82) rotate(0) scale(1)" opacity="0.45">
+<g style="animation:wdDye 976ms ease-in-out 2747ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.49">
+<g style="animation:wdIn 693ms ease-in-out 2852ms both">
+<circle cx="453" cy="82" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(558 87) rotate(0) scale(1)" opacity="0.62">
+<g style="animation:wdDye 976ms ease-in-out 1611ms both">
+<ellipse rx="4" ry="4" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g opacity="0.66">
+<g style="animation:wdIn 693ms ease-in-out 1716ms both">
+<circle cx="558" cy="87" r="1.08" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(639 103) rotate(0) scale(1)" opacity="0.61">
+<g style="animation:wdDye 976ms ease-in-out 2032ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.65">
+<g style="animation:wdIn 693ms ease-in-out 2137ms both">
+<circle cx="639" cy="103" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(665 219) rotate(0) scale(1)" opacity="0.52">
+<g style="animation:wdDye 976ms ease-in-out 2453ms both">
+<ellipse rx="3" ry="3" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.56">
+<g style="animation:wdIn 693ms ease-in-out 2558ms both">
+<circle cx="665" cy="219" r="0.81" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(680 136) rotate(0) scale(1)" opacity="0.43">
+<g style="animation:wdDye 976ms ease-in-out 1317ms both">
+<ellipse rx="4" ry="4" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g opacity="0.47">
+<g style="animation:wdIn 693ms ease-in-out 1422ms both">
+<circle cx="680" cy="136" r="1.08" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(121 316) rotate(0) scale(1)" opacity="0.56">
+<g style="animation:wdDye 976ms ease-in-out 1738ms both">
+<ellipse rx="5" ry="5" fill="url(#day-paint-glacier)"/>
+</g>
+</g>
+<g opacity="0.6000000000000001">
+<g style="animation:wdIn 693ms ease-in-out 1843ms both">
+<circle cx="121" cy="316" r="1.35" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g transform="translate(616 344) rotate(0) scale(1)" opacity="0.58">
+<g style="animation:wdDye 976ms ease-in-out 2159ms both">
+<ellipse rx="3" ry="3" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g opacity="0.62">
+<g style="animation:wdIn 693ms ease-in-out 2264ms both">
+<circle cx="616" cy="344" r="0.81" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g opacity="0.97">
+<path stroke="var(--wd-ink)" stroke-width="2.05" class="wdPath" pathLength="1" d="M48 357Q69 363 114 354 M161 358Q199 366 239 359 M324 361Q399 347 472 357Q510 361 538 359 M609 358C667 344 684 368 747 351" style="animation:wdLine 1480ms cubic-bezier(.36,.05,.21,1) 70ms both"/>
+</g>
+<g opacity="0.76">
+<path stroke="var(--wd-ink)" stroke-width="1.17" class="wdPath" pathLength="1" d="M122 372Q197 370 257 376 M267 376L297 380 M384 368Q462 383 539 373M561 370Q619 375 691 366" style="animation:wdLine 1380ms cubic-bezier(.36,.05,.21,1) 525ms both"/>
+</g>
+<g opacity="0.82">
+<path stroke="var(--wd-ink)" stroke-width="1.49" class="wdPath" pathLength="1" d="M340 341Q357 341 368 337 M418 345Q451 345 464 340 M646 328L677 332 M638 311Q685 307 726 317 M659 295Q682 285 701 286 M84 336L103 331 M103 305Q126 292 150 289" style="animation:wdLine 1340ms cubic-bezier(.36,.05,.21,1) 670ms both"/>
+</g>
+<g opacity="0.72">
+<path stroke="var(--wd-rim)" stroke-width="1.21" class="wdPath" pathLength="1" d="M99 276 Q154 229 227 231 Q274 231 306 242 M218 230L251 216L269 221L294 202L323 223 M497 220L539 190L553 201 M615 221Q642 236 703 232 M650 238Q671 241 703 241" style="animation:wdLine 1660ms cubic-bezier(.36,.05,.21,1) 490ms both"/>
+</g>
+<g transform="translate(166 252) rotate(0) scale(1)" opacity="0.6">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.4" class="wdPath" pathLength="1" d="M0 0Q-1 -27.3 0 -47" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 590ms both"/>
+</g>
+<g transform="translate(0 -45.4) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.3 1.8 1.2 4.2 2.2 4.8 Q1.8 5.2 1.2 4.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 960ms both"/>
+</g>
+</g>
+<g transform="translate(0 -45.4) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.3 2.2 1.1 5.1 2 5.9 Q1.6 6.4 1.1 5.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1011ms both"/>
+</g>
+</g>
+<g transform="translate(0 -37.3) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.7 2 2.4 4.7 4.4 5.4 Q3.6 5.8 2.3 4.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1179ms both"/>
+</g>
+</g>
+<g transform="translate(0 -37.3) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.6 2.4 2.3 5.7 4.2 6.6 Q3.4 7.1 2.2 6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1212ms both"/>
+</g>
+</g>
+<g transform="translate(0 -29.3) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.9 2.3 3.4 5.4 6.3 6.2 Q5.1 6.7 3.3 5.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1354ms both"/>
+</g>
+</g>
+<g transform="translate(0 -29.3) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.9 2.8 3.2 6.5 6 7.5 Q4.9 8.1 3.2 6.8" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1326ms both"/>
+</g>
+</g>
+<g transform="translate(0 -21.2) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.1 2.6 4.1 6 7.5 6.9 Q6.1 7.5 4 6.3" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1508ms both"/>
+</g>
+</g>
+<g transform="translate(0 -21.2) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.1 2.9 3.9 6.8 7.2 7.8 Q5.8 8.4 3.8 7.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1449ms both"/>
+</g>
+</g>
+<g transform="translate(0 -13.2) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.4 3.2 5.1 7.6 9.5 8.7 Q7.7 9.4 5 7.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1682ms both"/>
+</g>
+</g>
+<g transform="translate(0 -13.2) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.5 3.1 5.5 7.4 10.1 8.5 Q8.2 9.2 5.4 7.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1648ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(217 241) rotate(0) scale(1)" opacity="0.91">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.9" class="wdPath" pathLength="1" d="M0 0Q-1 -67.9 0 -117" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 270ms both"/>
+</g>
+<g transform="translate(0 -112.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.8 4.6 2.9 10.9 5.3 12.5 Q4.3 13.5 2.8 11.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 645ms both"/>
+</g>
+</g>
+<g transform="translate(0 -112.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.8 5 2.8 11.7 5.1 13.4 Q4.1 14.5 2.7 12.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 655ms both"/>
+</g>
+</g>
+<g transform="translate(0 -99.5) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.3 4.9 4.6 11.6 8.6 13.3 Q7 14.4 4.6 12.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 751ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.6 9Q4.6 15 6.9 16.4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1063ms both"/>
+</g>
+</g>
+<g transform="translate(0 -99.5) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.2 5.9 4.4 13.8 8.2 15.9 Q6.6 17.2 4.3 14.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 841ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.6 10.8Q4.4 18 6.6 19.6" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1063ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M5.9 9.5l2.5 3.5" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 991ms both"/>
+</g>
+</g>
+<g transform="translate(0 -86.2) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.7 5.8 6.1 13.6 11.3 15.6 Q9.2 16.8 6 14.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 866ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.1 10.6Q6.1 17.6 9 19.2" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1165ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M8.1 9.4l3.4 3.4" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1102ms both"/>
+</g>
+</g>
+<g transform="translate(0 -86.2) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.7 5.7 6.2 13.5 11.4 15.5 Q9.2 16.7 6 14.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 913ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.2 10.5Q6.2 17.5 9.1 19.1" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1165ms both"/>
+</g>
+</g>
+<g transform="translate(0 -72.8) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.2 6.4 8 15.1 14.8 17.3 Q12 18.7 7.8 15.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1047ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.8 11.8Q8 19.5 11.8 21.3" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1268ms both"/>
+</g>
+</g>
+<g transform="translate(0 -72.8) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.3 6.5 8.3 15.2 15.3 17.5 Q12.4 18.9 8.1 15.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 996ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.9 11.9Q8.3 19.8 12.2 21.5" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1268ms both"/>
+</g>
+</g>
+<g transform="translate(0 -59.5) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.3 6.9 8.2 16.2 15.1 18.6 Q12.2 20.1 8 16.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1160ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.9 12.6Q8.2 21 12.1 22.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1370ms both"/>
+</g>
+</g>
+<g transform="translate(0 -59.5) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.7 6.3 9.9 14.7 18.3 16.9 Q14.8 18.3 9.7 15.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1161ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.5 11.5Q9.9 19.1 14.6 20.8" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1370ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M13.2 10.1l5.5 3.7" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1325ms both"/>
+</g>
+</g>
+<g transform="translate(0 -46.1) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.9 7.1 10.5 16.8 19.4 19.3 Q15.7 20.8 10.3 17.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1263ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.7 13.1Q10.5 21.8 15.5 23.7" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1473ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M14 11.6l5.8 4.2" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1436ms both"/>
+</g>
+</g>
+<g transform="translate(0 -46.1) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C3.1 7.3 11.1 17.2 20.6 19.8 Q16.7 21.4 10.9 18" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1265ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.9 13.5Q11.1 22.4 16.5 24.4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1473ms both"/>
+</g>
+</g>
+<g transform="translate(0 -32.8) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C3.1 6.7 11.2 15.8 20.7 18.2 Q16.8 19.7 11 16.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1309ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.9 12.4Q11.2 20.6 16.6 22.4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1575ms both"/>
+</g>
+</g>
+<g transform="translate(0 -32.8) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C3.5 7.1 12.7 16.6 23.5 19.1 Q19 20.6 12.5 17.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1374ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M4.5 13Q12.7 21.6 18.8 23.5" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1575ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(277 280) rotate(0) scale(1)" opacity="0.81">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.4" class="wdPath" pathLength="1" d="M0 0Q-1 -52.8 0 -91" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 730ms both"/>
+</g>
+<g transform="translate(0 -87.8) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.6 3.7 2.1 8.6 3.8 9.9 Q3.1 10.7 2 9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1158ms both"/>
+</g>
+</g>
+<g transform="translate(0 -87.8) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.5 3.8 1.8 9 3.3 10.4 Q2.7 11.2 1.7 9.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1190ms both"/>
+</g>
+</g>
+<g transform="translate(0 -75.3) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1 4.4 3.5 10.4 6.5 12 Q5.3 13 3.4 10.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1283ms both"/>
+</g>
+</g>
+<g transform="translate(0 -75.3) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1 4.5 3.6 10.6 6.7 12.2 Q5.4 13.2 3.6 11.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1256ms both"/>
+</g>
+</g>
+<g transform="translate(0 -62.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.5 5 5.3 11.7 9.9 13.5 Q8 14.6 5.2 12.3" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1369ms both"/>
+</g>
+</g>
+<g transform="translate(0 -62.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.2 4.7 4.5 11 8.3 12.6 Q6.7 13.6 4.4 11.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1417ms both"/>
+</g>
+</g>
+<g transform="translate(0 -50.4) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.5 5.2 5.3 12.3 9.8 14.1 Q7.9 15.2 5.2 12.8" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1567ms both"/>
+</g>
+</g>
+<g transform="translate(0 -50.4) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.5 4.9 5.4 11.6 10 13.3 Q8.1 14.4 5.3 12.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1560ms both"/>
+</g>
+</g>
+<g transform="translate(0 -37.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C2.2 4.9 7.9 11.5 14.6 13.2 Q11.8 14.3 7.7 12" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1648ms both"/>
+</g>
+</g>
+<g transform="translate(0 -37.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C2.2 5.1 7.8 12 14.5 13.8 Q11.7 14.9 7.7 12.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1698ms both"/>
+</g>
+</g>
+<g transform="translate(0 -25.5) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C2.4 5.4 8.6 12.8 16 14.7 Q13 15.9 8.5 13.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1825ms both"/>
+</g>
+</g>
+<g transform="translate(0 -25.5) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C2.7 5.6 9.9 13.2 18.3 15.2 Q14.8 16.4 9.7 13.8" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1802ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(504 254) rotate(0) scale(1)" opacity="0.78">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.4" class="wdPath" pathLength="1" d="M0 0Q-1 -58.6 0 -101" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 590ms both"/>
+</g>
+<g transform="translate(0 -97.5) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.5 3.8 1.9 9 3.6 10.4 Q2.9 11.2 1.9 9.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1047ms both"/>
+</g>
+</g>
+<g transform="translate(0 -97.5) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.6 4.1 2.2 9.7 4 11.2 Q3.2 12.1 2.1 10.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 979ms both"/>
+</g>
+</g>
+<g transform="translate(0 -83.6) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.9 4.7 3.2 11.1 5.9 12.8 Q4.8 13.8 3.1 11.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1155ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.1 8.7Q3.2 14.5 4.7 15.7" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1403ms both"/>
+</g>
+</g>
+<g transform="translate(0 -83.6) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.9 5.1 3.2 11.9 5.9 13.7 Q4.8 14.8 3.1 12.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1135ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.1 9.3Q3.2 15.5 4.7 16.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1403ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M4.2 8.2l1.8 3" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1333ms both"/>
+</g>
+</g>
+<g transform="translate(0 -69.8) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.3 5.6 4.7 13.1 8.7 15 Q7 16.2 4.6 13.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1258ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.7 10.2Q4.7 17 7 18.5" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1526ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M6.3 9l2.6 3.3" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1467ms both"/>
+</g>
+</g>
+<g transform="translate(0 -69.8) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.3 5.1 4.6 12 8.5 13.8 Q6.9 14.9 4.5 12.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1292ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.6 9.4Q4.6 15.6 6.8 17" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1526ms both"/>
+</g>
+</g>
+<g transform="translate(0 -56) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.6 6 5.7 14.1 10.5 16.2 Q8.5 17.5 5.6 14.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1431ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2 11Q5.7 18.3 8.4 19.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1649ms both"/>
+</g>
+</g>
+<g transform="translate(0 -56) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.5 6.1 5.3 14.3 9.9 16.4 Q8 17.7 5.2 14.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1410ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.9 11.2Q5.3 18.5 7.9 20.2" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1649ms both"/>
+</g>
+</g>
+<g transform="translate(0 -42.1) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2 6.6 7.1 15.5 13.1 17.8 Q10.6 19.2 6.9 16.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1552ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.5 12.1Q7.1 20.1 10.5 21.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1772ms both"/>
+</g>
+</g>
+<g transform="translate(0 -42.1) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.1 6.5 7.5 15.3 13.8 17.6 Q11.2 19 7.3 16" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1484ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.6 12Q7.5 19.9 11 21.6" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1772ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M9.9 10.6l4.1 3.9" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1734ms both"/>
+</g>
+</g>
+<g transform="translate(0 -28.3) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.1 5.9 7.6 13.9 14 16 Q11.3 17.3 7.4 14.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1643ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.7 10.9Q7.6 18.1 11.2 19.7" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1895ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M10.1 9.6l4.2 3.5" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1867ms both"/>
+</g>
+</g>
+<g transform="translate(0 -28.3) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.5 6.6 9.1 15.5 16.9 17.8 Q13.7 19.2 9 16.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1657ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.2 12.1Q9.1 20.1 13.5 21.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1895ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(637 267) rotate(0) scale(1)" opacity="0.85">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.4" class="wdPath" pathLength="1" d="M0 0Q-1 -66.1 0 -114" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 470ms both"/>
+</g>
+<g transform="translate(0 -110) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.7 5 2.6 11.7 4.9 13.4 Q4 14.5 2.6 12.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 914ms both"/>
+</g>
+</g>
+<g transform="translate(0 -110) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C0.7 4.7 2.6 11.1 4.8 12.8 Q3.9 13.8 2.5 11.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 863ms both"/>
+</g>
+</g>
+<g transform="translate(0 -97) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.2 5.3 4.2 12.4 7.8 14.2 Q6.3 15.3 4.1 12.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 963ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.5 9.7Q4.2 16 6.2 17.5" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1263ms both"/>
+</g>
+</g>
+<g transform="translate(0 -97) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.1 5.7 3.8 13.5 7.1 15.5 Q5.8 16.7 3.8 14.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1038ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.3 10.5Q3.8 17.5 5.7 19.1" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1263ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M5.1 9.3l2.1 3.4" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1191ms both"/>
+</g>
+</g>
+<g transform="translate(0 -84) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.3 5.7 4.8 13.4 8.8 15.4 Q7.1 16.6 4.7 14" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1097ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.7 10.5Q4.8 17.4 7 18.9" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1365ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M6.3 9.2l2.6 3.4" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1302ms both"/>
+</g>
+</g>
+<g transform="translate(0 -84) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.5 5.2 5.5 12.3 10.1 14.1 Q8.2 15.2 5.4 12.8" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1133ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M1.9 9.6Q5.5 15.9 8.1 17.3" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1365ms both"/>
+</g>
+</g>
+<g transform="translate(0 -71) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.9 5.4 7 12.8 12.9 14.7 Q10.4 15.9 6.8 13.4" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1232ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.5 10Q7 16.6 10.3 18.1" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1468ms both"/>
+</g>
+</g>
+<g transform="translate(0 -71) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C1.9 6.4 7 15.1 12.9 17.3 Q10.4 18.7 6.8 15.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1252ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.5 11.8Q7 19.5 10.3 21.3" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1468ms both"/>
+</g>
+</g>
+<g transform="translate(0 -57.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.1 7.1 7.6 16.7 14.1 19.2 Q11.4 20.7 7.5 17.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1275ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.7 13.1Q7.6 21.7 11.3 23.6" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1570ms both"/>
+</g>
+</g>
+<g transform="translate(0 -57.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.2 5.9 7.9 13.8 14.7 15.9 Q11.9 17.2 7.8 14.5" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1310ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M2.8 10.8Q7.9 18 11.8 19.6" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1570ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M10.6 9.5l4.4 3.5" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1525ms both"/>
+</g>
+</g>
+<g transform="translate(0 -44.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.6 7 9.5 16.4 17.6 18.9 Q14.3 20.4 9.3 17.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1464ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.3 12.9Q9.5 21.4 14.1 23.2" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1673ms both"/>
+</g>
+<g opacity="0.6">
+<path stroke="var(--wd-ink)" stroke-width="1.05" class="wdPath" pathLength="1" d="M12.7 11.3l5.3 4.2" style="animation:wdLine 265ms cubic-bezier(.36,.05,.21,1) 1636ms both"/>
+</g>
+</g>
+<g transform="translate(0 -44.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.5 6.5 8.9 15.4 16.4 17.7 Q13.3 19.1 8.7 16.1" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1452ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.1 12Q8.9 20 13.1 21.8" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1673ms both"/>
+</g>
+</g>
+<g transform="translate(0 -31.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C2.9 7.4 10.3 17.5 19.1 20.1 Q15.5 21.7 10.1 18.3" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1486ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.6 13.7Q10.3 22.7 15.3 24.7" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1775ms both"/>
+</g>
+</g>
+<g transform="translate(0 -31.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.85" class="wdPath" pathLength="1" d="M0 0 C3.1 7.2 11 17 20.4 19.5 Q16.5 21.1 10.8 17.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1540ms both"/>
+</g>
+<g opacity="0.74">
+<path stroke="var(--wd-ink)" stroke-width="1.04" class="wdPath" pathLength="1" d="M3.9 13.3Q11 22 16.3 24" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 1775ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(679 285) rotate(0) scale(1)" opacity="0.72">
+<g opacity="0.78">
+<path stroke="var(--wd-ink)" stroke-width="1.4" class="wdPath" pathLength="1" d="M0 0Q-1 -41.2 0 -71" style="animation:wdLine 700ms cubic-bezier(.36,.05,.21,1) 730ms both"/>
+</g>
+<g transform="translate(0 -68.5) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.5 2.7 1.6 6.4 3 7.4 Q2.4 8 1.6 6.7" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1186ms both"/>
+</g>
+</g>
+<g transform="translate(0 -68.5) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.4 2.9 1.6 6.9 2.9 7.9 Q2.3 8.5 1.5 7.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1162ms both"/>
+</g>
+</g>
+<g transform="translate(0 -56.4) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.9 3.4 3.2 7.9 6 9.1 Q4.9 9.8 3.2 8.3" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1343ms both"/>
+</g>
+</g>
+<g transform="translate(0 -56.4) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C0.8 3.1 3 7.2 5.6 8.3 Q4.5 9 3 7.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1276ms both"/>
+</g>
+</g>
+<g transform="translate(0 -44.2) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.3 3.6 4.6 8.5 8.6 9.8 Q7 10.6 4.6 8.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1428ms both"/>
+</g>
+</g>
+<g transform="translate(0 -44.2) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.2 3.7 4.4 8.8 8.2 10.1 Q6.6 10.9 4.3 9.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1425ms both"/>
+</g>
+</g>
+<g transform="translate(0 -32) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.4 4 5 9.5 9.3 10.9 Q7.5 11.8 4.9 9.9" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1629ms both"/>
+</g>
+</g>
+<g transform="translate(0 -32) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.8 4.3 6.5 10.1 12 11.6 Q9.7 12.5 6.4 10.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1670ms both"/>
+</g>
+</g>
+<g transform="translate(0 -19.9) scale(1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C2.2 4.7 7.9 11 14.7 12.7 Q11.9 13.7 7.8 11.6" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1760ms both"/>
+</g>
+</g>
+<g transform="translate(0 -19.9) scale(-1 1)" opacity="1">
+<g opacity="0.96">
+<path stroke="var(--wd-ink)" stroke-width="1.3" class="wdPath" pathLength="1" d="M0 0 C1.8 5 6.6 11.7 12.3 13.4 Q10 14.5 6.5 12.2" style="animation:wdLine 442ms cubic-bezier(.36,.05,.21,1) 1814ms both"/>
+</g>
+</g>
+</g>
+<g opacity="0.72">
+<path stroke="var(--wd-ink)" stroke-width="1.19" class="wdPath" pathLength="1" d="M277 280l12 -5 M483 271l16 4M507 273l13 4M582 223l19 -3 M661 268l-12 3 M165 252l6 -2" style="animation:wdLine 820ms cubic-bezier(.36,.05,.21,1) 1320ms both"/>
+</g>
+<g opacity="0.68">
+<path stroke="var(--art-accent)" stroke-width="1.04" class="wdPath" pathLength="1" d="M129 226C78 114 304 21 394 43" style="animation:wdLine 3070ms cubic-bezier(.36,.05,.21,1) 1210ms both"/>
+</g>
+<g style="opacity:0;offset-path:path('M129 226C78 114 304 21 394 43');offset-rotate:0deg;animation:wdTravel 3070ms cubic-bezier(.36,.05,.21,1) 1210ms both">
+<circle cx="0" cy="0" r="25" fill="url(#day-g)"/>
+<circle cx="0" cy="0" r="2.5" fill="var(--wd-ink)"/>
+<path d="M0 -12Q1 -1 8 0 Q1 1 0 12 Q-1 1 -8 0 Q-1 -1 0 -12" fill="var(--work-text)"/>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 370ms both">
+<circle cx="132" cy="118" r="1.22" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 737ms both">
+<circle cx="156" cy="225" r="1.47" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1104ms both">
+<circle cx="192" cy="76" r="1.2" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1471ms both">
+<circle cx="226" cy="110" r="1.5" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 588ms both">
+<circle cx="245" cy="162" r="1.25" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 955ms both">
+<circle cx="283" cy="87" r="1.44" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1322ms both">
+<circle cx="288" cy="155" r="1.45" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 439ms both">
+<circle cx="320" cy="109" r="1.03" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 806ms both">
+<circle cx="364" cy="64" r="1.22" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1173ms both">
+<circle cx="440" cy="107" r="1.58" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1540ms both">
+<circle cx="466" cy="198" r="0.94" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 657ms both">
+<circle cx="535" cy="134" r="1.3" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1024ms both">
+<circle cx="569" cy="94" r="1.02" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1391ms both">
+<circle cx="613" cy="87" r="1.48" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 508ms both">
+<circle cx="645" cy="131" r="1.2" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 875ms both">
+<circle cx="687" cy="202" r="1.19" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1242ms both">
+<circle cx="718" cy="229" r="1.08" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1609ms both">
+<circle cx="99" cy="224" r="1.17" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 726ms both">
+<circle cx="81" cy="205" r="1.16" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1093ms both">
+<circle cx="186" cy="152" r="1.11" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 1460ms both">
+<circle cx="308" cy="189" r="1.38" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 577ms both">
+<circle cx="331" cy="116" r="1.08" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="0.68">
+<g style="animation:wdIn 640ms ease-in-out 944ms both">
+<circle cx="605" cy="117" r="1.45" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g transform="translate(181 161) rotate(12) scale(0.5)" opacity="0.66">
+<g transform="rotate(0)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+<g transform="rotate(60)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+<g transform="rotate(120)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+<g transform="rotate(180)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+<g transform="rotate(240)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+<g transform="rotate(300)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 870ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(292 118) rotate(12) scale(0.62)" opacity="0.83">
+<g transform="rotate(0)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+<g transform="rotate(60)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+<g transform="rotate(120)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+<g transform="rotate(180)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+<g transform="rotate(240)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+<g transform="rotate(300)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 740ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(530 90) rotate(12) scale(0.68)" opacity="0.76">
+<g transform="rotate(0)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+<g transform="rotate(60)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+<g transform="rotate(120)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+<g transform="rotate(180)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+<g transform="rotate(240)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+<g transform="rotate(300)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 820ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(641 145) rotate(12) scale(0.62)" opacity="0.77">
+<g transform="rotate(0)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+<g transform="rotate(60)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+<g transform="rotate(120)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+<g transform="rotate(180)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+<g transform="rotate(240)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+<g transform="rotate(300)" opacity="1">
+<g opacity="0.95">
+<path stroke="var(--wd-ink)" stroke-width="1.25" class="wdPath" pathLength="1" d="M0 0L0 -14M-4 -10L0 -6L4 -10M-2.5 -13L0 -10L2.5 -13" style="animation:wdLine 660ms cubic-bezier(.36,.05,.21,1) 1130ms both"/>
+</g>
+</g>
+</g>
+<g transform="translate(242 116) scale(0.5599999999999999)" opacity="0.94">
+<g style="animation:wdLight 930ms ease-in-out 1120ms both">
+<path fill="var(--wd-ink)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+<g transform="translate(318 145) scale(0.414)" opacity="0.89">
+<g style="animation:wdLight 930ms ease-in-out 2130ms both">
+<path fill="var(--work-text)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+<g transform="translate(578 114) scale(0.5900000000000001)" opacity="0.95">
+<g style="animation:wdLight 930ms ease-in-out 1170ms both">
+<path fill="var(--wd-ink)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+<g style="opacity:0;animation:wdSnow 3068ms linear 1921ms both">
+<circle cx="159.6" cy="288.6" r="1.6" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3622ms linear 665ms both">
+<circle cx="541.7" cy="140.6" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2654ms linear 2205ms both">
+<circle cx="661.7" cy="131.4" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3105ms linear 3255ms both">
+<circle cx="260.2" cy="135.3" r="1.1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3131ms linear 1956ms both">
+<circle cx="563.2" cy="195.4" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3550ms linear 755ms both">
+<circle cx="446.6" cy="197.5" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3525ms linear 2166ms both">
+<circle cx="410" cy="253" r="0.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3223ms linear 3137ms both">
+<circle cx="218.1" cy="207.1" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4196ms linear 2062ms both">
+<circle cx="208" cy="181.8" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2775ms linear 1043ms both">
+<circle cx="626.8" cy="81.2" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3336ms linear 371ms both">
+<circle cx="491.4" cy="130" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3625ms linear 2687ms both">
+<circle cx="538.5" cy="288" r="0.6" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2842ms linear 2997ms both">
+<circle cx="469.3" cy="63.5" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3734ms linear 649ms both">
+<circle cx="128.9" cy="300.3" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2898ms linear 2626ms both">
+<circle cx="473" cy="144.2" r="1.1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3461ms linear 585ms both">
+<circle cx="483.7" cy="131.7" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3090ms linear 723ms both">
+<circle cx="474.8" cy="157.6" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3491ms linear 325ms both">
+<circle cx="202.9" cy="312.6" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2783ms linear 641ms both">
+<circle cx="150.8" cy="99.7" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3950ms linear 1514ms both">
+<circle cx="433.4" cy="101.6" r="1.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2771ms linear 1901ms both">
+<circle cx="383.3" cy="320" r="1.4" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3611ms linear 2205ms both">
+<circle cx="442" cy="206.7" r="1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2987ms linear 1290ms both">
+<circle cx="487.5" cy="170.4" r="0.8" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2866ms linear 3154ms both">
+<circle cx="305.1" cy="213.3" r="1.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2808ms linear 1205ms both">
+<circle cx="530.1" cy="192" r="0.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3967ms linear 830ms both">
+<circle cx="132.7" cy="321.1" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2912ms linear 372ms both">
+<circle cx="424.5" cy="201" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3711ms linear 1255ms both">
+<circle cx="659.8" cy="114.1" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3726ms linear 1918ms both">
+<circle cx="329.9" cy="266.1" r="1.4" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3129ms linear 3231ms both">
+<circle cx="540.5" cy="97.6" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2618ms linear 2538ms both">
+<circle cx="323.8" cy="148.6" r="1.1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2584ms linear 2154ms both">
+<circle cx="518.8" cy="148" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4090ms linear 362ms both">
+<circle cx="379" cy="305.1" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3448ms linear 731ms both">
+<circle cx="457.4" cy="153.1" r="1.1" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2652ms linear 680ms both">
+<circle cx="489.2" cy="65.9" r="1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2422ms linear 2380ms both">
+<circle cx="248.3" cy="320.5" r="1.4" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3640ms linear 1870ms both">
+<circle cx="121" cy="96.1" r="0.8" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4308ms linear 1922ms both">
+<circle cx="534.8" cy="89.3" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2346ms linear 2726ms both">
+<circle cx="500.4" cy="185.8" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3865ms linear 2495ms both">
+<circle cx="287" cy="62.6" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3760ms linear 2600ms both">
+<circle cx="135.4" cy="250" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4054ms linear 2211ms both">
+<circle cx="156.9" cy="86.3" r="0.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3256ms linear 2365ms both">
+<circle cx="514.7" cy="161.3" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4100ms linear 1068ms both">
+<circle cx="231.7" cy="192.1" r="1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2526ms linear 326ms both">
+<circle cx="524.8" cy="300.9" r="1.6" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4199ms linear 912ms both">
+<circle cx="310.9" cy="239.9" r="1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4121ms linear 1462ms both">
+<circle cx="519" cy="250.1" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2908ms linear 874ms both">
+<circle cx="580.7" cy="148.6" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 4139ms linear 508ms both">
+<circle cx="618.5" cy="69.9" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2851ms linear 746ms both">
+<circle cx="642.1" cy="317.1" r="1.1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3356ms linear 515ms both">
+<circle cx="164.6" cy="221.7" r="1.5" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3913ms linear 2184ms both">
+<circle cx="126.9" cy="152.1" r="1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2375ms linear 3023ms both">
+<circle cx="630.5" cy="104" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3756ms linear 1614ms both">
+<circle cx="307.2" cy="310.3" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2761ms linear 2399ms both">
+<circle cx="190.3" cy="216.2" r="1.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2309ms linear 1507ms both">
+<circle cx="458.6" cy="181.9" r="0.9" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3186ms linear 1430ms both">
+<circle cx="144.9" cy="213.8" r="0.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3298ms linear 1269ms both">
+<circle cx="566.3" cy="139.9" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2451ms linear 2162ms both">
+<circle cx="679.3" cy="252.4" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3557ms linear 2693ms both">
+<circle cx="217.9" cy="318.1" r="1.3" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3343ms linear 3017ms both">
+<circle cx="273.7" cy="172.7" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3305ms linear 1032ms both">
+<circle cx="111.4" cy="65.6" r="0.7" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2514ms linear 493ms both">
+<circle cx="406.1" cy="123.2" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2286ms linear 2309ms both">
+<circle cx="328.5" cy="237.3" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3358ms linear 2384ms both">
+<circle cx="518.4" cy="161" r="1.4" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2382ms linear 3254ms both">
+<circle cx="277" cy="287.4" r="0.9" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2466ms linear 2964ms both">
+<circle cx="496" cy="174.5" r="1.4" fill="var(--work-text)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3360ms linear 440ms both">
+<circle cx="180.2" cy="176.5" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3287ms linear 686ms both">
+<circle cx="429.9" cy="170" r="1.1" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 3114ms linear 3246ms both">
+<circle cx="198.7" cy="116.9" r="0.6" fill="var(--wd-ink)"/>
+</g>
+<g style="opacity:0;animation:wdSnow 2552ms linear 1477ms both">
+<circle cx="402.9" cy="122.8" r="1.2" fill="var(--wd-ink)"/>
+</g>
+<g data-art="fir">
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.95" class="wdPath" pathLength="1" d="M386 309L385 344Q400 348 415 344L414 309 M392 321V336" style="animation:wdLine 871ms cubic-bezier(.36,.05,.21,1) 560ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.23" class="wdPath" pathLength="1" d="M341 257Q312 290 284 305Q309 305 332 302Q350 312 362 305Q377 316 390 307L400 311L410 307Q425 313 438 305Q449 311 468 302Q483 303 516 305Q487 290 459 258" style="animation:wdLine 1230ms cubic-bezier(.36,.05,.21,1) 860ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.21" class="wdPath" pathLength="1" d="M354 216Q334 249 302 263L341 257 M447 216Q466 250 497 263L459 258" style="animation:wdLine 1010ms cubic-bezier(.36,.05,.21,1) 1120ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.14" class="wdPath" pathLength="1" d="M363 174Q349 195 322 221L354 216 M437 174Q450 200 477 221L447 216" style="animation:wdLine 935ms cubic-bezier(.36,.05,.21,1) 1410ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.03" class="wdPath" pathLength="1" d="M378 132Q365 155 340 178L363 174 M422 132Q434 162 462 178L437 174" style="animation:wdLine 942ms cubic-bezier(.36,.05,.21,1) 1660ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.27" class="wdPath" pathLength="1" d="M378 132L360 135Q386 113 400 79Q416 117 440 135L422 132" style="animation:wdLine 1070ms cubic-bezier(.36,.05,.21,1) 1910ms both"/>
+</g>
+<g opacity="0.89">
+<path stroke="var(--wd-ink)" stroke-width="1.07" class="wdPath" pathLength="1" d="M365 134Q373 129 381 121M420 119Q426 129 437 133 M350 163Q357 165 368 153M349 174Q366 172 376 162M423 160Q432 170 448 173M435 153Q441 161 449 163" style="animation:wdLine 1155ms cubic-bezier(.36,.05,.21,1) 1960ms both"/>
+</g>
+<g opacity="0.9">
+<path stroke="var(--wd-ink)" stroke-width="1.16" class="wdPath" pathLength="1" d="M336 212Q347 214 365 203 M363 178Q368 180 374 176 M430 204Q445 214 461 214 M443 192Q450 202 459 203 M313 258Q326 256 344 245M342 263Q353 263 365 255 M427 256Q440 266 453 263 M454 242Q468 252 480 256" style="animation:wdLine 1300ms cubic-bezier(.36,.05,.21,1) 1710ms both"/>
+</g>
+<g opacity="0.84">
+<path stroke="var(--wd-ink)" stroke-width="1.22" class="wdPath" pathLength="1" d="M291 298Q302 296 312 290 M312 283Q319 286 327 281M318 294Q341 294 354 286 M438 286Q454 295 467 294 M472 279Q480 286 492 286M483 293Q492 298 500 298" style="animation:wdLine 1020ms cubic-bezier(.36,.05,.21,1) 1520ms both"/>
+</g>
+<g transform="translate(331 296) rotate(0) scale(0.7555555555555555)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2200ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 1800ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--art-accent)" stroke-width="1.06" class="wdPath" pathLength="1" d="M-6 -5Q-9 1 -4 5 M3 6L5 4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 2160ms both"/>
+</g>
+<g transform="translate(0.3 -0.4) scale(0.385)" opacity="0.89">
+<g style="animation:wdLight 930ms ease-in-out 2220ms both">
+<path fill="var(--work-text)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+</g>
+<g transform="translate(375 297) rotate(0) scale(0.7777777777777778)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2289ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 1889ms both"/>
+</g>
+<g opacity="0.91">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 -1L-3 -3L0 0L3 -3L7 -1M-7 3H7" style="animation:wdLine 483ms cubic-bezier(.36,.05,.21,1) 2344ms both"/>
+</g>
+</g>
+<g transform="translate(465 296) rotate(0) scale(0.8)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2378ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 1978ms both"/>
+</g>
+<g opacity="0.94">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-8 -3Q0 2 8 -3M-7 1Q0 6 7 1" style="animation:wdLine 505ms cubic-bezier(.36,.05,.21,1) 2386ms both"/>
+</g>
+</g>
+<g transform="translate(362 251) rotate(0) scale(0.8)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2467ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2067ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--art-accent)" stroke-width="1.06" class="wdPath" pathLength="1" d="M-6 -5Q-9 1 -4 5 M3 6L5 4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 2427ms both"/>
+</g>
+<g transform="translate(0.3 -0.4) scale(0.385)" opacity="0.89">
+<g style="animation:wdLight 930ms ease-in-out 2487ms both">
+<path fill="var(--work-text)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+</g>
+<g transform="translate(403 265) rotate(0) scale(1.1)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2556ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2156ms both"/>
+</g>
+<g opacity="0.91">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 -1L-3 -3L0 0L3 -3L7 -1M-7 3H7" style="animation:wdLine 483ms cubic-bezier(.36,.05,.21,1) 2611ms both"/>
+</g>
+</g>
+<g transform="translate(442 257) rotate(0) scale(0.8666666666666667)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2645ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2245ms both"/>
+</g>
+<g opacity="0.94">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-8 -3Q0 2 8 -3M-7 1Q0 6 7 1" style="animation:wdLine 505ms cubic-bezier(.36,.05,.21,1) 2653ms both"/>
+</g>
+</g>
+<g transform="translate(384 216) rotate(0) scale(0.8222222222222223)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2734ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2334ms both"/>
+</g>
+<g opacity="0.91">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 -1L-3 -3L0 0L3 -3L7 -1M-7 3H7" style="animation:wdLine 483ms cubic-bezier(.36,.05,.21,1) 2789ms both"/>
+</g>
+</g>
+<g transform="translate(427 215) rotate(0) scale(0.7111111111111111)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2823ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2423ms both"/>
+</g>
+<g opacity="0.94">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-8 -3Q0 2 8 -3M-7 1Q0 6 7 1" style="animation:wdLine 505ms cubic-bezier(.36,.05,.21,1) 2831ms both"/>
+</g>
+</g>
+<g transform="translate(412 174) rotate(0) scale(0.8777777777777778)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 2912ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2512ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--art-accent)" stroke-width="1.06" class="wdPath" pathLength="1" d="M-6 -5Q-9 1 -4 5 M3 6L5 4" style="animation:wdLine 407ms cubic-bezier(.36,.05,.21,1) 2872ms both"/>
+</g>
+<g transform="translate(0.3 -0.4) scale(0.385)" opacity="0.89">
+<g style="animation:wdLight 930ms ease-in-out 2932ms both">
+<path fill="var(--work-text)" d="M0 -13 Q.9 -.9 10 0 Q.9 1 0 13 Q-1 1 -10 0 Q-1 -.9 0 -13"/>
+</g>
+</g>
+</g>
+<g transform="translate(397 124) rotate(0) scale(0.6611111111111111)" opacity="1">
+<g transform="translate(0 1) rotate(0) scale(1)" opacity="0.42">
+<g style="animation:wdDye 960ms ease-in-out 3001ms both">
+<ellipse rx="13" ry="12" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--wd-ink)" stroke-width="1.72" class="wdPath" pathLength="1" d="M0 -16V-10M-2 -9L-2 -12H2V-9M0 -9 C-12 -9 -12 9 0 9S12 -9 0 -9" style="animation:wdLine 709ms cubic-bezier(.36,.05,.21,1) 2601ms both"/>
+</g>
+<g opacity="0.94">
+<path stroke="var(--work-text)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-8 -3Q0 2 8 -3M-7 1Q0 6 7 1" style="animation:wdLine 505ms cubic-bezier(.36,.05,.21,1) 3009ms both"/>
+</g>
+</g>
+<g opacity="0.95">
+<path stroke="var(--work-text)" stroke-width="1.3" class="wdPath" pathLength="1" d="M320 259C350 293 450 298 482 258" style="animation:wdLine 970ms cubic-bezier(.36,.05,.21,1) 2480ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2636ms both">
+<circle cx="324.9" cy="263.8" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="324.9" cy="263.67" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2710ms both">
+<circle cx="341.9" cy="274.3" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="341.9" cy="274.17" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2784ms both">
+<circle cx="363.4" cy="281.6" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="363.4" cy="281.47" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2858ms both">
+<circle cx="387.6" cy="285.6" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="387.6" cy="285.47" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2932ms both">
+<circle cx="412.9" cy="286" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="412.9" cy="285.87" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3006ms both">
+<circle cx="437.3" cy="282.6" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="437.3" cy="282.47" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3080ms both">
+<circle cx="459.3" cy="275.2" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="459.3" cy="275.07" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3154ms both">
+<circle cx="476.8" cy="263.6" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="476.8" cy="263.47" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g transform="translate(0 0)" opacity="0.68">
+<g transform="translate(324.9 263.8) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3620ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(324.9 263.8) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 3822ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(341.9 274.3) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3674ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(341.9 274.3) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 3876ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(363.4 281.6) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3728ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(363.4 281.6) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 3930ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(387.6 285.6) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3782ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(387.6 285.6) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 3984ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(412.9 286) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3836ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(412.9 286) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4038ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(437.3 282.6) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3890ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(437.3 282.6) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4092ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(459.3 275.2) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3944ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(459.3 275.2) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4146ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(476.8 263.6) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3998ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(476.8 263.6) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4200ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3690ms both">
+<circle cx="324.9" cy="263.8" r="2.38" fill="var(--work-text)"/>
+<circle cx="324.9" cy="263.68" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3744ms both">
+<circle cx="341.9" cy="274.3" r="2.38" fill="var(--work-text)"/>
+<circle cx="341.9" cy="274.18" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3798ms both">
+<circle cx="363.4" cy="281.6" r="2.38" fill="var(--work-text)"/>
+<circle cx="363.4" cy="281.48" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3852ms both">
+<circle cx="387.6" cy="285.6" r="2.38" fill="var(--work-text)"/>
+<circle cx="387.6" cy="285.48" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3906ms both">
+<circle cx="412.9" cy="286" r="2.38" fill="var(--work-text)"/>
+<circle cx="412.9" cy="285.88" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3960ms both">
+<circle cx="437.3" cy="282.6" r="2.38" fill="var(--work-text)"/>
+<circle cx="437.3" cy="282.48" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4014ms both">
+<circle cx="459.3" cy="275.2" r="2.38" fill="var(--work-text)"/>
+<circle cx="459.3" cy="275.08" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4068ms both">
+<circle cx="476.8" cy="263.6" r="2.38" fill="var(--work-text)"/>
+<circle cx="476.8" cy="263.48" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.95">
+<path stroke="var(--work-text)" stroke-width="1.3" class="wdPath" pathLength="1" d="M339 219C360 246 433 252 466 219" style="animation:wdLine 970ms cubic-bezier(.36,.05,.21,1) 2762ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2918ms both">
+<circle cx="343" cy="223.4" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="343" cy="223.27" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 2992ms both">
+<circle cx="357.6" cy="232.8" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="357.6" cy="232.67000000000002" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3066ms both">
+<circle cx="376.5" cy="238.9" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="376.5" cy="238.77" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3140ms both">
+<circle cx="398" cy="241.5" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="398" cy="241.37" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3214ms both">
+<circle cx="420.3" cy="240.1" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="420.3" cy="239.97" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3288ms both">
+<circle cx="441.6" cy="234.5" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="441.6" cy="234.37" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3362ms both">
+<circle cx="460.1" cy="224.2" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="460.1" cy="224.07" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g transform="translate(0 0)" opacity="0.68">
+<g transform="translate(343 223.4) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3835ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(343 223.4) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4037ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(357.6 232.8) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3889ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(357.6 232.8) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4091ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(376.5 238.9) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3943ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(376.5 238.9) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4145ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(398 241.5) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 3997ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(398 241.5) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4199ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(420.3 240.1) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4051ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(420.3 240.1) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4253ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(441.6 234.5) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4105ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(441.6 234.5) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4307ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(460.1 224.2) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4159ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(460.1 224.2) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4361ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3905ms both">
+<circle cx="343" cy="223.4" r="2.38" fill="var(--work-text)"/>
+<circle cx="343" cy="223.28" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 3959ms both">
+<circle cx="357.6" cy="232.8" r="2.38" fill="var(--work-text)"/>
+<circle cx="357.6" cy="232.68" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4013ms both">
+<circle cx="376.5" cy="238.9" r="2.38" fill="var(--work-text)"/>
+<circle cx="376.5" cy="238.78" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4067ms both">
+<circle cx="398" cy="241.5" r="2.38" fill="var(--work-text)"/>
+<circle cx="398" cy="241.38" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4121ms both">
+<circle cx="420.3" cy="240.1" r="2.38" fill="var(--work-text)"/>
+<circle cx="420.3" cy="239.98" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4175ms both">
+<circle cx="441.6" cy="234.5" r="2.38" fill="var(--work-text)"/>
+<circle cx="441.6" cy="234.38" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4229ms both">
+<circle cx="460.1" cy="224.2" r="2.38" fill="var(--work-text)"/>
+<circle cx="460.1" cy="224.07999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.95">
+<path stroke="var(--work-text)" stroke-width="1.3" class="wdPath" pathLength="1" d="M356 177C377 204 432 200 444 176" style="animation:wdLine 970ms cubic-bezier(.36,.05,.21,1) 3044ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3200ms both">
+<circle cx="360.6" cy="181.9" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="360.6" cy="181.77" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3274ms both">
+<circle cx="375.9" cy="191.2" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="375.9" cy="191.07" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3348ms both">
+<circle cx="394" cy="195.4" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="394" cy="195.27" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3422ms both">
+<circle cx="412.5" cy="194.7" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="412.5" cy="194.57" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3496ms both">
+<circle cx="429" cy="189.7" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="429" cy="189.57" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3570ms both">
+<circle cx="441.1" cy="180.5" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="441.1" cy="180.37" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g transform="translate(0 0)" opacity="0.68">
+<g transform="translate(360.6 181.9) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4050ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(360.6 181.9) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4252ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(375.9 191.2) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4104ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(375.9 191.2) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4306ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(394 195.4) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4158ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(394 195.4) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4360ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(412.5 194.7) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4212ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(412.5 194.7) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4414ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(429 189.7) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4266ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(429 189.7) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4468ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(441.1 180.5) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4320ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(441.1 180.5) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4522ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4120ms both">
+<circle cx="360.6" cy="181.9" r="2.38" fill="var(--work-text)"/>
+<circle cx="360.6" cy="181.78" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4174ms both">
+<circle cx="375.9" cy="191.2" r="2.38" fill="var(--work-text)"/>
+<circle cx="375.9" cy="191.07999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4228ms both">
+<circle cx="394" cy="195.4" r="2.38" fill="var(--work-text)"/>
+<circle cx="394" cy="195.28" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4282ms both">
+<circle cx="412.5" cy="194.7" r="2.38" fill="var(--work-text)"/>
+<circle cx="412.5" cy="194.57999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4336ms both">
+<circle cx="429" cy="189.7" r="2.38" fill="var(--work-text)"/>
+<circle cx="429" cy="189.57999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4390ms both">
+<circle cx="441.1" cy="180.5" r="2.38" fill="var(--work-text)"/>
+<circle cx="441.1" cy="180.38" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.95">
+<path stroke="var(--work-text)" stroke-width="1.3" class="wdPath" pathLength="1" d="M370 134C383 155 411 158 430 134" style="animation:wdLine 970ms cubic-bezier(.36,.05,.21,1) 3326ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3482ms both">
+<circle cx="373.4" cy="138.7" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="373.4" cy="138.57" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3556ms both">
+<circle cx="384.5" cy="147.5" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="384.5" cy="147.37" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3630ms both">
+<circle cx="397.8" cy="150.9" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="397.8" cy="150.77" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3704ms both">
+<circle cx="411.8" cy="148.3" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="411.8" cy="148.17000000000002" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 351ms ease-in-out 3778ms both">
+<circle cx="425.3" cy="139.2" r="2.59" fill="var(--wd-ink)"/>
+<circle cx="425.3" cy="139.07" r="1.65" fill="var(--wd-halo)"/>
+</g>
+</g>
+<g transform="translate(0 0)" opacity="0.68">
+<g transform="translate(373.4 138.7) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4265ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(373.4 138.7) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4467ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(384.5 147.5) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4319ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(384.5 147.5) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4521ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(397.8 150.9) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4373ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(397.8 150.9) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4575ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(411.8 148.3) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4427ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(411.8 148.3) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4629ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+<g transform="translate(425.3 139.2) rotate(0) scale(1)" opacity="0.7">
+<g style="animation:wdWarm 1580ms ease-in-out 4481ms both">
+<ellipse rx="19" ry="18" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g transform="translate(425.3 139.2) rotate(0) scale(1)" opacity="0.85">
+<g style="animation:wdWarm 1480ms ease-in-out 4683ms both">
+<ellipse rx="9" ry="8" fill="url(#day-paint-pearl)"/>
+</g>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4335ms both">
+<circle cx="373.4" cy="138.7" r="2.38" fill="var(--work-text)"/>
+<circle cx="373.4" cy="138.57999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4389ms both">
+<circle cx="384.5" cy="147.5" r="2.38" fill="var(--work-text)"/>
+<circle cx="384.5" cy="147.38" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4443ms both">
+<circle cx="397.8" cy="150.9" r="2.38" fill="var(--work-text)"/>
+<circle cx="397.8" cy="150.78" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4497ms both">
+<circle cx="411.8" cy="148.3" r="2.38" fill="var(--work-text)"/>
+<circle cx="411.8" cy="148.18" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 640ms ease-in-out 4551ms both">
+<circle cx="425.3" cy="139.2" r="2.38" fill="var(--work-text)"/>
+<circle cx="425.3" cy="139.07999999999998" r="1.49" fill="url(#day-paint-light)"/>
+</g>
+</g>
+<g opacity="0.39">
+<g style="animation:wdIn 1180ms ease-in-out 4130ms both">
+<path fill="url(#day-paint-light)" d="M400 33L407 50L426 51L412 64L416 84L400 74L384 84L388 64L374 51L393 50Z"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.35" class="wdPath" pathLength="1" d="M400 33L407 50L426 51L412 64L416 84L400 74L384 84L388 64L374 51L393 50Z" style="animation:wdLine 1040ms cubic-bezier(.36,.05,.21,1) 3450ms both"/>
+</g>
+<g opacity="0.96">
+<path stroke="var(--work-text)" stroke-width="1.39" class="wdPath" pathLength="1" d="M400 49L402 56L408 59L402 61L400 69L398 62L392 59L398 56Z" style="animation:wdLine 707ms cubic-bezier(.36,.05,.21,1) 4080ms both"/>
+</g>
+<g opacity="0.93">
+<path stroke="var(--work-text)" stroke-width="1.33" class="wdPath" pathLength="1" d="M400 23V15 M425 34L433 26 M435 59L446 58 M430 79L438 85 M367 79L360 84 M365 58L354 57 M375 32L368 25" style="animation:wdLine 863ms cubic-bezier(.36,.05,.21,1) 4340ms both"/>
+</g>
+<g transform="translate(0 0)" opacity="0.44">
+<g transform="translate(400 59) rotate(0) scale(1)" opacity="0.77">
+<g style="animation:wdWarm 1180ms ease-in-out 4410ms both">
+<ellipse rx="23" ry="23" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.98">
+<g style="animation:wdIn 439ms ease-in-out 4510ms both">
+<circle cx="400" cy="59" r="2.852" fill="url(#day-paint-light)"/>
+</g>
+</g>
+</g>
+</g>
+<g mask="url(#day-wrapped)">
+<g data-art="gift">
+<g transform="translate(201 268) rotate(0) scale(1)" opacity="1">
+<g transform="translate(-4 44) rotate(-2) scale(1)" opacity="0.31">
+<g style="animation:wdDye 1160ms ease-in-out 1331ms both">
+<ellipse rx="68" ry="54" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.17">
+<g style="animation:wdIn 894ms ease-in-out 1468ms both">
+<path fill="var(--art-accent)" d="M-44 12V70L-18 80V22Z"/>
+</g>
+</g>
+<g opacity="0.5">
+<g style="animation:wdIn 866ms ease-in-out 1700ms both">
+<path fill="var(--wd-rose)" d="M4 10V77L13 76V9Z M-34 5V73L-24 78V9Z"/>
+</g>
+</g>
+<g transform="translate(-7 -3) rotate(0) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1430ms ease-in-out 1794ms both">
+<ellipse rx="46" ry="27" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.04" class="wdPath" pathLength="1" d="M-44 12V70L-18 80L48 72V13M-18 22V80" style="animation:wdLine 889ms cubic-bezier(.36,.05,.21,1) 940ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.07" class="wdPath" pathLength="1" d="M-50 0L19 -6L52 3V14L-18 23L-50 11Z M-50 0L-18 11L52 3" style="animation:wdLine 894ms cubic-bezier(.36,.05,.21,1) 1123ms both"/>
+</g>
+<g opacity="0.99">
+<path stroke="var(--work-text)" stroke-width="1.39" class="wdPath" pathLength="1" d="M-34 6V74M-24 9V78M-34 6L31 -3M-24 9L42 0 M4 20V77M14 19V76M4 19V8L-31 -1M14 18V7L-20 -3" style="animation:wdLine 855ms cubic-bezier(.36,.05,.21,1) 1418ms both"/>
+</g>
+<g opacity="0.96">
+<path stroke="var(--work-text)" stroke-width="2.08" class="wdPath" pathLength="1" d="M-7 1C-29 -44 -57 -11 -26 -3L-7 1 M-7 1C16 -37 43 -11 9 -5Z" style="animation:wdLine 810ms cubic-bezier(.36,.05,.21,1) 1621ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--wd-ink)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 1Q-27 -17 -31 -12 M-7 1Q8 -14 18 -9 M-7 1Q-3 -4 1 0Q-1 6 -7 3Z" style="animation:wdLine 641ms cubic-bezier(.36,.05,.21,1) 1786ms both"/>
+</g>
+<g opacity="0.95">
+<g style="animation:wdIn 617ms ease-in-out 1970ms both">
+<g style="animation:wdBreathe 1800ms ease-in-out 1970ms both">
+<circle cx="-4" cy="0" r="16.200000000000003" fill="url(#day-g)"/>
+</g>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 380ms ease-in-out 1970ms both">
+<circle cx="-4" cy="0" r="3.24" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 340ms ease-in-out 2090ms both">
+<circle cx="-4.52" cy="-0.6" r="1.3608" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--work-text)" stroke-width="1.52" class="wdPath" pathLength="1" d="M-3 1Q26 -7 37 26L30 22L25 30Q25 9 -3 3" style="animation:wdLine 893ms cubic-bezier(.36,.05,.21,1) 1852ms both"/>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1817ms both">
+<circle cx="25" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1851ms both">
+<circle cx="33" cy="34" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1885ms both">
+<circle cx="41" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1924ms both">
+<circle cx="25" cy="47" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1958ms both">
+<circle cx="33" cy="50" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 1992ms both">
+<circle cx="41" cy="47" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2031ms both">
+<circle cx="25" cy="63" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2065ms both">
+<circle cx="33" cy="66" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2099ms both">
+<circle cx="41" cy="63" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+<g data-art="gift">
+<g transform="translate(131 324) rotate(0) scale(0.58)" opacity="1">
+<g transform="translate(-4 31.35) rotate(-2) scale(1)" opacity="0.31">
+<g style="animation:wdDye 1160ms ease-in-out 1851ms both">
+<ellipse rx="68" ry="54" fill="url(#day-paint-gold)"/>
+</g>
+</g>
+<g opacity="0.17">
+<g style="animation:wdIn 894ms ease-in-out 1988ms both">
+<path fill="var(--art-accent)" d="M-44 12V47L-18 57V22Z"/>
+</g>
+</g>
+<g opacity="0.5">
+<g style="animation:wdIn 866ms ease-in-out 2220ms both">
+<path fill="var(--wd-rose)" d="M4 10V54L13 53V9Z M-34 5V50L-24 55V9Z"/>
+</g>
+</g>
+<g transform="translate(-7 -3) rotate(0) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1430ms ease-in-out 2314ms both">
+<ellipse rx="46" ry="27" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.04" class="wdPath" pathLength="1" d="M-44 12V47L-18 57L48 49V13M-18 22V57" style="animation:wdLine 889ms cubic-bezier(.36,.05,.21,1) 1460ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.07" class="wdPath" pathLength="1" d="M-50 0L19 -6L52 3V14L-18 23L-50 11Z M-50 0L-18 11L52 3" style="animation:wdLine 894ms cubic-bezier(.36,.05,.21,1) 1643ms both"/>
+</g>
+<g opacity="0.99">
+<path stroke="var(--work-text)" stroke-width="1.39" class="wdPath" pathLength="1" d="M-34 6V51M-24 9V55M-34 6L31 -3M-24 9L42 0 M4 20V54M14 19V53M4 19V8L-31 -1M14 18V7L-20 -3" style="animation:wdLine 855ms cubic-bezier(.36,.05,.21,1) 1938ms both"/>
+</g>
+<g opacity="0.96">
+<path stroke="var(--work-text)" stroke-width="2.08" class="wdPath" pathLength="1" d="M-7 1C-29 -44 -57 -11 -26 -3L-7 1 M-7 1C16 -37 43 -11 9 -5Z" style="animation:wdLine 810ms cubic-bezier(.36,.05,.21,1) 2141ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--wd-ink)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 1Q-27 -17 -31 -12 M-7 1Q8 -14 18 -9 M-7 1Q-3 -4 1 0Q-1 6 -7 3Z" style="animation:wdLine 641ms cubic-bezier(.36,.05,.21,1) 2306ms both"/>
+</g>
+<g opacity="0.95">
+<g style="animation:wdIn 617ms ease-in-out 2490ms both">
+<g style="animation:wdBreathe 1800ms ease-in-out 2490ms both">
+<circle cx="-4" cy="0" r="16.200000000000003" fill="url(#day-g)"/>
+</g>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 380ms ease-in-out 2490ms both">
+<circle cx="-4" cy="0" r="3.24" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 340ms ease-in-out 2610ms both">
+<circle cx="-4.52" cy="-0.6" r="1.3608" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--work-text)" stroke-width="1.52" class="wdPath" pathLength="1" d="M-3 1Q26 -7 37 26L30 22L25 30Q25 9 -3 3" style="animation:wdLine 893ms cubic-bezier(.36,.05,.21,1) 2372ms both"/>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2337ms both">
+<circle cx="25" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2371ms both">
+<circle cx="33" cy="34" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2405ms both">
+<circle cx="41" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2444ms both">
+<circle cx="25" cy="35.5" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2478ms both">
+<circle cx="33" cy="38.5" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2512ms both">
+<circle cx="41" cy="35.5" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2551ms both">
+<circle cx="25" cy="40" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2585ms both">
+<circle cx="33" cy="43" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2619ms both">
+<circle cx="41" cy="40" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+</g>
+</g>
+<g data-art="gift">
+<g transform="translate(279 311) rotate(0) scale(0.856)" opacity="1">
+<g transform="translate(-4 35.2) rotate(-2) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1160ms ease-in-out 1711ms both">
+<ellipse rx="68" ry="54" fill="url(#day-paint-pine)"/>
+</g>
+</g>
+<g opacity="0.17">
+<g style="animation:wdIn 894ms ease-in-out 1848ms both">
+<path fill="var(--art-accent)" d="M-44 12V54L-18 64V22Z"/>
+</g>
+</g>
+<g opacity="0.5">
+<g style="animation:wdIn 866ms ease-in-out 2080ms both">
+<path fill="var(--wd-pine)" d="M4 10V61L13 60V9Z M-34 5V57L-24 62V9Z"/>
+</g>
+</g>
+<g transform="translate(-7 -3) rotate(0) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1430ms ease-in-out 2174ms both">
+<ellipse rx="46" ry="27" fill="url(#day-paint-jade)"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.04" class="wdPath" pathLength="1" d="M-44 12V54L-18 64L48 56V13M-18 22V64" style="animation:wdLine 889ms cubic-bezier(.36,.05,.21,1) 1320ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.07" class="wdPath" pathLength="1" d="M-50 0L19 -6L52 3V14L-18 23L-50 11Z M-50 0L-18 11L52 3" style="animation:wdLine 894ms cubic-bezier(.36,.05,.21,1) 1503ms both"/>
+</g>
+<g opacity="0.99">
+<path stroke="var(--work-text)" stroke-width="1.39" class="wdPath" pathLength="1" d="M-34 6V58M-24 9V62M-34 6L31 -3M-24 9L42 0 M4 20V61M14 19V60M4 19V8L-31 -1M14 18V7L-20 -3" style="animation:wdLine 855ms cubic-bezier(.36,.05,.21,1) 1798ms both"/>
+</g>
+<g opacity="0.96">
+<path stroke="var(--work-text)" stroke-width="2.08" class="wdPath" pathLength="1" d="M-7 1C-29 -44 -57 -11 -26 -3L-7 1 M-7 1C16 -37 43 -11 9 -5Z" style="animation:wdLine 810ms cubic-bezier(.36,.05,.21,1) 2001ms both"/>
+</g>
+<g opacity="0.85">
+<path stroke="var(--wd-ink)" stroke-width="1.2" class="wdPath" pathLength="1" d="M-7 1Q-27 -17 -31 -12 M-7 1Q8 -14 18 -9 M-7 1Q-3 -4 1 0Q-1 6 -7 3Z" style="animation:wdLine 641ms cubic-bezier(.36,.05,.21,1) 2166ms both"/>
+</g>
+<g opacity="0.95">
+<g style="animation:wdIn 617ms ease-in-out 2350ms both">
+<g style="animation:wdBreathe 1800ms ease-in-out 2350ms both">
+<circle cx="-4" cy="0" r="16.200000000000003" fill="url(#day-g)"/>
+</g>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 380ms ease-in-out 2350ms both">
+<circle cx="-4" cy="0" r="3.24" fill="var(--work-text)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 340ms ease-in-out 2470ms both">
+<circle cx="-4.52" cy="-0.6" r="1.3608" fill="var(--wd-shine)"/>
+</g>
+</g>
+<g opacity="0.98">
+<path stroke="var(--work-text)" stroke-width="1.52" class="wdPath" pathLength="1" d="M-3 1Q26 -7 37 26L30 22L25 30Q25 9 -3 3" style="animation:wdLine 893ms cubic-bezier(.36,.05,.21,1) 2232ms both"/>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2197ms both">
+<circle cx="25" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2231ms both">
+<circle cx="33" cy="34" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2265ms both">
+<circle cx="41" cy="31" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2304ms both">
+<circle cx="25" cy="39" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2338ms both">
+<circle cx="33" cy="42" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2372ms both">
+<circle cx="41" cy="39" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2411ms both">
+<circle cx="25" cy="47" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2445ms both">
+<circle cx="33" cy="50" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+<g opacity="0.75">
+<g style="animation:wdIn 360ms ease-in-out 2479ms both">
+<circle cx="41" cy="47" r="1.08" fill="var(--art-accent)"/>
+</g>
+</g>
+</g>
+</g>
+<g data-art="snowman">
+<g transform="translate(573 318) rotate(0) scale(1)" opacity="0.16">
+<g style="animation:wdDye 1450ms ease-in-out 1730ms both">
+<ellipse rx="88" ry="72" fill="url(#day-paint-snow)"/>
+</g>
+</g>
+<g opacity="0.48">
+<g style="animation:wdIn 1210ms ease-in-out 2070ms both">
+<path fill="url(#day-paint-snowman)" d="M541 269C499 301 514 366 567 366C629 366 652 309 602 264Z M538 229C534 272 583 280 605 252Q616 236 605 215Z"/>
+</g>
+</g>
+<g opacity="0.83">
+<g style="animation:wdIn 1180ms ease-in-out 2580ms both">
+<path fill="url(#day-paint-scarf)" d="M534 219C534 185 563 169 587 178Q578 181 579 192L602 201Q561 200 534 219Z"/>
+</g>
+</g>
+<g transform="translate(568 199) rotate(-16) scale(1)" opacity="0.21">
+<g style="animation:wdDye 1200ms ease-in-out 2790ms both">
+<ellipse rx="64" ry="31" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="0.96">
+<g style="animation:wdIn 1170ms ease-in-out 2710ms both">
+<path fill="url(#day-paint-scarf)" d="M533 258C552 267 590 266 605 248Q614 252 611 262C599 284 548 285 531 270Q528 266 533 258Z M589 275C583 293 607 315 604 330L586 335Q590 315 578 302Q570 290 573 280Z M600 272Q620 290 627 298L618 313Q616 304 602 296Z"/>
+</g>
+</g>
+<g transform="translate(579 275) rotate(-12) scale(1)" opacity="0.24">
+<g style="animation:wdDye 1100ms ease-in-out 3000ms both">
+<ellipse rx="59" ry="19" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g transform="translate(591 307) rotate(-16) scale(1)" opacity="0.22">
+<g style="animation:wdDye 1270ms ease-in-out 3070ms both">
+<ellipse rx="18" ry="37" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g transform="translate(587 241) rotate(-10) scale(1)" opacity="0.65">
+<g style="animation:wdDye 970ms ease-in-out 3230ms both">
+<ellipse rx="11" ry="7" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g transform="translate(547 246) rotate(0) scale(1)" opacity="0.41">
+<g style="animation:wdDye 935ms ease-in-out 3240ms both">
+<ellipse rx="7" ry="6" fill="url(#day-paint-berry)"/>
+</g>
+</g>
+<g opacity="0.85">
+<g style="animation:wdIn 620ms ease-in-out 3140ms both">
+<path fill="var(--wd-halo)" d="M562 240L534 245Q547 250 564 246Q567 242 562 240Z"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.23" class="wdPath" pathLength="1" d="M541 269C499 301 514 366 567 366C629 366 652 309 602 264" style="animation:wdLine 1370ms cubic-bezier(.36,.05,.21,1) 1090ms both"/>
+</g>
+<g opacity="0.93">
+<path stroke="var(--wd-ink)" stroke-width="1.57" class="wdPath" pathLength="1" d="M541 282Q527 295 526 312M588 354Q600 350 607 339" style="animation:wdLine 711ms cubic-bezier(.36,.05,.21,1) 1970ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.13" class="wdPath" pathLength="1" d="M538 229C534 272 583 280 605 252Q616 236 605 215" style="animation:wdLine 1030ms cubic-bezier(.36,.05,.21,1) 1420ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.73" class="wdPath" pathLength="1" d="M533 295L489 269M489 269L475 248 M489 269L473 263 M489 269L486 252 M616 288Q650 275 657 245M644 268L644 250M645 267L664 264" style="animation:wdLine 1130ms cubic-bezier(.36,.05,.21,1) 1710ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.07" class="wdPath" pathLength="1" d="M534 219C534 185 563 169 587 178Q578 181 579 192L602 201Q561 200 534 219Z" style="animation:wdLine 875ms cubic-bezier(.36,.05,.21,1) 1850ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="2.08" class="wdPath" pathLength="1" d="M529 224C537 214 591 195 603 205Q611 209 611 214Q579 213 531 235Q527 232 529 224Z" style="animation:wdLine 945ms cubic-bezier(.36,.05,.21,1) 2010ms both"/>
+</g>
+<g opacity="0.87">
+<path stroke="var(--wd-ink)" stroke-width="1.27" class="wdPath" pathLength="1" d="M548 211Q550 190 570 183M561 207Q561 198 571 193 M539 219L541 229 M550 214L555 224M564 211L569 220M579 207L583 215 M592 205L596 213" style="animation:wdLine 826ms cubic-bezier(.36,.05,.21,1) 2330ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.94" class="wdPath" pathLength="1" d="M587 185Q579 176 587 171Q590 167 595 170Q602 163 607 170Q619 171 613 182Q613 190 605 190Q600 195 594 191Q586 191 587 185Z" style="animation:wdLine 683ms cubic-bezier(.36,.05,.21,1) 2460ms both"/>
+</g>
+<g opacity="0.98">
+<path stroke="var(--work-text)" stroke-width="2.12" class="wdPath" pathLength="1" d="M533 258C552 267 590 266 605 248Q614 252 611 262C599 284 548 285 531 270Q528 266 533 258Z" style="animation:wdLine 926ms cubic-bezier(.36,.05,.21,1) 2260ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.27" class="wdPath" pathLength="1" d="M542 262l-3 11M553 264l-1 13M565 265v13M577 263l3 13M588 260l5 12M600 255l7 10" style="animation:wdLine 751ms cubic-bezier(.36,.05,.21,1) 2640ms both"/>
+</g>
+<g opacity="0.99">
+<path stroke="var(--work-text)" stroke-width="2.07" class="wdPath" pathLength="1" d="M589 275C583 293 607 315 604 330L586 335Q590 315 578 302Q570 290 573 280 M600 272Q620 290 627 298L618 313Q616 304 602 296" style="animation:wdLine 962ms cubic-bezier(.36,.05,.21,1) 2480ms both"/>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.14" class="wdPath" pathLength="1" d="M586 320l16 -5M587 325l16 -5M589 334l1 6M595 333l2 6M600 332l1 4" style="animation:wdLine 575ms cubic-bezier(.36,.05,.21,1) 3010ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 443ms ease-in-out 2830ms both">
+<circle cx="556" cy="237" r="2.3" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 443ms ease-in-out 2830ms both">
+<circle cx="573" cy="232" r="2.3" fill="var(--wd-ink)"/>
+</g>
+</g>
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.91" class="wdPath" pathLength="1" d="M551 232Q554 229 558 230M569 227Q573 224 577 225 M559 253Q572 258 585 245 M560 252l-1 3M583 245l3 1" style="animation:wdLine 864ms cubic-bezier(.36,.05,.21,1) 2760ms both"/>
+</g>
+<g opacity="0.98">
+<path stroke="var(--work-text)" stroke-width="1.84" class="wdPath" pathLength="1" d="M562 240L534 245Q547 250 564 246Q567 242 562 240Z" style="animation:wdLine 573ms cubic-bezier(.36,.05,.21,1) 2630ms both"/>
+</g>
+<g transform="translate(556 296) rotate(0) scale(1)" opacity="1">
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.56" class="wdPath" pathLength="1" d="M0 -4C-5.5 -4 -5.5 4 0 4S5.5 -4 0 -4" style="animation:wdLine 539ms cubic-bezier(.36,.05,.21,1) 2430ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 318ms ease-in-out 2780ms both">
+<circle cx="0.22" cy="0.3" r="1.22" fill="var(--wd-ink)"/>
+</g>
+</g>
+</g>
+<g transform="translate(553 317) rotate(0) scale(1)" opacity="1">
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.56" class="wdPath" pathLength="1" d="M0 -4C-5.5 -4 -5.5 4 0 4S5.5 -4 0 -4" style="animation:wdLine 539ms cubic-bezier(.36,.05,.21,1) 2587ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 318ms ease-in-out 2935ms both">
+<circle cx="0.22" cy="0.3" r="1.22" fill="var(--wd-ink)"/>
+</g>
+</g>
+</g>
+<g transform="translate(556 338) rotate(0) scale(1)" opacity="1">
+<g opacity="1">
+<path stroke="var(--wd-ink)" stroke-width="1.56" class="wdPath" pathLength="1" d="M0 -4C-5.5 -4 -5.5 4 0 4S5.5 -4 0 -4" style="animation:wdLine 539ms cubic-bezier(.36,.05,.21,1) 2744ms both"/>
+</g>
+<g opacity="1">
+<g style="animation:wdIn 318ms ease-in-out 3090ms both">
+<circle cx="0.22" cy="0.3" r="1.22" fill="var(--wd-ink)"/>
+</g>
+</g>
+</g>
+</g>
+<g style="animation:wdLetter 1240ms cubic-bezier(.2,.5,.3,1) 4820ms both">
+<text font-family="Songti SC,STSong,Noto Serif CJK SC,serif" text-anchor="middle" fill="var(--text)" font-size="25" font-weight="600" letter-spacing="2.8" x="401.4" y="447">愿圣诞树上的每盏灯，都照亮一个心愿</text>
+</g>
+</svg>

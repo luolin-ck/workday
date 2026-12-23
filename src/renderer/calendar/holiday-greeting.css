@@ -1,0 +1,136 @@
+.holiday-greeting {
+  --wd-brass: color-mix(in srgb, var(--work-text) 35%, var(--work-background));
+  --wd-ink: color-mix(in srgb, var(--work-text) 78%, var(--text));
+  --wd-rim: color-mix(in srgb, var(--work-text) 66%, var(--wd-brass));
+  --wd-pine: color-mix(in srgb, var(--rest-text) 63%, var(--art-accent));
+  --wd-rose: color-mix(in srgb, var(--danger) 59%, var(--art-accent));
+  --wd-mist: color-mix(in srgb, var(--wd-pine) 27%, var(--surface-subtle));
+  --wd-shine: #fffaf0;
+  --wd-gilt: #edbf78;
+  --wd-halo: #e4a348;
+  --wd-deep: #774423;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+/* The backdrop fills the window. Keep visible keyboard focus on the action buttons. */
+.holiday-greeting:focus { outline: none }
+.holiday-greeting[open] {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+}
+.holiday-greeting::backdrop {
+  background: radial-gradient(ellipse closest-side, var(--surface-subtle) 12%, color-mix(in srgb, var(--canvas) 72%, transparent));
+  backdrop-filter: blur(5px);
+}
+.holiday-art {
+  width: min(776px, 96vw, calc((100svh - 94px) * 1.6));
+  aspect-ratio: 8 / 5;
+  isolation: isolate;
+}
+.holiday-art .wdink {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.holiday-art .wdPath { stroke-dasharray: 1.01 1.01; stroke-dashoffset: 0 }
+.holiday-art[data-still] * { animation: none !important }
+
+.holiday-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--text-md);
+}
+.holiday-actions::before { content: ''; height: 12px; width: 1px; background: var(--border-strong) }
+.holiday-actions button:first-child { order: -1; color: var(--soft-text) }
+.holiday-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-height: 34px;
+  min-width: 96px;
+  padding: 0 var(--space-10);
+  border: 0;
+  background: transparent;
+  color: var(--wd-ink);
+  font-variant-numeric: tabular-nums;
+}
+.holiday-actions button:hover:not(:disabled) { background: var(--button-hover); color: var(--wd-ink) }
+.holiday-countdown {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  font-size: var(--text-xs);
+}
+.holiday-countdown svg { position: absolute; inset: 0; width: 100%; height: 100% }
+
+/* Shared by both local SVGs. Paths use normalized lengths so each stroke ends cleanly. */
+@keyframes wdDye {
+  0%{opacity:0;transform:scale(.58)}
+  66%{opacity:1;transform:scale(1.025)}
+  100%{opacity:1;transform:scale(1)}
+}
+@keyframes wdLetter {
+  0%{opacity:0;transform:translateY(7px)}
+  100%{opacity:1;transform:translateY(0)}
+}
+@keyframes wdWarm {
+  0%{opacity:0}
+  38%{opacity:1}
+  69%{opacity:.54}
+  100%{opacity:.8}
+}
+@keyframes wdLine {
+  0%{stroke-dashoffset:1.01;opacity:0}
+  3%{opacity:1}
+  100%{stroke-dashoffset:0;opacity:1}
+}
+@keyframes wdIn {
+  from{opacity:0}to{opacity:1}
+}
+@keyframes wdLight {
+  0%{opacity:0;transform:scale(.05) rotate(-17deg)}
+  48%{opacity:1;transform:scale(1.22) rotate(2deg)}
+  100%{opacity:1;transform:scale(1) rotate(0)}
+}
+@keyframes wdTravel {
+  0%{offset-distance:0%;opacity:0}
+  8%{opacity:1}
+  90%{opacity:1}
+  100%{offset-distance:100%;opacity:0}
+}
+@keyframes wdSnow {
+  0%{opacity:0;transform:translate(0,-28px)}
+  16%{opacity:.9}
+  49%{transform:translate(-7px,0)}
+  85%{opacity:.83}
+  100%{opacity:0;transform:translate(2px,39px)}
+}
+@keyframes wdBreathe {
+  0%,100%{opacity:1}
+  25%{opacity:.64}
+  45%{opacity:.93}
+  72%{opacity:.77}
+}
+@keyframes wdFlick {
+  0%,100%{transform:scale(1,1) skewX(0deg)}
+  23%{transform:scale(.94,.91) skewX(-6deg)}
+  62%{transform:scale(.99,1.03) skewX(4deg)}
+  78%{transform:scale(.88,.92) skewX(2deg)}
+}

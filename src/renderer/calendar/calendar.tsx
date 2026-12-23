@@ -9,6 +9,7 @@ import './agenda.css';
 import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { AgendaBanner } from './AgendaBanner';
+import { useLocalDay } from './use-local-day';
 import { EmptyArt } from '../shared/art';
 const taskPriorities: TaskPriority[] = ['P0', 'P1', 'P2'];
 const lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -143,14 +144,7 @@ function holidayDescription(mark: HolidayMark) {
 
 export function TodaySummary() {
   const { state } = useApp();
-  const [today, setToday] = useState(localDate);
-  useEffect(() => {
-    const refresh = () => setToday(localDate());
-    const midnight = DateTime.local().plus({ days: 1 }).startOf('day').toMillis();
-    const timer = window.setTimeout(refresh, Math.max(1, midnight - Date.now()));
-    window.addEventListener('focus', refresh);
-    return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); };
-  }, [today]);
+  const today = useLocalDay();
   const remaining = useMemo(() => state.tasks.filter(task =>
     task.date === today && !task.completed && !task.deletedAt
   ).length, [state.tasks, today]);

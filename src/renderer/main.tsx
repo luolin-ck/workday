@@ -16,6 +16,7 @@ import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/typ
 import { RuntimeContext, Hint, localDate, type Page, type SettingsTarget } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
 import { Calendar, DayTasks, TodaySummary } from './calendar/calendar';
+import { HolidayGreeting } from './calendar/HolidayGreeting';
 import { Chat } from './chat/chat';
 import { Projects } from './projects/projects';
 import { ProjectSidebar } from './projects/ProjectSidebar';
@@ -297,6 +298,7 @@ function App() {
         </div>
       </main>
       </AppUpdates>
+      {appearanceReady && !guideOpen && !setup && <HolidayGreeting />}
       {guideOpen && <UsageGuide onClose={() => setGuideOpen(false)} onStart={startGuide} />}
     </div></ShortcutProvider>
   </RuntimeContext.Provider></WorkDayProvider>;

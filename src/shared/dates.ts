@@ -5,6 +5,15 @@ export function localCalendarDate(instant:string):string|null {
  return DateTime.fromISO(instant).toISODate();
 }
 
+// Use the computer's current civil date, never the selected calendar cell.
+export function holidayGreetingFor(today: string): 'eve' | 'day' | null {
+  switch (today.slice(5)) {
+    case '12-24': return 'eve';
+    case '12-25': return 'day';
+    default: return null;
+  }
+}
+
 // Input is already a local calendar date. Walk date labels without DST offsets.
 export function activityCalendarDays(today: string): string[] {
  const end = DateTime.fromISO(today, {zone: 'utc'});
