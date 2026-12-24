@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { addressBarIntent } from '../../shared/browser';
 import { id, requireThat, AppError } from '../validation';
 
 const url = z.string().trim().min(1).max(8192),
@@ -54,6 +55,16 @@ export function address(input: string) {
   );
   return u.href;
 }
+export function addressBarDestination(input: string) {
+  const intent = addressBarIntent(input);
+  requireThat(intent !== 'invalid', '请输入网址或公开搜索词，请勿填写文件路径、账号或密钥');
+  if (intent === 'url') return address(input);
+  const search = new URL('https://www.google.com/search');
+  search.searchParams.set('q', input.trim());
+  requireThat(search.href.length <= 8192, '搜索词太长，请缩短后重试');
+  return search.href;
+}
+
 export function webURL(raw: string) {
   try {
     return /^https?:\/\//i.test(raw) && !!address(raw);

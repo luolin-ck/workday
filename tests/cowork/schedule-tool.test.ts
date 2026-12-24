@@ -18,8 +18,13 @@ it('records a busy automatic slot and keeps the recurring schedule enabled',asyn
  expect(f.store.get<Schedule>('schedules',schedule.id)).toMatchObject({status:'active',enabled:true});
  expect(f.store.list<ScheduleRun>('runs')).toMatchObject([manual,{triggerType:'auto',status:'missed',scheduledFor:enabled.nextRunAt,error:expect.stringContaining('执行中')}]);
  await f.store.transaction(()=>f.store.put('runs',{...manual,status:'success'}));
- await f.service.tick(false,f.store.get<Schedule>('schedules',schedule.id)!.nextRunAt!);
- await vi.waitFor(()=>expect(f.store.list<ScheduleRun>('runs').at(-1)?.status).toBe('success'));
+ const scheduledFor=f.store.get<Schedule>('schedules',schedule.id)!.nextRunAt!;
+ await f.service.tick(false,scheduledFor);
+ const run=f.store.scheduledRun(schedule.id,{scheduledFor});
+ const request=f.store.list<{id:string;conversationId:string}>('requests').find(item=>item.conversationId===run.conversationId);
+ expect(request).toBeDefined();
+ await done(f,{requestId:request!.id});
+ expect(f.store.scheduledRun(schedule.id,{scheduledFor})).toMatchObject({triggerType:'auto',status:'success'});
 });
 
 it('pauses a one-time schedule when dispatch fails before a request starts',async()=>{

@@ -24,9 +24,10 @@ export function dingTalkDocumentUrls(text:string):string[] {
   return [...urls];
 }
 
-export async function readDingTalkDocument(value:string,cursor=0,signal?:AbortSignal) {
+export async function readDingTalkDocument(value:string,cursor=0,signal?:AbortSignal,mode:'markdown'|'blocks'='markdown') {
   const url=canonicalDingTalkDocumentUrl(value);
   if(!Number.isSafeInteger(cursor)||cursor<0) throw new Error('钉钉文档读取位置无效');
+  if(mode!=='markdown'&&mode!=='blocks') throw new Error('钉钉文档读取格式无效');
   signal?.throwIfAborted();
   const codexHome=process.env.CODEX_HOME||path.join(os.homedir(),'.codex');
   const script=path.join(codexHome,'skills','dingtalk-doc-rw','scripts','dingtalk_doc.mjs');
@@ -34,7 +35,8 @@ export async function readDingTalkDocument(value:string,cursor=0,signal?:AbortSi
   catch { throw new Error('请在 Codex 安装 dingtalk-doc-rw 技能，再读取钉钉文档'); }
   let stdout:string;
   try {
-    ({stdout}=await runFile(process.execPath,[script,'read','--url',url],{
+    const command=mode==='blocks'?'read-blocks':'read';
+    ({stdout}=await runFile(process.execPath,[script,command,'--url',url],{
       signal,encoding:'utf8',timeout:45_000,maxBuffer:16*1024*1024,
       env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},
     }));
@@ -49,8 +51,18 @@ export async function readDingTalkDocument(value:string,cursor=0,signal?:AbortSi
   let result;
   try { result=JSON.parse(stdout); }
   catch { throw new Error('钉钉文档读取工具返回了无效响应'); }
-  if(result?.success===false||typeof result?.markdown!=='string') throw new Error('钉钉未返回文档正文');
-  const content:string=result.markdown.slice(cursor,cursor+pageSize);
+  let text:string;
+  if(mode==='blocks'){
+    // Preserve the document structure, never the surrounding gateway response.
+    const data=result?.data??result;
+    const blocks=Array.isArray(data)?data:result?.blocks??data?.blocks;
+    if(result?.success===false||data?.success===false||!Array.isArray(blocks)) throw new Error('钉钉未返回文档块');
+    text=JSON.stringify(blocks);
+  }else{
+    if(result?.success===false||typeof result?.markdown!=='string') throw new Error('钉钉未返回文档正文');
+    text=result.markdown;
+  }
+  const content=text.slice(cursor,cursor+pageSize);
   const end=cursor+content.length;
-  return {url,title:typeof result.title==='string'?result.title:'',content,nextCursor:end<result.markdown.length?end:null};
+  return {url,title:typeof result.title==='string'?result.title:'',content,nextCursor:end<text.length?end:null};
 }

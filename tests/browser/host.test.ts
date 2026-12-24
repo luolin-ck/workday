@@ -77,6 +77,50 @@ it('空白页不提供虚假的选文', async () => {
   await expect(host.command(scope, { type: 'quote', id })).rejects.toThrow(/选中/);
   host.dispose();
 });
+it('地址栏只将用户提交的关键词交给 Google，保留特殊字符并收回页面授权', async () => {
+  const { host, scope } = setup();
+  const id = (await host.command(scope, { type: 'new' })).activeId!;
+  await host.command(scope, { type: 'bounds', id, x: 10, y: 20, width: 430, height: 500 });
+  await host.command(scope, { type: 'grant', id });
+  expect(host.grant(scope.draftKey, null)).toBeTruthy();
+  for (const query of ['1688 保温杯 500ml', '保温杯', '1688', 'OpenAI', 'C++ & C# 入门', 'site:1688.com 纸杯', 'Node.js 教程']) {
+    const result = await host.command(scope, { type: 'navigate', id, url: '  ' + query + '  ' });
+    expect(result.tabs).toHaveLength(1);
+    const target = new URL(result.tabs[0].url);
+    expect(target.origin + target.pathname).toBe('https://www.google.com/search');
+    expect([...target.searchParams]).toEqual([['q', query]]);
+    expect(target.hash).toBe('');
+    expect(result.tabs[0].granted).toBe(false);
+  }
+  await expect(host.command(scope, { type: 'open', target: { kind: 'link', url: '1688 保温杯' } })).rejects.toThrow();
+  host.dispose();
+});
+
+it('地址栏保留网址、域名和本机服务，拒绝将路径、敏感内容或无效链接当作关键词', async () => {
+  const { host, scope } = setup();
+  const id = (await host.command(scope, { type: 'new' })).activeId!;
+  const navigate = (url: string) => host.command(scope, { type: 'navigate', id, url });
+  for (const [input, expected] of [
+    ['www.example.org/a?q=1#top', 'https://www.example.org/a?q=1#top'],
+    ['例子.测试', new URL('https://例子.测试').href],
+    ['localhost', 'http://localhost/'],
+    ['127.0.0.1:8080', 'http://127.0.0.1:8080/'],
+    ['[::1]:3000', 'http://[::1]:3000/'],
+    ['intranet:8080/info', 'https://intranet:8080/info'],
+    ['http://intranet', 'http://intranet/'],
+    ['https://alidocs.dingtalk.com/i/nodes/example', 'https://alidocs.dingtalk.com/i/nodes/example'],
+  ]) expect((await navigate(input)).tabs[0].url).toBe(expected);
+  for (const input of [
+    '   ', 'javascript:alert(1)', 'file:///tmp/demo', 'data:text/html,test', 'workday-preview://test',
+    '/tmp/demo', '~/notes', '../draft', 'C:\\my documents\\demo', 'user@example.org',
+    'https://user:pass@example.org', 'https://bad address', '查看 https://example.org/test',
+    'token=sample', '密码：示例', 'Bearer example-only', 'a'.repeat(48), 'example.org?note=private memo',
+    'localhost private', '192.168.1.10 admin', '检查 https:example.org', 'intranet:80/test one',
+  ]) await expect(navigate(input), input).rejects.toThrow();
+  expect((await host.command(scope, { type: 'state' })).tabs[0].url).toBe('https://alidocs.dingtalk.com/i/nodes/example');
+  host.dispose();
+});
+
 it('用户接管后，仍在等待确认的导航不能继续执行', async () => {
   const { host, scope } = setup(),
     id = (await host.command(scope, { type: 'new' })).activeId!;
@@ -154,6 +198,29 @@ it('锁屏或停止后到达的网页许可不能再打开链接',async()=>{
   await expect(pending).rejects.toThrow();
   expect((await host.command(scope,{type:'state'})).tabs).toEqual([]);
  }
+});
+
+it('keeps outbound search confirmation tied to the originating visible chat and request',async()=>{
+ const requestId=randomUUID(),conversationId=randomUUID();
+ const conversation={id:conversationId,projectId:null as string|null,activeRequestId:requestId};
+ const {host}=setup({store:{get:()=>conversation}} as unknown as AppService);
+ const scope={projectId:null,conversationId,draftKey:conversationId};
+ const confirm=()=>host.confirmSearch({...scope,requestId,signal:new AbortController().signal},'公开资料');
+ await host.command(scope,{type:'state'});
+ expect(await confirm()).toBe(true);
+ for(const reason of ['leave','move','cancel']){
+  let approve!:()=>void;
+  dialogs.showMessageBox.mockImplementationOnce(()=>new Promise(resolve=>{approve=()=>resolve({response:1});}));
+  const pending=confirm();
+  if(reason==='leave')await host.command(scope,{type:'leave'});
+  if(reason==='move')conversation.projectId=randomUUID();
+  if(reason==='cancel')conversation.activeRequestId=randomUUID();
+  approve();
+  expect(await pending,reason).toBe(false);
+  conversation.projectId=null;
+  await host.command(scope,{type:'state'});
+ }
+ host.dispose();
 });
 
 it('binds only a visible conversation preview for one turn, with no implicit access to an external page',async()=>{

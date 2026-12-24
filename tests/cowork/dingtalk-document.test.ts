@@ -31,3 +31,36 @@ it('reports missing authorization without forwarding gateway diagnostics',async(
   await expect(readDingTalkDocument(url)).rejects.toThrow('授权');
   await expect(readDingTalkDocument(url)).rejects.not.toThrow('private-test-value');
 });
+
+it('reads only blocks at the canonical URL and pages their structure without the gateway envelope',async()=>{
+  await writeFile(script,`
+    if(JSON.stringify(process.argv.slice(2))!==JSON.stringify(['read-blocks','--url','${url}']))process.exit(5);
+    const blocks=[{blockType:'paragraph',paragraph:{text:'正文'.repeat(5000)}}];
+    console.log(JSON.stringify({success:true,title:'文档',blocks,debug:'private-test-value'}));
+  `);
+  const first=await readDingTalkDocument(url+'?from=im',0,undefined,'blocks');
+  expect(first).toMatchObject({url,title:'文档',nextCursor:8000});
+  const second=await readDingTalkDocument(url,first.nextCursor!,undefined,'blocks');
+  expect(second.nextCursor).toBeNull();
+  expect(JSON.parse(first.content+second.content)).toEqual([{blockType:'paragraph',paragraph:{text:'正文'.repeat(5000)}}]);
+});
+
+it('accepts bare and data-wrapped block lists',async()=>{
+  const blocks=[{blockType:'paragraph',paragraph:{text:'第一项'}}];
+  for(const result of [blocks,{data:blocks},{data:{blocks}}]){
+    await writeFile(script,`console.log(JSON.stringify(${JSON.stringify(result)}))`);
+    const page=await readDingTalkDocument(url,0,undefined,'blocks');
+    expect(JSON.parse(page.content)).toEqual(blocks);
+  }
+});
+
+it('rejects unknown commands and does not disclose block errors or malformed responses',async()=>{
+  await writeFile(script,`console.log(JSON.stringify({success:true,markdown:'unexpected'}))`);
+  await expect(readDingTalkDocument(url,0,undefined,'delete-block' as never)).rejects.toThrow('读取格式');
+  for(const result of [{success:false,blocks:[{text:'private-test-value'}]},{errorMessage:'private-test-value'}]){
+    await writeFile(script,`console.log(JSON.stringify(${JSON.stringify(result)}))`);
+    await expect(readDingTalkDocument(url,0,undefined,'blocks')).rejects.toThrow(/^钉钉未返回文档块$/);
+  }
+  await writeFile(script,`console.error('forbidden.accessDenied private-test-value');process.exit(1)`);
+  await expect(readDingTalkDocument(url,0,undefined,'blocks')).rejects.toThrow(/^钉钉拒绝读取，请检查组织授权及文档查看权限$/);
+});

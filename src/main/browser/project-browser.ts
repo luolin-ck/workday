@@ -7,7 +7,7 @@ import {loginRequired} from '../cowork/work-question';
 import type { AppService } from '../service';
 import { AppError, contextOwner, parse, requireThat } from '../validation';
 import { capturePageImage } from '../screenshots/page';
-import { address, commandSchema, PageAccess, webURL } from './policy';
+import { address, addressBarDestination, commandSchema, PageAccess, webURL } from './policy';
 import {
   checkScope,
   isolatedSession,
@@ -416,7 +416,7 @@ export class ProjectBrowser implements BrowserHost {
           this.revoke(t);
           if (cmd.type === 'navigate') {
             requireThat(!t.file, '请在新标签中打开网页');
-            this.load(g, t, address(cmd.url));
+            this.load(g, t, addressBarDestination(cmd.url));
           }
           if (cmd.type === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
           if (cmd.type === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
@@ -458,6 +458,23 @@ export class ProjectBrowser implements BrowserHost {
     } finally {
       this.pageCapture = undefined;
     }
+  }
+  async confirmSearch(ctx:Parameters<NonNullable<BrowserHost['confirmSearch']>>[0],query:string){
+    const scope={conversationId:ctx.conversationId,projectId:ctx.projectId,draftKey:ctx.conversationId};
+    const id=key(scope);
+    const revision=this.layoutRevision;
+    const current=()=>{
+      if(ctx.signal.aborted||this.disposed||!this.window.isVisible()||this.window.isMinimized()||
+        this.chatScope!==id||revision!==this.layoutRevision)return false;
+      try{checkScope(this.service,scope);}catch{return false;}
+      return this.service.store.get<Conversation>('conversations',ctx.conversationId)?.activeRequestId===ctx.requestId;
+    };
+    if(!current())return false;
+    const decision=await dialog.showMessageBox(this.window,{type:'question',
+      message:'允许发送这些搜索词吗？',
+      detail:query+'\n\nWorkDay 会向必应查询，未获得可用结果时再试 DuckDuckGo。AI 可以读取搜索到的公开网页。不会共享浏览器登录信息。',
+      buttons:['取消','允许本次搜索'],defaultId:0,cancelId:0,noLink:true,signal:ctx.signal});
+    return decision.response===1 && current();
   }
   async readLink(ctx:Parameters<NonNullable<BrowserHost['readLink']>>[0],url:string){
     const scope={projectId:ctx.projectId,conversationId:ctx.conversationId,draftKey:ctx.conversationId};

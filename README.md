@@ -40,10 +40,19 @@ On macOS, press **⌥A** while WorkDay is running. Drag to select an area, then 
 
 Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
 
+## Web research and DingTalk documents
+
+Use a tool-capable model in ordinary chat under **Projects**, including conversations outside a project.
+
+- **Find public sources.** Ask WorkDay to search online and cite original pages. An explicit search can use public keywords from your message. WorkDay asks before sending reformulated or inferred keywords. Declining stops searches for that turn.
+- **Verify results.** Queries go to Bing, with DuckDuckGo as a fallback. WorkDay reads public HTTPS search results without browser cookies. Pages that need scripts or sign-in can be opened in the side browser with your approval. Confirm separately before sharing signed-in text. A search summary or a 1688 search page is insufficient evidence of a supplier quote.
+- **Read DingTalk documents.** With the local Codex `dingtalk-doc-rw` skill configured, paste a node URL or select a task containing one in its title or notes and send a new message. The all-day calendar summary grants no document access. If Markdown omits an embedded card, the model can request blocks for the same document. DingTalk may still withhold the embedded details.
+
 ## Browser and file previews in project chats
 
-Open a chat under **项目** (Projects) and click the globe in the upper right. Enter an HTTP or HTTPS address, use **+** for another tab, or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
+Open a chat under **项目** (Projects) and click **打开浏览器** in the upper right. Use **+** for another tab or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
 
+- **Search with Google.** Type public keywords in the address bar. WorkDay sends them to Google only when you press Enter or click the magnifying glass. No API key is needed. Web addresses open directly. For single-label intranet hosts, include the scheme, as in `http://intranet`. Chat searches still use Bing and DuckDuckGo.
 - **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of newly sent PDFs are excluded from business backups.
 - **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Previews have size limits and local HTML has restricted network access. Chat attachments have separate format and size limits.
 - **Quote a passage.** Select text on the page and click the quotation marks. The title, source, and passage are appended to your draft for review before sending. This works without granting AI control. Some built-in viewers require manual copying.

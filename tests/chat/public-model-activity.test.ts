@@ -86,3 +86,16 @@ it('displays the host reason on a failed link read without exposing the body of 
  expect(result('failed',{error:{code:'SCOPE',message:'确认后页面已变化，本次未共享正文。请重新发送链接。'},applied:false})).toContain('确认后页面已变化');
  expect(result('success',{text:'PRIVATE_RESPONSE_TEXT'})).not.toContain('PRIVATE_RESPONSE_TEXT');
 });
+
+it.each([
+ ['workday_web_search','已搜索网页',{results:[]}],
+ ['workday_web_read','已读取公开网页',{text:'sample'}],
+ ['workday_web_read','需在浏览器中继续读取',{needsBrowser:true}],
+ ['workday_dingtalk_read','已读取钉钉文档',{content:'sample'}],
+] as const)('shows a bounded activity label for %s (%s)',(name,label,receipt)=>{
+ const message:Message={id:'reply',conversationId:'c',requestId:'r',role:'assistant',status:'complete',createdAt:'',content:'',
+  toolCalls:[{id:'call',name,arguments:'{}',status:'success',result:JSON.stringify({...receipt,text:'PRIVATE_RESPONSE_TEXT'})}]};
+ const html=renderToStaticMarkup(createElement(ReplyFlow,{message}));
+ expect(html).toContain(label);
+ expect(html).not.toContain('PRIVATE_RESPONSE_TEXT');
+});

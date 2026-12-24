@@ -1,6 +1,6 @@
 import { useViewport } from '../shared/useViewport';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { BrowserCommand, BrowserScope, BrowserState, BrowserTab, BrowserTarget } from '../../shared/browser';
+import { addressBarIntent, type BrowserCommand, type BrowserScope, type BrowserState, type BrowserTab, type BrowserTarget } from '../../shared/browser';
 import { Icon, type IconName } from '../shared/icons';
 import { RuntimeContext, useApp } from '../shared/ui';
 import './project-browser.css';
@@ -91,6 +91,10 @@ function Control({ label, icon, onClick, disabled, active }: {
 function Address({ tab, send }: { tab: BrowserTab; send: Send }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const web = tab.kind === 'web';
+  const search = web && draft !== null && addressBarIntent(draft) === 'search';
+  const action = search ? '用 Google 搜索' : '前往';
+  const hint = web ? '输入网址或用 Google 搜索' : undefined;
   useLayoutEffect(() => { if (!tab.url) input.current?.focus(); }, []);
   return <form className="browser-address" onSubmit={event => {
     event.preventDefault();
@@ -100,11 +104,13 @@ function Address({ tab, send }: { tab: BrowserTab; send: Send }) {
     setDraft(null);
     input.current?.blur();
   }}>
-    <input ref={input} aria-label="网址" title={tab.url || '输入网址'} autoComplete="off" spellCheck={false}
-      placeholder="输入网址" value={draft ?? tab.url} readOnly={tab.kind === 'file'}
+    <input ref={input} aria-label="网址" aria-description={hint} title={tab.url || hint} autoComplete="off" spellCheck={false}
+      placeholder={web ? 'Google 搜索或网址' : undefined} value={draft ?? tab.url} readOnly={!web}
       onFocus={event => event.target.select()} onChange={event => setDraft(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape') { setDraft(null); event.currentTarget.blur(); } }} />
-    {tab.kind === 'web' && draft !== null && <button type="submit" className="browser-icon" aria-label="前往" title="前往"><Icon name="arrow-right" size="sm" /></button>}
+    {web && draft !== null && <button type="submit" className="browser-icon" aria-label={action} title={action}>
+      <Icon name={search ? 'search' : 'arrow-right'} size="sm" />
+    </button>}
   </form>;
 }
 
@@ -291,7 +297,7 @@ export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, o
         <div className="browser-viewport" ref={viewport}>
           {tab.error ? <div className="browser-empty" role="alert"><Icon name="triangle-alert" size="empty" /><p>{tab.error}</p>
             <button type="button" onClick={() => send({ type: 'reload', id: tab.id })}>重试</button></div> :
-            !tab.url && <div className="browser-empty"><Icon name="globe" size="empty" /><p>{tab.granted ? '在对话中告诉 AI 要打开的网址' : '输入网址、打开本地文件，或点星光让 AI 浏览'}</p>
+            !tab.url && <div className="browser-empty"><Icon name="globe" size="empty" /><p>{tab.granted ? '在对话中告诉 AI 要打开的网址' : '在地址栏输入网址或用 Google 搜索'}</p>
               <button type="button" onClick={() => send({ type: 'pick' })}>选择文件</button></div>}
         </div>
       </section>}

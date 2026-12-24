@@ -1,6 +1,6 @@
 {
   "name": "workday",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -27,6 +27,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
     "ajv": "8.20.0",
+    "htmlparser2": "10.0.0",
     "luxon": "3.7.2",
     "micromark": "4.0.3",
     "micromark-extension-gfm": "3.0.0",

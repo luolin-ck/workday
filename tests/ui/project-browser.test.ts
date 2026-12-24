@@ -110,6 +110,9 @@ it('can share a blank tab and offers a separate quote button on a loaded page wi
     return render(createElement(BrowserToolbar, { tabs: [current], tab: current, full: false, narrow: false, canGrant: true, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
   }
   const button = (html: string, label: string) => html.match(new RegExp('<button[^>]*aria-label="' + label + '"[^>]*>'))?.[0];
+  expect(toolbar('')).toContain('placeholder="Google 搜索或网址"');
+  expect(toolbar('')).toContain('aria-description="输入网址或用 Google 搜索"');
+  expect(toolbar('')).not.toContain('google.com');
   expect(button(toolbar(''), '允许 AI 操作此页')).not.toContain('disabled');
   expect(button(toolbar(''), '引用选中文本')).toContain('disabled');
   expect(button(toolbar('https://example.com/'), '引用选中文本')).not.toContain('disabled');
@@ -123,6 +126,7 @@ it('omits approval for an internal preview and only offers takeover while the ag
       toggleFull:()=>{},collapse:()=>{},send:()=>{}}));
   };
   expect(toolbar(true)).not.toMatch(/允许 AI 操作此页|接管浏览器|browser-control-status/);
+  expect(toolbar(true)).not.toContain('Google');
   expect(toolbar(true,true)).toContain('接管浏览器');
   expect(toolbar(true,true)).not.toContain('browser-control-status');
   expect(toolbar(false)).toContain('允许 AI 操作此页');
