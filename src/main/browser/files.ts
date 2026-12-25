@@ -5,7 +5,7 @@ import { requireThat } from '../validation';
 import { office } from './office';
 
 export type Preview = { bytes: Buffer; mime: string };
-const mime: Record<string, string> = {
+export const mime: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -35,7 +35,7 @@ export const assetMime: Record<string, string> = {
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',
 };
-export async function boundedRead(file: string, max = 96 * 1024 * 1024) {
+export async function boundedRead(file: string, max: number) {
   const f = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const s = await f.stat();
@@ -55,7 +55,7 @@ export async function boundedRead(file: string, max = 96 * 1024 * 1024) {
     await f.close();
   }
 }
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function table(s: string, separator: string) {
   let quoted = false,
@@ -86,12 +86,12 @@ function table(s: string, separator: string) {
       row++;
       col = 0;
     } else field += c;
-    if (cells >= 50000) return html + '</tr></table><p>仅预览前 50,000 个单元格。</p>';
+    if (cells >= 50000) return '<pre>' + esc(s) + '</pre>';
   }
   if (field || col) cell();
   return html + '</tr></table>';
 }
-function documentPage(name: string, body: string) {
+export function documentPage(name: string, body: string) {
   return (
     '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' +
     esc(name) +
@@ -108,13 +108,11 @@ export async function preview(name: string, bytes: Buffer): Promise<Preview> {
   if (mime[ext]) return { bytes, mime: mime[ext] };
   const html = (content: string) => ({ bytes: Buffer.from(content), mime: 'text/html;charset=utf-8' });
   if (['.docx', '.xlsx', '.pptx'].includes(ext)) return html(documentPage(name, await office(ext, bytes)));
-  requireThat(bytes.length <= 12 * 1024 * 1024, '文本预览最多 12 MiB');
   const text = bytes.toString('utf8').replace(/^\uFEFF/, '');
   requireThat(!text.includes('\0'), '暂不支持这种二进制文件');
   if (ext === '.html' || ext === '.htm') return html(text);
   let body: string;
-  if (['.md', '.markdown', '.mdx'].includes(ext)) {
-    requireThat(bytes.length <= 2 * 1024 * 1024, 'Markdown 预览最多 2 MiB');
+  if (['.md', '.markdown', '.mdx'].includes(ext) && bytes.length <= 2 * 1024 * 1024) {
     const [{ micromark }, { gfm, gfmHtml }] = await Promise.all([
       import('micromark'),
       import('micromark-extension-gfm'),

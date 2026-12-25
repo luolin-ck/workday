@@ -15,6 +15,7 @@ const actions: Record<string, [IconName, string]> = {
   workday_tasks_list: ['calendar-clock', '查询待办'],
   workday_schedule_create: ['calendar-clock', '创建定时任务'],
   workday_dingtalk_read: ['folder', '读取钉钉文档'],
+  workday_attachment_read: ['folder', '读取本地附件'],
   workday_knowledge: ['library-big', '查询知识库'],
   workday_plan_update: ['list-checks', '更新计划'],
   workday_artifact_write: ['folder', '保存文件'],
@@ -73,7 +74,8 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
   const web=tool.name==='workday_read_link'||tool.name==='workday_web_search'||tool.name==='workday_web_read';
   if(tool.name==='workday_web_read'&&status==='success'&&fields(tool.result).needsBrowser===true)
     label='需在浏览器中继续读取';
-  if((web||tool.name==='workday_dingtalk_read')&&status==='failed'){
+  const privateRead=web||tool.name==='workday_dingtalk_read'||tool.name==='workday_attachment_read';
+  if(privateRead&&status==='failed'){
     const receipt=fields(tool.result),reason=receipt.error as {message?:unknown}|undefined;
     if(receipt.applied===false&&typeof reason?.message==='string')label=action+'失败 · '+reason.message.slice(0,300);
   }
@@ -85,7 +87,7 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
     <summary>{status === 'running' ? <ActivityPulse /> : <Icon name={icon} size="md" />}<span aria-live={status === 'running' ? 'polite' : undefined}>{label}</span><Icon name="chevron-right" size="xs" className="activity-chevron" /></summary>
     {open && <div className="activity-detail">
       <code>{tool.capabilityName || tool.name}</code>
-      <pre>{web || tool.name === 'workday_browser' || tool.name === 'workday_dingtalk_read' ? label : tool.result ?? tool.arguments}</pre>
+      <pre>{privateRead || tool.name === 'workday_browser' ? label : tool.result ?? tool.arguments}</pre>
     </div>}
   </details>;
 });

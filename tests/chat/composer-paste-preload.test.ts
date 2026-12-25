@@ -2,15 +2,16 @@ import {it,expect,vi} from 'vitest';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
-const script=stripTypeScriptTypes(fs.readFileSync('src/preload/index.ts','utf8')).replace("import {contextBridge,ipcRenderer} from 'electron';","const {contextBridge,ipcRenderer}=require('electron');");
+const script=stripTypeScriptTypes(fs.readFileSync('src/preload/index.ts','utf8')).replace("import {contextBridge,ipcRenderer,webUtils} from 'electron';","const {contextBridge,ipcRenderer,webUtils}=require('electron');");
 function fixture(){
+ const getPathForFile=vi.fn((_file:unknown)=>'');
  let listener:any,bridge:any;const invoke=vi.fn(async()=>({ok:true,value:[]}));
  class Textarea {disabled=false;readOnly=false;matches=()=>true;}
  const target=new Textarea(),document={activeElement:target};
- vm.runInNewContext(script,{exports:{},Uint8Array,Date,Array,Symbol,HTMLTextAreaElement:Textarea,document,window:{addEventListener:(name:string,fn:any,capture:boolean)=>{expect(name).toBe('paste');expect(capture).toBe(true);listener=fn;}},require:(name:string)=>{expect(name).toBe('electron');return {ipcRenderer:{invoke,on:vi.fn(),removeListener:vi.fn()},contextBridge:{exposeInMainWorld:(_name:string,value:any)=>bridge=value}};}});
+ vm.runInNewContext(script,{exports:{},Uint8Array,Date,Array,Symbol,HTMLTextAreaElement:Textarea,document,window:{addEventListener:(name:string,fn:any,capture:boolean)=>{expect(name).toBe('paste');expect(capture).toBe(true);listener=fn;}},require:(name:string)=>{expect(name).toBe('electron');return {webUtils:{getPathForFile},ipcRenderer:{invoke,on:vi.fn(),removeListener:vi.fn()},contextBridge:{exposeInMainWorld:(_name:string,value:any)=>bridge=value}};}});
  const event=(files:any[],extra={})=>listener({isTrusted:true,target,clipboardData:{files},...extra});
  const file=(size=3)=>({name:'fixture.txt',size,arrayBuffer:vi.fn(async()=>new Uint8Array([65,66,67]).buffer)});
- return {bridge,invoke,event,file,target,document};
+ return {bridge,invoke,getPathForFile,event,file,target,document};
 }
 it('private handoff rejects a synthetic event, missing event, wrong target and plain text',async()=>{
  const f=fixture();expect((await f.bridge.pasteAttachments({})).ok).toBe(false);
@@ -29,4 +30,14 @@ it('expires unconsumed handoffs and consumes even a failed read without replay',
 it('changes in the focused element revoke an unconsumed paste and byte mismatches fail closed',async()=>{
  const f=fixture();f.event([f.file()]);f.document.activeElement={} as any;expect((await f.bridge.pasteAttachments({})).ok).toBe(false);
  f.document.activeElement=f.target;f.event([f.file(2)]);expect((await f.bridge.pasteAttachments({})).ok).toBe(false);expect(f.invoke).not.toHaveBeenCalled();
+});
+it('pastes a real local file via isolated Electron metadata without copying the bytes or accepting a page path',async()=>{
+ const f=fixture(),large={...f.file(54*1024**2),lastModified:1000};
+ f.getPathForFile.mockReturnValue('/selected/fixture.txt');
+ f.event([large]);
+ expect((await f.bridge.pasteAttachments({},'/not-selected')).ok).toBe(true);
+ expect(large.arrayBuffer).not.toHaveBeenCalled();
+ expect(f.getPathForFile).toHaveBeenCalledWith(large);
+ expect(f.invoke).toHaveBeenCalledWith('workday:paste',{},[{name:large.name,localPath:'/selected/fixture.txt',size:large.size,lastModified:1000}]);
+ expect((await f.bridge.pasteAttachments({})).ok).toBe(false);
 });

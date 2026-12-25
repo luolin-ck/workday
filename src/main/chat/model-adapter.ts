@@ -1,6 +1,6 @@
 import type {ModelProtocol} from '../../shared/cowork';
 import type {TokenUsage} from '../../shared/types';
-import type {ModelTurnInput,ModelTurnResult,NativeItem,RuntimeToolCall,VisibleMessage} from '../cowork/runtime-contracts';
+import type {ModelTurnInput,ModelTurnResult,NativeItem,ResponseFallback,RuntimeToolCall,VisibleMessage} from '../cowork/runtime-contracts';
 import {fetchResponses,providerError} from '../network';
 import {AppError,modelUrl,requireThat} from '../validation';
 import {boundedString,byteLength,canonical,ensureFreshCallIds,isRecord,MODEL_LIMITS,toolRegistry,validateToolBatch} from './model-validation';
@@ -148,7 +148,7 @@ async function streamResponses(response:Response,input:ModelTurnInput,request:Mo
  for(const [index,item] of items){const actual=result.nativeOutput[index];requireThat(actual&&actual.type===item.type,'模型流丢失输出项','MODEL_PROTOCOL');if(item.type==='function_call')requireThat(actual.call_id===item.call_id&&actual.name===item.name&&actual.arguments===item.arguments,'模型工具分片与最终输出不一致','MODEL_PROTOCOL');}
  for(const [index,item] of done){requireThat(canonical(comparableResponseItem(item))===canonical(comparableResponseItem((final.output as unknown[])[index] as Record<string,unknown>)),'模型完成项与最终输出不一致','MODEL_PROTOCOL');}
  requireThat(!visible&&!delayed||result.text===visible+delayed,'模型文字分片与最终输出不一致','MODEL_PROTOCOL');
- return {result,streamed:visible.length};
+ return {result,streamed:visible.length,reply:final};
 }
 async function streamChat(response:Response,input:ModelTurnInput,request:ModelRequest){
  const {signal}=request;
@@ -167,6 +167,66 @@ async function streamChat(response:Response,input:ModelTurnInput,request:ModelRe
  const indices=[...calls.keys()].sort((a,b)=>a-b);requireThat(indices.every((value,index)=>value===index),'模型工具索引不连续','MODEL_PROTOCOL');
  return finalChat({id,usage:tokenUsage,choices:[{finish_reason:finish,message:{role:'assistant',content:text,...privateContent,...(calls.size?{tool_calls:indices.map(index=>calls.get(index))}:{})}}]},input);
 }
+// Only structured HTTP rejections of parameters we actually sent can restart
+// a request. Never replay a successful HTTP response, even if its stream fails.
+function chainRejection(status:number,payload:unknown,previous:string|undefined):'expired'|ResponseFallback|undefined{
+ if(![400,404,410,422].includes(status)||!isRecord(payload))return;
+ const fields=isRecord(payload.error)?payload.error:payload;
+ const {code,param,type}=fields;
+ if(type!=null&&type!=='invalid_request_error'&&type!=='bad_request_error')return;
+ if(param!=null&&param!=='store'&&!(previous&&param==='previous_response_id'))return;
+ // Some compatible endpoints give only a short diagnostic. Match a whole
+ // known rejection and never override a conflicting machine-readable code.
+ const raw=fields.message??fields.detail??fields.error;
+ const message=typeof raw==='string'&&(code==null||code==='invalid_request_error')?raw.trim():'';
+ if(previous&&param!=='store'){
+  if(code==='previous_response_not_found'||code==='previous_response_expired'||code==='invalid_previous_response_id')return 'expired';
+  if(param==='previous_response_id'&&(code==='not_found'||code==='expired'))return 'expired';
+  if(/^Previous response with id ['"]?([\w.:-]+)['"]? not found\.?$/i.exec(message)?.[1]===previous)return 'expired';
+ }
+ if(status!==400&&status!==422)return;
+ const parameterError=code==='unsupported_parameter'||code==='unknown_parameter';
+ const diagnostic=typeof raw==='string'&&(parameterError||code==='unsupported_value')?raw.trim():message;
+ if(param!=='previous_response_id'&&/^Store must be (?:set to )?false\.?$/i.test(diagnostic))return 'local';
+ if(param&&code==='unsupported_value')return 'local';
+ if(param&&parameterError)return param==='store'?'omit-store':'local';
+ const field=/^(?:Unsupported|Unknown) parameter: ['"]?(store|previous_response_id)['"]?\.?$/i.exec(diagnostic)?.[1].toLowerCase();
+ if(field&&(!param||param===field)&&(field==='store'||previous))return field==='store'?'omit-store':'local';
+}
+
+async function startHttpTurn(input:ModelTurnInput,request:ModelRequest,body:Record<string,unknown>,native:NativeItem[]){
+ const responses=input.route.protocol==='responses';
+ const url=input.baseUrl.replace(/\/+$/,'')+(responses?'/responses':'/chat/completions');
+ const headers={'Content-Type':'application/json',Accept:input.onDelta?'text/event-stream':'application/json',...(input.secret?{Authorization:'Bearer '+input.secret}:{})};
+ let chain=responses?input.responseChain:undefined;
+ let omitStore=responses&&input.omitResponseStore;
+ const offset=chain?.appendFrom;
+ let suffix=offset!==undefined&&Number.isSafeInteger(offset)&&offset>0&&offset<native.length&&optionalId(chain?.previousResponseId)
+  ?{previous_response_id:chain?.previousResponseId,input:native.slice(offset)}:undefined;
+ // At most one restart without the expired id and one downgrade without storage.
+ for(;;){
+  const serialized=JSON.stringify(chain?{...body,store:true,...suffix}:omitStore?{...body,store:undefined}:body);
+  requireThat(byteLength(serialized)<=MODEL_LIMITS.contextBytes,'模型上下文超过上限，请开始新的工作','CONTEXT_LIMIT');
+  let fallback:ReturnType<typeof chainRejection>;
+  try{
+   const response=await fetchResponses(url,{method:'POST',headers,body:serialized,signal:request.signal},modelUrl,(status,payload)=>{
+    if(chain)fallback=chainRejection(status,payload,suffix?.previous_response_id);
+    return !!input.workingMemoryCandidate&&rejectsModelHistory(status,payload);
+   });
+   return {response,chain};
+  }catch(error){
+   request.signal.throwIfAborted();
+   if(!fallback||!chain)throw error;
+   suffix=undefined;
+   if(fallback!=='expired'){
+    omitStore=fallback==='omit-store';
+    chain.onUnsupported(fallback);
+    chain=undefined;
+   }
+  }
+ }
+}
+
 /** Run a single round on the selected source. */
 export async function runModelTurn(input:ModelTurnInput):Promise<ModelTurnResult>{
  input.signal.throwIfAborted();toolRegistry(input.tools);const protocol=input.route.protocol;
@@ -181,23 +241,23 @@ export async function runModelTurn(input:ModelTurnInput):Promise<ModelTurnResult
  }
  if(input.reasoningEffort)Object.assign(body,protocol==='responses'?{reasoning:{effort:input.reasoningEffort}}:{reasoning_effort:input.reasoningEffort});
  if(input.tools.some(tool=>tool.interactiveGeneration))Object.assign(body,{parallel_tool_calls:false});
- const serialized=JSON.stringify(body);requireThat(byteLength(serialized)<=MODEL_LIMITS.contextBytes,'模型上下文超过上限，请开始新的工作','CONTEXT_LIMIT');
  const request=modelRequest(input.signal),{signal}=request;
  try{
-  const response=await fetchResponses(input.baseUrl.replace(/\/+$/,'')+(protocol==='responses'?'/responses':'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Accept:stream?'text/event-stream':'application/json',...(input.secret?{Authorization:'Bearer '+input.secret}:{})},body:serialized,signal},modelUrl,input.workingMemoryCandidate?rejectsModelHistory:undefined);signal.throwIfAborted();
+  const {response,chain}=await startHttpTurn(input,request,body,native);
+  signal.throwIfAborted();
   request.received();
   const isStream=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='text/event-stream';
   request.canContinue=isStream&&stream;
   const commentary=new Map<number,string>();
-  let result:ModelTurnResult,streamed=0;
+  let result:ModelTurnResult,streamed=0,reply:Record<string,unknown>|undefined;
   if(isStream&&protocol==='responses'){
-   ({result,streamed}=await streamResponses(response,input,request,commentary));
+   ({result,streamed,reply}=await streamResponses(response,input,request,commentary));
   }else if(isStream){
    result=await streamChat(response,input,request);
    streamed=result.text.length;
   }else{
-   const value=parseJson(await consumeModelBody(response,request));
-   result=protocol==='responses'?finalResponses(value,input,commentary):finalChat(value,input);
+   reply=parseJson(await consumeModelBody(response,request));
+   result=protocol==='responses'?finalResponses(reply,input,commentary):finalChat(reply,input);
   }
   signal.throwIfAborted();ensureFreshCallIds(result.calls,native);
   for(const [index,text] of commentary){
@@ -206,6 +266,13 @@ export async function runModelTurn(input:ModelTurnInput):Promise<ModelTurnResult
   }
   signal.throwIfAborted();
   if(result.text.length>streamed)await input.onDelta?.(result.text.slice(streamed));
+  if(chain){
+   // Stateless gateways can return a plausible ID while ignoring store.
+   // Keep sending the full context unless storage was acknowledged.
+   const responseId=reply?.store===true?optionalId(reply.id):undefined;
+   if(responseId)result.responseId=responseId;
+   else chain.onUnsupported('local');
+  }
   result.providerRequestId=optionalId(response.headers.get('x-request-id'))??result.providerRequestId;
   return result;
  }catch(error){

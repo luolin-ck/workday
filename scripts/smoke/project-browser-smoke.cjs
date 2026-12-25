@@ -1,4 +1,4 @@
-// Synthetic end-to-end test. Only the model responses, file picker and native confirmation are scripted.
+// Synthetic end-to-end test. Only the model responses and file picker are scripted.
 // The app bridge, tool loop, renderer, Electron guest, navigation and inputs are real.
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -83,8 +83,12 @@ function syntheticServer() {
       const {input,tools=[]}=JSON.parse(raw);
       const entry=tools.find(t=>t.name==='workday_skill_read')?.parameters?.properties?.skillId?.enum?.[0];
       if(entry)return tool('workday_skill_read',{skillId:entry,path:'SKILL.md'});
-      assert.ok(tools.some(t=>t.name==='workday_browser'),'browser tool is offered to the authorized project chat');
       const result=()=>JSON.parse(input.findLast(i=>i.type==='function_call_output').output);
+      if(state.mode==='revoke'&&state.pendingDispatched){
+        assert.ok(['PERMISSION','SCOPE'].includes(result().error?.code),'takeover must block the delayed click');
+        return answer('已由你接管浏览器。');
+      }
+      assert.ok(tools.some(t=>t.name==='workday_browser'),'browser tool should be available by default');
       if(state.mode==='draft'){
         switch(++state.draftRounds){
           case 1:return act({action:'navigate',url:'http://127.0.0.1:'+server.address().port+'/demo?draft=1'});
@@ -95,14 +99,19 @@ function syntheticServer() {
       }
       const control=(name)=>{const observed=result();const found=observed.controls?.find(c=>c.name===name);assert.ok(found,JSON.stringify(observed));return found.ref;};
       if(state.mode==='revoke'){
-        state.pending=()=>act({action:'click',ref:state.saveRef});
+        if(!state.observedForTakeover){
+          state.observedForTakeover=true;
+          return act({action:'observe'});
+        }
+        const ref=control('Save');
+        state.pending=()=>{state.pendingDispatched=true;act({action:'click',ref});};
         return;
       }
       switch(state.actions.length){
         case 0:return act({action:'observe'});
         case 1:return act({action:'type',ref:control('Note'),text:'same-page'});
         case 2:return act({action:'observe'});
-        case 3:state.saveRef=control('Save');return act({action:'click',ref:state.saveRef});
+        case 3:return act({action:'click',ref:control('Save')});
         case 4:return act({action:'observe'});
         case 5:assert.match(JSON.stringify(result()),/Saved same-page 1/);return act({action:'screenshot'});
         case 6:{
@@ -114,7 +123,7 @@ function syntheticServer() {
           return act({action:'click',x:Math.floor(width/2),y:Math.floor(height*0.65)});
         }
         case 7:assert.equal(result().dispatched,true,JSON.stringify(result()));return act({action:'observe'});
-        case 8:assert.match(JSON.stringify(result()),/Visual click verified/);state.saveRef=control('Save');return answer('已核对结果。\n\n[查看本地报告](./report.html)');
+        case 8:assert.match(JSON.stringify(result()),/Visual click verified/);return answer('已核对结果。\n\n[查看本地报告](./report.html)');
         default:throw Error('unexpected model round');
       }
     }catch(error){state.errors.push(String(error));res.writeHead(500);res.end('{}');}
@@ -171,7 +180,7 @@ async function main(){
     page.on('pageerror',error=>state.errors.push(error.message));
     windowId=await app.evaluate(async({BrowserWindow,dialog})=>{
       globalThis.__previewConfirmations=[];
-      dialog.showMessageBox=async(...args)=>{globalThis.__previewConfirmations.push(args.at(-1).buttons);return {response:1,checkboxChecked:false};};
+      dialog.showMessageBox=async(...args)=>{globalThis.__previewConfirmations.push(args.at(-1).message);return {response:0,checkboxChecked:false};};
       for(const w of BrowserWindow.getAllWindows())if(await w.webContents.executeJavaScript('!!window.workday?.call')){
         w.webContents.setBackgroundThrottling(false);w.showInactive();return w.id;
       }
@@ -229,13 +238,14 @@ async function main(){
     await tab.click();
     await until(async()=>(await inspect())?.id===live.id,'same tab survives switching');
     checks.push('project browser, split resize, expand, multiple tabs and same instance');
-    const grant=button('允许 AI 操作此页');
+    const noDialogs=async()=>assert.deepEqual(await app.evaluate(()=>globalThis.__previewConfirmations),[]);
     const takeover=button('接管浏览器');
     const send=async text=>{
       await page.getByRole('textbox',{name:'消息输入',exact:true}).fill(text);
       await button('发送消息').click();
     };
-    await grant.click();await takeover.waitFor();
+    assert.equal(await button('允许 AI 操作此页').count(),0);
+    assert.equal(await takeover.count(),0);
     await send('请核对测试网页并填写备注。');
     await until(async()=>{
       assert.deepEqual(state.errors,[]);
@@ -247,10 +257,9 @@ async function main(){
     assert.equal(state.screenshot,true);
     const changed=await capture('same-page-after-model-input',v=>v.body?.includes('Saved same-page 1'));
     assert.equal(changed.id,live.id);
-    await grant.waitFor();
-    const confirmations=await app.evaluate(()=>globalThis.__previewConfirmations.length);
-    assert.ok(confirmations>=2,'host requested native action approval');
-    checks.push('real Cowork tool loop with mock HTTP model, native approvals, same-page input/click, screenshot sent, visual coordinate click, grant released');
+    await takeover.waitFor({state:'hidden'});
+    await noDialogs();
+    checks.push('same-page input and clicks, screenshot sent and visual click verified without any dialog');
     await page.screenshot({path:path.join(output,'split-shell.png')});
     await page.getByRole('button',{name:/查看本地报告/}).click();
     await capture('html-from-chat',v=>v.heading==='Rendered HTML');
@@ -258,16 +267,17 @@ async function main(){
     await tab.click();
     await until(async()=>(await inspect())?.id===live.id,'return to shared page');
     state.mode='revoke';
-    await grant.click();await takeover.waitFor();await send('等我接管');
-    await until(()=>state.pending,'held model response');
-    const beforeRevoke=await app.evaluate(()=>globalThis.__previewConfirmations.length);
-    await takeover.click();await grant.waitFor();
+    await send('请观察网页，等我接管');
+    await until(()=>{assert.deepEqual(state.errors,[]);return state.pending;},'held model response');
+    await takeover.click();await takeover.waitFor({state:'hidden'});
     state.pending();state.pending=null;
     await until(async()=>{
+      assert.deepEqual(state.errors,[]);
       const last=(await call('conversations.history',{id:chat.id})).findLast(m=>m.role==='assistant');
       return last&&last.status!=='running';
     },'settle stale action');
-    assert.equal(await app.evaluate(()=>globalThis.__previewConfirmations.length),beforeRevoke,'revoked action should not prompt');
+    await noDialogs();
+    assert.equal((await inspect()).id,live.id);
     assert.match((await inspect()).body,/Saved same-page 1/);
     checks.push('takeover rejects outstanding model action');
     for(const [filename,accept] of [
@@ -298,16 +308,33 @@ async function main(){
     await until(async()=>(await inspect())?.id===live.id,'reopen retains native page');
     checks.push('narrow window and collapse/reopen');
     await size(1520,920);
+    await button('新建标签页').click();
+    await page.getByRole('tab',{name:'新标签页',exact:true,selected:true}).waitFor();
+    assert.equal(await address.inputValue(),'');
+    assert.equal(await button('允许 AI 操作此页').count(),0);
+    state.mode='draft';
+    const blankPrompt='请在空白标签页中打开测试网页并告诉我标题。';
+    await send(blankPrompt);
+    await until(async()=>{
+      assert.deepEqual(state.errors,[]);
+      const rows=await call('conversations.history',{id:chat.id});
+      const user=rows.find(m=>m.role==='user'&&m.content===blankPrompt);
+      const last=user&&rows.find(m=>m.role==='assistant'&&m.replyToMessageId===user.id);
+      if(last?.status==='failed')throw Error(last.error);
+      return state.draftRounds===3&&last?.status==='complete';
+    },'navigate from a blank tab');
+    const blank=await capture('blank-navigated',v=>v.url===origin+'/demo?draft=1'&&v.heading==='Selected project heading');
+    assert.notEqual(blank.id,live.id);
+    await noDialogs();
+    checks.push('AI opens the requested website in a blank tab without prompts');
     await button('项目操作 '+project.name).click();
     await page.getByRole('menuitem',{name:'新建聊天',exact:true}).click();
     await until(async()=>await page.locator('.conversation-row.selected').count()===0,'new project draft');
     await page.locator('.messages-empty').waitFor();
     await checkHeader(false);
-    state.mode='draft';
-    await button('打开浏览器').click();
-    assert.equal(await address.inputValue(),'');
-    assert.equal(await grant.isEnabled(),true,'a new blank tab can be authorized before the first message');
-    await grant.click();await takeover.waitFor();
+    state.draftRounds=0;
+    assert.equal(await address.count(),0,'new chat starts with an unopened browser');
+    await until(async()=>!(await inspect()),'previous chat hidden');
     await send('请打开测试网页并告诉我标题。');
     const newChat=await until(async()=>{
       assert.deepEqual(state.errors,[]);
@@ -318,7 +345,8 @@ async function main(){
     const messages=await history(),last=messages.findLast(m=>m.role==='assistant');
     assert.equal(last?.status,'complete',last?.error);
     assert.equal(state.draftRounds,3);
-    await grant.waitFor();
+    await address.waitFor();
+    await takeover.waitFor({state:'hidden'});
     await button('发送消息').locator('..').hover();
     const tip=page.getByRole('tooltip').filter({hasText:'发送'});
     await tip.waitFor();
@@ -326,25 +354,27 @@ async function main(){
     assert.ok(tipBox&&viewport&&tipBox.x+tipBox.width<=viewport.x+1,'send tooltip stays within the chat pane');
     const drafted=await capture('draft-navigated',v=>v.url===origin+'/demo?draft=1'&&v.heading==='Selected project heading');
     assert.notEqual(drafted.id,live.id);
-    checks.push('blank tab grant, first draft promotion, AI navigation and observation, page visible while hovering send');
+    assert.notEqual(drafted.id,blank.id,'identical URLs in different chats must use different views');
+    checks.push('first message opens browser on demand in its own chat, page visible while hovering send');
     await page.mouse.move(0,0);
     const composer=page.getByRole('textbox',{name:'消息输入',exact:true});
     await composer.fill('保留原有草稿');
-    // Model a user selecting a known text range in the synthetic guest. The real
-    // toolbar and IPC must read it, append it to this chat and leave it unsent.
-    await app.evaluate(async({webContents},id)=>{
-      const guest=webContents.fromId(id);guest.focus();
-      await guest.executeJavaScript("const range=document.createRange();range.selectNodeContents(document.querySelector('h1'));getSelection().removeAllRanges();getSelection().addRange(range);void 0");
-    },drafted.id);
+    // Selecting text in the guest must leave the existing draft untouched.
     const requestsBefore=state.requests;
-    await button('引用选中文本').click();
-    await until(async()=>/保留原有草稿[\s\S]+Selected project heading/.test(await composer.inputValue()),'selected text appended to draft');
-    assert.match(await composer.inputValue(),/Browser fixture/);
+    const selected=await app.evaluate(async({webContents},id)=>{
+      const guest=webContents.fromId(id);guest.focus();
+      return guest.executeJavaScript("const range=document.createRange();range.selectNodeContents(document.querySelector('h1'));getSelection().removeAllRanges();getSelection().addRange(range);getSelection().toString()");
+    },drafted.id);
+    assert.equal(selected,'Selected project heading');
+    assert.equal(await button('引用选中文本').count(),0);
+    assert.equal(await composer.inputValue(),'保留原有草稿');
     assert.equal((await history()).length,messages.length);
     assert.equal(state.requests,requestsBefore);
-    await page.screenshot({path:path.join(output,'quote-draft.png')});
-    checks.push('selected text and source appended to existing draft without sending');
+    await page.screenshot({path:path.join(output,'selection-draft.png')});
+    checks.push('page selection leaves the draft unchanged with no quote action or message sent');
     assert.deepEqual(state.errors,[]);
+    const confirmations=await app.evaluate(()=>globalThis.__previewConfirmations.length);
+    assert.equal(confirmations,0);
     const result={ok:true,packaged:!!packaged,checks,confirmations,actions:state.actions};
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
   }catch(error){

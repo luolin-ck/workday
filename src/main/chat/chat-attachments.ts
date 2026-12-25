@@ -2,6 +2,9 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {localIdentity,readSpan,checkFile,openChecked,type LocalFile} from '../local-file';
+import {pagedAttachment} from './local-attachments';
+import {localMedia} from './local-media';
 import {rememberPDF} from '../browser/attachments';
 import {CHAT_LIMITS,type AttachmentMaterial} from '../../shared/chat-context';
 import {AppError,requireThat} from '../validation';
@@ -37,29 +40,76 @@ async function normalize(bytes:Buffer,kind:string,signal?:AbortSignal):Promise<{
   if(signal?.aborted)abort();
  });
 }
-export async function readChatAttachment(filePath:string,signal?:AbortSignal):Promise<AttachmentMaterial>{
+const inlineFiles=new WeakMap<AttachmentMaterial,LocalFile>();
+// Several small attachments can overflow one model input. Keep the ordinary
+// frozen snapshot whenever it fits and page only the necessary selections.
+export async function fitLocalAttachments(files:AttachmentMaterial[],messageLength:number){
+ let length=messageLength;
+ for(const file of files)if(file.text!==undefined)length+=file.text.length+file.name.length+file.mime.length+50;
+ if(length<=CHAT_LIMITS.protocolText)return files;
+ const result=files.slice();
+ for(let i=files.length-1;i>=0&&length>CHAT_LIMITS.protocolText;i--){
+  const original=files[i],source=inlineFiles.get(original);
+  if(!source||!original.text||original.text.length<=12000)continue;
+  try{
+   const handle=await openChecked(source);
+   try{
+    const page=await pagedAttachment(handle,source,original.name,original.mime==='application/pdf');
+    await checkFile(handle,source);
+    result[i]=page;
+    length-=original.text.length-page.text!.length;
+   }finally{await handle.close();}
+  }catch(error){
+   if(error instanceof AppError)throw error;
+   throw new AppError('FILE','附件已不可用，请重新选择');
+  }
+ }
+ return result;
+}
+function requireTextType(extension:string){
+  requireThat(!imageExtensions.has(extension)&&extension!=='.pdf'&&(!extension||textExtensions.has(extension)),'暂不支持此附件格式，请使用图片、PDF 或 UTF-8 文本代码','FILE');
+}
+export async function readChatAttachment(filePath:string,signal?:AbortSignal,expected?:{size:number;lastModified:number}):Promise<AttachmentMaterial>{
  cancelled(signal);requireThat(typeof filePath==='string'&&path.isAbsolute(filePath)&&!filePath.includes('\0'),'附件路径无效');
  let handle:Awaited<ReturnType<typeof fs.open>>|undefined;
  try{
   handle=await fs.open(filePath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-  const before=await handle.stat();requireThat(before.isFile(),'只能上传普通文件','FILE');requireThat(Number.isSafeInteger(before.size)&&before.size<=CHAT_LIMITS.fileBytes,'附件最多 10 MiB，请缩小后重试','LIMIT');
-  const buffer=Buffer.alloc(before.size+1);let length=0;
-  while(length<buffer.length){cancelled(signal);const {bytesRead}=await handle.read(buffer,length,buffer.length-length,null);if(!bytesRead)break;length+=bytesRead;}
-  const after=await handle.stat();cancelled(signal);
-  requireThat(length===before.size&&after.size===before.size&&after.mtimeMs===before.mtimeMs&&after.ctimeMs===before.ctimeMs,'附件读取时发生变化，请重新选择','CONFLICT');
-  return await normalizeChatAttachment(path.basename(filePath),buffer.subarray(0,length),signal);
+  const file=localIdentity(filePath,await handle.stat());
+  if(expected)requireThat(file.size===expected.size&&Math.abs(file.mtimeMs-expected.lastModified)<1,'粘贴的文件已变化，请重新选择','CONFLICT');
+  const name=path.basename(filePath).replace(/[\u0000-\u001f\u007f]/g,'');
+  requireThat(name.length>0&&name.length<=255&&!name.includes('\\'),'附件名称无效');
+  const kind=byteKind(await readSpan(handle,0,Math.min(16,file.size))),ext=path.extname(name).toLowerCase();
+  if(kind==='text')requireTextType(ext);
+  else requireThat(kind==='pdf'?ext==='.pdf':imageExtensions.get(ext)===kind,'附件扩展名与真实格式不匹配','FILE');
+  // Small selections keep their immutable chat snapshot. Larger ones stay on disk.
+  if(file.size<=(kind==='text'?CHAT_LIMITS.attachmentText*3+3:CHAT_LIMITS.fileBytes)){
+   const bytes=await readSpan(handle,0,file.size);
+   await checkFile(handle,file);
+   try{
+    const material=await normalizeChatAttachment(name,bytes,signal);
+    if(material.text&&material.text.length>12000)inlineFiles.set(material,file);
+    return material;
+   }
+   catch(error){if(!(error instanceof AppError&&error.code==='LIMIT'))throw error;}
+  }
+  const result=kind==='text'||kind==='pdf'
+   ?await pagedAttachment(handle,file,name,kind==='pdf',signal)
+   :{name,size:file.size,...await localMedia(handle,'image',0,signal)};
+  await checkFile(handle,file);
+  cancelled(signal);
+  return result;
  }catch(error){if(error instanceof AppError)throw error;throw new AppError('FILE','无法读取附件，请选择可访问的普通文件后重试');}
  finally{await handle?.close();}
 }
 
 export async function normalizeChatAttachment(fileName:string,bytes:Buffer,signal?:AbortSignal):Promise<AttachmentMaterial>{
  cancelled(signal);requireThat(typeof fileName==='string'&&fileName.length>0&&fileName.length<=255&&!fileName.includes('/')&&!fileName.includes('\\'),'附件名称无效');
- requireThat(Buffer.isBuffer(bytes)&&bytes.length<=CHAT_LIMITS.fileBytes,'附件最多 10 MiB，请缩小后重试','LIMIT');
+ requireThat(Buffer.isBuffer(bytes)&&bytes.length<=CHAT_LIMITS.fileBytes,'剪贴板数据超过 10 MiB，请保存为文件后添加','LIMIT');
  const name=path.basename(fileName).replace(/[\u0000-\u001f\u007f]/g,'').slice(0,255),extension=path.extname(name).toLowerCase(),kind=byteKind(bytes),length=bytes.length;
   requireThat(name.length>0,'附件名称无效');
   if(kind!=='text'){requireThat(kind==='pdf'?extension==='.pdf':imageExtensions.get(extension)===kind,'附件扩展名与真实格式不匹配','FILE');const material={name,size:length,...await normalize(bytes,kind,signal)};if(kind==='pdf')rememberPDF(material,bytes);return material;}
-  requireThat(!imageExtensions.has(extension)&&extension!=='.pdf'&&(!extension||textExtensions.has(extension)),'暂不支持此附件格式，请使用图片、PDF 或 UTF-8 文本代码','FILE');
+  requireTextType(extension);
   let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('FILE','附件不是有效 UTF-8 文本');}
-  requireThat(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'附件包含二进制内容','FILE');requireThat(text.length<=CHAT_LIMITS.attachmentText,'附件文字最多 30,000 字符，请缩减后重试','LIMIT');
+  requireThat(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'附件包含二进制内容','FILE');requireThat(text.length<=CHAT_LIMITS.attachmentText,'剪贴板文字超过 30,000 字符，请保存为文件后添加','LIMIT');
   return {name,mime:'text/plain',size:length,text};
 }

@@ -188,3 +188,36 @@ it('accounts for both project and granted MCP reads and isolates private history
  await expect(send(f,'Not authorized')).rejects.toThrow(/停用工具/);
  expect(f.engine.nativeTurns).toHaveLength(beforeDisabled);
 });
+
+it('reads a large local project file across tool calls and finds content beyond the old byte and offset limits',async()=>{
+ const f=await fixture(),file='src/large.log';
+ const body='测试行 abc\n'.repeat(40000)+'TAIL_ONLY_42';
+ await fs.writeFile(path.join(f.folder,file),body);
+ const replies:any[]=[];
+ f.engine.reply(async turn=>{
+  const call=async (input:Record<string,unknown>)=>{
+   const value=JSON.parse(await turn.onTool(randomUUID(),'workday_project_read',{source:'local',path:file,...input}));
+   replies.push(value);
+   return value;
+  };
+  let offset=0;
+  for(let i=0;i<6;i++){
+   const page=await call({operation:'read',offset});
+   if(!page.truncated)break;
+   offset=page.nextOffset;
+  }
+  const search=await call({operation:'search',query:'TAIL_ONLY_42'});
+  const hit=search.matches?.[0];
+  if(hit)await call({operation:'read',offset:hit.offset});
+  await turn.onDelta('Checked the requested pages');
+ });
+ const sent=await send(f,'在大文件末尾找标记');
+ await wait(f,sent.requestId);
+ expect(replies[0]).toMatchObject({totalCharacters:body.length,truncated:true,editableComplete:false});
+ expect(replies.slice(0,6).map(r=>r.text).join('')).toBe(body.slice(0,replies[5].nextOffset));
+ expect(replies[6].matches[0].offset).toBeGreaterThan(65536);
+ expect(replies[7].text).toContain('TAIL_ONLY_42');
+ expect(replies[7].truncated).toBe(false);
+ expect(JSON.stringify(f.engine.nativeTurns)).not.toContain(f.folder);
+ expect(f.store.list('drafts')).toEqual([]);
+});

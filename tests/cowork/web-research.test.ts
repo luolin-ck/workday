@@ -13,31 +13,31 @@ afterEach(()=>{vi.restoreAllMocks();});
 
 it('uses the backup provider only when necessary and never sends extra input',async()=>{
  const fetch=vi.spyOn(http,'fetchPublicText').mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(ddg);
- const confirm=vi.fn(async()=>false);
- const web=bindWebResearch('请联网搜索上海博物馆。补充信息不要带出。',confirm);
+ const canSearch=vi.fn(async()=>false);
+ const web=bindWebResearch('请联网搜索上海博物馆。补充信息不要带出。',canSearch);
  expect(await search(web)).toMatchObject({provider:'duckduckgo',results:[{title:'Other Museum'}]});
- expect(confirm).not.toHaveBeenCalled();
+ expect(canSearch).not.toHaveBeenCalled();
  expect(fetch.mock.calls.map(([url])=>new URL(url).searchParams.get('q'))).toEqual([query,query]);
 });
 
-it('only explicit search requests auto-send keywords and a refusal ends the request',async()=>{
+it('checks the chat scope for inferred terms and stops if the host declines',async()=>{
  const fetch=vi.spyOn(http,'fetchPublicText').mockResolvedValue(rss);
- const confirm=vi.fn(async()=>false);
- const web=bindWebResearch('请润色这句话，1688 上有上海博物馆纪念品。',confirm);
+ const canSearch=vi.fn(async()=>false);
+ const web=bindWebResearch('请润色这句话，1688 上有上海博物馆纪念品。',canSearch);
  await expect(search(web)).rejects.toMatchObject({code:'PERMISSION'});
  await expect(search(web,'纪念品')).rejects.toMatchObject({code:'PERMISSION'});
- expect(confirm).toHaveBeenCalledTimes(1);
+ expect(canSearch).toHaveBeenCalledTimes(1);
  expect(fetch).not.toHaveBeenCalled();
- expect(bindWebResearch('不要上网查，只用本地资料。',confirm)).toBeUndefined();
+ expect(bindWebResearch('不要上网查，只用本地资料。',canSearch)).toBeUndefined();
 });
 
-it('confirms reformulated follow-ups, rejects secrets and does not retry cancelled lookups',async()=>{
+it('checks reformulated follow-ups, rejects secrets and does not retry cancelled lookups',async()=>{
  const fetch=vi.spyOn(http,'fetchPublicText').mockResolvedValue(rss);
- const confirm=vi.fn(async()=>true);
- const web=bindWebResearch('你在网上找',confirm);
+ const canSearch=vi.fn(async()=>true);
+ const web=bindWebResearch('你在网上找',canSearch);
  await expect(search(web,'https://private.example.org/?key=x')).rejects.toMatchObject({code:'INVALID'});
  await search(web);
- expect(confirm).toHaveBeenCalledExactlyOnceWith(query,signal);
+ expect(canSearch).toHaveBeenCalledExactlyOnceWith(query,signal);
  const abort=new AbortController();
  fetch.mockImplementationOnce(async()=>{abort.abort();throw Error('cancelled');});
  await expect(web!.execute('workday_web_search',{query},abort.signal)).rejects.toHaveProperty('name','AbortError');

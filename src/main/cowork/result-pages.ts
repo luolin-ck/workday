@@ -13,7 +13,7 @@ const maxEnvelope=2*1024*1024, week=7*24*60*60*1000;
 const pageArgs=z.object({ref:z.string().regex(/^[a-f0-9]{64}$/),offset:z.number().int().nonnegative().default(0),limit:z.number().int().min(1).max(6000).default(3000)}).strict();
 const pageTool:RuntimeTool={name:'workday_result_read',effect:'read',description:'Read an authorized long tool result by its ref, offset and limit (Unicode characters). Follow nextOffset for remaining evidence.',
  parameters:{type:'object',properties:{ref:{type:'string',pattern:'^[a-f0-9]{64}$'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:6000}},required:['ref'],additionalProperties:false}};
-const privateTools=new Set(['workday_browser','workday_read_link','workday_web_search','workday_web_read','workday_skill_read','workday_skill_run','workday_media_generate','workday_working_memory',pageTool.name]);
+const privateTools=new Set(['workday_attachment_read','workday_browser','workday_read_link','workday_web_search','workday_web_read','workday_skill_read','workday_skill_run','workday_media_generate','workday_working_memory',pageTool.name]);
 
 /** Only opaque, authenticated references travel in checkpoints. Files are private to one work and role. */
 export class ResultPages {

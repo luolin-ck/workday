@@ -9,7 +9,7 @@ import {memoryInstructions} from '../../src/main/cowork/knowledge-memory';
  * onTool suspends this script until AgentLoop validates, executes and pairs its result. */
 export function createTurnFixture(){
  const nativeUser=(input:ModelTurnInput)=>{const last=[...input.nativeHistory].reverse().find(m=>m.role==='user');const content=last?.content;if(typeof content==='string')return [{type:'text' as const,text:content}];return Array.isArray(content)?content.map((p:any)=>p.type==='input_image'||p.type==='image_url'?{type:'image' as const,url:typeof p.image_url==='string'?p.image_url:p.image_url.url}:{type:'text' as const,text:p.text}):[];};
- const turns:CodexTurn[]=[],nativeTurns:Omit<ModelTurnInput,'signal'|'onDelta'|'onActivity'>[]=[];
+ const turns:CodexTurn[]=[],nativeTurns:Omit<ModelTurnInput,'signal'|'onDelta'|'onActivity'|'responseChain'>[]=[];
  let respond:(turn:CodexTurn)=>void|Promise<void>=turn=>turn.onDelta('Synthetic reply');
  let memoryReply:typeof respond;
  type Driver={input:ModelTurnInput;text:string;usage?:TokenUsage;resolve:(v:ModelTurnResult)=>void;reject:(e:unknown)=>void;accept?:(v:string)=>void;rejectTool?:(e:unknown)=>void;call?:RuntimeToolCall};
@@ -19,7 +19,7 @@ export function createTurnFixture(){
  const run:ModelTurnRunner=async input=>new Promise<ModelTurnResult>((resolve,reject)=>{
   const memory=input.instructions===memoryInstructions||input.instructions===articleInstructions;
   if(memory&&!memoryReply){resolve({text:'[]',calls:[],nativeOutput:[]});return;}
-  const {signal:_signal,onDelta:_onDelta,onActivity:_onActivity,...snapshot}=input;if(!memory)nativeTurns.push(structuredClone(snapshot));
+  const {signal:_signal,onDelta:_onDelta,onActivity:_onActivity,responseChain:_chain,...snapshot}=input;if(!memory)nativeTurns.push(structuredClone(snapshot));
   if(input.tools.length===1&&input.tools[0].name==='workday_skill_read'){
    const schema=input.tools[0].parameters as any,skillId=schema.properties?.skillId?.enum?.[0];
    if(skillId){const call={id:randomUUID(),name:'workday_skill_read',arguments:JSON.stringify({skillId,path:'SKILL.md'})},d={input,text:'',resolve,reject};resolve({text:'',calls:[call],nativeOutput:native(d,[call])});return;}

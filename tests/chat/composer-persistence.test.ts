@@ -1,9 +1,116 @@
 import {it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {createComposerDrafts} from '../../src/renderer/chat/composer-drafts';
-import {emptyContext} from '../../src/shared/types';
+import {emptyContext,type Conversation,type ContextSelection} from '../../src/shared/types';
+import type {Call} from '../../src/renderer/shared/feedback';
 
 const scope='home:none';
+function newChat():Conversation{
+ return {id:randomUUID(),projectId:null,version:1,continuity:true,createdAt:'',updatedAt:'',title:'',model:null,
+  archived:false,context:emptyContext(),activeRequestId:null};
+}
+it('keeps explicit choices and removals across a remount, refresh and restart for new conversations only',async()=>{
+ const drafts=createComposerDrafts(),chat=newChat(),other=newChat();
+ const chosen={...emptyContext(),taskIds:[randomUUID()],knowledgeRefs:[{id:randomUUID(),version:1}],skillRef:{id:randomUUID(),version:2}};
+ let current=chat;
+ const save=vi.fn(async(op:string,p:{id:string;expectedVersion:number;context:ContextSelection})=>{
+  expect(op).toBe('conversations.context');
+  expect(p.id).toBe(chat.id);
+  expect(p.expectedVersion).toBe(current.version);
+  return current={...current,context:p.context,version:current.version+1};
+ });
+ const call=save as unknown as Call;
+ const first=drafts.choose(chat.id,chat,chosen,call);
+ expect(drafts.selection(chat,emptyContext())).toEqual(chosen);
+ expect(drafts.selection(other,chosen)).toEqual(other.context);
+ await first;
+ expect(createComposerDrafts().selection(current,emptyContext())).toEqual(chosen);
+ const moved={...current,version:current.version+1,context:emptyContext(),projectId:randomUUID()};
+ expect(drafts.selection(moved,chosen)).toEqual(moved.context);
+ await drafts.choose(chat.id,current,emptyContext(),call);
+ expect(createComposerDrafts().selection(current,chosen)).toEqual(emptyContext());
+ const legacy={...other,continuity:undefined};
+ await drafts.choose(legacy.id,legacy,chosen,call);
+ await drafts.choose('new:none',undefined,chosen,call);
+ expect(drafts.selection(legacy,chosen)).toEqual(chosen);
+ expect(save).toHaveBeenCalledTimes(2);
+});
+it('serializes overlapping choices without writing attachment tokens or restoring an earlier selection',async()=>{
+ const drafts=createComposerDrafts(),chat=newChat();
+ let complete!:()=>void;
+ const wait=new Promise<void>(resolve=>{complete=resolve;});
+ const save=vi.fn(async(_op:string,p:{expectedVersion:number;context:ContextSelection})=>{
+  if(p.expectedVersion===1)await wait;
+  return {...chat,version:p.expectedVersion+1,context:p.context};
+ });
+ const call=save as unknown as Call;
+ const file={token:randomUUID(),name:'例子',mime:'text/plain' as const,size:2};
+ const attached={...emptyContext(),attachmentRefs:[file]};
+ await drafts.choose(chat.id,chat,attached,call);
+ expect(save).not.toHaveBeenCalled();
+ expect(drafts.selection(chat,attached)).toEqual(attached);
+ expect(drafts.selection({...chat,projectId:randomUUID()},attached)).toEqual(emptyContext());
+ const selecting=drafts.choose(chat.id,chat,{...attached,taskIds:[randomUUID()]},call);
+ const clearing=drafts.choose(chat.id,chat,attached,call);
+ expect(drafts.selection(chat,attached)).toEqual(attached);
+ const saving=drafts.pendingSave(chat);
+ expect(saving).toBeDefined();
+ expect(drafts.pendingSave(newChat())).toBeUndefined();
+ await Promise.resolve();
+ expect(save).toHaveBeenCalledTimes(1);
+ complete();
+ await Promise.all([selecting,clearing]);
+ await expect(saving).resolves.toBe(3);
+ expect(drafts.pendingSave(chat)).toBeUndefined();
+ expect(save.mock.calls.map(([,p])=>p.expectedVersion)).toEqual([1,2]);
+ expect(save.mock.calls.at(-1)?.[1].context.taskIds).toEqual([]);
+ expect(JSON.stringify(save.mock.calls)).not.toContain(file.token);
+});
+it('allows removing stale references one by one without silently restoring a removed task',async()=>{
+ const drafts=createComposerDrafts(),chat=newChat();
+ const selected={...emptyContext(),knowledgeRefs:[{id:randomUUID(),version:1}]};
+ chat.context={...selected,taskIds:[randomUUID()]};
+ const save=vi.fn(async(_op:string,p:{context:ContextSelection})=>{
+  if(p.context.knowledgeRefs.length)throw Error('资料已过期');
+  return {...chat,context:p.context,version:chat.version+1};
+ });
+ const call=save as unknown as Call;
+ await expect(drafts.choose(chat.id,chat,selected,call)).rejects.toThrow('资料已过期');
+ expect(drafts.selection(chat,chat.context)).toEqual(selected);
+ await drafts.choose(chat.id,chat,emptyContext(),call);
+ expect(save.mock.calls.at(-1)?.[1].context).toEqual(emptyContext());
+ expect(drafts.selection(chat,chat.context)).toEqual(emptyContext());
+});
+it('keeps an unsent attachment with its own draft and project when switching text',async()=>{
+ const chat=newChat(),id=chat.id,owner=randomUUID();
+ const drafts=createComposerDrafts(async()=>({ok:true,entries:[{scope:id,owner,text:'恢复文字'}]}));
+ await drafts.recover();
+ const attached={...emptyContext(),attachmentRefs:[{token:randomUUID(),name:'附件',mime:'text/plain' as const,size:7}]};
+ const call=vi.fn() as unknown as Call;
+ await drafts.choose(id,chat,attached,call);
+ drafts.edit(id,'待发送附件');
+ const withFile=drafts.draftKey(id);
+ drafts.restore(id,owner,chat);
+ expect(drafts.pendingContexts.get(id)?.attachmentRefs).toBeUndefined();
+ drafts.restore(id,withFile,chat);
+ expect(drafts.pendingContexts.get(id)?.attachmentRefs).toEqual(attached.attachmentRefs);
+});
+it('keeps a new conversation’s live references when restoring draft text without reviving a removed task',async()=>{
+ const id=randomUUID(),owner=randomUUID();
+ const drafts=createComposerDrafts(async()=>({ok:true,entries:[{scope:id,owner,text:'恢复文字'}]}));
+ await drafts.recover();
+ const original={...emptyContext(),taskIds:[randomUUID()],knowledgeRefs:[{id:randomUUID(),version:1}]};
+ drafts.pendingContexts.set(id,original);
+ drafts.edit(id,'保留的草稿');
+ const saved=drafts.draftKey(id);
+ const chat={...newChat(),id,context:original};
+ drafts.restore(id,owner,chat);
+ expect(drafts.pendingContexts.get(id)).toEqual(original);
+ const cleared={...original,taskIds:[]};
+ drafts.restore(id,saved,{...chat,context:cleared});
+ expect(drafts.inputDrafts.get(id)).toBe('保留的草稿');
+ expect(drafts.pendingContexts.get(id)).toEqual(cleared);
+});
 it('recovers unsent text without overwriting a new input or carrying context, credentials or an attachment token',async()=>{
  const owner=randomUUID(),draft={scope,owner,text:'旧文字'};
  const bridge=vi.fn(async()=>({ok:true,entries:[draft]}));
@@ -47,9 +154,11 @@ it('preserves unsent new edits made after a prior send began, and moves plain-te
  await state.recover();
  state.edit(scope,'已发送');
  const first=state.draftKey(scope);
+ state.pendingContexts.set(scope,{...emptyContext(),taskIds:[randomUUID()],attachmentRefs:[{token:randomUUID(),name:'本次附件',mime:'text/plain',size:5}]});
  state.edit(scope,'补充内容');
  state.clearAfterSend(scope,first,'已发送');
  expect(state.inputDrafts.get(scope)).toBe('补充内容');
+ expect(state.pendingContexts.has(scope)).toBe(false);
  const other='home:'+randomUUID();
  state.change(scope,other,'补充内容',null,null);
  expect(state.inputDrafts.get(other)).toBe('补充内容');

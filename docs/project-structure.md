@@ -23,10 +23,10 @@
 | Plugin | [`src/main/plugin/`](../src/main/plugin/)：组件包解析、迁移与 `capability/` 规则；包解析也服务于 Skill 导入 | [`src/renderer/plugin/`](../src/renderer/plugin/) 中的三类组件管理页面、Plugin 详情与试用 |
 | 平台管理 | [`src/main/platform/`](../src/main/platform/)：三类组件共用的创作会话、私有能力注册、描述与副本识别 | [`src/renderer/shared/`](../src/renderer/shared/) 中的材料、预览及组件图标 |
 | 快速打开 | 仅使用已有状态中的标题和元数据 | [搜索索引](../src/renderer/shared/quick-results.ts)、[页面目录](../src/renderer/shared/navigation.ts)、[键盘与分页](../src/renderer/shared/QuickOpen.tsx) |
-| 对话 | [`src/main/chat/`](../src/main/chat/)：附件、协议、中断与消息统计 | [`src/renderer/chat/`](../src/renderer/chat/)：消息、输入、上下文选择与快捷命令 |
-| 项目 | [`src/main/projects/`](../src/main/projects/)：GitHub、检出目录、项目读取和修改提案 | [`src/renderer/projects/`](../src/renderer/projects/)：项目页面和侧栏 |
+| 对话 | [`src/main/chat/`](../src/main/chat/)：[本地附件续读](../src/main/chat/local-attachments.ts)、[媒体转换](../src/main/chat/local-media.ts)、协议、中断与消息统计 | [`src/renderer/chat/`](../src/renderer/chat/)：消息、输入、上下文选择与快捷命令 |
+| 项目 | [`src/main/projects/`](../src/main/projects/)：GitHub、检出目录、[文本分段与搜索](../src/main/projects/project-text.ts)和修改提案 | [`src/renderer/projects/`](../src/renderer/projects/)：项目页面和侧栏 |
 | [截图与长截图](screenshots.md) | [桌面取帧、拼接和网页捕获](../src/main/screenshots/)及[独立窗口桥接](../src/preload/screenshots.ts) | [截图菜单、对话渲染和预览](../src/renderer/screenshots/)共用[截图协议](../src/shared/screenshots.ts) |
-| 对话浏览器 | [页面宿主与文件预览](../src/main/browser/)负责标签、资源读取和操作权限。[Cowork 浏览器工具](../src/main/cowork/browser-tool.ts)将本轮操作绑定到当前对话可见的产物或草案预览，其他页面需手动授权 | [右侧分栏](../src/renderer/projects/ProjectBrowser.tsx)管理标签、导航和原生页面位置。[消息内容](../src/renderer/chat/ChatMessageContent.tsx)提供链接与附件入口。两端共用[浏览器协议](../src/shared/browser.ts) |
+| 对话浏览器 | [页面宿主与文件预览](../src/main/browser/)负责标签、[本机文件预览](../src/main/browser/disk-preview.ts)和操作权限。预览和附件共用[文件身份校验](../src/main/local-file.ts)。[Cowork 浏览器工具](../src/main/cowork/browser-tool.ts)按需在当前对话打开并绑定标签，接管、切换或本轮结束即停止操作 | [右侧分栏](../src/renderer/projects/ProjectBrowser.tsx)管理标签、导航和原生页面位置。[消息内容](../src/renderer/chat/ChatMessageContent.tsx)提供链接与附件入口。两端共用[浏览器协议](../src/shared/browser.ts) |
 | 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务。[执行记录](../src/main/calendar/schedule-runs.ts)与[时间点计算](../src/shared/dates.ts)由调度器在事务内写入结果 | [日历、日程与计划](../src/renderer/calendar/)、[天气界面](../src/renderer/weather/weather.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx) |
 | 媒体 | [`src/main/media/`](../src/main/media/)：生图和媒体备份 | 展示复用对话模块 |
 | 存储 | [`src/main/storage/`](../src/main/storage/)：数据库、凭证存储及备份校验。[草稿加密存储](../src/main/storage/composer-vault.ts)独立于业务备份 | 设置页面在 [`src/renderer/settings/`](../src/renderer/settings/) |

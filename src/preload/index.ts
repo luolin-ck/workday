@@ -1,4 +1,4 @@
-import {contextBridge,ipcRenderer} from 'electron';
+import {contextBridge,ipcRenderer,webUtils} from 'electron';
 import type {WorkDayBridge} from '../shared/api';
 // Capture native File objects in the isolated world. The page never receives a
 // clipboard reader or a path-based file import capability.
@@ -47,11 +47,20 @@ const bridge:WorkDayBridge={
   // Keep this tiny preload dependency-free: sandboxed Electron cannot require
   // application modules. Mirror the validated main-process input limits here.
   if(current.files.length>6)return {ok:false,error:{code:'LIMIT',message:'每条消息最多 6 个附件，请先移除部分附件。'}};
-  if(current.files.some(file=>file.size>10*1024*1024))return {ok:false,error:{code:'LIMIT',message:'附件最多 10 MiB，请缩小后重试。'}};
-  if(current.files.reduce((n,file)=>n+file.size,0)>24*1024*1024)return {ok:false,error:{code:'LIMIT',message:'一次粘贴的附件总大小最多 24 MiB。'}};
   try{
+   // Only the isolated preload can resolve an OS File from the trusted paste.
+   // The renderer cannot submit a path or obtain the original location.
+   const entries=current.files.map(file=>({file,localPath:webUtils.getPathForFile(file)}));
+   const inline=entries.filter(entry=>!entry.localPath);
+   if(inline.some(({file})=>file.size>10*1024*1024))return {ok:false,error:{code:'LIMIT',message:'剪贴板数据超过 10 MiB，请保存为文件后添加。'}};
+   if(inline.reduce((n,{file})=>n+file.size,0)>24*1024*1024)return {ok:false,error:{code:'LIMIT',message:'一次粘贴的剪贴板数据最多 24 MiB，请保存为文件后添加。'}};
    const files=[];
-   for(const file of current.files){const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.length!==file.size)return denied();files.push({name:file.name||'粘贴图片.png',bytes});}
+   for(const {file,localPath} of entries){
+    if(localPath){files.push({name:file.name,localPath,size:file.size,lastModified:file.lastModified});continue;}
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(bytes.length!==file.size)return denied();
+    files.push({name:file.name||'粘贴图片.png',bytes});
+   }
    return await ipcRenderer.invoke('workday:paste',owner,files);
   }catch{return {ok:false,error:{code:'FILE',message:'无法读取粘贴的附件，请重新复制后重试。'}};}
  },

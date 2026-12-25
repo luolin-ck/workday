@@ -95,7 +95,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'knowledge.withdrawSource':object({sourceId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.setAutoMemory':object({enabled:z.boolean()}),
  'knowledge.capture':object({owner:contextOwner,text:text(30000).min(1),replyId:id.optional()}),
- 'knowledge.save':object({...edit,name:text(200).min(1),content:text(1000000),projectId,category:knowledgeCategory}),'knowledge.import':object({projectId,category:knowledgeCategory}),'knowledge.remove':expected,
+ 'knowledge.save':object({...edit,name:text(200).min(1),content:z.string(),projectId,category:knowledgeCategory}),'knowledge.import':object({projectId,category:knowledgeCategory}),'knowledge.remove':expected,
  'skills.runtime':object({interpreters:z.array(projectDirectory).max(8)}),'skills.approveRun':object({id,digest:z.string().regex(/^[a-f0-9]{64}$/),approved:z.boolean()}),'components.previewLegacy':object({}),'components.migrate':object({token:id}),'components.restoreMigration':object({recoveryId:id}),
  'skills.externalList':object({refresh:z.boolean()}),
  'skills.externalPreview':object({name:z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),revision:z.string().regex(/^[a-f0-9]{40}$/)}),

@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import type {VersionRef} from '../../shared/types';
 import type {AgentCheckpoint,HostSystemEntryReceipt,ModelRoute,NativeItem,RuntimeTool,RuntimeToolCall,VisibleMessage,WorkingMemoryState} from '../cowork/runtime-contracts';
 import {toNativeMessages} from '../chat/model-adapter';
+import {needsHistoryRebuild} from '../chat/conversation-history';
 import {Store} from '../storage/store';
 import {requireThat} from '../validation';
 import {readTree,treeHash} from '../plugin/components';
@@ -51,11 +52,13 @@ export class SkillSessions {
    }
   }
  }
- async role(binding:SkillTaskBinding,input:{requestId:string;previousHistoryRequest:string|null;freshReview?:boolean;roleIdentity:string;regenerateFrom?:string;nodeId:string;route:ModelRoute;instructions:string;tools:RuntimeTool[];messages:VisibleMessage[];append:VisibleMessage[];context?:VisibleMessage[];user?:{original:VisibleMessage;continuation:VisibleMessage};scan:(scope:'builtin'|'all')=>Promise<SkillSnapshot>;signal:AbortSignal;observed:()=>Promise<void>}){
+ async role(binding:SkillTaskBinding,input:{requestId:string;previousHistoryRequest:string|null;boundHistory?:boolean;freshReview?:boolean;roleIdentity:string;regenerateFrom?:string;nodeId:string;route:ModelRoute;instructions:string;tools:RuntimeTool[];messages:VisibleMessage[];append:VisibleMessage[];context?:VisibleMessage[];user?:{original:VisibleMessage;continuation:VisibleMessage};scan:(scope:'builtin'|'all')=>Promise<SkillSnapshot>;signal:AbortSignal;observed:()=>Promise<void>}){
   const key=JSON.stringify([input.roleIdentity,input.nodeId,input.route]),task=this.state(binding),saved=task.roles[key];
   // A route revisited after another turn must use the newly selected public transcript.
   // A fresh critic may resume its own checkpoint, never a previous verdict or regeneration input.
-  const prior=!input.freshReview && saved && [input.requestId,input.regenerateFrom,input.previousHistoryRequest].includes(saved.requestId)?saved:undefined;
+  const rebuild=input.boundHistory&&saved&&input.previousHistoryRequest===saved.requestId&&
+   !input.regenerateFrom&&needsHistoryRebuild(saved.history);
+  const prior=!rebuild && !input.freshReview && saved && [input.requestId,input.regenerateFrom,input.previousHistoryRequest].includes(saved.requestId)?saved:undefined;
   const entry=binding.snapshot.skills.find(s=>s.source==='builtin'&&s.tier==='L3'&&s.name==='workday-system');requireThat(entry,'WorkDay 系统 Skill 入口缺失，无法开始工作','SKILL_ENTRY');
   let loaded:Loaded[]=structuredClone(prior?.loaded??[]),history=prior?.history;
   const regenerating=input.regenerateFrom&&prior?.requestId===input.regenerateFrom;

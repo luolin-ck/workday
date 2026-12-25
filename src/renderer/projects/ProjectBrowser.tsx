@@ -81,10 +81,11 @@ function useSplit() {
   return { root, width, divider, dragging };
 }
 
-function Control({ label, icon, onClick, disabled, active }: {
-  label: string; icon: IconName; onClick: () => void; disabled?: boolean; active?: boolean;
+function Control({ label, icon, onClick, disabled, active, description }: {
+  label: string; icon: IconName; onClick: () => void; disabled?: boolean; active?: boolean; description?: string;
 }) {
-  return <button type="button" className="browser-icon" title={label} aria-label={label} aria-pressed={active}
+  return <button type="button" className="browser-icon" title={description ? description + '，点击' + label : label}
+    aria-label={label} aria-description={description} aria-pressed={active}
     disabled={disabled} onClick={onClick}><Icon name={icon} size="md" /></button>;
 }
 
@@ -114,8 +115,8 @@ function Address({ tab, send }: { tab: BrowserTab; send: Send }) {
   </form>;
 }
 
-export function BrowserToolbar({ tabs, tab, full, narrow, canGrant, toggleFull, collapse, send }: {
-  tabs: BrowserTab[]; tab: BrowserTab; full: boolean; narrow: boolean; canGrant: boolean;
+export function BrowserToolbar({ tabs, tab, full, narrow, toggleFull, collapse, send }: {
+  tabs: BrowserTab[]; tab: BrowserTab; full: boolean; narrow: boolean;
   toggleFull: () => void; collapse: () => void; send: Send;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -173,32 +174,20 @@ export function BrowserToolbar({ tabs, tab, full, narrow, canGrant, toggleFull, 
         <Control icon="folder-input" label="打开所在目录" onClick={() => void openOutput(true)} />
       </>}
       <Control icon="folder-open" label="打开文件预览" onClick={() => send({ type: 'pick' })} />
-      <button type="button" className="browser-icon" aria-label="引用选中文本" title="选中页面文字后，点击引用到消息输入框"
-        disabled={!tab.url || !!tab.error} onMouseDown={event => event.preventDefault()} onClick={() => send({ type: 'quote', id })}>
-        <Icon name="quote" size="md" />
-      </button>
-      {tab.granted
-        ? <Control icon="hand" label="接管浏览器" active onClick={() => send({ type: 'release', id })} />
-        : !tab.internal && <Control icon="sparkle" label="允许 AI 操作此页" disabled={!canGrant || !!tab.error}
-            onClick={() => send({ type: 'grant', id })} />}
+      {tab.granted && <Control icon="hand" label="接管浏览器" active
+        description={tab.busy ? 'AI 正在操作此页' : undefined} onClick={() => send({ type: 'release', id })} />}
     </div>
-    {tab.granted && !tab.internal && <div className="browser-control-status" role="status">
-      <Icon name="sparkle" size="sm" />{tab.busy ? 'AI 正在操作此页' : '已允许 AI 在本轮查看和操作此页'}
-      <button type="button" onClick={() => send({ type: 'release', id })}>接管</button>
-    </div>}
   </>;
 }
 
-
-
-export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, onQuote, children }: {
+export function ProjectBrowser({ scope, visible, title, hasMessages, children }: {
   scope: BrowserScope; visible: boolean; title: string; hasMessages: boolean;
-  canGrant: boolean; onQuote: (text: string) => boolean; children: ReactNode;
+  children: ReactNode;
 }) {
   const app = useApp();
   const key = browserKey(scope);
   // A first send changes the draft into a conversation with the same route key.
-  // Keep the host and grant alive across that transition.
+  // Keep the same browser host across that transition.
   const session = useMemo(() => ({ scope, active: false, revision: 0 }), [key]);
   session.scope = scope;
   const [snapshot, setSnapshot] = useState<BrowserState | null>(null);
@@ -223,14 +212,9 @@ export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, o
         if (command.type !== 'hide' && command.type !== 'obscure') setError(result.error.message);
         return;
       }
-      if (command.type === 'quote' && result.value.quote) {
-        if (onQuote(result.value.quote)) setExpanded(false);
-        else setError('当前无法编辑消息，请稍后再引用。');
-        return;
-      }
       if (!layout && session.revision === revision) setSnapshot(result.value);
     }).catch(reason => { if (session.active) setError(reason instanceof Error ? reason.message : '浏览器操作失败'); });
-  }, [session, onQuote]);
+  }, [session]);
 
   useLayoutEffect(() => {
     if (!visible) return;
@@ -291,13 +275,13 @@ export function ProjectBrowser({ scope, visible, title, hasMessages, canGrant, o
       </div>
       {shown && tab && <section className="browser-panel" aria-label="浏览器与文件预览" style={full ? undefined : { width: width ?? undefined }}>
         {!full && divider}
-        <BrowserToolbar tabs={tabs} tab={tab} full={full} narrow={narrow} canGrant={canGrant}
+        <BrowserToolbar tabs={tabs} tab={tab} full={full} narrow={narrow}
           toggleFull={() => setExpanded(value => !value)} collapse={collapse} send={send} />
         {warning}
         <div className="browser-viewport" ref={viewport}>
           {tab.error ? <div className="browser-empty" role="alert"><Icon name="triangle-alert" size="empty" /><p>{tab.error}</p>
             <button type="button" onClick={() => send({ type: 'reload', id: tab.id })}>重试</button></div> :
-            !tab.url && <div className="browser-empty"><Icon name="globe" size="empty" /><p>{tab.granted ? '在对话中告诉 AI 要打开的网址' : '在地址栏输入网址或用 Google 搜索'}</p>
+            !tab.url && <div className="browser-empty"><Icon name="globe" size="empty" /><p>在地址栏输入网址或用 Google 搜索</p>
               <button type="button" onClick={() => send({ type: 'pick' })}>选择文件</button></div>}
         </div>
       </section>}

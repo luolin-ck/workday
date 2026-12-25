@@ -1,5 +1,5 @@
 // Real signed Electron shell, real local CLI, synthetic loopback provider and page.
-// The two native dialog decisions are controlled independently of the model.
+// Hold each page response while checking public commentary and tab isolation.
 const assert=require('node:assert/strict');
 const http=require('node:http'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
@@ -20,24 +20,26 @@ async function main(){
  const output=process.env.WORKDAY_SMOKE_OUTPUT||path.join(root,'output/playwright/local-codex-permission-activity');
  const data=await fs.mkdtemp(path.join(os.tmpdir(),'workday-link-ui-'));
  const home=path.join(data,'cli');await fs.mkdir(home);await fs.mkdir(output,{recursive:true});
- let choice='deny',round=0,app,origin;
- const hits={allow:0,deny:0},errors=[];
+ let choice,round=0,app,origin,finishPage;
+ const hits={switch:0,read:0},errors=[];
  const server=http.createServer(async(req,res)=>{
   try{
-   if(req.url==='/allow'||req.url==='/deny'){
-    hits[req.url.slice(1)]++;res.setHeader('Content-Type','text/html;charset=utf-8');
-    res.end('<h1>Approved fixture heading</h1><input value="unshared-fixture-input"><textarea>unshared-fixture-input</textarea><p style="opacity:0">unshared-fixture-input</p><p style="margin-top:200vh">Below fold fixture</p>');return;
+   if(req.url==='/read'||req.url==='/switch'){
+    const mode=req.url.slice(1);
+    hits[mode]++;res.setHeader('Content-Type','text/html;charset=utf-8');
+    finishPage=()=>res.end('<h1>'+(mode==='switch'?'NEVER_SEND_OTHER_TAB':'Visible fixture heading')+'</h1><input value="unshared-fixture-input"><textarea>unshared-fixture-input</textarea><p style="opacity:0">unshared-fixture-input</p><p style="margin-top:200vh">Below fold fixture</p>');
+    return;
    }
    if(req.url!=='/v1/responses'){res.writeHead(404);res.end();return;}
    let raw='';for await(const chunk of req)raw+=chunk;
+   assert.doesNotMatch(raw,/NEVER_SEND_OTHER_TAB|unshared-fixture-input/);
    const body=JSON.parse(raw);assert.equal(body.model,'gpt-5.4');round++;
    if(round%2===0){
     const result=body.input.findLast(x=>x.type==='function_call_output');
     assert(result);const returned=JSON.stringify(result.output);
-    if(choice==='allow'){assert.match(returned,/Approved fixture heading/);assert.match(returned,/Below fold fixture/);}
-    else assert.match(returned,/拒绝/);
-    assert.doesNotMatch(returned,/unshared-fixture-input/);
-    await respondBody(body,res,[],{respond:()=>({text:choice==='allow'?'共享完成':'已尊重拒绝'})});return;
+    if(choice==='read'){assert.match(returned,/Visible fixture heading/);assert.match(returned,/Below fold fixture/);}
+    else {assert.match(returned,/SCOPE|PERMISSION/);assert.doesNotMatch(returned,/Below fold fixture/);}
+    await respondBody(body,res,[],{respond:()=>({text:choice==='read'?'读取完成':'已停止读取切换前的网页'})});return;
    }
    const url=origin+'/'+choice;const schema=require('../fixtures/local-codex-tools.cjs').workdayDirectTools(body).find(t=>t.name==='workday_read_link');
    assert(schema);assert.deepEqual(schema.parameters.properties.url.enum,[url]);
@@ -45,7 +47,7 @@ async function main(){
    const event=(type,fields)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,sequence_number:sequence++,...fields})+'\n\n');
    const response={id:'resp_'+randomUUID(),object:'response',status:'in_progress',model:body.model,output:[]};
    event('response.created',{response});
-   const commentary={type:'message',id:'msg_'+randomUUID(),role:'assistant',phase:'commentary',status:'completed',content:[{type:'output_text',text:'我会先申请读取示例网页。',annotations:[]}]};
+   const commentary={type:'message',id:'msg_'+randomUUID(),role:'assistant',phase:'commentary',status:'completed',content:[{type:'output_text',text:'我会先读取示例网页。',annotations:[]}]};
    event('response.output_item.added',{output_index:0,item:{...commentary,content:[],status:'in_progress'}});
    event('response.output_text.delta',{output_index:0,item_id:commentary.id,content_index:0,delta:commentary.content[0].text});
    event('response.output_item.done',{output_index:0,item:commentary});
@@ -66,30 +68,41 @@ async function main(){
   await app.evaluate(({dialog})=>{
    globalThis.prompts=[];
    dialog.showMessageBox=async(...args)=>{
-    const opts=args.at(-1);globalThis.prompts.push({message:opts.message,detail:opts.detail,buttons:opts.buttons});
-    return new Promise(resolve=>{globalThis.setDecision=value=>resolve({response:value,checkboxChecked:false});});
+    globalThis.prompts.push(args.at(-1).message);
+    return {response:0,checkboxChecked:false};
    };
   });
   await call('knowledge.setAutoMemory',{enabled:false});
   const source=await call('sources.save',{name:'Fixture CLI',protocol:'codex-cli',baseUrl:'',models:[]}),model={sourceId:source.id,modelId:'codex-default'};
   await call('settings.defaultModel',{model});
   await page.getByRole('button',{name:'项目',exact:true}).click();
-  for(const [i,mode] of ['deny','allow'].entries()){
-   choice=mode;const title='合成网页确认 '+mode;const conversation=await call('conversations.create',{title,projectId:null,date:null,model});
+  for(const mode of ['switch','read']){
+   choice=mode;const title='合成网页读取 '+mode;const conversation=await call('conversations.create',{title,projectId:null,date:null,model});
    await page.getByRole('button',{name:title,exact:true}).click();
    const composer=page.getByRole('textbox',{name:'消息输入',exact:true});await composer.fill('请查看这个测试网页 '+origin+'/'+mode);
    await page.getByRole('button',{name:'发送消息',exact:true}).click();
    const history=()=>call('conversations.history',{id:conversation.id});
-   const prompts=await until(async()=>{assert.deepEqual(errors,[]);const h=await history();const a=h.findLast(m=>m.role==='assistant');assert(!a?.error,a?.error);const p=await app.evaluate(()=>globalThis.prompts);return p.length===i+1&&p;},'scoped native confirmation');
-   assert.deepEqual(hits,{allow:0,deny:0});assert(prompts[i].detail.includes(origin+'/'+mode));assert(prompts[i].detail.includes('Fixture CLI · codex-default'));assert.deepEqual(prompts[i].buttons,['拒绝','允许读取一次']);
-   await page.getByText('我会先申请读取示例网页。',{exact:true}).first().waitFor();
-   await app.evaluate((_args,decision)=>globalThis.setDecision(decision),mode==='allow'?1:0);
+   await until(async()=>{assert.deepEqual(errors,[]);const a=(await history()).findLast(m=>m.role==='assistant');assert(!a?.error,a?.error);return finishPage;},'request started automatically');
+   assert.deepEqual(await app.evaluate(()=>globalThis.prompts),[]);
+   const commentary=page.getByText('我会先读取示例网页。',{exact:true});
+   await commentary.waitFor({state:'attached'});
+   const collapsed=page.locator('details.reply-process:not([open])').filter({has:commentary});
+   if(await collapsed.count())await collapsed.locator(':scope > summary').click();
+   await commentary.waitFor();
+   const pane=page.getByRole('region',{name:'浏览器与文件预览'});
+   await pane.waitFor();
+   if(mode==='switch'){
+    await pane.getByRole('button',{name:'新建标签页',exact:true}).click();
+    await pane.getByRole('tab',{name:'新标签页',selected:true,exact:true}).waitFor();
+   }
+   finishPage();finishPage=undefined;
    const final=await until(async()=>{assert.deepEqual(errors,[]);const h=await history(),a=h.findLast(m=>m.role==='assistant');assert(!a?.error,a?.error);return a?.status==='complete'&&a;},'completed UI chat');
-   assert.equal(final.content,mode==='allow'?'共享完成':'已尊重拒绝');assert.equal(hits.deny,0);
+   assert.equal(final.content,mode==='read'?'读取完成':'已停止读取切换前的网页');
+   assert.deepEqual(await app.evaluate(()=>globalThis.prompts),[]);
    await page.screenshot({path:path.join(output,mode+'.png')});
   }
-  assert.deepEqual(hits,{allow:1,deny:0});assert.equal(round,4);
-  console.log(JSON.stringify({passed:true,executable:exe,realCli:true,decisions:2,pageLoads:hits,rounds:round,publicCommentary:true,fixtureOnly:true}));
+  assert.deepEqual(hits,{read:1,switch:1});assert.equal(round,4);
+  console.log(JSON.stringify({passed:true,executable:exe,realCli:true,dialogs:0,switchedTabStopped:true,pageLoads:hits,rounds:round,publicCommentary:true,fixtureOnly:true}));
  }finally{try{await app?.close();}finally{server.closeAllConnections();await new Promise(r=>server.close(r));await fs.rm(data,{recursive:true,force:true});}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

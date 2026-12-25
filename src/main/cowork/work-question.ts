@@ -18,7 +18,7 @@ export function askUser(args:Record<string,unknown>):never{
  throw new WorkInputRequired({id:randomUUID(),kind:'question',prompt:q.question,options,allowText});
 }
 export function loginRequired(tabId:string){
- return new WorkInputRequired({id:randomUUID(),kind:'browser_login',prompt:'请在右侧原网页完成登录。登录后，确认是否分享页面正文。',options:[retryLink,'跳过此页'],allowText:false},tabId);
+ return new WorkInputRequired({id:randomUUID(),kind:'browser_login',prompt:'请在右侧原网页完成登录，然后点「已登录，重新读取」继续。',options:[retryLink,'跳过此页'],allowText:false},tabId);
 }
 export function waitingReceipt(cp:AgentCheckpoint,r:ToolReceipt){
  return r.status==='waiting_user'&&cp.awaiting?.callId===r.callId&&cp.pendingCalls?.length===1&&cp.pendingCalls[0].id===r.callId&&

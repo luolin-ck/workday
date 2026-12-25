@@ -92,6 +92,7 @@ it.each([
  ['workday_web_read','已读取公开网页',{text:'sample'}],
  ['workday_web_read','需在浏览器中继续读取',{needsBrowser:true}],
  ['workday_dingtalk_read','已读取钉钉文档',{content:'sample'}],
+ ['workday_attachment_read','已读取本地附件',{nextOffset:12000}],
 ] as const)('shows a bounded activity label for %s (%s)',(name,label,receipt)=>{
  const message:Message={id:'reply',conversationId:'c',requestId:'r',role:'assistant',status:'complete',createdAt:'',content:'',
   toolCalls:[{id:'call',name,arguments:'{}',status:'success',result:JSON.stringify({...receipt,text:'PRIVATE_RESPONSE_TEXT'})}]};

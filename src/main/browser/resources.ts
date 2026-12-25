@@ -5,7 +5,9 @@ import type { BrowserScope, BrowserTab, BrowserTarget } from '../../shared/brows
 import type { Conversation, Project, Message, FileDraft } from '../../shared/types';
 import type { AppService } from '../service';
 import { requireThat, AppError } from '../validation';
-import { draftComparison, assetMime, boundedRead, preview, type Preview } from './files';
+import { draftComparison, assetMime, preview } from './files';
+import { identifyFile, type LocalFile } from '../local-file';
+import { diskResponse, pageNumber, previewFile } from './disk-preview';
 import { projectFile, rangeResponse } from './policy';
 import { sentFile } from './attachments';
 
@@ -25,11 +27,11 @@ export async function localFile(file: string, assets = false) {
   return {
     name: path.basename(file),
     label: file,
-    bytes: await boundedRead(file),
+    disk: await identifyFile(file),
     root: assets ? path.dirname(file) : undefined,
   };
 }
-export async function resource(service: AppService, scope: BrowserScope, target: BrowserTarget) {
+export async function resource(service: AppService, scope: BrowserScope, target: BrowserTarget): Promise<LocalSource> {
   const directory = checkScope(service, scope);
   if (target.kind === 'link') {
     let file: string;
@@ -75,10 +77,14 @@ export async function resource(service: AppService, scope: BrowserScope, target:
     const data = await service.call('media.read', { messageId: message.id, artifactId: media.id });
     return { name: media.name, bytes: Buffer.from(data.dataUrl.split(',')[1], 'base64'), output: { messageId: message.id, artifactId: media.id } };
   }
-  return sentFile(service.directory, message, service.store.get('requests', message.requestId), target.index);
+  const request=service.store.get<NonNullable<Parameters<typeof sentFile>[2]>>('requests', message.requestId);
+  // Validate message ownership and the original input hash before consulting the local source.
+  const snapshot=await sentFile(service.directory, message, request, target.index);
+  return (request && service.localAttachments?.preview(request,target.index)) ?? snapshot;
 }
-export type LocalSource = { name: string; bytes: Buffer; label?: string; root?: string; fragment?: string; output?: BrowserTab['output']; draft?: boolean };
-const resources = new Map<string, { path: string; data: Preview; root?: string }>();
+export type LocalSource = { name: string; label?: string; root?: string; fragment?: string; output?: BrowserTab['output']; draft?: boolean }
+  & ({bytes: Buffer; disk?:never} | {disk:LocalFile; bytes?:never});
+const resources = new Map<string, { path: string; name:string; data: Awaited<ReturnType<typeof previewFile>>; root?: string; closed:AbortController }>();
 const configured = new WeakSet<Electron.Session>();
 export function isolatedSession(partition: string, local = false) {
   const s = session.fromPartition(partition, { cache: false });
@@ -106,9 +112,11 @@ export function isolatedSession(partition: string, local = false) {
             const mime = assetMime[path.extname(u.pathname).toLowerCase()];
             if (!entry.root || !mime || mime === 'application/pdf') return new Response(null, { status: 404 });
             const file = await projectFile(entry.root, u.pathname.slice(1));
-            data = { mime, bytes: await boundedRead(file, 16 * 1024 * 1024) };
+            data = { mime, disk: await identifyFile(file) };
           }
-          const res = rangeResponse(data.bytes, data.mime, request.headers.get('range'));
+          const res = 'disk' in data
+            ? await diskResponse(data,entry.name,request,entry.closed.signal)
+            : rangeResponse(data.bytes, data.mime, request.headers.get('range'));
           if (data.mime !== 'application/pdf')
             res.headers.set(
               'Content-Security-Policy',
@@ -128,15 +136,21 @@ export function isolatedSession(partition: string, local = false) {
 export async function registerFile(source: LocalSource) {
   const host = randomUUID(),
     pathname = '/' + encodeURIComponent(source.name),
-    data = await preview(source.name, source.bytes);
+    data = source.disk ? await previewFile(source.name,source.disk) : await preview(source.name, source.bytes);
   const url = scheme + '://' + host + pathname;
-  resources.set(host, { path: pathname, data, root: source.root });
+  const closed = new AbortController();
+  resources.set(host, { path: pathname, name:source.name, data, root: source.root, closed });
   return {
     url: url + (source.fragment ?? ''),
+    allows(destination:string) {
+      const base=destination.split('#')[0];
+      return base===url || ('pages' in data && !!data.pages && base.startsWith(url+'?') &&
+        !!pageNumber(base.slice(url.length),data.pages));
+    },
     title: source.name,
     internal: !!source.output || !!source.draft,
     output: source.output,
     label: source.label ?? source.name,
-    dispose: () => resources.delete(host),
+    dispose: () => { resources.delete(host); closed.abort(); },
   };
 }

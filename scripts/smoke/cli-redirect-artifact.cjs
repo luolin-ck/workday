@@ -16,17 +16,23 @@ async function run(){
  const image=path.join(repo,'tests/fixtures/attachment-image.jpg'),model='gpt-6.2-astra';
  const webEvidence=slowRead?'合成资料的交付日为周三。':'PRIVATE_FIXTURE_REDIRECT_CONTENT';
  const html='<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Fixture</title></head><body><h1>图片预览</h1><p>'+(slowRead?webEvidence:'合成示例')+'</p></body></html>';
- let app,origin,stage=0,skillId,imageHash,draftStarted=0,work;
+ let app,origin,stage=0,skillId,imageHash,draftStarted=0,work,finishReport,switched=false;
  const errors=[],stages=[],providerRounds=[],cliSessions=new Map();
  const server=http.createServer(async(req,res)=>{
   try{
    if(req.url==='/entry'){res.writeHead(302,{Location:'/report'});res.end();return;}
-   if(req.url==='/report'){res.setHeader('Content-Type','text/html;charset=utf-8');res.end('<h1>'+webEvidence+'</h1><textarea>EXCLUDED_FIXTURE_FIELD</textarea>');return;}
+   if(req.url==='/report'){
+    res.setHeader('Content-Type','text/html;charset=utf-8');
+    const finish=()=>res.end('<h1>'+webEvidence+'</h1><textarea>EXCLUDED_FIXTURE_FIELD</textarea>');
+    if(slowRead)finish();
+    else finishReport=finish;
+    return;
+   }
    if(req.url!=='/v1/responses'){res.writeHead(404);res.end();return;}
    let raw='';for await(const chunk of req)raw+=chunk;
    const body=JSON.parse(raw);assert.equal(body.model,model);assert.doesNotMatch(raw,/EXCLUDED_FIXTURE_FIELD/);
    if(!slowRead||stage===0)assert(!raw.includes(webEvidence));
-   else assert(body.input.some(item=>item.type==='function_call_output'&&item.call_id==='read_link'&&JSON.stringify(item.output).includes(webEvidence)),'Missing authorized web tool result');
+   else assert(body.input.some(item=>item.type==='function_call_output'&&item.call_id==='read_link'&&JSON.stringify(item.output).includes(webEvidence)),'Missing redirected page text');
    const photo=body.input.flatMap(i=>Array.isArray(i.content)?i.content:[]).find(p=>p.type==='input_image');
    assert(photo?.image_url.startsWith('data:image/'));const sha=createHash('sha256').update(photo.image_url).digest('hex');
    if(!imageHash)imageHash=sha;assert.equal(sha,imageHash);
@@ -39,7 +45,12 @@ async function run(){
     schema:body.text?.format?.type??null,priorSyntheticSkillResult:body.input.some(i=>i.type==='function_call_output'&&i.call_id==='skill')});
    switch(stage++){
     case 0:stages.push('read_link');reply=call('workday_read_link','read_link',{url:origin+'/entry'});break;
-    case 1:stages.push('rejected_tool');if(!slowRead)assert.match(raw,/拒绝/);reply={customTool:{id:'denied1',name:'exec',input:'/* synthetic unoffered call */'}};break;
+    case 1:{
+     const receipt=body.input.find(item=>item.type==='function_call_output'&&item.call_id==='read_link');
+     assert.ok(receipt);
+     assert.match(JSON.stringify(receipt.output),slowRead?/redirected/:/SCOPE|PERMISSION/);
+     stages.push('rejected_tool');reply={customTool:{id:'denied1',name:'exec',input:'/* synthetic unoffered call */'}};break;
+    }
     case 2:stages.push('skill');assert.match(raw,/previous tool selection/);reply=call('workday_skill_read','skill',{skillId,path:'SKILL.md'});break;
     case 3:stages.push('rejected_tool_after_skill');assert.match(raw,/FIXTURE_MANUAL_ONLY/);reply={customTool:{id:'denied2',name:'exec',input:'/* synthetic unoffered call */'}};break;
     default:
@@ -63,17 +74,14 @@ async function run(){
   for(const key of Object.keys(env))if(key==='ELECTRON_RUN_AS_NODE'||/API_KEY|ACCESS_TOKEN|AUTH_TOKEN|CREDENTIAL/i.test(key))delete env[key];
   app=await launchWithWeatherFixture(_electron,{executablePath:exe||require('electron'),args:exe?[]:[repo],env,timeout:35000},{mockHolidays:true,credentials:true});
   const page=await getMainFixturePage(app);page.setDefaultTimeout(15000);
-  await app.evaluate(({dialog},{file,approveRedirect})=>{
+  await app.evaluate(({dialog},file)=>{
    globalThis.fixturePrompts=[];
    dialog.showOpenDialog=async opts=>{if(opts.title!=='添加聊天附件')throw Error('Unexpected picker');return {canceled:false,filePaths:[file]};};
    dialog.showMessageBox=async(...args)=>{
-    const opts=args.at(-1),index=globalThis.fixturePrompts.length;
-    const prompts=['允许 AI 读取这个网页一次？','允许 AI 读取右侧这个跳转后的网页一次？'];
-    if(opts.message!==prompts[index])throw Error('Unexpected permission prompt');
-    globalThis.fixturePrompts.push(opts.message);
-    return {response:index===0||approveRedirect?1:0,checkboxChecked:false};
+    globalThis.fixturePrompts.push(args.at(-1).message);
+    return {response:0,checkboxChecked:false};
    };
-  },{file:image,approveRedirect:slowRead});
+  },image);
   const call=(op,input)=>page.evaluate(async([op,input])=>{const r=await window.workday.call(op,input);if(!r.ok)throw Error(r.error.message);return r.value;},[op,input]);
   await call('knowledge.setAutoMemory',{enabled:false});
   const skill=await call('skills.save',{name:'fixture-preview',description:'Read the synthetic diagram guide.',content:'FIXTURE_MANUAL_ONLY. The external CLI is optional. Use the attached image when the source is unavailable.'});
@@ -89,6 +97,14 @@ async function run(){
   const deadline=Date.now()+65000+firstDeltaDelay;let readVisible=false;
   do{
    assert.deepEqual(errors,[],JSON.stringify(providerRounds));work=(await call('work.list',{conversationId:chat.id}))[0];
+   if(finishReport&&!switched){
+    // Hold the redirected page until a different tab is active. Neither tab's
+    // contents may enter the continuation or its HTML artifact.
+    const pane=page.getByRole('region',{name:'浏览器与文件预览'});
+    await pane.getByRole('button',{name:'新建标签页',exact:true}).click();
+    await pane.getByRole('tab',{name:'新标签页',exact:true,selected:true}).waitFor();
+    switched=true;finishReport();
+   }
    if(slowRead&&draftStarted&&!readVisible){
     const trace=page.locator('.reply-process>summary');
     await trace.click();
@@ -108,7 +124,8 @@ async function run(){
   if(slowRead)assert(draftElapsedMs>=firstDeltaDelay,'Expected a genuinely slow structured draft');
   assert.equal(work.artifacts[0].validation.status,'valid');assert.equal(work.artifacts[0].sha256,createHash('sha256').update(html).digest('hex'));
   assert.equal(work.usage.toolCalls,3);assert.equal(work.usage.modelCalls,5);
-  const prompts=await app.evaluate(()=>globalThis.fixturePrompts);assert.equal(prompts.length,2);assert.match(prompts[1],/跳转/);
+  assert.equal(switched,!slowRead);
+  const prompts=await app.evaluate(()=>globalThis.fixturePrompts);assert.deepEqual(prompts,[]);
   const history=await call('conversations.history',{id:chat.id}),reply=history.findLast(m=>m.role==='assistant');
   assert.match(reply.content,/已根据图片生成预览/);assert.doesNotMatch(reply.content,/doctype|filename/);
   const card=page.getByRole('button',{name:'预览 示意.html',exact:true});
@@ -126,7 +143,7 @@ async function run(){
    await fs.writeFile(path.join(output,'html-preview.png'),Buffer.from(actual.image,'base64'));
   }
   await page.screenshot({path:path.join(output,'redirect-artifact.png')});
-  console.log(JSON.stringify({passed:true,executable:exe||null,cliModel:model,stages,providerRounds,usage:work.usage,prompts:prompts.length,originalImagePreserved:true,unapprovedTextAbsent:true,approvedWebTextInArtifact:slowRead,firstDeltaDelay,draftElapsedMs,htmlBytesVerified:true,previewOpened:true}));
+  console.log(JSON.stringify({passed:true,executable:exe||null,cliModel:model,stages,providerRounds,usage:work.usage,prompts:prompts.length,originalImagePreserved:true,switchedTabStopped:switched,redirectedWebTextInArtifact:slowRead,firstDeltaDelay,draftElapsedMs,htmlBytesVerified:true,previewOpened:true}));
  }finally{
   await app?.close();server.closeAllConnections();await new Promise(ok=>server.close(ok));await fs.rm(home,{recursive:true,force:true});
  }

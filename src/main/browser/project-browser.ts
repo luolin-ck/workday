@@ -5,7 +5,7 @@ import type { BrowserCommand, BrowserScope, BrowserState, BrowserTab } from '../
 import type { BrowserHost } from '../cowork/browser-tool';
 import {loginRequired} from '../cowork/work-question';
 import type { AppService } from '../service';
-import { AppError, contextOwner, parse, requireThat } from '../validation';
+import { contextOwner, parse, requireThat } from '../validation';
 import { capturePageImage } from '../screenshots/page';
 import { address, addressBarDestination, commandSchema, PageAccess, webURL } from './policy';
 import {
@@ -27,7 +27,8 @@ type Tab = {
   view: WebContentsView;
   file?: Awaited<ReturnType<typeof registerFile>>;
   url: string;
-  openedUrl?:string;
+  loginUrl?:string;
+  readDocument?:{requested:string;url:string;revision:number;id:string};
   error?: string;
   access: PageAccess;
   previewInUse?: boolean;
@@ -120,6 +121,8 @@ export class ProjectBrowser implements BrowserHost {
   clear() {
     for (const g of this.groups.values()) for (const t of [...g.tabs]) this.close(g, t);
     this.groups.clear();
+    this.chatScope=undefined;
+    this.layoutRevision++;
   }
   dispose() {
     this.disposed = true;
@@ -170,7 +173,7 @@ export class ProjectBrowser implements BrowserHost {
     if (this.visible === t) this.pageCapture?.abort();
     t.error = undefined;
     t.url = url;
-    if(!t.file)t.openedUrl=url;
+    t.loginUrl=undefined;
     this.revoke(t);
     if (this.visible === t) t.view.setVisible(true);
     void t.view.webContents.loadURL(url).catch((e) => {
@@ -207,12 +210,13 @@ export class ProjectBrowser implements BrowserHost {
     this.window.contentView.addChildView(view);
     g.tabs.push(t);
     this.select(g, t);
-    const valid = (dest: string) => (file ? dest.split('#')[0] === file.url.split('#')[0] : webURL(dest));
+    const valid = (dest: string) => (file ? file.allows(dest) : webURL(dest));
     const newWindow = (dest: string) => {
       if (!webURL(dest) || this.visible !== t || g.active !== t) return;
       if (file?.internal ? t.previewInUse : t.access.current()) return;
       try {
         this.create(g, dest);
+        this.layoutRevision++;
         update();
       } catch {
         /* Keep the current tab if the limit is reached. */
@@ -272,6 +276,7 @@ export class ProjectBrowser implements BrowserHost {
       const k = input.key.toLowerCase();
       if (k === 'w') {
         event.preventDefault();
+        this.layoutRevision++;
         this.close(g, t);
         update();
       } else if (k === 't' || k === 'l' || (k === 'b' && input.shift)) {
@@ -300,18 +305,6 @@ export class ProjectBrowser implements BrowserHost {
       throw e;
     }
   }
-  private async confirm(message: string, detail: string) {
-    const r = await dialog.showMessageBox(this.window, {
-      type: 'question',
-      message,
-      detail,
-      buttons: ['取消', '允许'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    });
-    return r.response === 1;
-  }
   async command(rawScope: unknown, raw: unknown): Promise<BrowserState> {
     const scope = parse(contextOwner, rawScope),
       cmd: BrowserCommand = parse(commandSchema, raw),
@@ -319,6 +312,8 @@ export class ProjectBrowser implements BrowserHost {
     requireThat(!this.disposed, '窗口已关闭');
     let g = this.groups.get(id);
     if(cmd.type==='state')this.chatScope=id;
+    // Manual navigation, tab changes and takeover invalidate even a pending first action.
+    if(this.chatScope===id&&!['state','bounds','obscure','hide','leave'].includes(cmd.type))this.layoutRevision++;
     if((cmd.type==='hide'||cmd.type==='leave')&&this.chatScope===id){
       if(cmd.type==='leave')this.chatScope=undefined;
       this.layoutRevision++;
@@ -372,60 +367,18 @@ export class ProjectBrowser implements BrowserHost {
       } else if (cmd.type === 'release') this.revoke(t);
       else {
         requireThat(g.active === t, '请先切换到此标签');
-        if (cmd.type === 'quote') {
-          requireThat(this.visible === t && t.url, '请先在页面中选中要引用的文字');
-          const revision = t.revision;
-          const selected: string = await wc.executeJavaScriptInIsolatedWorld(1001, [
-            { code: "String(window.getSelection()||'').trim().slice(0,4001)" },
-          ]);
-          requireThat(
-            this.visible === t && revision === t.revision && selected,
-            '请先在页面中选中文字。部分内置文档查看器需手动复制。',
-          );
-          requireThat(selected.length <= 4000, '选文超过 4000 字，请缩小范围');
-          const title = (wc.getTitle() || t.file?.title || '网页').replace(/[\r\n]/g, ' ').slice(0, 180);
-          const source = t.file?.title ?? wc.getURL();
-          return {
-            ...this.state(g),
-            quote: '引用「' + title + '」 ' + source + '\n> ' + selected.replace(/\n/g, '\n> '),
-          };
+        this.revoke(t);
+        if (cmd.type === 'navigate') {
+          requireThat(!t.file, '请在新标签中打开网页');
+          this.load(g, t, addressBarDestination(cmd.url));
         }
-        if (cmd.type === 'grant') {
-          if (t.file?.internal) return this.state(g);
-          const revision = t.revision;
-          requireThat(
-            this.visible === t &&
-              !t.error &&
-              !wc.isLoadingMainFrame() &&
-              (!t.url || (wc.getURL() && (t.file || webURL(wc.getURL())))),
-            '请等待页面加载完成后重试',
-          );
-          if (
-            await this.confirm(
-              '允许本轮 AI 操作这个标签？',
-              (t.file?.label || wc.getURL() || '新标签页，AI 可在确认后打开网址') +
-                '\n\n页面文字、表单内容和截图可能发送给当前模型。请先移开敏感信息。输入和点击会单独确认，可随时接管。切换标签、离开对话或本轮结束后授权失效。',
-            )
-          ) {
-            requireThat(this.visible === t && g.active === t && revision === t.revision, '页面已变化，请重新授权');
-            this.suspend();
-            t.origin = origin(wc.getURL());
-            t.access.allow();
-          }
-        } else {
-          this.revoke(t);
-          if (cmd.type === 'navigate') {
-            requireThat(!t.file, '请在新标签中打开网页');
-            this.load(g, t, addressBarDestination(cmd.url));
-          }
-          if (cmd.type === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-          if (cmd.type === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-          if (cmd.type === 'reload') {
-            if (t.error) this.load(g, t, t.url);
-            else wc.reload();
-          }
-          if (cmd.type === 'stop') wc.stop();
+        if (cmd.type === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+        if (cmd.type === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+        if (cmd.type === 'reload') {
+          if (t.error) this.load(g, t, t.url);
+          else wc.reload();
         }
+        if (cmd.type === 'stop') wc.stop();
       }
     }
     this.publish(g);
@@ -459,67 +412,104 @@ export class ProjectBrowser implements BrowserHost {
       this.pageCapture = undefined;
     }
   }
-  async confirmSearch(ctx:Parameters<NonNullable<BrowserHost['confirmSearch']>>[0],query:string){
+  private currentRequest(ctx:{conversationId:string;projectId:string|null;requestId:string},mounting=false){
     const scope={conversationId:ctx.conversationId,projectId:ctx.projectId,draftKey:ctx.conversationId};
-    const id=key(scope);
-    const revision=this.layoutRevision;
-    const current=()=>{
-      if(ctx.signal.aborted||this.disposed||!this.window.isVisible()||this.window.isMinimized()||
-        this.chatScope!==id||revision!==this.layoutRevision)return false;
-      try{checkScope(this.service,scope);}catch{return false;}
-      return this.service.store.get<Conversation>('conversations',ctx.conversationId)?.activeRequestId===ctx.requestId;
-    };
-    if(!current())return false;
-    const decision=await dialog.showMessageBox(this.window,{type:'question',
-      message:'允许发送这些搜索词吗？',
-      detail:query+'\n\nWorkDay 会向必应查询，未获得可用结果时再试 DuckDuckGo。AI 可以读取搜索到的公开网页。不会共享浏览器登录信息。',
-      buttons:['取消','允许本次搜索'],defaultId:0,cancelId:0,noLink:true,signal:ctx.signal});
-    return decision.response===1 && current();
+    if(this.disposed||this.window.isDestroyed()||!this.window.isVisible()||this.window.isMinimized()||
+      (this.chatScope!==key(scope)&&!(mounting&&!this.chatScope)))return false;
+    try{checkScope(this.service,scope);}catch{return false;}
+    return this.service.store.get<Conversation>('conversations',scope.conversationId)?.activeRequestId===ctx.requestId;
+  }
+  // Home can start a turn just before the corresponding chat is mounted.
+  private async waitForChat(ctx:{conversationId:string;projectId:string|null;requestId:string},revision:number,signal:AbortSignal){
+    const deadline=Date.now()+3000;
+    while(!this.chatScope&&this.layoutRevision===revision&&this.currentRequest(ctx,true)&&Date.now()<deadline){
+      await delay(30,undefined,{signal});
+    }
+    signal.throwIfAborted();
+    requireThat(revision===this.layoutRevision&&this.currentRequest(ctx),'当前对话已变化或请求已停止','PERMISSION');
+  }
+  async canSearch(ctx:Parameters<NonNullable<BrowserHost['canSearch']>>[0],_query:string){
+    return !ctx.signal.aborted&&this.currentRequest(ctx);
+  }
+  // Capture the initiating chat, but wait for the first action before showing a
+  // browser or claiming its current page. Checking a token never creates one.
+  bindTab(ctx:Parameters<NonNullable<BrowserHost['bindTab']>>[0]){
+    const scope={conversationId:ctx.conversationId,projectId:ctx.projectId,draftKey:ctx.conversationId};
+    const id=key(scope),revision=this.layoutRevision;
+    const initial=this.groups.get(id)?.active;
+    const previewOnly=!!initial?.file?.internal;
+    const available=()=>this.layoutRevision===revision&&this.currentRequest(ctx,true);
+    if(!available())return null;
+    return {available,previewOnly,acquire:async(signal:AbortSignal)=>{
+      signal.throwIfAborted();
+      if(!this.chatScope)await this.waitForChat(ctx,revision,signal);
+      requireThat(available(),'浏览器已切换或用户已接管','PERMISSION');
+      let g=this.groups.get(id);
+      if(!g){
+        g={scope,tabs:[],partition:'workday-web-'+randomUUID()};
+        this.groups.set(id,g);
+      }
+      g.scope=scope;
+      const t=g.active??this.create(g),wc=t.view.webContents;
+      requireThat(previewOnly?t===initial:!t.file?.internal,'当前预览已切换','PERMISSION');
+      const selection=g.selection;
+      const check=()=>{
+        signal.throwIfAborted();
+        requireThat(available()&&this.groups.get(id)===g&&g.active===t&&g.selection===selection&&
+          !t.error&&!wc.isDestroyed()&&!t.busy&&!t.access.current(),'浏览器已关闭、切换或用户已接管','PERMISSION');
+      };
+      check();
+      if(this.visible!==t)this.window.webContents.send('workday:browser-state',{...this.state(g),reveal:true});
+      const deadline=Date.now()+15000;
+      while(this.visible!==t||wc.isLoadingMainFrame()){
+        requireThat(Date.now()<deadline,'浏览器尚未显示或页面未加载完成','SCOPE');
+        await delay(50,undefined,{signal});
+        check();
+      }
+      requireThat(!t.url||!!wc.getURL()&&(!!t.file||webURL(wc.getURL())),'页面地址无效','SCOPE');
+      t.origin=origin(wc.getURL());
+      const token=t.access.allow();
+      this.publish(g);
+      return token;
+    }};
   }
   async readLink(ctx:Parameters<NonNullable<BrowserHost['readLink']>>[0],url:string){
     const scope={projectId:ctx.projectId,conversationId:ctx.conversationId,draftKey:ctx.conversationId};
     const id=key(scope), revision=this.layoutRevision;
+    if(!this.chatScope)await this.waitForChat(ctx,revision,ctx.signal);
     const check=()=>{
       ctx.signal.throwIfAborted();
-      requireThat(!this.disposed&&this.window.isVisible()&&!this.window.isMinimized()&&this.chatScope===id&&this.layoutRevision===revision,
-        '请回到发起请求的对话，再申请读取网页','PERMISSION');
-      checkScope(this.service,scope);
-      requireThat(this.service.store.get<Conversation>('conversations',ctx.conversationId)?.activeRequestId===ctx.requestId,
-        '网页请求已结束','PERMISSION');
+      requireThat(this.currentRequest(ctx)&&this.layoutRevision===revision,'网页请求已结束或标签已切换','SCOPE');
     };
     check();
     requireThat(webURL(url),'网址无效','INVALID');
     const requested=address(url);
-    const ask=async(current?:LinkDocument,afterLogin=false)=>{
-      const changed=current&&current.url!==requested;
-      const detail=changed?'原链接：'+requested+'\n右侧当前页：'+current.url:requested;
-      const decision=await dialog.showMessageBox(this.window,{type:'question',
-        message:changed?'允许 AI 读取右侧这个跳转后的网页一次？':afterLogin?'允许 AI 读取登录后右侧的网页一次？':'允许 AI 读取这个网页一次？',
-        detail:detail+'\n\n'+(current?'允许后向':'允许后将在右侧打开网页，并向')+'「'+ctx.recipient+'」分享页面正文（最多 12,000 字，含需滚动查看的内容）。文字会保存在聊天中，可用于后续同模型对话。',
-        buttons:['拒绝','允许读取一次'],defaultId:0,cancelId:0,noLink:true,signal:ctx.signal});
-      check();
-      requireThat(decision.response===1,'你已拒绝本次网页读取','PERMISSION');
-    };
     let group=this.groups.get(id),tab=group?.active,selection=group?.selection;
     const shown=tab&&!tab.file&&this.visible===tab&&!tab.error&&!tab.view.webContents.isDestroyed()?tab.view.webContents.getURL():'';
-    // A matching initial address can locate a redirected tab. Only the separately confirmed visible document is readable.
-    const reuse=!!tab&&webURL(shown)&&(shown.split('#')[0]===requested.split('#')[0]||tab.openedUrl===requested);
-    if(ctx.tabId)requireThat(reuse&&tab?.id===ctx.tabId&&this.visible===tab,'原网页标签已切换或关闭，本次未共享正文。','SCOPE');
+    const last=tab?.readDocument;
+    const redirected=last?.requested===requested&&last.url===shown&&last.revision===tab?.revision;
+    const resume=ctx.tabId!==undefined;
+    if(resume)requireThat(tab&&tab.id===ctx.tabId&&tab.loginUrl===requested&&webURL(shown),'原网页标签已切换或关闭，本次未共享正文。','SCOPE');
+    const reuse=tab&&webURL(shown)&&(shown===requested||redirected||resume);
     const first=reuse&&!tab!.view.webContents.isLoadingMainFrame()?await inspectLinkDocument(tab!.view.webContents,ctx.signal):undefined;
     check();
-    const visibleApproval=first&&!first.login&&first.url===shown?first:undefined;
-    const before=tab?.revision;
-    if(visibleApproval)requireThat(this.visible===tab&&group?.active===tab&&tab?.view.webContents.getURL()===visibleApproval.url,'当前网页已变化，请重新发送链接。','SCOPE');
-    await ask(visibleApproval,!!ctx.tabId);
     requireThat(this.groups.get(id)===group&&group?.selection===selection,'标签已切换，本次未共享正文。','SCOPE');
+    if(redirected&&!resume&&first)requireThat(first.id===last.id,'网页已更新，请重新发送链接。','SCOPE');
+    const visibleDocument=first&&!first.login&&first.url===shown?first:undefined;
     if(!reuse){
-      const state=await this.command(scope,{type:'open',target:{kind:'link',url:requested}});
-      check();
-      group=this.groups.get(id);tab=group?.active;selection=group?.selection;
-      requireThat(tab&&tab.id===state.activeId,'网页标签已变化','SCOPE');
-      this.window.webContents.send('workday:browser-state',{...state,reveal:true});
+      if(!group){
+        group={scope,tabs:[],partition:'workday-web-'+randomUUID()};
+        this.groups.set(id,group);
+      }
+      group.scope=scope;
+      tab=group.tabs.find(t=>!t.file&&!t.error&&t.url===requested&&t.view.webContents.getURL()===requested);
+      if(tab)this.select(group,tab);
+      else tab=this.create(group,requested);
+      selection=group.selection;
+      this.window.webContents.send('workday:browser-state',{...this.state(group),reveal:true});
     }
     requireThat(group&&tab,'网页标签已关闭','SCOPE');
+    tab.loginUrl=undefined;
     const wc=tab.view.webContents;
     const checkTab=()=>{
       check();
@@ -529,15 +519,15 @@ export class ProjectBrowser implements BrowserHost {
     const checkDocument=async(doc:LinkDocument,at:number)=>{
       checkTab();
       const same=()=>this.visible===tab&&!wc.isLoadingMainFrame()&&tab.revision===at&&wc.getURL()===doc.url;
-      const message='确认后页面已变化，本次未共享正文。请重新发送链接。';
+      const message='读取时页面已变化，本次未共享正文。请重新发送链接。';
       requireThat(same(),message,'SCOPE');
       const live=await inspectLinkDocument(wc,ctx.signal);checkTab();
       requireThat(same()&&live&&!live.login&&live.id===doc.id&&live.url===doc.url,message,'SCOPE');
     };
-    let approved=visibleApproval,at=before??tab.revision;
+    let approved=visibleDocument,at=tab.revision;
     if(!approved){
       const deadline=Date.now()+15000;
-      let sawLogin=first?.login??false,lastDocument='',since=0;
+      let lastDocument='',since=0;
       while(!approved){
         checkTab();
         const expired=Date.now()>=deadline;
@@ -548,11 +538,12 @@ export class ProjectBrowser implements BrowserHost {
           if(doc){
             const identity=JSON.stringify([doc.id,doc.url,at]);
             if(identity!==lastDocument){lastDocument=identity;since=Date.now();}
-            sawLogin||=doc.login;
             const current=this.visible===tab&&!wc.isLoadingMainFrame()&&at===tab.revision&&doc.url===wc.getURL();
-            if(current&&doc.login&&(expired||Date.now()-since>=1000))throw loginRequired(tab.id);
+            if(current&&doc.login&&(expired||Date.now()-since>=1000)){
+              tab.loginUrl=requested;
+              throw loginRequired(tab.id);
+            }
             if(current&&!doc.login&&Date.now()-since>=250){
-              if(doc.url!==requested||sawLogin)await ask(doc,sawLogin);
               approved=doc;break;
             }
           }
@@ -564,6 +555,7 @@ export class ProjectBrowser implements BrowserHost {
     await checkDocument(approved,at);
     const text=await renderedPageText(wc,approved,ctx.signal);
     await checkDocument(approved,at);
+    tab.readDocument={requested,url:approved.url,revision:at,id:approved.id};
     return {text,...(approved.url!==requested?{redirected:true}:{})};
   }
   private activeTab(conversationId: string, projectId: string | null) {
@@ -585,13 +577,13 @@ export class ProjectBrowser implements BrowserHost {
     const t = this.activeTab(conversationId, projectId);
     if (!t?.file?.internal || t.busy || t.access.current()) return null;
     const wc = t.view.webContents;
-    if (wc.isLoadingMainFrame() || wc.getURL().split('#')[0] !== t.file.url.split('#')[0]) return null;
+    if (wc.isLoadingMainFrame() || !t.file.allows(wc.getURL())) return null;
     t.origin = origin(wc.getURL());
     return t.access.allow();
   }
   grant(conversationId: string, projectId: string | null, previewToken?: string) {
     const t = this.activeTab(conversationId, projectId);
-    if (!t || (t.file?.internal && (!previewToken || !t.access.valid(previewToken)))) return null;
+    if (!t || !previewToken || !t.access.valid(previewToken) || this.visible!==t) return null;
     return t.access.current();
   }
   release(conversationId: string, grant: string) {
@@ -613,7 +605,7 @@ export class ProjectBrowser implements BrowserHost {
         !this.disposed &&
           this.visible === t &&
           g.active === t &&
-          (!t.file?.internal || this.chatScope === key(g.scope)) &&
+          this.currentRequest(ctx) &&
           t.access.valid(ctx.grant) &&
           !wc.isDestroyed() &&
           this.window.isVisible() &&
@@ -652,19 +644,6 @@ export class ProjectBrowser implements BrowserHost {
         },
         allowOrigin: (url) => {
           t.origin = origin(url);
-        },
-        confirm: async (detail) => {
-          check();
-          if (t.file?.internal) return;
-          const allowed = await this.confirm(
-            '确认 AI 在此页的操作',
-            (t.file?.label ?? wc.getURL()) + '\n\n' + detail,
-          );
-          check();
-          if (!allowed) {
-            this.revoke(t);
-            throw new AppError('PERMISSION', '用户已取消并接管浏览器');
-          }
         },
       });
       return result;

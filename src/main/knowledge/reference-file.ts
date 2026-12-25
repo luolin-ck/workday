@@ -1,30 +1,40 @@
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
-import {AppError,requireThat,strictUtf8} from '../validation';
+import {AppError,requireThat} from '../validation';
 
-// The selected path stays in the main process. This is the reference importer,
-// independent of the chat attachment reader and its shorter text limit.
+function decode(decoder:TextDecoder,bytes?:Uint8Array){
+ let text:string;
+ try{text=decoder.decode(bytes,{stream:bytes!==undefined});}
+ catch{throw new AppError('INVALID','文件不是有效 UTF-8');}
+ requireThat(!/[\x00-\x08\x0e-\x1f]/.test(text),'文件包含二进制内容');
+ return text;
+}
+
+// Both import entry points keep the selected path in the main process.
 export async function readReferenceFile(file:string){
  requireThat(/\.(md|txt)$/i.test(file),'只支持 Markdown（.md）或纯文本（.txt）文件。');
  try{
   const handle=await fs.open(file,constants.O_RDONLY|constants.O_NONBLOCK);
   try{
    const stat=await handle.stat();
-   requireThat(stat.isFile(),'请选择普通文件。');
-   requireThat(stat.size<=1024*1024,'资料文件最大 1 MiB，请拆分后再导入。');
-   const buffer=Buffer.alloc(stat.size+1);
-   let length=0;
-   while(length<buffer.length){
-    const {bytesRead}=await handle.read(buffer,length,buffer.length-length,null);
+   requireThat(stat.isFile()&&Number.isSafeInteger(stat.size),'请选择普通文件。');
+   // One decoder carries incomplete UTF-8 sequences between reads. The stored
+   // record remains a single string, without an extra file-sized byte buffer.
+   const decoder=new TextDecoder('utf-8',{fatal:true});
+   const buffer=Buffer.alloc(64*1024);
+   let length=0,content='';
+   while(length<stat.size){
+    const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,stat.size-length),length);
     if(!bytesRead)break;
+    content+=decode(decoder,buffer.subarray(0,bytesRead));
     length+=bytesRead;
    }
    const after=await handle.stat();
    requireThat(length===stat.size&&after.size===stat.size&&after.mtimeMs===stat.mtimeMs&&after.ctimeMs===stat.ctimeMs,
     '读取期间文件已变化，请重新选择。','CONFLICT');
-   const content=strictUtf8(buffer.subarray(0,length));
-   requireThat(content.length<=1000000,'资料正文最多 100 万字符，请拆分后再导入。');
+   content+=decode(decoder);
+   requireThat(/\S/.test(content),'资料正文为空，请选择有内容的文件。');
    return {name:path.basename(file),content};
   }finally{await handle.close();}
  }catch(error){

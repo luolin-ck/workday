@@ -14,19 +14,24 @@ import { RuntimeContext } from '../../src/renderer/shared/ui';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { defaultAppearance, applyAppearance } from '../../src/renderer/shared/appearance';
 import '../../src/renderer/style.css';
-applyAppearance(document.documentElement, { ...defaultAppearance(), theme: 'dark' });
+window.setDensity = density => applyAppearance(document.documentElement, { ...defaultAppearance(), theme: 'dark', density });
+window.setDensity('compact');
 const listeners = new Set();
-const tab = { id: 'page', url: 'https://example.invalid/', title: '示例页面', kind: 'web', back: false, forward: false, loading: false, busy: false, granted: true };
+const tab = { id: 'page', url: 'https://example.invalid/', title: '示例页面', kind: 'web', back: false, forward: false, loading: false, busy: false, granted: false };
 window.trace = [];
+window.useTab = busy => {
+  tab.busy = busy;
+  tab.granted = true;
+  for (const fn of listeners) fn({ scope: window.trace.at(-1).scope, tabs: [{...tab}], activeId: tab.id });
+};
 window.workday = {
   onBrowser(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   async browser(scope, command) {
     window.trace.push({ scope, ...command });
-    if (command.type === 'hide') tab.granted = false;
-    return { ok: true, value: { scope, tabs: [{...tab}], activeId: tab.id, quote: command.type === 'quote' ? '合成引文' : undefined } };
+    if (['hide', 'leave', 'release'].includes(command.type)) tab.granted = tab.busy = false;
+    return { ok: true, value: { scope, tabs: [{...tab}], activeId: tab.id } };
   }
 };
-function quote(text) { document.querySelector('textarea').value += text; return true; }
 function Demo() {
   const [saved, save] = useState(false), [modal, show] = useState(false), [visible, setVisible] = useState(true);
   const scope = { projectId: 'project', draftKey: saved ? 'next' : 'first', conversationId: saved ? 'first' : null };
@@ -35,7 +40,7 @@ function Demo() {
       <main className="workspace projects"><div className="workspace-surface panel"><div className="workspace-content">
         <div className="project-sidebar">合成项目</div>
         <aside className="conversation-column" hidden={!visible}>
-          <ProjectBrowser title={saved ? '已保存对话' : '新聊天'} hasMessages={saved} scope={scope} visible={visible} canGrant onQuote={quote}>
+          <ProjectBrowser title={saved ? '已保存对话' : '新聊天'} hasMessages={saved} scope={scope} visible={visible}>
             <div className="chat"><button onClick={() => save(true)}>发送首条消息</button>
               <button onClick={() => show(true)}>查看详情</button>
               <Modal opened={modal} onClose={() => show(false)} title="测试浮层" transitionProps={{duration:0}}>对话详情</Modal>
@@ -74,10 +79,26 @@ async function main() {
     await page.goto('https://fixture.invalid');
     const button = name => page.getByRole('button', { name, exact: true });
     const waitForLast = type => page.waitForFunction(t => window.trace.at(-1)?.type === t, type);
+    const takeover = button('接管浏览器');
+    const checkIdle = async () => {
+      assert.equal(await takeover.count(), 0);
+      assert.equal(await button('允许 AI 操作此页').count(), 0);
+      assert.equal(await button('引用选中文本').count(), 0);
+      assert.equal(await page.locator('.browser-control-status,.browser-navigation .lucide-sparkle,[role="dialog"]').count(), 0);
+    };
     await waitForLast('bounds');
+    await checkIdle();
+    await page.screenshot({ path: path.join(output, 'idle.png') });
+    const viewport = page.locator('.browser-viewport');
+    const idleBox = await viewport.boundingBox();
+    await page.evaluate(() => window.useTab(true));
+    await takeover.waitFor();
+    assert.equal(await takeover.getAttribute('aria-description'), 'AI 正在操作此页');
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.deepEqual(await viewport.boundingBox(), idleBox);
     await button('发送首条消息').click();
     await page.getByText('已保存对话').waitFor();
-    await button('接管浏览器').waitFor();
+    await takeover.waitFor();
     assert.equal(await page.evaluate(() => window.trace.some(c => c.type === 'hide')), false);
     await button('查看详情').click();
     await waitForLast('obscure');
@@ -93,8 +114,11 @@ async function main() {
     await waitForLast('obscure');
     await page.evaluate(() => document.querySelector('[role=menu]').remove());
     await waitForLast('bounds');
-    await button('接管浏览器').waitFor();
+    await page.evaluate(() => window.useTab(false));
+    await page.locator('[aria-label="接管浏览器"]:not([aria-description])').waitFor();
+    assert.deepEqual(await viewport.boundingBox(), idleBox);
     await page.screenshot({ path: path.join(output, 'split.png') });
+    await page.evaluate(() => window.setDensity('standard'));
     await page.setViewportSize({ width: 660, height: 620 });
     await page.locator('.project-browser[data-stacked=true]').waitFor();
     await page.waitForFunction(() => {
@@ -104,17 +128,26 @@ async function main() {
     });
     await page.getByLabel('输入').fill('窄窗仍可输入');
     await page.screenshot({ path: path.join(output, 'narrow.png') });
+    await page.evaluate(() => window.useTab(true));
+    await page.locator('[aria-description="AI 正在操作此页"]').waitFor();
+    await takeover.click();
+    await takeover.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.trace.find(c => c.type === 'release')?.id), 'page');
+    await checkIdle();
     await button('展开浏览器').click();
-    await button('引用选中文本').click();
+    await button('恢复上下分栏').waitFor();
+    assert.equal(await button('引用选中文本').count(), 0);
+    await button('恢复上下分栏').click();
     await button('展开浏览器').waitFor();
-    assert.equal(await page.getByLabel('输入').inputValue(), '窄窗仍可输入合成引文');
+    assert.equal(await page.getByLabel('输入').inputValue(), '窄窗仍可输入');
     await button('切换页面').click();
-    await page.waitForFunction(() => window.trace.some(c => c.type === 'hide'));
+    await page.waitForFunction(() => window.trace.some(c => c.type === 'leave'));
     await button('切换页面').click();
-    await button('允许 AI 操作此页').waitFor();
     await waitForLast('bounds');
+    await checkIdle();
+    assert.equal(await page.evaluate(() => window.trace.some(c => c.type === 'grant' || c.type === 'quote')), false);
     assert.deepEqual(errors, []);
-    console.log('Renderer checks passed: draft promotion, dialog/menu occlusion, narrow split, quoting, expansion and navigation.');
+    console.log('Renderer checks passed: automatic access, stable viewport, takeover, draft promotion, dialog/menu occlusion, narrow split, no quote button, draft preservation, expansion and navigation.');
   } finally {
     await browser?.close();
     await fs.rm(dir, { recursive: true, force: true });

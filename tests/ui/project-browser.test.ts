@@ -53,7 +53,7 @@ it.each([
   const { ProjectBrowser } = await import('../../src/renderer/projects/ProjectBrowser');
   const props = {
     scope: { projectId: null, conversationId, draftKey: 'draft' },
-    title, hasMessages, visible: true, canGrant: true, onQuote: () => false, children: null
+    title, hasMessages, visible: true, children: null
   };
   const html = render(createElement(ProjectBrowser, props));
   const header = html.match(/<div class="browser-header"[^>]*>.*?<\/div>/s)?.[0];
@@ -66,11 +66,12 @@ it('shows distinct controls for tabs, navigation and releasing AI control', asyn
   const { BrowserToolbar } = await import('../../src/renderer/projects/ProjectBrowser');
   const tab = { id: 'web', kind: 'web' as const, title: '测试页', url: 'https://example.com', loading: false, back: true, forward: false, granted: true, busy: false };
   const html = render(createElement(BrowserToolbar, { tabs: [tab, { ...tab, id: 'file', kind: 'file', title: '报价单', granted: false }],
-    tab, full: false, narrow: false, canGrant: true, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
+    tab, full: false, narrow: false, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
   for (const label of ['接管浏览器','收起浏览器','新建标签页','打开文件预览','网址','后退','前进','关闭 报价单']) {
     expect(html).toContain('aria-label="'+label+'"');
   }
   expect(html).toContain('aria-selected="true"');
+  expect(html).not.toMatch(/已允许 AI|browser-control-status|允许 AI 操作此页|引用选中文本/);
 });
 
 it('retains the draft route after the first send and separates other projects and chats', async () => {
@@ -88,7 +89,7 @@ it('offers system file actions in the preview of a generated output', async () =
     back:false, forward:false, granted:false, busy:false };
   for (const output of [undefined, {messageId:'message',artifactId:'gif'}, {workId:'work',artifactId:'document'}]) {
     const tab = {...file, output};
-    const html = render(createElement(BrowserToolbar,{tabs:[tab],tab,full:false,narrow:false,canGrant:false,
+    const html = render(createElement(BrowserToolbar,{tabs:[tab],tab,full:false,narrow:false,
       toggleFull:()=>{},collapse:()=>{},send:()=>{}}));
     for (const name of ['打开文件', '打开所在目录']) expect(html.includes('aria-label="'+name+'"')).toBe(!!output);
   }
@@ -97,37 +98,36 @@ it('offers system file actions in the preview of a generated output', async () =
 it('allows expansion in narrow layouts so chat and browser remain reachable without cancelling access', async () => {
   const { BrowserToolbar } = await import('../../src/renderer/projects/ProjectBrowser');
   const tab = { id: 'w', kind: 'web' as const, title: '合成页面', url: 'https://example.com', loading: false, back: false, forward: false, granted: true, busy: true };
-  const html = render(createElement(BrowserToolbar, { tabs: [tab], tab, full: false, narrow: true, canGrant: true, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
+  const html = render(createElement(BrowserToolbar, { tabs: [tab], tab, full: false, narrow: true, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
   expect(html).toContain('aria-label="展开浏览器"');
+  expect(html).toContain('aria-label="接管浏览器"');
   expect(html).toContain('AI 正在操作此页');
+  expect(html).not.toContain('browser-control-status');
 });
 
-it('can share a blank tab and offers a separate quote button on a loaded page without granting AI access', async () => {
+it('offers search without quote or approval buttons on blank and loaded tabs', async () => {
   const { BrowserToolbar } = await import('../../src/renderer/projects/ProjectBrowser');
   const tab = { id: 'w', kind: 'web' as const, title: '', url: '', loading: false, back: false, forward: false, granted: false, busy: false };
   function toolbar(url: string) {
     const current = { ...tab, url };
-    return render(createElement(BrowserToolbar, { tabs: [current], tab: current, full: false, narrow: false, canGrant: true, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
+    return render(createElement(BrowserToolbar, { tabs: [current], tab: current, full: false, narrow: false, toggleFull: () => {}, collapse: () => {}, send: () => {} }));
   }
-  const button = (html: string, label: string) => html.match(new RegExp('<button[^>]*aria-label="' + label + '"[^>]*>'))?.[0];
   expect(toolbar('')).toContain('placeholder="Google 搜索或网址"');
   expect(toolbar('')).toContain('aria-description="输入网址或用 Google 搜索"');
   expect(toolbar('')).not.toContain('google.com');
-  expect(button(toolbar(''), '允许 AI 操作此页')).not.toContain('disabled');
-  expect(button(toolbar(''), '引用选中文本')).toContain('disabled');
-  expect(button(toolbar('https://example.com/'), '引用选中文本')).not.toContain('disabled');
+  for(const url of ['', 'https://example.com/']) {
+    expect(toolbar(url)).not.toMatch(/引用选中文本|允许 AI 操作此页|接管浏览器|browser-control-status/);
+  }
 });
 
-it('omits approval for an internal preview and only offers takeover while the agent uses it',async()=>{
+it.each([true,false])('only offers takeover while using a file preview (internal=%s)',async internal=>{
   const {BrowserToolbar}=await import('../../src/renderer/projects/ProjectBrowser');
-  const toolbar=(internal:boolean,granted=false)=>{
+  const toolbar=(granted=false)=>{
     const tab={id:'f',kind:'file' as const,title:'report.html',url:'report.html',loading:false,back:false,forward:false,busy:false,internal,granted};
-    return render(createElement(BrowserToolbar,{tabs:[tab],tab,full:false,narrow:false,canGrant:true,
+    return render(createElement(BrowserToolbar,{tabs:[tab],tab,full:false,narrow:false,
       toggleFull:()=>{},collapse:()=>{},send:()=>{}}));
   };
-  expect(toolbar(true)).not.toMatch(/允许 AI 操作此页|接管浏览器|browser-control-status/);
-  expect(toolbar(true)).not.toContain('Google');
-  expect(toolbar(true,true)).toContain('接管浏览器');
-  expect(toolbar(true,true)).not.toContain('browser-control-status');
-  expect(toolbar(false)).toContain('允许 AI 操作此页');
+  expect(toolbar()).not.toMatch(/引用选中文本|允许 AI 操作此页|接管浏览器|browser-control-status|Google/);
+  expect(toolbar(true)).toContain('接管浏览器');
+  expect(toolbar(true)).not.toMatch(/引用选中文本|browser-control-status/);
 });

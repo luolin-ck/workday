@@ -126,22 +126,20 @@ export function Chat(props: ChatProps) {
   const scope=props.conversationId?'conversation:'+props.conversationId:'draft:'+draftKey(pendingKey);
   const report=useMemo(()=>chatFeedback.reporter(scope),[scope]);
   const call=useMemo<Call>(()=>(operation,input)=>app.call(operation,input,report),[app.call,report]);
-  const quoteHandler=useRef<((text:string)=>boolean)|null>(null);
-  const onQuote=useCallback((text:string)=>quoteHandler.current?.(text)??false,[]);
   const [,refreshDraft]=useState(0);
   const [hasMessages, setHasMessages] = useState(false);
-  const chat=<ChatContent key={scope} onRestore={()=>refreshDraft(n=>n+1)} {...props} feedbackScope={scope} quoteHandler={quoteHandler} onHasMessages={setHasMessages}/>;
+  const chat=<ChatContent key={scope} onRestore={()=>refreshDraft(n=>n+1)} {...props} feedbackScope={scope} onHasMessages={setHasMessages}/>;
   const conversation=app.state.conversations.find(item=>item.id===props.conversationId);
   const projectId=conversation?conversation.projectId:props.newProjectId??null;
   const owner={projectId,conversationId:props.conversationId,draftKey:draftKey(pendingKey)};
   return <RuntimeContext.Provider value={{...app,call,report,chatScope:scope}}>
     {!props.onProjectChange && typeof window!=='undefined' && window.workday?.browser
-      ? <ProjectBrowser scope={owner} title={conversation?.title||'新聊天'} hasMessages={hasMessages} visible={!!props.projectVisible} canGrant={!conversation?.archived} onQuote={onQuote}>{chat}</ProjectBrowser>
+      ? <ProjectBrowser scope={owner} title={conversation?.title||'新聊天'} hasMessages={hasMessages} visible={!!props.projectVisible}>{chat}</ProjectBrowser>
       : chat}
   </RuntimeContext.Provider>;
 }
-function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, quoteHandler, onHasMessages }: ChatProps & {
-  onRestore:()=>void; feedbackScope:string; quoteHandler:React.RefObject<((text:string)=>boolean)|null>;
+function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReached, newProjectId = null, date, newDate, onProjectChange, feedbackScope, onHasMessages }: ChatProps & {
+  onRestore:()=>void; feedbackScope:string;
   onHasMessages:(present:boolean)=>void;
 }) {
   const feedback=useSyncExternalStore(chatFeedback.subscribe,()=>chatFeedback.get(feedbackScope),()=>chatFeedback.get(feedbackScope));
@@ -189,7 +187,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const [contextValue, setContext] = useState<ContextSelection>(() => pendingContexts.get(pendingKey) ?? conversation?.context ?? { ...emptyContext(), date });
   const homeDate = home ? date : null;
   const composer = useHomeComposer(home);
-  const calendarContext = bindTaskScope(contextValue,homeDate);
+  const calendarContext = bindTaskScope(composerDrafts.selection(conversation,contextValue),homeDate);
   const context = managerSelected ? contextForComponent(calendarContext) : calendarContext;
   const owner:ContextOwner={projectId:conversation?conversation.projectId:newProjectId,conversationId,draftKey:draftKey(pendingKey)};
   const [uploading,setUploading]=useState(false);
@@ -204,21 +202,6 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   if(commandRuntime.current.scope!==commandScope){commandRuntime.current.scope=commandScope;commandRuntime.current.revision++;}
   useEffect(()=>{commandRuntime.current.alive=true;return()=>{commandRuntime.current.alive=false;};},[]);
   function changeInput(text:string){if(hasPrivateMcpLink(text)){report(MCP_ADDRESS_NOTICE);return}setInput(text);composerDrafts.edit(pendingKey,text,!managerChat&&(!conversationId||!!conversation));}
-  useLayoutEffect(()=>{
-    quoteHandler.current=quote=>{
-      const field=inputRef.current;
-      if(!field||field.disabled||field.readOnly)return false;
-      const text=(field.value?field.value+'\n\n':'')+quote+'\n';
-      changeInput(text);
-      requestAnimationFrame(()=>{
-        if(inputRef.current!==field||field.value!==text)return;
-        field.focus();
-        field.setSelectionRange(text.length,text.length);
-      });
-      return true;
-    };
-    return ()=>{quoteHandler.current=null;};
-  },[pendingKey,quoteHandler,managerChat,!!conversation]);
   const [localRequest, setLocalRequest] = useState<string | null>(null);
   const { busy, run } = useAction();
   const [requestError, setRequestError] = useState<ComposerError | null>(null);
@@ -258,8 +241,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     if(conversation?.componentMode&&(next.skillRef||next.mcpRefs.length||next.pluginRefs?.length)){report('管理对话不能混合普通组件，请新建普通聊天。');return;}
     if(invokedSkill.current&&next.skillRef?.id!==invokedSkill.current.id)invokedSkill.current=null;
     const selected = bindTaskScope(next,homeDate);
-    pendingContexts.set(pendingKey, selected); setContext(selected);
-
+    void composerDrafts.choose(pendingKey,conversation,selected,call).catch(error=>report('未能保存对话引用，请核对选择。'+error.message));
+    setContext(selected);
   }
   useEffect(()=>{
     sessionRevision.current++;
@@ -337,7 +320,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     chooseContext(pendingContexts.get(pendingKey) ?? {...emptyContext(),date:newDate});
   }, [pendingKey,newDate]);
   useEffect(() => {
-    if (conversation && contextOwner.current.id === conversationId && contextOwner.current.projectId !== conversation.projectId) {
+    if (conversation && contextOwner.current.id === conversationId && contextOwner.current.projectId !== conversation.projectId &&
+        (!conversation.continuity || contextOwner.current.projectId !== undefined)) {
       const previous=pendingContexts.get(conversation.id);if(previous?.attachmentRefs?.length)void call('context.attachments.remove',{owner:{projectId:contextOwner.current.projectId??null,conversationId:conversation.id,draftKey:draftKey(conversation.id)},tokens:previous.attachmentRefs.map(a=>a.token)}).catch(e=>report(e.message));
       pendingContexts.delete(conversation.id);
       setContext(conversation.context);
@@ -535,6 +519,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     runRequest(async isCurrent=>{
       const original=userForMessage(message);
       if(!original)throw new Error('找不到原始用户消息，请刷新历史。');
+      const saving=conversation&&composerDrafts.pendingSave(conversation);
+      if(saving)await saving;
       const retry=continuing?await call('chat.continue',{conversationId:message.conversationId,requestId:message.requestId}):await call('chat.retry',{conversationId:message.conversationId,userMessageId:original.id});
       if(!isCurrent())return;
       const pendingHistory = history(message.conversationId);
@@ -561,7 +547,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     if(projectDisabled||uploadLock.current||materialBusy||id===projectId)return;
     if(conversation){
       void run(async()=>{
-        await call('conversations.move',{id:conversation.id,expectedVersion:conversation.version,projectId:id});
+        const saving=composerDrafts.pendingSave(conversation);
+        await call('conversations.move',{id:conversation.id,expectedVersion:saving?await saving:conversation.version,projectId:id});
         report('所属项目已更新，输入和历史消息已保留。待发送的附件及引用请重新添加。');
       });
       return;
@@ -657,6 +644,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   async function sendRestoredDraft(draft: RestoredDraft, pair?: DebatePair) {
     if (!conversation || activeWork || running || conversation.archived) return;
     if (debate && !pair) { setDebateTarget({draft}); return; }
+    const saving=composerDrafts.pendingSave(conversation);
+    if(saving)await saving;
     await call('chat.send',{conversationId:conversation.id,restoredDraftId:draft.id,text:draft.text,
       ...(pair??{model}),context:emptyContext(),harness:managerChat?null:harness});
   }
@@ -669,6 +658,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
       await discovery.beforeSend();
       if(!isCurrent())return;
     }
+    const saving=conversation&&composerDrafts.pendingSave(conversation);
+    if(saving)await saving;
     const sent = await call('chat.send', { conversationId, text: input, ...outgoingModels, context, ...(discovery.routeHash?{discoveryRouteHash:discovery.routeHash}:{}), ...(historyTransfer?{historyTransfer}:{}), ...(invokedSkill.current?{invokedSkill:invokedSkill.current}:{}), owner, harness:managerChat?null:harness });
     if(isCurrent())discovery.reset();
     setShareChoice(null);
@@ -715,7 +706,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   useLayoutEffect(() => onHasMessages(hasMessages), [hasMessages, onHasMessages]);
   const showEmpty=(!conversationId||historyLoadedId===conversationId)&&!hasMessages&&!works.length&&!running&&!drafts.length&&!managerChat&&!conversation?.archived&&!(state.pendingSkillRuns??[]).some(p=>p.conversationId===conversationId);
   const draftControls = !managerChat && <div className={home ? 'composer-meta' : 'composer-draft-controls'}>
-    <DraftSwitcher pendingKey={pendingKey} disabled={projectDisabled} onRestore={()=>{
+    <DraftSwitcher pendingKey={pendingKey} conversation={conversation} disabled={projectDisabled} onRestore={()=>{
       if(conversationId){
         setInput(inputDrafts.get(pendingKey)??'');
         setModel(pendingModels.has(pendingKey)?pendingModels.get(pendingKey)!:chatModel);

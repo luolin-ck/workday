@@ -273,7 +273,7 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
 });
 it('main preload registers navigation before advertising readiness',async()=>{
  const fs=await import('node:fs'),vm=await import('node:vm'),{stripTypeScriptTypes}=await import('node:module');
- const script=stripTypeScriptTypes(fs.readFileSync('src/preload/index.ts','utf8')).replace("import {contextBridge,ipcRenderer} from 'electron';","const {contextBridge,ipcRenderer}=require('electron');");
+ const script=stripTypeScriptTypes(fs.readFileSync('src/preload/index.ts','utf8')).replace("import {contextBridge,ipcRenderer,webUtils} from 'electron';","const {contextBridge,ipcRenderer,webUtils}=require('electron');");
  let bridge:any,callback:any;const order:string[]=[],removeListener=vi.fn();
  vm.runInNewContext(script,{window:{addEventListener(){}},require:()=>({contextBridge:{exposeInMainWorld:(_name:string,value:any)=>{bridge=value;}},ipcRenderer:{on:(name:string,fn:any)=>{order.push(name);callback=fn;},send:(name:string)=>{order.push(name);callback({sender:'not exposed'});},removeListener}})});
  const listener=vi.fn(),unsubscribe=bridge.onNavigateToday(listener);expect(order).toEqual(['workday:navigate-today','workday:navigation-ready']);expect(listener.mock.calls).toEqual([[]]);unsubscribe();expect(removeListener).toHaveBeenCalledWith('workday:navigate-today',callback);

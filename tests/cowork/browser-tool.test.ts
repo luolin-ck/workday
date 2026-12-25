@@ -181,3 +181,48 @@ it('does not automatically attach a new preview to a resumed request',async()=>{
   expect(bindPreview).toHaveBeenCalledTimes(1);
   expect(f.host.nativeTurns.at(-1)!.tools.some(t=>t.name===name)).toBe(false);
 });
+
+it('keeps automatic browser actions and exact link reads available together without opening a tab for ordinary text',async()=>{
+ const f=await fixture(),url='https://example.org/guide';
+ let token:string|null=null;
+ const acquire=vi.fn(async()=>token='created-on-demand');
+ const execute=vi.fn(async()=>({result:{title:'Read'}}));
+ const readLink=vi.fn(async()=>({text:'Test guide'}));
+ f.service.browserHost={
+  bindTab:()=>({available:()=>true,acquire}),
+  grant:(_c,_p,key)=>key===token?token:null,release:()=>{token=null;},execute,readLink,
+ };
+ const send=async(text:string)=>done(f,await f.service.call('chat.send',{conversationId:f.chat.id,model:f.model,text,context:emptyContext()}));
+ await send('Just text');
+ expect(acquire).not.toHaveBeenCalled();
+ f.response(async turn=>{
+  await turn.onTool(randomUUID(),'workday_read_link',{url});
+  if(f.host.nativeTurns.at(-1)?.tools.some(tool=>tool.name===name))await turn.onTool(randomUUID(),name,{action:'observe'});
+  await turn.onDelta('Read');
+ });
+ await send('Read and interact with '+url);
+ expect(readLink).toHaveBeenCalledOnce();
+ expect(execute).toHaveBeenCalledOnce();
+ expect(acquire).toHaveBeenCalledOnce();
+ expect(token).toBeNull();
+});
+
+it('continues a reply without reading a pending link after takeover',async()=>{
+ const f=await fixture(),url='https://example.org/guide';
+ let active=true;
+ const readLink=vi.fn(async()=>({text:'Must not be read'}));
+ f.service.browserHost={
+  bindTab:()=>({available:()=>active,acquire:vi.fn()}),
+  grant:()=>null,release:vi.fn(),execute:vi.fn(),readLink,
+ };
+ f.response(async turn=>{
+  active=false;
+  await turn.onTool(randomUUID(),'workday_read_link',{url});
+  await turn.onDelta('使用已有信息继续');
+ });
+ const sent=await f.service.call('chat.send',{conversationId:f.chat.id,model:f.model,text:'Read '+url,context:emptyContext()});
+ const result=await settledRequest(f.service,sent.requestId);
+ expect(result.status,result.error).toBe('complete');
+ expect(readLink).not.toHaveBeenCalled();
+ expect(f.host.nativeTurns.at(-1)!.tools.map(t=>t.name)).not.toContain('workday_read_link');
+});

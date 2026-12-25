@@ -20,7 +20,7 @@ async function main() {
   const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/chat-interaction');
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'workday-chat-interaction-'));
   await fs.mkdir(output, {recursive:true});
-  const errors = [], prompts = [], stages = [];
+  const errors = [], stages = [];
   const guidance='改用简洁清单\n保留每项的完成时间';
   let app, page, originalClosed = false, site;
   const login = http.createServer((req, res) => {
@@ -182,7 +182,7 @@ async function main() {
     assert.equal(await queue.count(),0);
     await app.evaluate(({dialog})=>{
       globalThis.fixtureLoginPrompts=[];
-      dialog.showMessageBox=async(...args)=>{const opts=args.at(-1);if(!opts.message.includes('允许 AI 读取'))throw Error('Unexpected dialog');globalThis.fixtureLoginPrompts.push(opts.message);return {response:1};};
+      dialog.showMessageBox=async(...args)=>{globalThis.fixtureLoginPrompts.push(args.at(-1).message);return {response:0,checkboxChecked:false};};
     });
     await field.fill('读取合成文档 '+site+'/signin'); await button('发送消息').click();
     const loginCard=page.getByRole('group',{name:'网页登录'});
@@ -192,17 +192,23 @@ async function main() {
     assert.equal(await loginReply.getByText(/读取网页文字失败/).count(),0);
     await page.screenshot({path:path.join(output,'login.png')});
     const windowId=await (await app.browserWindow(page)).evaluate(win=>win.id);
-    await app.evaluate(async({BrowserWindow},{windowId,site})=>{
+    assert.deepEqual(await app.evaluate(()=>globalThis.fixtureLoginPrompts),[]);
+    const loginId=await app.evaluate(async({BrowserWindow},{windowId,site})=>{
       const guest=BrowserWindow.fromId(windowId).contentView.children.find(view=>view.getVisible()&&view.webContents?.getURL()===site+'/signin');
       if(!guest)throw Error('Missing visible login tab');
       await guest.webContents.executeJavaScript('document.querySelector("a").click()');
+      return guest.webContents.id;
     },{windowId,site});
+    await until(()=>app.evaluate(({webContents},{loginId,site})=>{
+      const guest=webContents.fromId(loginId);
+      return guest?.getURL()===site+'/document'&&!guest.isLoadingMainFrame();
+    },{loginId,site}),'login finished in original tab');
+    assert.equal(stages.length,7,'the model must wait for the user to resume after login');
     await loginCard.getByRole('button',{name:'已登录，重新读取',exact:true}).click();
     await page.getByText('已读取登录后的合成文档。',{exact:true}).waitFor();
     assert.equal(await page.getByText('等待网页登录',{exact:true}).count(),0);
     assert.equal(await page.getByText('已读取网页文字',{exact:true}).count(),1);
-    prompts.push(...await app.evaluate(()=>globalThis.fixtureLoginPrompts));
-    assert(prompts.length>=2);
+    assert.deepEqual(await app.evaluate(()=>globalThis.fixtureLoginPrompts),[]);
     await field.fill('稍后停止这项合成工作');await button('发送消息').click();
     await page.getByText('等待停止指令',{exact:true}).waitFor();
     await field.fill('手动发送后续');await field.press('Enter');
@@ -214,6 +220,8 @@ async function main() {
     await page.getByText('已跳过本次网页登录。',{exact:true}).waitFor();
     await page.getByText('已跳过网页读取',{exact:true}).waitFor();
     assert.equal(await page.getByText('等待网页登录',{exact:true}).count(),0);
+    const prompts=await app.evaluate(()=>globalThis.fixtureLoginPrompts);
+    assert.deepEqual(prompts,[]);
     assert.deepEqual(errors,[]);assert.equal(stages.length,12);
     console.log(JSON.stringify({passed:true,isolated:true,modelCalls:stages.length,steerInterrupted:true,queuedSteering:true,guidanceAfterReload:true,queueFIFO:true,withdrawn:true,queueDuringQuestion:true,questionChoice:true,customAnswer:true,loginResumed:true,loginSkipped:true,loginPermissions:prompts.length,reloaded:true,ime:true,manualHead:true,output}));
   } catch(error) {

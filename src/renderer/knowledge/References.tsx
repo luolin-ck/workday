@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Button,NativeSelect,TextInput,Textarea} from '@mantine/core';
 import {Confirm,Field,Modal,ProjectPicker,useApp} from '../shared/ui';
-import type {Conversation,Knowledge} from '../../shared/types';
+import type {Conversation,Knowledge,Project} from '../../shared/types';
 
 function categoryLabel(doc:Knowledge){
   return doc.category??'未分类';
@@ -48,9 +48,17 @@ function ReferenceEditor({doc,onClose,onSaved}:{
       <Field label="所属项目"><ProjectPicker value={doc.projectId} onChange={()=>{}} disabled/></Field>
       <Field label="资料分类"><TextInput value={category} maxLength={80} placeholder="未分类" onChange={e=>setCategory(e.currentTarget.value)}/></Field>
     </div>
-    <Field label="资料正文"><Textarea rows={9} required value={content} maxLength={1000000} onChange={e=>setContent(e.currentTarget.value)}/></Field>
+    <Field label="资料正文"><Textarea rows={9} required value={content} onChange={e=>setContent(e.currentTarget.value)}/></Field>
     {!!affected&&<p className="notice">修改后将暂停 {affected} 个引用该资料的计划，需重新绑定。</p>}
   </Modal>;
+}
+
+function ReferenceBody({doc,project}: {doc:Knowledge;project?:Project}){
+  const [open,setOpen]=useState(false);
+  return <details onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{doc.name} <small>{project?.name??'不在项目中'}{project?.archived?' · 已归档':''} · {categoryLabel(doc)}</small></summary>
+    {open&&<div className="reference-body">{doc.content}</div>}
+  </details>;
 }
 
 export function References({docs,...props}:ReferenceProps & {docs:Knowledge[]}){
@@ -78,9 +86,7 @@ export function References({docs,...props}:ReferenceProps & {docs:Knowledge[]}){
       {list.map(doc=>{
         const project=state.projects.find(p=>p.id===doc.projectId);
         return <div className="reference-row" key={doc.id}>
-          <details><summary>{doc.name} <small>{project?.name??'不在项目中'}{project?.archived?' · 已归档':''} · {categoryLabel(doc)}</small></summary>
-            <div className="reference-body">{doc.content}</div>
-          </details>
+          <ReferenceBody doc={doc} project={project}/>
           {!project?.archived&&<div className="actions">
             <InsertReference {...props} doc={doc}/>
             <Button size="compact-sm" variant="subtle" onClick={()=>setEditing(doc)}>编辑</Button>
@@ -88,7 +94,7 @@ export function References({docs,...props}:ReferenceProps & {docs:Knowledge[]}){
           </div>}
         </div>;
       })}
-      {!list.length&&<p className="muted">{docs.length ? '没有匹配的资料。' : '暂无资料。可从对话导入 Markdown 或 TXT 文件，单个文件最大 1 MiB。'}</p>}
+      {!list.length&&<p className="muted">{docs.length ? '没有匹配的资料。' : '暂无资料。可从对话导入 Markdown 或 TXT 文件。'}</p>}
       {editing&&<ReferenceEditor doc={editing} onClose={()=>setEditing(null)} onSaved={showProject}/>}
       {removing&&<Confirm title="移除资料" submit="移除" onClose={()=>setRemoving(null)} onConfirm={async()=>{
         await call('knowledge.remove',{id:removing.id,expectedVersion:removing.version});

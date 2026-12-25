@@ -15,15 +15,20 @@ const docs: Knowledge[] = [
   { ...base, id:'archive', name:'旧版规范', category:'API 文档', projectId:'archived' }
 ];
 
-function render() {
+function render(items = docs) {
   const state = { projects:[{id:'p',name:'本周计划'},{id:'archived',name:'已完成项目',archived:true}] };
   const value = { state, call:vi.fn() } as unknown as Runtime;
-  const children = createElement(References, { docs, onInsert:vi.fn() });
+  const children = createElement(References, { docs:items, onInsert:vi.fn() });
   const html = renderToStaticMarkup(createElement(MantineProvider, { env:'test',
     children:createElement(RuntimeContext.Provider, {value, children}) }));
   expect(value.call).not.toHaveBeenCalled();
   return html;
 }
+
+it('keeps closed references out of the page body and removes the obsolete file limit',()=>{
+  expect(render([])).not.toContain('1 MiB');
+  expect(render()).not.toContain('下一步计划');
+});
 
 it('shows categories beside each document and one filter choice per category', () => {
   const html = render();

@@ -24,7 +24,7 @@ export const commandSchema = z.union([
   z.object({ type: z.literal('open'), target }).strict(),
   z
     .object({
-      type: z.enum(['select', 'close', 'back', 'forward', 'reload', 'stop', 'release', 'grant', 'quote']),
+      type: z.enum(['select', 'close', 'back', 'forward', 'reload', 'stop', 'release']),
       id,
     })
     .strict(),
@@ -99,8 +99,7 @@ export class PageAccess {
     return this.token === value;
   }
 }
-export function rangeResponse(bytes: Buffer, mime: string, range: string | null) {
-  const size = bytes.length;
+export function byteRange(size: number, mime: string, range: string | null) {
   const headers = new Headers({
     'Content-Type': mime,
     'Cache-Control': 'no-store',
@@ -110,19 +109,22 @@ export function rangeResponse(bytes: Buffer, mime: string, range: string | null)
   });
   let start = 0,
     end = size - 1;
-  if (range) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (range !== null) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
     if (match) {
       start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
       if (match[1] && match[2]) end = Math.min(end, Number(match[2]));
     }
-    if (!match || start > end || start >= size)
+    if (!match || !(match[1] || match[2]) || start > end || start >= size)
       return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + size } });
     headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size);
   }
   headers.set('Content-Length', String(end - start + 1));
-  return new Response(new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset + start, end - start + 1), {
-    status: range ? 206 : 200,
-    headers,
-  });
+  return { start, end, init: { status: range ? 206 : 200, headers } };
+}
+export function rangeResponse(bytes: Buffer, mime: string, range: string | null) {
+  const portion = byteRange(bytes.length, mime, range);
+  if (portion instanceof Response) return portion;
+  const { start, end, init } = portion;
+  return new Response(new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset + start, end - start + 1), init);
 }

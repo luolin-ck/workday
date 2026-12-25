@@ -85,6 +85,18 @@ it('leaves the candidate confirmation keystroke to the IME',()=>{
 it('displays the limited task scope on an ordinary conversation',()=>{
  expect(render(createElement(Chat,{conversationId:"chat",date:null}))).toContain('仅选中 1 项');
 });
+it('renders new chat references from the current conversation even if a cached draft disagrees',async()=>{
+ const {composerDrafts}=await import('../../src/renderer/chat/composer-drafts');
+ const chat={...state.conversations[0],id:'continuity',version:2,continuity:true as const};
+ const view=(c:typeof state.conversations[number])=>render(createElement(Chat,{conversationId:c.id,date:null}),{conversations:[c]});
+ try{
+  composerDrafts.pendingContexts.set(chat.id,emptyContext());
+  expect(view(chat)).toContain('仅选中 1 项');
+  expect(view({...chat,continuity:undefined})).not.toContain('仅选中 1 项');
+  composerDrafts.pendingContexts.set(chat.id,chat.context);
+  expect(view({...chat,context:emptyContext(),version:3})).not.toContain('仅选中 1 项');
+ }finally{composerDrafts.pendingContexts.delete(chat.id);}
+});
 it('shows the task name and date comparison with a per-row exclusion option before application',()=>{
  const html=render(createElement(TaskDraftPreview,{draft,readOnly:false}));
  for(const phrase of ['复核活动方案','2026-12-14','2026-12-17','纳入草案 复核活动方案','编辑待办','高级'])expect(html).toContain(phrase);

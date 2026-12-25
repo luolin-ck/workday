@@ -61,28 +61,84 @@ it('can capture the last completed reply, never a reply in another chat or stale
  await expect(f.capture(text,replyId)).rejects.toThrow('回复');
  expect(f.store.list('knowledge')).toHaveLength(1);
 });
-it('imports the entire 1 MiB UTF-8 document through openText and restores its exact bytes',async()=>{
+it('imports UTF-8 across chunk boundaries, edits it and restores the entire large reference',async()=>{
  const f=await setup();
- const body='会'.repeat(349525)+'\n';
- expect(Buffer.byteLength(body)).toBe(1024*1024);
+ const body='x'.repeat(65535)+'🌱'+'会'.repeat(1000000)+'\n';
  await f.file('周会纪要.MD',body);
  const doc=await f.capture('请导入文件到我的资料');
- expect(doc).toMatchObject({category:'会议记录',content:body,name:'周会纪要.MD'});
+ expect(doc).toMatchObject({category:'会议记录',name:'周会纪要.MD'});
+ expect(doc?.content===body).toBe(true);
  expect(f.filePicker).toHaveBeenCalledOnce();
  expect(f.host.turns).toHaveLength(0);
+ const edited=await f.service.call('knowledge.save',{name:doc!.name,id:doc!.id,expectedVersion:doc!.version,projectId:null,content:body+'末行'});
  f.backup(f.dir+'/copy.json');await f.service.call('data.backup',{});
  const preview=await f.service.call('data.validate',{});
  const copy=await f.service.call('data.restoreCopy',{token:preview!.token});
  const restored=await Store.open(path.join(copy.path,'workday.sqlite'));
- try{expect(restored.get('knowledge',doc!.id)).toEqual(doc);}finally{restored.close();}
+ try{
+  const saved=restored.get<Knowledge>('knowledge',edited.id)!;
+  expect(saved.version).toBe(edited.version);
+  expect(saved.content===body+'末行').toBe(true);
+ }finally{restored.close();}
 });
-it('keeps the original file limits, never truncates, and does not write on cancel, errors or path injection',async()=>{
+it('keeps one large TXT reference, finds its last page and never splits an emoji between pages',async()=>{
+ const f=await setup(),head='请求参数\n'+'x'.repeat(1100000),tail='🌱 响应示例 末尾标识';
+ await f.file('file.txt',head+tail);
+ const doc=(await f.service.call('knowledge.import',{projectId:null}))!;
+ expect(f.store.list('knowledge')).toHaveLength(1);
+ expect(doc.category).toBe('技术文档');
+ expect(f.host.turns).toHaveLength(0);
+ const reads=vi.spyOn(f.store,'list');
+ const results:any[]=[];
+ f.response(async turn=>{
+  if(!turn.toolsEnabled){await turn.onDelta('[]');return;}
+  const request=async(args:Record<string,unknown>)=>JSON.parse(await turn.onTool(randomUUID(),'workday_knowledge',args));
+  results.push(await request({operation:'search',query:'末尾标识'}));
+  results.push(await request({operation:'read',id:doc.id,cursor:head.length-1,limit:2}));
+  results.push(await request({operation:'read',id:doc.id,cursor:results[1].nextCursor}));
+  await turn.onDelta('已读取末页');
+ });
+ await done(f,await f.service.call('chat.send',{conversationId:f.chat.id,text:'查看末尾标识',model:f.model,
+  context:{...emptyContext(),knowledgeRefs:[{id:doc.id,version:doc.version}]}}));
+ expect(results[0].items).toMatchObject([{id:doc.id,characters:head.length+tail.length}]);
+ expect(results[1].content).toBe('x');
+ expect(results[2]).toMatchObject({content:tail,nextCursor:null});
+ expect(reads.mock.calls.some(([table])=>table==='knowledge')).toBe(false);
+});
+it('preserves an explicit category and reads files in fixed sized chunks',async()=>{
+ const f=await setup();
+ const length=1200000;
+ await f.file('会议纪要.txt','x'.repeat(length));
+ const handle=await fs.open(path.join(f.dir,'会议纪要.txt'),'r');
+ const read=vi.spyOn(handle,'read');
+ vi.spyOn(fs,'open').mockResolvedValueOnce(handle);
+ const doc=await f.service.call('knowledge.import',{projectId:null,category:'自定义'});
+ expect(doc?.content.length).toBe(length);
+ expect(doc?.category).toBe('自定义');
+ expect(read.mock.calls.length).toBeGreaterThan(1);
+ expect(read.mock.calls.every(([part])=>Buffer.isBuffer(part)&&part.byteLength<=64*1024)).toBe(true);
+});
+it('does not store a partial reference if a file changes during import',async()=>{
+ const f=await setup(),name='changed.txt';
+ await f.file(name,'x'.repeat(1048577));
+ const handle=await fs.open(path.join(f.dir,name),'r+');
+ vi.spyOn(fs,'open').mockResolvedValueOnce(handle);
+ const original=await handle.stat();
+ vi.spyOn(handle,'stat').mockImplementationOnce(async()=>{
+  await handle.truncate(65536);
+  return original;
+ });
+ await expect(f.capture('导入资料')).rejects.toThrow('文件已变化');
+ expect(f.store.list('knowledge')).toHaveLength(0);
+});
+it('rejects invalid tails and does not write on cancel, errors or path injection',async()=>{
  const f=await setup();
  const text='导入资料';
  expect(await f.capture(text)).toBeNull();
  for(const [name,bytes,why] of [
   ['test.pdf','abc','Markdown'],['invalid.txt',Buffer.from([255]),'UTF-8'],['binary.md','a\0b','二进制'],
-  ['large.txt','x'.repeat(1048577),'1 MiB'],['long.txt','x'.repeat(1000001),'100 万'],['empty.txt',' \n','空']
+  ['broken.txt',Buffer.concat([Buffer.alloc(1050000,65),Buffer.from([0xe2,0x82])]),'UTF-8'],
+  ['data.md','x'.repeat(1050000)+'\0','二进制'],['empty.txt',' \n','空']
  ] as const){
   await f.file(name,bytes);await expect(f.capture(text)).rejects.toThrow(why);
  }

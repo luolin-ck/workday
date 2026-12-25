@@ -16,10 +16,15 @@ export interface MemoryGroup {id:string;scope:string;start:number;count:number;n
 export interface WorkingMemoryState {
  revision:number;groups:MemoryGroup[];accepted:Record<string,string>;pending?:Record<string,string>;rejection?:'MODEL_INPUT_REJECTED';
 }
+export type ResponseFallback='local'|'omit-store';
 export interface ModelRoute {sourceId:string;sourceVersion:number;modelId:string;protocol:ModelProtocol}
 /** Secrets only exist here for the duration of one main-process request. */
 export interface ModelTurnInput {
  route:ModelRoute;baseUrl:string;secret:string;instructions:string;
+ /** Main-process only. A link may abbreviate the wire input, never the local checkpoint. */
+ responseChain?:{previousResponseId?:string;appendFrom?:number;onUnsupported:(mode:ResponseFallback)=>void};
+ /** Some Responses gateways explicitly reject even the store field. */
+ omitResponseStore?:true;
  /** Optional explicit limits for a budgeted evaluation request. */
  outputLimit?:number;reasoningEffort?:'low'|'medium'|'high';
  /** messages seeds an empty nativeHistory only; it is never prepended to nonempty history. */
@@ -31,7 +36,7 @@ export interface ModelTurnInput {
  toolRecovery?:true;
  onActivity?:(activity:ModelActivity)=>void|Promise<void>;
 }
-export interface ModelTurnResult {text:string;calls:RuntimeToolCall[];nativeOutput:NativeItem[];usage?:TokenUsage;providerRequestId?:string;htmlDraft?:{name:string;content:string}}
+export interface ModelTurnResult {text:string;calls:RuntimeToolCall[];nativeOutput:NativeItem[];usage?:TokenUsage;providerRequestId?:string;responseId?:string;htmlDraft?:{name:string;content:string}}
 export type ModelTurnRunner = (input:ModelTurnInput)=>Promise<ModelTurnResult>;
 export interface ToolReceipt {
  key:string;callId:string;name:string;arguments:string;effect:RuntimeTool['effect'];

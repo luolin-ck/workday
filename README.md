@@ -10,7 +10,7 @@ WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI c
 
 - **Calendar and tasks:** daily tasks, notes, deadlines, completion and undo, lunar dates, solar terms, holidays, and city weather. Holiday names and official rest/workday arrangements are displayed separately.
 - **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay manages conversation workflows through Cowork.
-- **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
+- **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. It can page through large local UTF-8 files, search a specific file and jump directly to a match. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
 - **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
 - **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can use a pinned local conversation workflow and model while WorkDay is running.
 - **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus light, dark and system appearance modes with compact or standard density.
@@ -26,7 +26,7 @@ These features are still evolving. Their presence in the source does not imply t
 - New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
 - Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
 - Open **知识库 → 知识树** to browse experience by topic. With automatic memory enabled, the original model synthesizes related lessons across chats within the same scope. Choose **整理** to organize previously extracted notes.
-- In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local Markdown or TXT file (up to 1 MiB). New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
+- In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local UTF-8 Markdown or TXT file. WorkDay reads it in chunks and stores the full text, which requires enough memory and disk space. New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
 
 ## Local conversation workflows
 
@@ -44,23 +44,22 @@ Both capture modes need screen recording permission. See the [capture guide and 
 
 Use a tool-capable model in ordinary chat under **Projects**, including conversations outside a project.
 
-- **Find public sources.** Ask WorkDay to search online and cite original pages. An explicit search can use public keywords from your message. WorkDay asks before sending reformulated or inferred keywords. Declining stops searches for that turn.
-- **Verify results.** Queries go to Bing, with DuckDuckGo as a fallback. WorkDay reads public HTTPS search results without browser cookies. Pages that need scripts or sign-in can be opened in the side browser with your approval. Confirm separately before sharing signed-in text. A search summary or a 1688 search page is insufficient evidence of a supplier quote.
+- **Find public sources.** Ask WorkDay to search online and cite original pages. AI can infer public search terms from your chat and search without a prompt. Say “offline only” to disable web search and browsing for that turn.
+- **Verify results.** Queries go to Bing, with DuckDuckGo as a fallback. WorkDay reads public HTTPS results without browser cookies. AI can automatically open dynamic pages in the side browser. If a site requires sign-in, sign in yourself and select **已登录，重新读取** to resume reading. A search summary or a 1688 search page is insufficient evidence of a supplier quote.
 - **Read DingTalk documents.** With the local Codex `dingtalk-doc-rw` skill configured, paste a node URL or select a task containing one in its title or notes and send a new message. The all-day calendar summary grants no document access. If Markdown omits an embedded card, the model can request blocks for the same document. DingTalk may still withhold the embedded details.
 
 ## Browser and file previews in project chats
 
-Open a chat under **项目** (Projects) and click **打开浏览器** in the upper right. Use **+** for another tab or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
+The browser opens automatically when AI needs to interact with a page. You can also click **打开浏览器** in the upper right of a chat. Use **+** for another tab or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
 
 - **Search with Google.** Type public keywords in the address bar. WorkDay sends them to Google only when you press Enter or click the magnifying glass. No API key is needed. Web addresses open directly. For single-label intranet hosts, include the scheme, as in `http://intranet`. Chat searches still use Bing and DuckDuckGo.
-- **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of newly sent PDFs are excluded from business backups.
-- **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Previews have size limits and local HTML has restricted network access. Chat attachments have separate format and size limits.
-- **Quote a passage.** Select text on the page and click the quotation marks. The title, source, and passage are appended to your draft for review before sending. This works without granting AI control. Some built-in viewers require manual copying.
-- **Ask AI to inspect a generated preview.** Open a file, image, or draft generated in this chat and send a request with a tool-capable model. For example, ask it to expand the report details and check the conclusion. The model can interact with that visible preview for this turn without a separate approval. If you include a URL in the message, the link-reading flow takes priority.
-- **Share other tabs.** For websites, blank tabs, attachments, project files, and files opened with the picker, click the sparkles button **允许 AI 操作此页** and confirm. Handle sign-in and sensitive input yourself.
-- **Control access.** Page text and screenshots may reach your selected model provider. Screenshots require image support. Once AI starts using a page, click the hand icon **接管浏览器** to take over. Access expires at the end of the turn, when switching tabs or chats, or when collapsing the pane. Completed actions remain in effect.
+- **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of regular PDF attachments are excluded from business backups.
+- **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Jump to a page in long text or seek within audio and video. Office previews indicate when only part of a large archive can be expanded. Local HTML has restricted network access.
+- **Ask AI to read large attachments.** Choose a model that supports tools and pick files from disk or paste files copied from Finder. WorkDay sends a preview of long text and PDF files. The model can request more pages or search a text file. Access is scoped to that message. Select the file again if you move or change it, restart WorkDay or need it for another message. Clipboard data without a local file still has transfer limits.
+- **Ask AI to use a page.** Choose a tool-capable model and ask it to expand a report and check the conclusion. Websites, blank tabs, attachments, project files, files opened with the picker, and generated previews need no separate approval. Reading, clicking, typing, and key presses run directly. Handle sign-in and sensitive input yourself.
+- **Control access.** Page text, including signed-in content, and screenshots may go directly to your selected model provider. Screenshots require image support. Once AI starts operating a page, click the hand icon **接管浏览器** to take over. Switching tabs or chats, collapsing the pane or ending the turn stops further actions for that turn. Completed actions remain in effect.
 
-Pages run locally in WorkDay. A grant covers the selected browser tab and excludes other desktop applications.
+Pages run locally in WorkDay. The browser tool can only interact with tabs in the current chat. Other desktop applications remain outside its reach.
 
 ## Development requirements
 
@@ -90,6 +89,14 @@ Ordinary chat uses the selected model source. WorkDay manages tool execution, pe
 Open **设置 → 使用指南** (Settings → Usage guide) and choose chat or image generation. The guide takes you to the next step based on your existing setup. Choose **OpenAI 官方 API** to add an API source, [create an API key](https://platform.openai.com/api-keys), and paste it only into the source's API Key field.
 
 Add a text model for chat or an available [GPT Image model](https://developers.openai.com/api/docs/guides/image-generation) for pictures. Select its default under **设置 → 系统**. You can insert an example into an empty Home composer and edit it before sending. API usage may incur charges.
+
+### Follow up in the same chat
+
+New standard chats remember the tasks and materials you select, even after you switch chats or reopen WorkDay. Removing a task stops future messages from using it to access DingTalk documents. Attachments apply to one message. Existing chats keep their previous behavior.
+
+New standard chats with a Responses source use server-side continuation by default. WorkDay asks the provider to save messages and tool results under its retention policy. If the previous response expires or the provider rejects the feature or does not confirm storage, WorkDay automatically continues from local history.
+
+WorkDay also keeps the full transcript on your device. For long chats, it sends an excerpt of the initial goal, recent messages and current selections to the model.
 
 ### Use a local Codex CLI
 
@@ -169,7 +176,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
 - Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Re-entering a credential stores it locally. Existing Keychain-encrypted records are retained. Only an explicit import through Settings → Models → Import existing keys requests Keychain access. WorkDay does not retry on cancellation or failure. Credentials, encryption keys, and authorizations are excluded from business backups.
 - Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
-- Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. File selection filters and size limits reduce exposure but are not a complete secret detector.
+- Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. Project path and credential filters reduce exposure. Check the selected files for secrets before sharing.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
 - Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
 - Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
@@ -184,7 +191,7 @@ It requires an already available Playwright module; alternatively, set `WORKDAY_
 
 The first version is unfinished. Compatibility with arbitrary model endpoints and MCP servers is not guaranteed. The UI and calendar conventions currently focus on Chinese-language use; some native calendar integration also depends on local macOS calendar configuration.
 
-There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Large conversations, attachments, and backups have size limits. The desktop app commits SQLite changes directly to disk.
+There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Model inputs, decoded image dimensions, conversion output and full backups still have limits. The desktop app commits SQLite changes directly to disk.
 
 Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
 

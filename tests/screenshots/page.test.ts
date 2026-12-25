@@ -57,20 +57,20 @@ async function setup() {
     isDestroyed: () => false, isVisible: vi.fn(() => true), isMinimized: vi.fn(() => false),
     getContentBounds: () => ({ width: 900, height: 800 }), getBounds: () => ({ x: 0, y: 0, width: 900, height: 800 }),
   };
-  const scope = { projectId: null, conversationId: null, draftKey: randomUUID() };
-  const host = new ProjectBrowser(win as never, { store: { get: () => undefined } } as never);
+  const conversationId=randomUUID(),requestId=randomUUID();
+  const scope = { projectId: null, conversationId, draftKey: conversationId };
+  const host = new ProjectBrowser(win as never, { store: { get: () => ({projectId:null,activeRequestId:requestId}) } } as never);
   await host.command(scope, { type: 'state' });
   const { activeId: id } = await host.command(scope, { type: 'open', target: { kind: 'link', url: 'https://example.org/' } });
   const bounds = { type: 'bounds', id, x: 20, y: 20, width: 600, height: 420 };
   await host.command(scope, bounds);
-  return { host, win, scope, bounds, id, wc, client: wc.debugger };
+  return { host, win, scope, requestId, bounds, id, wc, client: wc.debugger };
 }
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 it('按网页缩放把整页 CSS 尺寸转为 DIP，只渲染一次，保留原有 AI 授权', async () => {
-  const { host, scope, id, client } = await setup();
-  await host.command(scope, { type: 'grant', id });
-  const grant = host.grant(scope.draftKey, null);
+  const { host, scope, requestId, client } = await setup();
+  const grant = await host.bindTab({...scope,requestId})!.acquire(new AbortController().signal);
   expect(grant).toBeTruthy();
   const image = await host.captureFullPage();
   expect(image).toBe(decode.mock.results[0].value);
@@ -79,7 +79,7 @@ it('按网页缩放把整页 CSS 尺寸转为 DIP，只渲染一次，保留原�
     format: 'png', fromSurface: true, captureBeyondViewport: true,
     clip: { x: 0, y: 0, width: 600, height: 4000, scale: 1 },
   });
-  expect(host.grant(scope.draftKey, null)).toBe(grant);
+  expect(host.grant(scope.draftKey, null, grant)).toBe(grant);
   expect(client.detach).toHaveBeenCalledTimes(1);
   expect(client.listenerCount('detach')).toBe(0);
 });

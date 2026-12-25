@@ -206,7 +206,7 @@ export async function renderedPageText(wc:WebContents,approved:LinkDocument,sign
   let text;
   try{text=await linkScript<unknown>(wc,code,signal);}
   catch(error){signal.throwIfAborted();if(error instanceof AppError)throw error;throw new AppError('SCOPE','读取期间页面已变化，本次未共享正文。请重新发送链接。');}
-  requireThat(typeof text==='string','确认后页面已变化，本次未共享正文。请重新发送链接。','SCOPE');
+  requireThat(typeof text==='string','读取时页面已变化，本次未共享正文。请重新发送链接。','SCOPE');
   requireThat(text.trim(),'当前网页没有可读取的正文。请等待页面内容显示后重新发送链接。','SCOPE');
   return text;
 }
@@ -215,7 +215,6 @@ export async function perform(
   action: BrowserAction,
   ctx: {
     check: () => void;
-    confirm: (detail: string) => Promise<void>;
     allowOrigin: (url: string) => void;
     shot?: Shot;
     setShot: (value?: Shot) => void;
@@ -259,7 +258,6 @@ export async function perform(
           : history.getEntryAtIndex(history.getActiveIndex() + (kind === 'back' ? -1 : 1))?.url;
     requireThat(url && (!ctx.local || kind === 'reload'), '本页无法在此方向导航，请由用户打开网页');
     if (!ctx.local) address(url);
-    await ctx.confirm(kind === 'reload' ? '刷新当前页' : '前往 ' + url);
     ctx.check();
     ctx.allowOrigin(url);
     if (kind === 'navigate') await wc.loadURL(url);
@@ -288,14 +286,6 @@ export async function perform(
   };
   const target = await hit();
   if (kind === 'type') requireThat(target.editable, '请先定位可编辑输入框');
-  const detail =
-    kind === 'click'
-      ? '点击 ' + target.name + ' (' + target.x + ', ' + target.y + ') ' + target.href
-      : kind === 'type'
-        ? '向「' + target.name + '」输入\n' + action.text
-        : '在「' + target.name + '」按 ' + ('key' in action ? action.key : '');
-  await ctx.confirm(detail);
-  ctx.check();
   if (point) requireThat((await capture(wc)).shot.hash === previous?.hash, '画面已变化，请重新截图');
   requireThat(JSON.stringify(await hit()) === JSON.stringify(target), '目标已变化，请重新观察');
   ctx.check();

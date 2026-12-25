@@ -58,14 +58,14 @@ it('does not let a local-only request or a selected task create web access',asyn
  expect(fetch).not.toHaveBeenCalled();
 });
 
-it('lets a verified result request browser consent for login, then resumes only the approved tab',async()=>{
+it('automatically opens a verified result and resumes the same login tab with page controls enabled',async()=>{
  const f=await fixture();
  const fetch=vi.spyOn(http,'fetchPublicText').mockResolvedValueOnce(results).mockRejectedValue(new http.PublicPageRestricted());
  const readLink=vi.fn(async (ctx:{tabId?:string},url:string)=>{
   if(!ctx.tabId)throw loginRequired('confirmed-tab');
   return {text:'confirmed rendered text'};
  });
- f.service.browserHost={grant:()=>null,release:vi.fn(),execute:vi.fn(),readLink};
+ f.service.browserHost={bindTab:()=>({available:()=>true,acquire:vi.fn()}),grant:()=>null,release:vi.fn(),execute:vi.fn(),readLink};
  let consent='',denied='',linkBeforeRead=false;
  f.response(async turn=>{
   if(names(f).includes(search)){
@@ -90,11 +90,11 @@ it('lets a verified result request browser consent for login, then resumes only 
  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it('offers a confirmation path without enabling page access in an ordinary chat',async()=>{
+it('honors the browser host scope check for searches without a link to read',async()=>{
  const f=await fixture();
  const fetch=vi.spyOn(http,'fetchPublicText').mockResolvedValue(results);
- const confirmSearch=vi.fn(async()=>false);
- f.service.browserHost={grant:()=>null,release:vi.fn(),execute:vi.fn(),readLink:vi.fn(),confirmSearch};
+ const canSearch=vi.fn(async()=>false);
+ f.service.browserHost={grant:()=>null,release:vi.fn(),execute:vi.fn(),readLink:vi.fn(),canSearch};
  let offered:string[]=[];
  f.response(async turn=>{
   offered=names(f);
@@ -104,7 +104,7 @@ it('offers a confirmation path without enabling page access in an ordinary chat'
  await done(f,await send(f,'整理参考资料'));
  expect(offered).toContain(search);
  expect(offered).not.toContain('workday_read_link');
- expect(confirmSearch).toHaveBeenCalledTimes(1);
+ expect(canSearch).toHaveBeenCalledTimes(1);
  expect(fetch).not.toHaveBeenCalled();
 });
 

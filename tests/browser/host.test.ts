@@ -2,7 +2,9 @@ import { it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { AppService } from '../../src/main/service';
+import { bindBrowser } from '../../src/main/cowork/browser-tool';
 import { ProjectBrowser } from '../../src/main/browser/project-browser';
+const events=vi.hoisted(()=>({send:vi.fn(),insert:vi.fn(),blocked:false}));
 const dialogs = vi.hoisted(() => ({ showMessageBox: vi.fn(async () => ({ response: 1 })) }));
 vi.mock('electron', () => ({
   dialog: dialogs,
@@ -26,11 +28,19 @@ vi.mock('electron', () => ({
       isLoadingMainFrame: () => false,
       getTitle: () => '',
       getURL: () => this.url,
-      loadURL: async (url:string) => { this.url = url; },
+      loadURL: async (url:string) => {
+        this.webContents.emit('did-start-navigation',{isMainFrame:true,url});
+        this.url=url;
+        this.webContents.emit('did-navigate',{},url);
+      },
       setWindowOpenHandler() {},
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },
       close() {},
-      executeJavaScriptInIsolatedWorld: async () => 'example text',
+      focus(){},reload:vi.fn(),sendInputEvent:events.send,insertText:events.insert,
+      executeJavaScriptInIsolatedWorld: async (_world:number, scripts:{code:string}[]) =>
+        /"mode":"(hit|focus)"/.test(scripts[0].code)
+          ?{editable:true,blocked:events.blocked,x:15,y:20,name:'Query',role:'input',href:''}
+          :{text:'example text',controls:[]},
     });
   },
 }));
@@ -45,44 +55,70 @@ function setup(service = { store: { get: () => undefined } } as unknown as AppSe
   };
   const host = new ProjectBrowser(win as never, service);
   const scope = { projectId: null, conversationId: null, draftKey: randomUUID() };
-  return { host, scope };
+  return { host, scope, win };
 }
-it('新对话可先授权空页，切换标签撤销，旧授权不能复用', async () => {
-  const { host, scope } = setup(),
-    id = (await host.command(scope, { type: 'new' })).activeId!;
-  await host.command(scope, { type: 'bounds', id, x: 10, y: 20, width: 430, height: 500 });
-  await host.command(scope, { type: 'grant', id });
-  const token = host.grant(scope.draftKey, null);
-  expect(token).toBeTruthy();
-  expect(host.grant(randomUUID(), null)).toBeNull();
-  await host.command(scope, { type: 'new' });
-  expect(host.grant(scope.draftKey, null)).toBeNull();
-  await expect(
-    host.execute(
-      {
-        conversationId: scope.draftKey,
-        projectId: null,
-        grant: token!,
-        requestId: randomUUID(),
-        signal: new AbortController().signal,
-      },
-      { action: 'observe' },
-    ),
-  ).rejects.toThrow();
+async function activeChat(mounted=true){
+  const requestId=randomUUID(),conversationId=randomUUID();
+  const conversation={id:conversationId,projectId:null,activeRequestId:requestId};
+  const {host,win}=setup({store:{get:(_table:string,id:string)=>id===conversationId?conversation:undefined}} as unknown as AppService);
+  const scope={conversationId,projectId:null,draftKey:conversationId};
+  const ctx={...scope,requestId};
+  if(mounted)await host.command(scope,{type:'state'});
+  const show=(id:string)=>host.command(scope,{type:'bounds',id,x:10,y:20,width:430,height:500});
+  const reveal=vi.spyOn(win.webContents,'send').mockImplementation((...args:unknown[])=>{
+    const state=args[1] as {activeId:string;reveal?:boolean};
+    if(state.reveal)void show(state.activeId);
+  });
+  dialogs.showMessageBox.mockClear();
+  return {host,scope,ctx,show,conversation,reveal,signal:new AbortController().signal};
+}
+
+it('offers a browser immediately but only creates and reveals a tab when the model uses it',async()=>{
+  const {host,scope,ctx,signal,reveal}=await activeChat();
+  const turn=bindBrowser(host,ctx)!;
+  expect(turn?.tool.name).toBe('workday_browser');
+  expect((await host.command(scope,{type:'state'})).tabs).toEqual([]);
+  expect(reveal).not.toHaveBeenCalled();
+  expect(bindBrowser(host,{...ctx,conversationId:randomUUID()})).toBeUndefined();
+  await turn.execute('visit',{action:'navigate',url:'https://example.org'},signal);
+  const state=await host.command(scope,{type:'state'});
+  expect(state.tabs).toHaveLength(1);
+  expect(state.tabs[0].granted).toBe(true);
+  expect(JSON.parse(await turn.execute('read',{action:'observe'},signal)).url).toBe('https://example.org/');
+  expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+  turn.release();
+  expect((await host.command(scope,{type:'state'})).tabs[0].granted).toBe(false);
   host.dispose();
 });
-it('空白页不提供虚假的选文', async () => {
-  const { host, scope } = setup(),
-    id = (await host.command(scope, { type: 'new' })).activeId!;
-  await expect(host.command(scope, { type: 'quote', id })).rejects.toThrow(/选中/);
+
+it('uses the current tab without a manual grant, and never retargets an action after switching',async()=>{
+  const {host,scope,ctx,show,signal}=await activeChat();
+  const id=(await host.command(scope,{type:'new'})).activeId!;
+  await show(id);
+  await expect(host.command(scope,{type:'grant',id})).rejects.toThrow();
+  const turn=bindBrowser(host,ctx)!;
+  expect(JSON.parse(await turn.execute('read',{action:'observe'},signal)).url).toBe('');
+  await host.command(scope,{type:'new'});
+  await expect(turn.execute('write',{action:'navigate',url:'https://example.org'},signal)).rejects.toThrow(/接管|切换/);
+  expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+  host.dispose();
+});
+it('拒绝已移除的网页选文引用命令', async () => {
+  const { commandSchema } = await import('../../src/main/browser/policy');
+  const { host, scope } = setup();
+  const id = (await host.command(scope, { type: 'new' })).activeId!;
+  const command = { type: 'quote', id };
+  expect(commandSchema.safeParse(command).success).toBe(false);
+  await expect(host.command(scope, command)).rejects.toMatchObject({code:'INVALID'});
+  host.dispose();
   host.dispose();
 });
 it('地址栏只将用户提交的关键词交给 Google，保留特殊字符并收回页面授权', async () => {
-  const { host, scope } = setup();
-  const id = (await host.command(scope, { type: 'new' })).activeId!;
-  await host.command(scope, { type: 'bounds', id, x: 10, y: 20, width: 430, height: 500 });
-  await host.command(scope, { type: 'grant', id });
-  expect(host.grant(scope.draftKey, null)).toBeTruthy();
+  const {host,scope,ctx,show,signal}=await activeChat();
+  const id=(await host.command(scope,{type:'new'})).activeId!;
+  await show(id);
+  await bindBrowser(host,ctx)!.execute('read',{action:'observe'},signal);
+  expect((await host.command(scope,{type:'state'})).tabs[0].granted).toBe(true);
   for (const query of ['1688 保温杯 500ml', '保温杯', '1688', 'OpenAI', 'C++ & C# 入门', 'site:1688.com 纸杯', 'Node.js 教程']) {
     const result = await host.command(scope, { type: 'navigate', id, url: '  ' + query + '  ' });
     expect(result.tabs).toHaveLength(1);
@@ -121,33 +157,21 @@ it('地址栏保留网址、域名和本机服务，拒绝将路径、敏感内�
   host.dispose();
 });
 
-it('用户接管后，仍在等待确认的导航不能继续执行', async () => {
-  const { host, scope } = setup(),
-    id = (await host.command(scope, { type: 'new' })).activeId!;
-  await host.command(scope, { type: 'bounds', id, x: 10, y: 20, width: 430, height: 500 });
-  await host.command(scope, { type: 'grant', id });
-  const grant = host.grant(scope.draftKey, null)!;
-  let approve!: () => void;
-  dialogs.showMessageBox.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        approve = () => resolve({ response: 1 });
-      }),
-  );
-  const action = host.execute(
-    {
-      conversationId: scope.draftKey,
-      projectId: null,
-      grant,
-      requestId: randomUUID(),
-      signal: new AbortController().signal,
-    },
-    { action: 'navigate', url: 'https://example.org' },
-  );
-  await host.command(scope, { type: 'release', id });
-  approve();
-  await expect(action).rejects.toThrow(/接管/);
-  expect(host.grant(scope.draftKey, null)).toBeNull();
+it.each(['release','hide','leave','cancel','suspend','switch'] as const)('stops automatic access after %s',async how=>{
+  const {host,scope,ctx,show,conversation,signal}=await activeChat();
+  const id=(await host.command(scope,{type:'new'})).activeId!;
+  await show(id);
+  const turn=bindBrowser(host,ctx)!;
+  if(how==='release'){
+    await turn.execute('observe',{action:'observe'},signal);
+    await host.command(scope,{type:'release',id});
+  }else if(how==='cancel')conversation.activeRequestId=randomUUID();
+  else if(how==='suspend')host.suspend();
+  else if(how==='switch')await host.command(scope,{type:'new'});
+  else await host.command(scope,{type:how});
+  await expect(turn.execute('stale',{action:'navigate',url:'https://example.org'},signal)).rejects.toThrow();
+  expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+  expect((await host.command(scope,{type:'state'})).tabs.every(t=>!t.url)).toBe(true);
   host.dispose();
 });
 
@@ -176,50 +200,35 @@ it('opens a scoped file draft as an escaped read-only before/after preview',asyn
  const scope={projectId,conversationId,draftKey:conversationId};
  const target={kind:'fileDraft' as const,draftId,version:3};
  const file=await resource(service,scope,target);
- expect(file.bytes.toString()).toContain('&lt;script&gt;');expect(file.bytes.toString()).toContain('old');
+ expect(file.bytes?.toString()).toContain('&lt;script&gt;');expect(file.bytes?.toString()).toContain('old');
  await expect(resource(service,scope,{...target,version:2})).rejects.toThrow();
  await expect(resource(service,{...scope,conversationId:randomUUID()},target)).rejects.toThrow();
 });
 
-it('锁屏或停止后到达的网页许可不能再打开链接',async()=>{
- const requestId=randomUUID(),conversationId=randomUUID();
- const conversation={id:conversationId,projectId:null,activeRequestId:requestId};
- const win={isVisible:()=>true,isMinimized:()=>false,webContents:{send(){}},isDestroyed:()=>false};
- const host=new ProjectBrowser(win as never,{store:{get:(table:string)=>table==='conversations'?conversation:undefined}} as unknown as AppService);
- const scope={projectId:null,conversationId,draftKey:conversationId};
- await host.command(scope,{type:'state'});
- for(const cause of ['lock','cancel']){
-  let allow!:()=>void;
-  dialogs.showMessageBox.mockImplementationOnce(()=>new Promise(resolve=>{allow=()=>resolve({response:1});}));
-  const operation=new AbortController();
-  const pending=host.readLink({...scope,requestId,recipient:'Fixture CLI',signal:operation.signal},'https://example.org/fixture');
-  if(cause==='lock')host.suspend();else operation.abort();
-  allow();
-  await expect(pending).rejects.toThrow();
-  expect((await host.command(scope,{type:'state'})).tabs).toEqual([]);
- }
+it('rejects cancelled and stale requests before opening links, without permission dialogs',async()=>{
+ const {host,scope,ctx,conversation}=await activeChat();
+ const controller=new AbortController();
+ const read=()=>host.readLink({...ctx,recipient:'Fixture',signal:controller.signal},'https://example.org/fixture');
+ conversation.activeRequestId=randomUUID();
+ await expect(read()).rejects.toThrow();
+ conversation.activeRequestId=ctx.requestId;
+ controller.abort();
+ await expect(read()).rejects.toThrow();
+ expect((await host.command(scope,{type:'state'})).tabs).toEqual([]);
+ expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+ host.dispose();
 });
 
-it('keeps outbound search confirmation tied to the originating visible chat and request',async()=>{
- const requestId=randomUUID(),conversationId=randomUUID();
- const conversation={id:conversationId,projectId:null as string|null,activeRequestId:requestId};
- const {host}=setup({store:{get:()=>conversation}} as unknown as AppService);
- const scope={projectId:null,conversationId,draftKey:conversationId};
- const confirm=()=>host.confirmSearch({...scope,requestId,signal:new AbortController().signal},'公开资料');
- await host.command(scope,{type:'state'});
- expect(await confirm()).toBe(true);
- for(const reason of ['leave','move','cancel']){
-  let approve!:()=>void;
-  dialogs.showMessageBox.mockImplementationOnce(()=>new Promise(resolve=>{approve=()=>resolve({response:1});}));
-  const pending=confirm();
-  if(reason==='leave')await host.command(scope,{type:'leave'});
-  if(reason==='move')conversation.projectId=randomUUID();
-  if(reason==='cancel')conversation.activeRequestId=randomUUID();
-  approve();
-  expect(await pending,reason).toBe(false);
-  conversation.projectId=null;
-  await host.command(scope,{type:'state'});
- }
+it('automatically accepts public search only for the originating visible request',async()=>{
+ const {host,scope,ctx,conversation,signal}=await activeChat();
+ const search=()=>host.canSearch({...ctx,signal},'公开资料');
+ expect(await search()).toBe(true);
+ expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+ conversation.activeRequestId=randomUUID();
+ expect(await search()).toBe(false);
+ conversation.activeRequestId=ctx.requestId;
+ await host.command(scope,{type:'leave'});
+ expect(await search()).toBe(false);
  host.dispose();
 });
 
@@ -256,5 +265,82 @@ it('binds only a visible conversation preview for one turn, with no implicit acc
   const page=await host.command(scope,{type:'open',target:{kind:'link',url:'https://example.org/report.html'}});
   await show(page.activeId!);
   expect(begin()).toBeNull();
+  host.dispose();
+});
+
+it('does not lose the first request while the Home composer mounts its new conversation',async()=>{
+  const {host,scope,ctx,signal,reveal}=await activeChat(false);
+  const turn=bindBrowser(host,ctx)!;
+  expect(turn?.tool.name).toBe('workday_browser');
+  const pending=turn.execute('start',{action:'observe'},signal);
+  expect(reveal).not.toHaveBeenCalled();
+  await host.command(scope,{type:'state'});
+  expect(JSON.parse(await pending)).toMatchObject({url:''});
+  expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+  host.dispose();
+});
+
+it('dispatches browser actions without a dialog and still blocks sensitive targets',async()=>{
+  const {host,scope,ctx,signal}=await activeChat();
+  const turn=bindBrowser(host,ctx)!;
+  await turn.execute('open',{action:'navigate',url:'https://example.org/'},signal);
+  await turn.execute('input',{action:'type',ref:'field',text:'Test'},signal);
+  await turn.execute('click',{action:'click',ref:'button'},signal);
+  await turn.execute('submit',{action:'press',key:'Enter'},signal);
+  expect(events.insert).toHaveBeenCalledExactlyOnceWith('Test');
+  expect(events.send.mock.calls.map(([e])=>e.type)).toEqual(['mouseMove','mouseDown','mouseUp','keyDown','char','keyUp']);
+  events.blocked=true;
+  try{
+    await expect(turn.execute('password',{action:'type',ref:'field',text:'Blocked'},signal)).rejects.toThrow(/接管/);
+    expect(events.insert).toHaveBeenCalledOnce();
+    expect(dialogs.showMessageBox).not.toHaveBeenCalled();
+  }finally{events.blocked=false;}
+  turn.release();
+  await host.command(scope,{type:'hide'});
+  const again=bindBrowser(host,ctx)!;
+  expect(JSON.parse(await again.execute('resume',{action:'observe'},signal))).toMatchObject({url:'https://example.org/'});
+  expect((await host.command(scope,{type:'state'})).tabs).toHaveLength(1);
+  host.dispose();
+});
+
+it('respects a request to stay offline even when an automatic browser is available',async()=>{
+  const {host,ctx}=await activeChat();
+  expect(bindBrowser(host,ctx,'不要联网搜索 https://example.org/')).toBeUndefined();
+  host.dispose();
+});
+
+it('stops pending link reads when the user takes over the browser',async()=>{
+  const {host,scope,ctx,signal}=await activeChat();
+  const url='https://example.org/';
+  const turn=bindBrowser(host,ctx,url)!;
+  await turn.execute('activate',{action:'observe'},signal);
+  const {activeId}=await host.command(scope,{type:'state'});
+  await host.command(scope,{type:'release',id:activeId!});
+  const read=vi.spyOn(host,'readLink').mockResolvedValue({text:'stale'});
+  await expect(turn.link!.execute('read',{url},signal)).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
+  expect(turn.link!.linkTool()).toBeUndefined();
+  host.dispose();
+});
+
+it('reveals a collapsed draft only on demand and keeps its preview controls local',async()=>{
+  const conversationId=randomUUID(),requestId=randomUUID(),draftId=randomUUID();
+  const scope={conversationId,projectId:null,draftKey:conversationId};
+  const draft={id:draftId,version:1,kind:'file',projectId:null,conversationId,file:{path:'report.html',before:'old',after:'new'}};
+  const {host,win}=setup({store:{get:(table:string)=>table==='drafts'?draft:{...scope,id:conversationId,activeRequestId:requestId}}} as unknown as AppService);
+  await host.command(scope,{type:'state'});
+  const {activeId}=await host.command(scope,{type:'open',target:{kind:'fileDraft',draftId,version:1}});
+  await host.command(scope,{type:'hide'});
+  const reveal=vi.spyOn(win.webContents,'send').mockImplementation((...args:unknown[])=>{
+    if((args[1] as {reveal?:boolean}).reveal)void host.command(scope,{type:'bounds',id:activeId!,x:1,y:1,width:400,height:500});
+  });
+  const turn=bindBrowser(host,{...scope,requestId})!;
+  expect(turn?.tool.name).toBe('workday_browser');
+  expect(JSON.stringify(turn.tool.parameters)).not.toContain('navigate');
+  expect(reveal).not.toHaveBeenCalled();
+  const result=await turn.execute('preview',{action:'observe'},new AbortController().signal);
+  expect(JSON.parse(result)).toMatchObject({url:'本地文件'});
+  expect((await host.command(scope,{type:'state'})).tabs[0].granted).toBe(true);
+  turn.release();
   host.dispose();
 });
