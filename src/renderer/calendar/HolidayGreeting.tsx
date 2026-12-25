@@ -1,6 +1,6 @@
 import { UnstyledButton } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { holidayGreetingFor } from '../../shared/dates';
 import { Icon } from '../shared/icons';
 import { localDate } from '../shared/ui';
@@ -9,9 +9,13 @@ import { useLocalDay } from './use-local-day';
 import './holiday-greeting.css';
 
 const history = createGreetingHistory(() => window.localStorage);
+type Art = string | ComponentType<{ still: boolean; year: string }>;
 const scenes = {
+  newYear: () => import('./holiday-art/NewYear'),
   eve: () => import('./holiday-art/eve.svg?raw'),
-  day: () => import('./holiday-art/day.svg?raw'),
+  day: () => document.createElement('canvas').getContext('2d')
+    ? import('./holiday-art/ChristmasTree')
+    : import('./holiday-art/day.svg?raw'),
 };
 
 function busy() {
@@ -33,14 +37,13 @@ export function HolidayGreeting() {
 function GreetingForDay({ date, scene }: { date: string; scene: keyof typeof scenes }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useCallback(() => dialog.current?.close(), []);
-  const [art, setArt] = useState<string>();
+  const [art, setArt] = useState<Art>();
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node || history.seen(date)) return;
     const pending = new AbortController();
     let retry: number;
-    // Only a bundled illustration is loaded, and only for its own holiday.
-    void scenes[scene]().then(({ default: svg }) => {
+    void scenes[scene]().then(({ default: artwork }) => {
       if (pending.signal.aborted) return;
       const offer = () => {
         clearTimeout(retry);
@@ -53,7 +56,7 @@ function GreetingForDay({ date, scene }: { date: string; scene: keyof typeof sce
         node.showModal();
         pending.abort();
         history.mark(date);
-        setArt(svg);
+        setArt(() => artwork);
       };
       window.addEventListener('focus', offer, { signal: pending.signal });
       document.addEventListener('visibilitychange', offer, { signal: pending.signal });
@@ -67,18 +70,20 @@ function GreetingForDay({ date, scene }: { date: string; scene: keyof typeof sce
   }, [date, scene]);
 
   return <dialog ref={dialog} className="holiday-greeting" role={art ? 'dialog' : undefined}
+    data-particles={typeof art === 'function' || undefined}
     aria-label="节日祝福" aria-modal="true" onClose={() => setArt(undefined)}
     onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
-    {art && <Playback svg={art} close={close} />}
+    {art && <Playback art={art} year={date.slice(0, 4)} close={close} />}
   </dialog>;
 }
 
-// These are two fixed, local SVGs. Keep the illustration mounted between countdown ticks.
-const Illustration = memo(function Illustration({ svg, still }: { svg: string; still: boolean }) {
-  return <div className="holiday-art" data-still={still || undefined} dangerouslySetInnerHTML={{ __html: svg }} />;
+// Keep the active scene mounted while the countdown label changes.
+const Illustration = memo(function Illustration({ art: Scene, still, year }: { art: Art; still: boolean; year: string }) {
+  if (typeof Scene !== 'string') return <Scene still={still} year={year} />;
+  return <div className="holiday-art" data-still={still || undefined} dangerouslySetInnerHTML={{ __html: Scene }} />;
 });
 
-function Playback({ svg, close }: { svg: string; close: () => void }) {
+function Playback({ art, year, close }: { art: Art; year: string; close: () => void }) {
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)', false, { getInitialValueInEffect: false });
   const [replay, setReplay] = useState(0);
   const [seconds, setSeconds] = useState<number | null>(null);
@@ -88,11 +93,11 @@ function Playback({ svg, close }: { svg: string; close: () => void }) {
     // Native dialog focus is sufficient on entry. Replay disables the focused button.
     if (replay) dismiss.current?.focus({ preventScroll: true });
     setSeconds(null);
-    return scheduleGreeting(still, setSeconds, close);
-  }, [still, replay, close]);
+    return scheduleGreeting(still, setSeconds, close, typeof art === 'string' ? 'ink' : 'particles');
+  }, [still, replay, close, art]);
 
   return <>
-    <Illustration key={replay} svg={svg} still={still} />
+    <Illustration key={replay} art={art} still={still} year={year} />
     <div className="holiday-actions">
       <UnstyledButton type="button" disabled={seconds === null} onClick={() => setReplay(value => value + 1)}>
         <Icon name="refresh-cw" size="sm" />{still ? '播放动画' : '重播'}

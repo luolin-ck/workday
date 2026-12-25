@@ -17,10 +17,10 @@ export function createGreetingHistory(storage: () => GreetingStorage) {
   };
 }
 
-const animationMs = 6500;
+export const greetingDuration = { ink: 6500, particles: 9500 } as const;
 const countdownMs = 5000;
 
-export function scheduleGreeting(still: boolean, count: (seconds: number) => void, close: () => void) {
+export function scheduleGreeting(still: boolean, count: (seconds: number) => void, close: () => void, format: keyof typeof greetingDuration) {
   let timer: ReturnType<typeof setTimeout>;
   function countdown() {
     const end = Date.now() + countdownMs;
@@ -34,6 +34,6 @@ export function scheduleGreeting(still: boolean, count: (seconds: number) => voi
     tick();
   }
   if (still) countdown();
-  else timer = setTimeout(countdown, animationMs);
+  else timer = setTimeout(countdown, greetingDuration[format]);
   return () => clearTimeout(timer);
 }

@@ -6,8 +6,9 @@ export function localCalendarDate(instant:string):string|null {
 }
 
 // Use the computer's current civil date, never the selected calendar cell.
-export function holidayGreetingFor(today: string): 'eve' | 'day' | null {
+export function holidayGreetingFor(today: string): 'eve' | 'day' | 'newYear' | null {
   switch (today.slice(5)) {
+    case '01-01': return 'newYear';
     case '12-24': return 'eve';
     case '12-25': return 'day';
     default: return null;
