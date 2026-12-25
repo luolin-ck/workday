@@ -83,8 +83,8 @@ async function readPlan(raw:string) {
 }
 
 // Rebuild from the target inventory, never by modifying the running app.
-// Obsolete files disappear automatically. A skipped release can reuse the same
-// delta only if every byte in the rebuilt bundle matches the full release.
+// Even with a matching base version, verify the entire rebuilt bundle against
+// the full release in case the local files have changed.
 export async function applyDelta(live:string, archive:string, work:string, expectedTree:string, signal?:AbortSignal) {
   const raw = path.join(work,'delta.raw');
   const staged = path.join(work,'WorkDay.app');

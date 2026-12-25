@@ -2,6 +2,7 @@ import os from 'node:os';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {BrowserWindow} from 'electron';
 import type {AppService} from '../../src/main/service';
+import {appVersion} from '../../src/main/version';
 
 const {getAppPath, handle, request, stageUpdate, once} = vi.hoisted(() => ({
   once:vi.fn<(name:string, listener:()=>void)=>void>(),
@@ -57,8 +58,10 @@ it.each([
   expect(request).toHaveBeenCalledTimes(enabled ? 2 : 0);
   expect((await command('check')).status).toBe('available');
   await command('install');
-  expect(stageUpdate.mock.calls[0][0]).toBe(enabled ? bundle : undefined);
-  const signal=stageUpdate.mock.calls[0][5];
+  const args=stageUpdate.mock.calls[0];
+  expect(args[0]).toBe(enabled ? bundle : undefined);
+  expect(args[1]).toBe(appVersion);
+  const signal=args[6];
   expect(signal.aborted).toBe(false);
   for (const [name,listener] of once.mock.calls) if (name==='before-quit') listener();
   expect(signal.aborted).toBe(true);

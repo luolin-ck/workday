@@ -84,8 +84,9 @@ it('keeps the one-shot transfer used for the separate CLI installer',async()=>{
 
 it('reports the actual unpack step, removes staging, and leaves work unlocked on a malformed archive',async()=>{
   const lock={reserveUpdate:vi.fn(),cancelUpdate:vi.fn()};
-  const client=new UpdateClient('0.2.18',async()=>release,(asset,progress)=>
-    stageUpdate(path.join(dir,'WorkDay.app'),asset,async()=>new Response('abc'),progress,lock),vi.fn());
+  const currentVersion='0.2.18';
+  const client=new UpdateClient(currentVersion,async()=>release,(asset,progress)=>
+    stageUpdate(path.join(dir,'WorkDay.app'),currentVersion,asset,async()=>new Response('abc'),progress,lock),vi.fn());
   await client.check();
   expect(await client.install()).toMatchObject({status:'error',error:expect.stringMatching(/解压|读取更新包/)});
   expect(client.state.error).not.toContain(dir);

@@ -76,7 +76,8 @@ interface Lock {
 // Only staging failures may fall back. Never download again once the update
 // lock is requested or an installer may have taken ownership of the directory.
 export async function stageUpdate(
-  live: string | undefined, release: Release, request: FetchUpdate, progress: Progress, lock: Lock, signal?: AbortSignal,
+  live: string | undefined, currentVersion: string, release: Release,
+  request: FetchUpdate, progress: Progress, lock: Lock, signal?: AbortSignal,
 ) {
   if (!live) throw new UpdateError('请从「应用程序」中的 WorkDay 启动后更新。');
   const workspace = () => fs.mkdtemp(path.join(path.dirname(live),'.workday-update-')).catch(() => {
@@ -90,7 +91,7 @@ export async function stageUpdate(
     let staged:string | undefined;
     try {
       const delta = await readDelta(release,request);
-      if (delta.size < release.size) {
+      if (delta.from === currentVersion && delta.size < release.size) {
         directory = await workspace();
         staged = await stageDelta(live,directory,release,delta,request,progress,signal);
       }

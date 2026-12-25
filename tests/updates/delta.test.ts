@@ -33,13 +33,13 @@ beforeEach(async()=>{
 afterEach(async()=>{await fs.rm(root,{force:true,recursive:true});});
 
 async function fallback(request:FetchUpdate, signal?:AbortSignal) {
-  await expect(stageUpdate(live,release,request,vi.fn(),lock,signal)).rejects.toThrow();
+  await expect(stageUpdate(live,delta.from,release,request,vi.fn(),lock,signal)).rejects.toThrow();
   expect(lock.reserveUpdate).not.toHaveBeenCalled();
   expect(await fs.readdir(root)).toEqual(['WorkDay.app']);
   expect(await fs.readFile(path.join(live,'Contents/base'),'utf8')).toBe('original');
 }
 
-it.each([null,{arch:'x64'},{from:'1.2.3'},{version:'1.3.0'},{fullSha256:'0'.repeat(64)},
+it.each([null,{arch:'x64'},{from:'1.2.1'},{from:'1.2.3'},{version:'1.3.0'},{fullSha256:'0'.repeat(64)},
   {url:'https://example.invalid'},{size:release.size},{format:2}])('falls back without fetching an unsuitable delta %#',async change=>{
   const request=vi.fn(async(url:string)=>url===metadata&&change?Response.json({...delta,...change}):new Response(null,{status:404}));
   await fallback(request);
@@ -118,12 +118,17 @@ async function packages() {
   return {info,request,tree,manifest};
 }
 
-it.runIf(process.platform==='darwin').each(['1.2.2','1.1.0'])('uses only the matching delta for compatible contents on %s',async version=>{
+it.runIf(process.platform==='darwin').each([
+  {version:'1.2.2',asset:'.gz',type:'delta'},
+  {version:'1.1.0',asset:'.zip',type:'full'},
+])('selects only $type before downloading on $version, even with identical reusable files',async ({version,asset,type})=>{
   const {info,request,tree}=await packages();
-  const client=new UpdateClient(version,async()=>info,(release,progress)=>stageUpdate(live,release,request,progress,lock),vi.fn());
+  const changed=vi.fn();
+  const client=new UpdateClient(version,async()=>info,(release,progress)=>stageUpdate(live,version,release,request,progress,lock),changed);
   await client.check();
   expect(await client.install()).toMatchObject({status:'installing'});
-  expect(request.mock.calls.map(call=>path.extname(call[0]))).toEqual(['.json','.gz']);
+  expect(request.mock.calls.map(call=>path.extname(call[0]))).toEqual(['.json',asset]);
+  expect(new Set(changed.mock.calls.map(([state])=>state.packageType).filter(Boolean))).toEqual(new Set([type]));
   expect(launchSwap).toHaveBeenCalledOnce();
   const [original,staged]=vi.mocked(launchSwap).mock.calls[0];
   expect(original).toBe(live);
@@ -140,7 +145,7 @@ it.runIf(process.platform==='darwin')('retries a mismatched reused file from a c
   const corrupted=Buffer.alloc(110000,1);
   await fs.writeFile(original,corrupted);
   const changed=vi.fn();
-  const client=new UpdateClient('1.1.0',async()=>info,(release,progress)=>stageUpdate(live,release,request,progress,lock),changed);
+  const client=new UpdateClient(delta.from,async()=>info,(release,progress)=>stageUpdate(live,delta.from,release,request,progress,lock),changed);
   await client.check();
   expect(await client.install()).toMatchObject({status:'installing'});
   expect(request.mock.calls.map(call=>path.extname(call[0]))).toEqual(['.json','.gz','.zip']);
@@ -154,9 +159,9 @@ it.runIf(process.platform==='darwin')('retries a mismatched reused file from a c
 it.runIf(process.platform==='darwin')('never falls back after a task lock refusal or a failed handoff',async()=>{
   const {info,request}=await packages();
   lock.reserveUpdate.mockReturnValueOnce(false);
-  await expect(stageUpdate(live,info,request,vi.fn(),lock)).rejects.toThrow(/任务/);
+  await expect(stageUpdate(live,delta.from,info,request,vi.fn(),lock)).rejects.toThrow(/任务/);
   vi.mocked(launchSwap).mockRejectedValueOnce(Error('failed'));
-  await expect(stageUpdate(live,info,request,vi.fn(),lock)).rejects.toThrow(/启动更新/);
+  await expect(stageUpdate(live,delta.from,info,request,vi.fn(),lock)).rejects.toThrow(/启动更新/);
   expect(request.mock.calls.map(call=>path.extname(call[0]))).toEqual(['.json','.gz','.json','.gz']);
   expect(lock.cancelUpdate).toHaveBeenCalledOnce();
   expect((await fs.readdir(root)).some(name=>name.startsWith('.workday-update-'))).toBe(false);
