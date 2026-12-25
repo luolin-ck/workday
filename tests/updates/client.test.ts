@@ -94,6 +94,16 @@ it('never shows a downgrade or installs a retracted release, and recovers from a
   expect(client.state.version).toBeUndefined();
   expect(stage).not.toHaveBeenCalled();
 });
+it('identifies a failed release recheck before any file is downloaded',async()=>{
+  const latest=vi.fn(async()=>release), stage=vi.fn();
+  const client=new UpdateClient('0.1.0',latest,stage,vi.fn());
+  await client.check();
+  latest.mockRejectedValueOnce(new TypeError('private URL'));
+  expect(await client.install()).toMatchObject({status:'error',version:'0.10.0',error:expect.stringMatching(/检查更新/)});
+  expect(client.state.error).not.toContain('private');
+  expect(stage).not.toHaveBeenCalled();
+});
+
 it('retries a failed installation without losing the available version',async()=>{
   const install=vi.fn().mockRejectedValueOnce(Error('private')).mockResolvedValueOnce(undefined);
   const client=new UpdateClient('0.1.0',async()=>release,install,vi.fn());

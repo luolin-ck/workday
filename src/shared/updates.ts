@@ -4,6 +4,7 @@ export interface UpdateState {
   version?: string;
   notes?: string;
   progress?: number;
+  packageType?: 'delta' | 'full';
   error?: string;
 }
 

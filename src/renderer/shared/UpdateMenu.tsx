@@ -50,9 +50,11 @@ export function UpdateMenu({ state, opened, onOpen, onAction }: {
   const canInstall = !!version && (available || failed);
   const working = busy(state);
   const progress = state.progress === undefined ? undefined : Math.min(100, Math.max(0, Math.round(state.progress)));
+  const downloadLabel = state.packageType === 'delta' ? '增量包下载中' :
+    state.packageType === 'full' ? '完整包下载中' : '正在下载更新';
   const heading = {
     idle: 'WorkDay', checking: '正在检查更新', current: '已是最新版本',
-    available: '发现新版本', downloading: '正在下载更新',
+    available: '发现新版本', downloading: progress === 100 ? '正在准备安装' : downloadLabel,
     installing: '正在安装更新', error: version ? '更新未完成' : '检查更新失败',
   }[status];
   useEffect(() => {

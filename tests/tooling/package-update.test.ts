@@ -38,6 +38,89 @@ it('publishes from version tags only after both macOS architectures have passed 
   }
 });
 
+it('builds deltas after the full package verification and uploads both formats for each architecture',()=>{
+  const {build,publish}=parse(readFileSync(workflow,'utf8')).jobs;
+  const scripts=build.steps.map((step:{run?:string})=>step.run||'').join('\n');
+  expect(scripts).toMatch(/update-package-smoke\.cjs[\s\S]*gh api --paginate[\s\S]*gh release download[\s\S]*node scripts\/release\/package-delta\.cjs/);
+  const upload=build.steps.find((step:{uses?:string})=>step.uses?.startsWith('actions/upload-artifact@'));
+  for(const name of ['WorkDay-*-mac-${{ matrix.arch }}.zip','WorkDay-mac-${{ matrix.arch }}.json',
+      'WorkDay-*-mac-${{ matrix.arch }}.delta.gz','WorkDay-mac-${{ matrix.arch }}.delta.json']){
+    expect(upload.with.path).toContain('release/'+name);
+  }
+  expect(build.outputs.previous).toBe('${{ steps.base.outputs.previous }}');
+  expect(publish.steps.at(-1).env.PREVIOUS_VERSION).toBe('${{ needs.build.outputs.previous }}');
+});
+
+describe.runIf(process.platform==='darwin')('release workflow with an offline GitHub CLI',()=>{
+  const {build,publish}=parse(readFileSync(workflow,'utf8')).jobs;
+  const roots:string[]=[];
+  afterEach(async()=>{for(const root of roots.splice(0))await fs.rm(root,{recursive:true,force:true});});
+  async function sandbox(){
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),'workday-ci-'));
+    roots.push(root);
+    const run=(script:string,env:Record<string,string>)=>execFileSync('/bin/bash',['-c',`
+      gh() {
+        if [[ "$1" == api ]]; then echo "$PAGES"; return "$API_STATUS"; fi
+        printf '%s\\n' "$@"
+      }
+      ${script}
+    `],{cwd:root,encoding:'utf8',stdio:'pipe',env:{PATH:'/usr/bin:/bin',RUNNER_TEMP:root,GITHUB_OUTPUT:path.join(root,'output'),
+      VERSION_TAG:'v1.11.0',ARCH:'arm64',GH_REPO:'fixture/workday',API_STATUS:'0',...env}});
+    return {root,run};
+  }
+
+  it('selects the highest earlier stable version numerically across pages and fails on API errors',async()=>{
+    const {root,run}=await sandbox();
+    const base=build.steps.find((step:{id?:string})=>step.id==='base');
+    expect(base).toBeDefined();
+    const stable=(tag_name:string)=>({tag_name,draft:false,prerelease:false});
+    const pages=[[stable('v1.9.99'),stable('v1.11.0'),stable('v1.12.0'),stable('v1.10.8-beta')],
+      [stable('v1.10.4'),{...stable('v1.10.5'),draft:true},{...stable('v1.10.6'),prerelease:true},stable('v1.10.7/other')]];
+    expect(()=>run(base.run,{PAGES:'[[]]',API_STATUS:'1'})).toThrow();
+    expect(run(base.run,{PAGES:'[[]]'})).not.toContain('download');
+    const args=run(base.run,{PAGES:JSON.stringify(pages)});
+    expect(args).toContain('WorkDay-1.10.4-mac-arm64.zip');
+    expect(args).toContain('WorkDay-mac-arm64.json');
+    expect(await fs.readFile(path.join(root,'output'),'utf8')).toBe('previous=none\nprevious=1.10.4\n');
+  });
+
+  it('requires both pairs of deltas when a base exists, always keeping both full downloads',async()=>{
+    const {root,run}=await sandbox();
+    const release=publish.steps.at(-1).run;
+    const write=(name:string,text:string)=>fs.writeFile(path.join(root,'release',name),text);
+    await fs.mkdir(path.join(root,'docs/releases'),{recursive:true});
+    await fs.writeFile(path.join(root,'docs/releases/1.11.0.md'),'notes');
+    await fs.mkdir(path.join(root,'release'));
+    const assets:string[]=[];
+    for(const arch of ['arm64','x64']){
+      const info={arch,version:'1.11.0',size:4,sha256:createHash('sha256').update('full').digest('hex')};
+      const delta={format:1,arch,version:info.version,from:'1.10.4',fullSha256:info.sha256,
+        size:5,sha256:createHash('sha256').update('delta').digest('hex'),treeSha256:'a'.repeat(64)};
+      const files=[`WorkDay-1.11.0-mac-${arch}.zip`,`WorkDay-mac-${arch}.json`,
+        `WorkDay-1.11.0-mac-${arch}.delta.gz`,`WorkDay-mac-${arch}.delta.json`];
+      assets.push(...files);
+      await write(files[0],'full');
+      await write(files[1],JSON.stringify(info));
+      await write(files[2],'delta');
+      await write(files[3],JSON.stringify(delta));
+    }
+    const publishWith=(PREVIOUS_VERSION:string)=>run(release,{PREVIOUS_VERSION});
+    const all=publishWith('1.10.4');
+    for(const name of assets)expect(all).toContain('release/'+name);
+    expect(()=>publishWith('1.10.3')).toThrow();
+    await write('WorkDay-1.11.0-mac-arm64.delta.gz','changed');
+    expect(()=>publishWith('1.10.4')).toThrow();
+    await write('WorkDay-1.11.0-mac-arm64.delta.gz','delta');
+    await fs.unlink(path.join(root,'release','WorkDay-mac-x64.delta.json'));
+    expect(()=>publishWith('1.10.4')).toThrow();
+    expect(()=>publishWith('none')).toThrow();
+    for(const name of assets.filter(a=>a.includes('.delta.')))await fs.rm(path.join(root,'release',name),{force:true});
+    const first=publishWith('none');
+    for(const name of assets.filter(a=>!a.includes('.delta.')))expect(first).toContain('release/'+name);
+    expect(first).not.toContain('.delta.');
+  });
+});
+
 it('requires a canonical release tag matching the app and a supported architecture', () => {
   const {assetName}=load();
   for (const arch of ['arm64','x64']) {

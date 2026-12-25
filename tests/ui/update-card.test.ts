@@ -64,6 +64,12 @@ it('shows progress without a second install button and distinguishes check failu
   expect(downloading).toContain('43%');
   expect(downloading).toContain('<progress');
   expect(downloading).not.toContain('更新并重启');
+  expect(render({...available,status:'downloading',progress:20,packageType:'delta'})).toContain('增量包下载中');
+  expect(render({...available,status:'downloading',progress:0,packageType:'full'})).toContain('完整包下载中');
+  const verifying = render({...available,status:'downloading',progress:100});
+  expect(verifying).toContain('正在准备安装');
+  expect(verifying).not.toContain('正在下载更新');
+  expect(verifying).not.toContain('更新并重启');
   const installing = render({...available,status:'installing'});
   expect(installing).toContain('正在安装');
   expect(installing).not.toContain('更新并重启');

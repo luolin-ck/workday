@@ -26,6 +26,7 @@ jobs:
        startsWith(github.event.head_commit.message, 'Publish existing tag '))
     outputs:
       tag: ${{ steps.target.outputs.tag }}
+      previous: ${{ steps.base.outputs.previous }}
     strategy:
       matrix:
         include:
@@ -82,12 +83,46 @@ jobs:
           npm exec --offline -c 'node scripts/release/package-mac.cjs "$stage"'
           node scripts/release/package-update.cjs "$VERSION_TAG" "$stage"
           node scripts/smoke/update-package-smoke.cjs
+      - id: base
+        name: Fetch the preceding stable release for this architecture
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          previous="$(gh api --paginate --slurp 'repos/{owner}/{repo}/releases?per_page=100' |
+            jq -er --arg target "${VERSION_TAG#v}" '
+              def parts: split(".") | map(tonumber);
+              [ .[][] | select(.draft == false and .prerelease == false)
+                | .tag_name | select(test("^v(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}\\z"))
+                | .[1:] | parts | select(. < ($target | parts)) ] | max // [] | join(".")
+            ')"
+          echo "previous=${previous:-none}" >> "$GITHUB_OUTPUT"
+          if [[ -z "$previous" ]]; then exit 0; fi
+          mkdir "$RUNNER_TEMP/workday-base"
+          gh release download "v$previous" --dir "$RUNNER_TEMP/workday-base" \
+            --pattern "WorkDay-$previous-mac-$ARCH.zip" --pattern "WorkDay-mac-$ARCH.json"
+      - name: Build and verify the incremental package
+        if: steps.base.outputs.previous != 'none'
+        shell: bash
+        env:
+          PREVIOUS_VERSION: ${{ steps.base.outputs.previous }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/workday-base"
+          node scripts/release/package-delta.cjs \
+            "$base/WorkDay-$PREVIOUS_VERSION-mac-$ARCH.zip" "$base/WorkDay-mac-$ARCH.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: workday-mac-${{ matrix.arch }}
           path: |
             release/WorkDay-*-mac-${{ matrix.arch }}.zip
             release/WorkDay-mac-${{ matrix.arch }}.json
+            release/WorkDay-*-mac-${{ matrix.arch }}.delta.gz
+            release/WorkDay-mac-${{ matrix.arch }}.delta.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -111,6 +146,7 @@ jobs:
       - name: Publish checked packages to the existing tag
         env:
           VERSION_TAG: ${{ needs.build.outputs.tag }}
+          PREVIOUS_VERSION: ${{ needs.build.outputs.previous }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -120,6 +156,24 @@ jobs:
             "release/WorkDay-$version-mac-arm64.zip" "release/WorkDay-$version-mac-x64.zip"
             release/WorkDay-mac-arm64.json release/WorkDay-mac-x64.json
           )
+          test -n "$PREVIOUS_VERSION"
+          for arch in arm64 x64; do
+            delta="release/WorkDay-$version-mac-$arch.delta.gz"
+            manifest="release/WorkDay-mac-$arch.delta.json"
+            if [[ "$PREVIOUS_VERSION" == none ]]; then
+              test ! -e "$delta"
+              test ! -e "$manifest"
+              continue
+            fi
+            digest="$(shasum -a 256 "$delta" | cut -d ' ' -f1)"
+            jq -e --arg arch "$arch" --arg target "$version" --arg base "$PREVIOUS_VERSION" \
+              --arg digest "$digest" --argjson size "$(wc -c < "$delta")" \
+              --slurpfile full "release/WorkDay-mac-$arch.json" '
+                .format == 1 and .arch == $arch and .version == $target and .from == $base
+                and .sha256 == $digest and .size == $size and .fullSha256 == $full[0].sha256
+              ' "$manifest" >/dev/null
+            assets+=("$delta" "$manifest")
+          done
           for asset in "${assets[@]}"; do test -s "$asset"; done
           test -s "docs/releases/$version.md"
           gh release create "$VERSION_TAG" --verify-tag --title "WorkDay $VERSION_TAG" --notes-file "docs/releases/$version.md" "${assets[@]}"

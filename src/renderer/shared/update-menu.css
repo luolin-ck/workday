@@ -29,6 +29,7 @@
   background:var(--accent)
 }
 .update-title {flex-wrap:wrap;row-gap:0;font-variant-numeric:tabular-nums}
+.update-card:has(progress) :is(.update-heading,.update-title) {column-gap:var(--space-6)}
 .update-title strong {font-size:var(--text-lg);font-weight:var(--weight-semibold)}
 .update-version {color:var(--muted)}
 .update-version b {color:var(--text);font-weight:var(--weight-medium)}

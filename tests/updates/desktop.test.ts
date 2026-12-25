@@ -3,12 +3,13 @@ import {afterEach, expect, it, vi} from 'vitest';
 import type {BrowserWindow} from 'electron';
 import type {AppService} from '../../src/main/service';
 
-const {getAppPath, handle, request, stageUpdate} = vi.hoisted(() => ({
+const {getAppPath, handle, request, stageUpdate, once} = vi.hoisted(() => ({
+  once:vi.fn<(name:string, listener:()=>void)=>void>(),
   getAppPath: vi.fn(), handle: vi.fn(), request: vi.fn(), stageUpdate: vi.fn(),
 }));
 vi.mock('electron', () => ({
-  app: {isPackaged:false, getAppPath, once:vi.fn()},
-  ipcMain: {on:vi.fn(), handle}, net: {fetch:request}, powerMonitor: {on:vi.fn()},
+  app: {isPackaged:false, getAppPath, once},
+  ipcMain: {on:vi.fn(), handle, removeHandler:vi.fn()}, net: {fetch:request}, powerMonitor: {on:vi.fn(),off:vi.fn()},
   Menu: {getApplicationMenu:() => ({items:[{submenu:{insert:vi.fn()}}]}), setApplicationMenu:vi.fn()},
   MenuItem: class {},
 }));
@@ -57,4 +58,8 @@ it.each([
   expect((await command('check')).status).toBe('available');
   await command('install');
   expect(stageUpdate.mock.calls[0][0]).toBe(enabled ? bundle : undefined);
+  const signal=stageUpdate.mock.calls[0][5];
+  expect(signal.aborted).toBe(false);
+  for (const [name,listener] of once.mock.calls) if (name==='before-quit') listener();
+  expect(signal.aborted).toBe(true);
 });

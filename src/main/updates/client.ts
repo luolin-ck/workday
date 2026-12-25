@@ -14,9 +14,16 @@ const manifest = z.object({
   notes: z.string().max(1000).trim(),
 }).strict();
 
+// Older clients strictly reject unknown full-manifest fields. Keep the optional
+// delta metadata in its own version-pinned asset.
+const deltaManifest = manifest.omit({notes:true}).extend({
+  format:z.literal(1), from:stable, fullSha256:manifest.shape.sha256, treeSha256:manifest.shape.sha256,
+}).strict();
+
 export type Release = z.infer<typeof manifest>;
+export type Delta = z.infer<typeof deltaManifest>;
 export type FetchUpdate = (url: string, init: RequestInit) => Promise<Response>;
-export type Progress = (percent: number) => void;
+export type Progress = (percent: number, packageType?: UpdateState['packageType']) => void;
 export class UpdateError extends Error {}
 
 export function newer(candidate: string, current: string) {
@@ -26,7 +33,8 @@ export function newer(candidate: string, current: string) {
   return false;
 }
 
-export async function* githubBytes(request: FetchUpdate, url: string, limit: number, kind: 'manifest' | 'archive' | 'api') {
+export async function* githubBytes(request: FetchUpdate, url: string, limit: number, kind: 'manifest' | 'archive' | 'api',
+  resumeFrom?: number) {
   const controller = new AbortController();
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   // The small manifest has a fixed deadline. Archives only time out when the transfer stalls.
@@ -38,6 +46,7 @@ export async function* githubBytes(request: FetchUpdate, url: string, limit: num
     const response = await request(url, {
       credentials: 'omit', cache: 'no-store', signal: controller.signal,
       ...(kind === 'api' && {redirect:'error'}),
+      ...(resumeFrom && {headers:{Range:`bytes=${resumeFrom}-`}}),
     });
     reader = response.body?.getReader();
     controller.signal.throwIfAborted();
@@ -49,16 +58,32 @@ export async function* githubBytes(request: FetchUpdate, url: string, limit: num
         throw new UpdateError('更新包来源不正确。');
     }
     if (!response.ok || !reader) throw new UpdateError('暂时无法从 GitHub 获取更新，请稍后重试。');
+    const offset = resumeFrom ?? 0;
     let count = 0;
+    if (resumeFrom !== undefined && response.status === 206) {
+      if (response.headers.get('Content-Range') !== `bytes ${offset}-${limit-1}/${limit}`)
+        throw new UpdateError('更新包续传位置不匹配，请重试。');
+      count = offset;
+    } else if (offset && response.status !== 200) {
+      throw new UpdateError('更新包续传失败，请重试。');
+    }
     for (;;) {
-      const {done, value} = await reader.read();
+      const {done, value} = await reader.read().catch(error => {
+        // Only the desktop update reader can recover from a broken connection. The
+        // caller still verifies the complete byte count and hash before unpacking.
+        if (resumeFrom === undefined || error?.name === 'AbortError' || error instanceof UpdateError) throw error;
+        return {done:true as const, value:undefined};
+      });
       controller.signal.throwIfAborted();
       if (done) return;
       if (!value.length) continue;
       if (kind === 'archive') deadline.refresh();
+      const start = count;
       count += value.length;
       if (count > limit) throw new UpdateError('更新文件大小异常，已停止下载。');
-      yield value;
+      // A server ignoring Range returns the whole file. Skip the prefix already written.
+      if (start >= offset) yield value;
+      else if (count > offset) yield value.subarray(offset - start);
     }
   } catch (error) {
     if (controller.signal.aborted) throw new UpdateError(kind === 'archive'
@@ -71,38 +96,73 @@ export async function* githubBytes(request: FetchUpdate, url: string, limit: num
   }
 }
 
+async function readManifest(url:string, request:FetchUpdate):Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  for await (const part of githubBytes(request,url,16384,'manifest')) chunks.push(part);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
 export async function readRelease(arch: string, request: FetchUpdate): Promise<Release> {
   if (arch !== 'arm64' && arch !== 'x64') throw new UpdateError('当前架构暂不支持更新。');
-  const chunks: Uint8Array[] = [];
-  for await (const part of githubBytes(request, releases + '/latest/download/WorkDay-mac-' + arch + '.json', 16384, 'manifest'))
-    chunks.push(part);
-  const release = manifest.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  const release = manifest.parse(await readManifest(releases + '/latest/download/WorkDay-mac-' + arch + '.json',request));
   if (release.arch !== arch) throw new UpdateError('更新包与这台 Mac 的架构不匹配。');
   return release;
 }
 
-export async function download(release: Release, file: string, request: FetchUpdate, progress: Progress) {
-  const {version, arch} = release;
-  const asset = '/download/v' + version + '/WorkDay-' + version + '-mac-' + arch + '.zip';
-  return downloadVerified(releases + asset, release, file, request, progress);
+export async function readDelta(release:Release, request:FetchUpdate) {
+  const {version,arch}=release;
+  const url = releases + '/download/v' + version + '/WorkDay-mac-' + arch + '.delta.json';
+  const delta = deltaManifest.parse(await readManifest(url,request));
+  if (delta.version!==version || delta.arch!==arch || delta.fullSha256!==release.sha256 || !newer(version,delta.from))
+    throw new UpdateError('增量包与发布版本不匹配。');
+  return delta;
 }
 
-export async function downloadVerified(url: string, {size, sha256}: Pick<Release,'size'|'sha256'>,
+export async function download(release: Release | Delta, file: string, request: FetchUpdate, progress: Progress, signal?: AbortSignal) {
+  const {version, arch} = release;
+  const suffix = 'format' in release ? '.delta.gz' : '.zip';
+  const asset = '/download/v' + version + '/WorkDay-' + version + '-mac-' + arch + suffix;
+  return writeVerified(releaseBytes(request, releases + asset, release.size, signal), release, file, progress, signal);
+}
+
+async function* releaseBytes(request: FetchUpdate, url: string, size: number, signal?: AbortSignal) {
+  let received = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    signal?.throwIfAborted();
+    const start = received;
+    for await (const part of githubBytes(request, url, size, 'archive', start)) {
+      received += part.length;
+      yield part;
+    }
+    if (received === size) return;
+    if (received === start) break;
+  }
+  throw new UpdateError('更新包下载中断，请检查网络后重试。');
+}
+
+export async function downloadVerified(url: string, release: Pick<Release,'size'|'sha256'>,
   file: string, request: FetchUpdate, progress?: Progress) {
+  return writeVerified(githubBytes(request, url, release.size, 'archive'), release, file, progress);
+}
+
+async function writeVerified(bytes: AsyncIterable<Uint8Array>, {size, sha256}: Pick<Release,'size'|'sha256'>,
+  file: string, progress?: Progress, signal?: AbortSignal) {
   const hash = createHash('sha256');
   let total = 0, last = 0;
   const stream = async function* () {
-    for await (const part of githubBytes(request, url, size, 'archive')) {
+    for await (const part of bytes) {
       hash.update(part);
       total += part.length;
       const percent = Math.floor(total * 100 / size);
-      if (progress && percent !== last) progress(last = percent);
+      if (progress && percent < 100 && percent !== last) progress(last = percent);
       yield part;
     }
   };
-  await pipeline(stream(), createWriteStream(file, {flags:'wx', mode:0o600}));
+  await pipeline(stream(), createWriteStream(file, {flags:'wx', mode:0o600}), {signal});
+  signal?.throwIfAborted();
   if (total !== size || hash.digest('hex') !== sha256)
     throw new UpdateError('更新包不完整或校验失败，已保留当前版本。');
+  progress?.(100);
 }
 
 export function safeEntry(name: string) {
@@ -147,6 +207,7 @@ export class UpdateClient {
   private async refresh(install: boolean) {
     const previous = this.state;
     let version = previous.version, notes = previous.notes;
+    let fallback = '无法检查更新，请检查网络后重试。';
     if (install) this.set({status:'downloading', version, progress:0});
     else if (!version) this.set({status:'checking'});
     try {
@@ -155,13 +216,13 @@ export class UpdateClient {
       if (!newer(release.version, this.currentVersion)) return this.set({status:'current'});
       ({version, notes} = release);
       if (!install) return this.set({status:'available', version, notes});
+      fallback = '准备安装更新失败，已保留当前版本。';
       this.set({status:'downloading', version, progress:0});
-      await this.stage(release, progress => this.set({status:'downloading', version, progress}));
+      await this.stage(release, (progress,packageType) => this.set({status:'downloading', version, progress, packageType}));
       return this.set({status:'installing', version});
     } catch (error) {
       if (!install && version) return previous;
-      return this.set({status:'error', version, notes, error: error instanceof UpdateError ? error.message :
-        install ? '下载或验证更新包失败，已保留当前版本。' : '无法检查更新，请检查网络后重试。'});
+      return this.set({status:'error', version, notes, error: error instanceof UpdateError ? error.message : fallback});
     }
   }
 }

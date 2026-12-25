@@ -45,7 +45,8 @@ export function registerUpdates(main: () => BrowserWindow | null, url: string, s
     ...init, signal:AbortSignal.any([abort.signal, ...(init.signal ? [init.signal] : [])]),
   });
   const client = new UpdateClient(appVersion, () => readRelease(process.arch, request),
-    (release, progress) => stageUpdate(live, release, request, progress, service), state => {
+    (release, progress) => stageUpdate(live, release, request, progress, service, abort.signal), state => {
+      if (abort.signal.aborted) return;
       const window = main();
       if (window && !window.isDestroyed() && window.webContents.getURL() === url)
         window.webContents.send('workday:update-state', state);
