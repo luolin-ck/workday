@@ -75,7 +75,12 @@ async function main() {
     assert.equal(await panel.locator('select, details, input').count(), 0);
     const themes = panel.getByRole('group', { name: '主题', exact: true });
     const densities = panel.getByRole('group', { name: '界面密度', exact: true });
-    assert.deepEqual(await themes.getByRole('button').allTextContents(), ['浅色', '深色', '跟随系统']);
+    assert.deepEqual(await themes.getByRole('button').allTextContents(), ['', '', '']);
+    for (const name of ['浅色', '深色', '跟随系统']) {
+      await themes.getByRole('button', { name, exact: true }).hover();
+      await page.getByRole('tooltip', { name, exact: true }).waitFor();
+    }
+    await page.mouse.move(0, 0);
     assert.deepEqual(await densities.getByRole('button').allTextContents(), ['紧凑', '标准']);
     const previews = await panel.locator('.theme-preview').evaluateAll(nodes => nodes.map(node => {
       const { width, height } = node.getBoundingClientRect();
@@ -86,6 +91,7 @@ async function main() {
     await page.keyboard.press('Tab');
     const dark = themes.getByRole('button', { name: '深色' });
     assert.ok(await dark.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0));
+    await page.getByRole('tooltip', { name: '深色', exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await verify('dark', 'compact');
     await page.emulateMedia({ colorScheme: 'light' });

@@ -50,7 +50,11 @@ export interface Message {continuable?:boolean;id:Id;conversationId:Id;requestId
 export interface ImageGenerationPolicy {primary:ModelRef|null;fallback:ModelRef|null}
 export interface Model {resources?:ModelResources;id:string;name:string;supportsTools:boolean;supportsChat?:boolean;toolPolicy?:'auto'|'disabled';toolObservation?:{status:'supported'|'unsupported';sourceVersion:number;checkedAt:string}}
 export interface Source extends Entity {protocol?:ModelProtocol;name:string;configVersion:number;baseUrl:string;enabled:boolean;models:Model[];chatModelIds?:string[];imageModelIds?:string[];videoModelIds?:string[];audioModelIds?:string[];credentialConfigured:boolean;testedAt:string|null;testStatus:string|null}
-export interface Knowledge extends Entity {name:string;content:string;projectId:Id|null;removed:boolean;category?:string|null;memorySources?:{conversationId:Id;messageId:Id}[]}
+export interface Knowledge extends Entity {
+ name:string;content:string;projectId:Id|null;removed:boolean;category?:string|null;
+ memorySources?:{conversationId:Id;messageId:Id}[];
+ projectSummary?:Pick<import('./handbook').KnowledgeArticle,'lead'|'sections'>&{projectName:string;corrected?:true};
+}
 export interface Skill extends Entity {tier?:'L1'|'L2'|'L3';source?:'builtin'|'installed'|'global'|'project';readOnly?:boolean;name:string;description:string;descriptionZh?:string;content:string;enabled:boolean;ownerPluginId:Id|null;installation?:{root:string;entry:string;treeHash:string;sourceKey?:string;origin?:import('./external-skills').SkillOrigin}}
 export interface McpTool {name:string;description?:string;inputSchema:Record<string,unknown>}
 export interface McpResource {uri:string;name:string;description?:string}

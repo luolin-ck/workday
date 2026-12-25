@@ -19,6 +19,7 @@ it('records a busy automatic slot and keeps the recurring schedule enabled',asyn
  expect(f.store.list<ScheduleRun>('runs')).toMatchObject([manual,{triggerType:'auto',status:'missed',scheduledFor:enabled.nextRunAt,error:expect.stringContaining('执行中')}]);
  await f.store.transaction(()=>f.store.put('runs',{...manual,status:'success'}));
  const scheduledFor=f.store.get<Schedule>('schedules',schedule.id)!.nextRunAt!;
+ f.response(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["核对当日待办"]}':'已核对'));
  await f.service.tick(false,scheduledFor);
  const run=f.store.scheduledRun(schedule.id,{scheduledFor});
  const request=f.store.list<{id:string;conversationId:string}>('requests').find(item=>item.conversationId===run.conversationId);
@@ -64,6 +65,8 @@ it('creates a running project schedule from ordinary chat and reuses it on regen
  await completed(f,await f.service.call('chat.retry',{conversationId:sent.conversationId,userMessageId:sent.userMessageId}));
  expect(f.store.list<Schedule>('schedules')).toEqual(saved);
  expect(f.host.nativeTurns.slice(previousTurns).some(t=>t.tools.some(tool=>tool.name===name))).toBe(false);
+ expect(saved[0].harness).toEqual((await f.service.call('state.get',{})).defaultHarness);
+ f.response(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["整理晨间摘要"]}':'晨间摘要'));
  const beforeRun=f.host.nativeTurns.length;
  await f.service.tick(false,receipt.nextRunAt);
  await vi.waitFor(()=>expect(f.store.list<ScheduleRun>('runs')).toMatchObject([{scheduleId:receipt.id,status:'success',triggerType:'auto'}]),{timeout:10000});

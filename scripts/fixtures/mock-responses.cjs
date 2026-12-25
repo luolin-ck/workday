@@ -8,6 +8,7 @@ function contentText(item) {
 function defaultReply(body, user, failures) {
   const input=Array.isArray(body.input)?body.input:[];
   const context=[body.instructions || '', ...input.filter(item=>item.role==='developer'||item.role==='system').map(contentText)].join('\n');
+  if(context.includes('你是流程规划节点'))return {text:JSON.stringify({steps:['完成任务并交付']})};
   const lastUser=input.findLastIndex(item=>item.role==='user');
   const calls=new Map(input.filter(item=>item.type==='function_call').map(item=>[item.call_id,item.name]));
   const gotTool=input.slice(lastUser+1).some(item=>item.type==='function_call_output'&&calls.get(item.call_id)!=='workday_skill_read');

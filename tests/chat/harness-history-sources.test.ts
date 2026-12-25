@@ -15,6 +15,7 @@ it('gives a foreign author the current input and candidate without the selected 
  const other=await f.service.call('sources.save',{name:'Independent author',protocol:'codex-cli',baseUrl:'',models:[]});
  const [standard]=await f.service.call('harness.list',{});
  const graph=structuredClone(standard.versions[0].graph);
+ graph.nodes=graph.nodes.filter(n=>n.type!=='plan');
  graph.nodes.splice(1,0,{id:'second-author',type:'agent',label:'Second author',instructions:'Use the author handoff',model:{sourceId:other.id,modelId:'codex-default'}});
  let harness=await f.service.call('harness.saveDraft',{name:'Two authors',description:'Fixture',graph});
  await f.service.call('harness.validate',{id:harness.id});

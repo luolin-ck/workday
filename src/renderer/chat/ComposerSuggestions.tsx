@@ -61,7 +61,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
     for(const plugin of state.plugins.filter(p=>!management&&p.enabled&&matches(p.name,p.description,p.descriptionZh??'')))candidates.push({key:'plugin:'+plugin.id,kind:'plugin',id:plugin.id,version:plugin.version,title:plugin.name,description:'插件 · '+componentDescription(plugin),icon:contextIcons.plugin,selected:context.pluginRefs?.some(r=>r.id===plugin.id)});
     if(!management){
       for(const item of state.knowledge.filter(k=>!k.removed&&k.projectId===owner.projectId&&matches(k.name,k.category??'未分类',k.content))){
-        candidates.push({key:'knowledge:'+item.id,kind:'knowledge',id:item.id,version:item.version,title:item.name,description:(item.category??'未分类')+' · '+item.content.slice(0,150).replace(/\s+/g,' '),icon:'library-big',selected:context.knowledgeRefs.some(r=>r.id===item.id)});
+        candidates.push({key:'knowledge:'+item.id,kind:'knowledge',id:item.id,version:item.version,title:item.name,description:(item.projectSummary?'项目总结 · 仅本轮':item.category??'未分类')+' · '+item.content.slice(0,150).replace(/\s+/g,' '),icon:'library-big',selected:context.knowledgeRefs.some(r=>r.id===item.id)});
       }
     }
   }

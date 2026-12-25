@@ -8,7 +8,7 @@ import {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
 import {skillContent} from '../plugin/components';
 import {harnessGraphSchema} from './cowork-schemas';
-import {BUILTIN_HARNESS_IDS,builtinHarnesses,currentBuiltinRef,harnessHash,validateHarness} from './harness-validator';
+import {BUILTIN_HARNESS_IDS,builtinHarnesses,currentBuiltinRef,directChatBinding,directChatId,harnessHash,validateHarness} from './harness-validator';
 
 function requireCustomGraph(graph:HarnessGraph){
  requireThat(!graph.nodes.some(n=>n.type==='debate'),'双模型对抗仅支持内置流程','HARNESS_INVALID');
@@ -16,7 +16,11 @@ function requireCustomGraph(graph:HarnessGraph){
 
 type Diagnostic={source:string;message:string};
 type FileSnapshot={definitions:HarnessDefinition[];diagnostics:Diagnostic[]};
-const retiredBuiltins=new Set<string>([BUILTIN_HARNESS_IDS.knowledge,BUILTIN_HARNESS_IDS.iteration]);
+const reservedIds=new Set<string>([directChatId,BUILTIN_HARNESS_IDS.knowledge,BUILTIN_HARNESS_IDS.iteration]);
+const publishedOnly=(d:HarnessDefinition):HarnessDefinition=>({...d,versions:d.versions.slice(-1)});
+const builtins=builtinHarnesses().map(d=>({...publishedOnly(d),source:'builtin' as const,readOnly:true}));
+const standard=builtins.find(d=>d.id===BUILTIN_HARNESS_IDS.standard)!;
+const matches=(d:HarnessDefinition,ref?:HarnessRef)=>ref?.id===d.id&&d.versions.some(v=>v.version===ref.version&&v.hash===ref.hash);
 const LIMITS={packages:128,entries:512,document:64*1024,graph:256*1024,bytes:4*1024*1024,scopes:32};
 const empty=():FileSnapshot=>({definitions:[],diagnostics:[]});
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -77,24 +81,43 @@ export class HarnessRegistry {
   });this.refreshQueue=work.catch(()=>{});return work;
  }
  private combined(projectRoot?:string|null){
-  const project=projectRoot?this.projects.get(absolute(projectRoot)):undefined,diagnostics=[...this.global.diagnostics,...(project?.diagnostics??[])],definitions:HarnessDefinition[]=[],ids=new Set(retiredBuiltins),names=new Map<string,HarnessDefinition[]>();
-  const builtins=builtinHarnesses().map(d=>({...d,source:'builtin' as const,readOnly:true})),stored=this.store.list<HarnessDefinition>('harnesses').map(d=>({...d,builtin:false,source:'user' as const,readOnly:false}));
+  const project=projectRoot?this.projects.get(absolute(projectRoot)):undefined,diagnostics=[...this.global.diagnostics,...(project?.diagnostics??[])],definitions:HarnessDefinition[]=[],ids=new Set(reservedIds),names=new Map<string,HarnessDefinition[]>();
+  const stored=this.store.list<HarnessDefinition>('harnesses').map(d=>({...d,builtin:false,source:'user' as const,readOnly:false}));
   for(const item of [...builtins,...stored,...this.global.definitions,...(project?.definitions??[])]){
    if(ids.has(item.id)){diagnostics.push({source:item.source??'user',message:'Harness ID 冲突，未替换已有注册：'+item.name});continue;}ids.add(item.id);definitions.push(item);const key=item.name.normalize('NFC').toLowerCase();names.set(key,[...(names.get(key)??[]),item]);
   }
   for(const group of names.values())if(group.length>1)diagnostics.push({source:group.map(d=>d.source).join('/'),message:'同名 Harness 请按来源和精确 ID 选择：'+group[0].name});
   return {definitions,diagnostics};
  }
- list(projectRoot?:string|null){return structuredClone(this.combined(projectRoot).definitions);}
+ list(projectRoot?:string|null){return structuredClone(this.combined(projectRoot).definitions.map(publishedOnly));}
  diagnostics(projectRoot?:string|null){return structuredClone(this.combined(projectRoot).diagnostics);}
  get(id:string,projectRoot?:string|null){const d=this.list(projectRoot).find(d=>d.id===id);requireThat(d,'Harness 不存在','NOT_FOUND');return d;}
- defaultRef(projectRoot?:string|null){
+ currentRef<T extends HarnessRef|null|undefined>(ref:T):T{
+  if(!ref)return ref;
+  if(reservedIds.has(ref.id)||builtins.some(d=>d.id===ref.id))return currentBuiltinRef(ref);
+  // Old backups can still contain several publications until the next save.
+  const stored=this.store.get<HarnessDefinition>('harnesses',ref.id);
+  if(!stored||!matches(stored,ref))return ref;
+  const {version,hash}=stored.versions.at(-1)!;
+  return {...ref,version,hash};
+ }
+ private configuredBinding(projectRoot?:string|null){
   const configured=this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref;
-  if(configured&&configured.id!==BUILTIN_HARNESS_IDS.knowledge)try{return this.bind(configured,projectRoot).ref;}catch{}
-  const standard=builtinHarnesses()[0];return {id:standard.id,version:1,hash:standard.versions[0].hash};
+  if(configured&&configured.id!==BUILTIN_HARNESS_IDS.knowledge)try{return this.bind(configured,projectRoot);}catch{}
+ }
+ standardRef():HarnessRef{
+  const {version,hash}=standard.versions.at(-1)!;
+  return {id:standard.id,version,hash};
+ }
+ defaultRef(projectRoot?:string|null){
+  return this.configuredBinding(projectRoot)?.ref??this.standardRef();
+ }
+ bindChat(ref?:HarnessRef,projectRoot?:string|null,component=false):HarnessBinding{
+  if(component)return directChatBinding();
+  return ref?this.bind(ref,projectRoot):this.configuredBinding(projectRoot)??directChatBinding();
  }
  bind(ref?:HarnessRef,projectRoot?:string|null):HarnessBinding{
-  const selected=currentBuiltinRef(ref)??this.defaultRef(projectRoot),d=this.get(selected.id,projectRoot);
+  const selected=this.currentRef(ref)??this.defaultRef(projectRoot),d=this.get(selected.id,projectRoot);
   const version=d.versions.find(v=>v.version===selected.version&&v.hash===selected.hash);
   requireThat(!d.archived&&version,'Harness 版本不存在或已归档','CONFLICT');
   const validation=validateHarness(version.graph);
@@ -102,7 +125,12 @@ export class HarnessRegistry {
   if(!d.builtin)requireCustomGraph(version.graph);
   return {ref:{...selected},name:d.name,graph:structuredClone(version.graph)};
  }
- private editable(id:string,projectRoot?:string|null){const d=this.get(id,projectRoot);requireThat(!d.builtin&&!d.readOnly,'只读 Harness 请复制后编辑');return d;}
+ private editable(id:string,projectRoot?:string|null){
+  const d=this.get(id,projectRoot);
+  requireThat(!d.builtin&&!d.readOnly,'只读 Harness 请复制后编辑');
+  // Keep the original hashes available for verifying pre-upgrade choices on publication.
+  return this.store.get<HarnessDefinition>('harnesses',id)!;
+ }
  save(p:{id?:string;expectedVersion?:number;name:string;description:string;graph:HarnessGraph},projectRoot?:string|null){
   requireCustomGraph(p.graph);
   const old=p.id?this.editable(p.id,projectRoot):null;
@@ -112,26 +140,40 @@ export class HarnessRegistry {
    name:p.name,description:p.description,builtin:false,source:'user',readOnly:false,archived:old?.archived??false,
    versions:old?.versions??[],draft:{nodes:structuredClone(p.graph.nodes)}
   };
-  this.store.put('harnesses',d);return d;
+  this.store.put('harnesses',d);return publishedOnly(d);
  }
  validate(id:string,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可校验的草稿');requireCustomGraph(d.draft);const v=validateHarness(d.draft);this.store.put('harnesses',{...d,validatedHash:v.valid?v.hash:undefined});return v;}
  trial(id:string,projectRoot?:string|null):HarnessTrial{const d=this.editable(id,projectRoot);requireThat(d.draft,'没有可试运行的草稿');requireCustomGraph(d.draft);const v=validateHarness(d.draft),trace:HarnessTrial['trace']=[];if(v.valid)for(const n of d.draft.nodes){if(n.type==='loop'){for(let i=1;i<=n.iterations;i++)for(const b of n.body)trace.push({nodeId:b.id,iteration:i,role:b.type});}else trace.push({nodeId:n.id,iteration:1,role:n.type});}this.store.put('harnesses',{...d,trialHash:v.valid?v.hash:undefined});return {...v,trace};}
  publish(id:string,expectedVersion:number,projectRoot?:string|null){
   const d=this.editable(id,projectRoot);
   requireThat(d.version===expectedVersion&&d.draft,'Harness 已变化','CONFLICT');
-  requireThat(d.versions.length<100,'Harness 版本数量已达上限','LIMIT');
   requireCustomGraph(d.draft);const v=validateHarness(d.draft);
   requireThat(v.valid&&d.validatedHash===v.hash&&d.trialHash===v.hash,'请先校验并试运行当前草稿');
   // A restored draft may have been checked before budgets were retired. Check the
   // original hash first, then publish only the executable nodes under their own hash.
   const graph={nodes:structuredClone(d.draft.nodes)},at=new Date().toISOString();
   const version={version:(d.versions.at(-1)?.version??0)+1,hash:harnessHash(graph),graph,publishedAt:at};
-  const next={...d,version:d.version+1,updatedAt:at,draft:null,versions:[...d.versions,version]};
+  const next={...d,version:d.version+1,updatedAt:at,draft:null,versions:[version]};
+  // Move saved choices in the publication transaction, leaving running work alone.
+  if(d.versions.length){
+   const ref={id,version:version.version,hash:version.hash};
+   if(matches(d,this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref))this.store.put('settings',{id:'default-harness',ref});
+   for(const table of ['conversations','schedules'] as const){
+    for(const row of this.store.list<{id:string;version:number;harness?:HarnessRef}>(table)){
+     if(matches(d,row.harness))this.store.put(table,{...row,harness:ref,version:row.version+1});
+    }
+   }
+  }
   this.store.put('harnesses',next);return next;
  }
- archive(id:string,expectedVersion:number,archived:boolean,projectRoot?:string|null){const d=this.editable(id,projectRoot);requireThat(d.version===expectedVersion,'Harness 已变化','CONFLICT');const next={...d,version:d.version+1,updatedAt:new Date().toISOString(),archived};this.store.put('harnesses',next);if(archived&&this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref.id===id){const standard=builtinHarnesses()[0];this.store.put('settings',{id:'default-harness',ref:{id:standard.id,version:1,hash:standard.versions[0].hash}});}return next;}
+ archive(id:string,expectedVersion:number,archived:boolean,projectRoot?:string|null){
+  const d=this.editable(id,projectRoot);requireThat(d.version===expectedVersion,'Harness 已变化','CONFLICT');
+  const next={...d,version:d.version+1,updatedAt:new Date().toISOString(),archived};this.store.put('harnesses',next);
+  if(archived&&this.store.get<{ref:HarnessRef}>('settings','default-harness')?.ref.id===id)this.store.remove('settings','default-harness');
+  return publishedOnly(next);
+ }
  setDefault(ref:HarnessRef,projectRoot?:string|null){
-  requireThat(!retiredBuiltins.has(ref.id),'此工作流已停用，请选择其他工作流','PERMISSION');
+  requireThat(!reservedIds.has(ref.id),'此工作流已停用，请选择其他工作流','PERMISSION');
   const bound=this.bind(ref,projectRoot);
   this.store.put('settings',{id:'default-harness',ref:bound.ref});return bound.ref;
  }

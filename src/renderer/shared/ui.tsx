@@ -275,7 +275,7 @@ export function ContextEditor({ value, onChange, projectId, scopeType, scopeId, 
   useEffect(() => setSnapshotOpen(false), [currentScope]);
   const project = state.projects.find(item => item.id === projectId);
   const validRepository = project?.repository && !project.archived && state.gitAccount?.credentialConfigured && project.repository.connectionId === state.gitAccount.connectionId;
-  const knowledge = knowledgeEnabled ? state.knowledge.filter(k => !k.removed && k.projectId === projectId) : [];
+  const knowledge = knowledgeEnabled ? state.knowledge.filter(k => !k.removed && k.projectId === projectId && (scopeType !== 'schedule' || !k.projectSummary)) : [];
   const tasks = state.tasks.filter(t => !t.deletedAt && t.projectId === projectId && (!value.date || taskCalendarDate(t) === value.date));
   const grants = state.grants.filter(g => !g.revoked && g.capabilityType === 'tool' && g.scopeType === scopeType && g.scopeId === scopeId);
   const patch = (v: Partial<ContextSelection>) => onChange({ ...value, ...v });

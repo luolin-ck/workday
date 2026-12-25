@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {BUILTIN_HARNESS_IDS} from '../../shared/cowork';
-import type {HarnessAgentNode,HarnessDefinition,HarnessGraph,HarnessIssue,HarnessRef,HarnessValidation} from '../../shared/cowork';
+import type {HarnessBinding,HarnessAgentNode,HarnessDefinition,HarnessGraph,HarnessIssue,HarnessRef,HarnessValidation} from '../../shared/cowork';
 import {canonical} from '../chat/model-validation';
 import {harnessGraphSchema} from './cowork-schemas';
 
@@ -53,25 +53,42 @@ const adversarialV3:HarnessGraph={nodes:[
 ]};
 const adversarialV3Hash=harnessHash(adversarialV3);
 
-// Exact v1 pairs only. A future change to the node graph must never retarget an old binding.
+// Before and after the removal of execution budgets, v1 had two valid hashes.
 const previousBuiltins=new Map<string,{oldHash:string;hash:string}>([
  [BUILTIN_HARNESS_IDS.standard,{oldHash:'5b93b8cd0256c361d5f841a075ddd72b8a55d3abb63347f45bd0fef0d17fafe3',hash:'6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88'}],
  [BUILTIN_HARNESS_IDS.iteration,{oldHash:'4c5fd40c7eec9165cc91c26763ab4d8f41c6cfd0e565f097f53641cade346bc5',hash:'c71f602868b0b205cf736f7e70e908efd1c93504d8cffc8742c8de8297d1d225'}],
  [BUILTIN_HARNESS_IDS.adversarial,{oldHash:'12fd5c41cc7807ce5849579ea0c8a975b623f88f1c366c758fa90d1d34af29c7',hash:'464500aa5dcbd24bee14b78b1d3c369ea520634ee5f7e98261de39d0f6db1e34'}],
  [BUILTIN_HARNESS_IDS.knowledge,{oldHash:'56c50d51f41f275cc3478165b773de342af8a4f25002a32cc86c7ee917db36f7',hash:'c7ac91678f2e029fa071dd6abb1a84fbf5d6cafd1417e393a26a05811875ce98'}]
 ]);
+// 0.2.20 saved its direct-answer graph even when no workflow was chosen.
+export function isLegacyDirectChatRef(ref:HarnessRef|undefined){
+ return ref?.id===BUILTIN_HARNESS_IDS.standard&&ref.version===1&&ref.hash===previousBuiltins.get(ref.id)!.hash;
+}
+
+// Only exact historical references can move to the current template. Work already
+// in progress uses its immutable snapshot and never goes through this lookup.
+const builtinRefs=new Map(builtinHarnesses().map(d=>[d.id,d.versions.map(({version,hash})=>({id:d.id,version,hash}))]));
 export function currentBuiltinRef<T extends HarnessRef|null|undefined>(ref:T):T{
- const pair=ref?.version===1?previousBuiltins.get(ref.id):undefined;
- // Only new work resolves retired bindings. Resuming uses the stored graph.
- if(!ref||!pair||(ref.hash!==pair.oldHash&&ref.hash!==pair.hash))return ref;
- if(ref.id===BUILTIN_HARNESS_IDS.iteration){
-  return {...ref,id:BUILTIN_HARNESS_IDS.adversarial,version:2,hash:adversarialV2Hash};
- }
- if(ref.id===BUILTIN_HARNESS_IDS.knowledge){
-  const id=BUILTIN_HARNESS_IDS.standard;
-  return {...ref,id,hash:previousBuiltins.get(id)!.hash};
- }
- return ref.hash===pair.oldHash?{...ref,hash:pair.hash}:ref;
+ if(!ref)return ref;
+ const old=ref.version===1?previousBuiltins.get(ref.id):undefined;
+ const known=old&&(ref.hash===old.oldHash||ref.hash===old.hash);
+ if(!known&&!builtinRefs.get(ref.id)?.some(v=>v.version===ref.version&&v.hash===ref.hash))return ref;
+ const id=ref.id===BUILTIN_HARNESS_IDS.iteration?BUILTIN_HARNESS_IDS.adversarial:
+  ref.id===BUILTIN_HARNESS_IDS.knowledge?BUILTIN_HARNESS_IDS.standard:ref.id;
+ return {...ref,...builtinRefs.get(id)!.at(-1)!};
+}
+
+// Direct answers are an internal execution mode, never a selectable workflow.
+export const directChatId='e922a8bc-0131-4ac2-b6e4-51fa28aba105';
+function directAnswerGraph():HarnessGraph{
+ return {nodes:[
+  {id:'author',type:'agent',label:'作者',instructions:'完成用户目标；需要工具时先读取证据，再产出可验证结果。',model:null},
+  {id:'verify',type:'verify',label:'交付验收'}
+ ]};
+}
+export function directChatBinding():HarnessBinding{
+ const graph=directAnswerGraph();
+ return {ref:{id:directChatId,version:1,hash:harnessHash(graph)},graph,name:'普通聊天'};
 }
 
 /** Templates are plain data; copies do not share mutable graph references. */
@@ -80,7 +97,7 @@ export function builtinHarnesses():HarnessDefinition[]{
  const reviewer=(id:string,instructions:string):HarnessAgentNode=>({id,type:'review',label:'独立评审',instructions,model:null});
  const verify={id:'verify',type:'verify' as const,label:'交付验收'};
  const items:{id:string;name:string;description:string;graph:HarnessGraph}[]=[
-  {id:BUILTIN_HARNESS_IDS.standard,name:'标准执行',description:'直接处理目标并由宿主验证交付。',graph:{nodes:[author('author','完成用户目标；需要工具时先读取证据，再产出可验证结果。'),verify]}},
+  {id:BUILTIN_HARNESS_IDS.standard,name:'标准执行',description:'直接处理目标并由宿主验证交付。',graph:directAnswerGraph()},
   {id:BUILTIN_HARNESS_IDS.adversarial,name:'对抗评审',description:'初稿通过评审和交付验收即可完成。未通过时自动修正一次，第二轮仍未通过则暂停。',graph:{nodes:[{id:'challenge',type:'loop',label:'有界对抗评审',mode:'at_most',iterations:3,body:[author('author','独立解决目标，针对上轮质疑提供证据并修正候选。'),reviewer('challenger','独立寻找反例、未满足要求和证据缺口；仅在证据充分时通过。')]},verify]}}
  ];
  return items.map(item=>{

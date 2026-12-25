@@ -24,6 +24,7 @@ it.each(['普通聊天','旧版绑定'])('%s retrieves scoped knowledge through 
  const results:any[]=[];
  let prefix='';
  f.response(async t=>{
+  if(t.instructions.includes('你是流程规划节点'))return t.onDelta('{"steps":["查询资料"]}');
   if(!t.toolsEnabled){await t.onDelta('[]');return;}
   prefix=JSON.stringify(f.host.nativeTurns);
   for(const args of [{operation:'search',query:'REST_OF_GUIDE'},{operation:'search',category:'运维',query:'Runbook'},{operation:'read',id:otherId},{operation:'read',id:doc.id}]){
@@ -138,8 +139,10 @@ it('cites verified project results by message id and keeps failed or foreign res
  });
  const result=await f.service.call('knowledge.rebuild',{conversationId:chat.id});expect(result.findings).toBe(1);
  const entries=(await f.service.call('state.get',{})).distillations!;
- expect(entries).toMatchObject([{topic:'交付检查'}]);
- expect(JSON.stringify(entries)).not.toContain(evidenceId);
+ expect(entries).toEqual([]);
+ const summaries=(await f.service.call('state.get',{})).knowledge.filter(doc=>doc.projectSummary);
+ expect(summaries).toMatchObject([{name:'怎样判断交付物通过校验？'}]);
+ expect(JSON.stringify(summaries)).not.toContain(evidenceId);
  expect(f.store.list('distillations')).toMatchObject([{kind:'projectExperience',steps:[{evidence:[{messageId:evidenceId}]}]}]);
  expect((await f.service.backup()).rows.distillations).toHaveLength(1);
 });
@@ -288,6 +291,7 @@ it('offers knowledge to regular and restored schedules without sending unrequest
  const input={name:'Morning',prompt:'总结',projectId:null,model:f.model,spec:{kind:'daily' as const,time:'09:00',timezone:'Asia/Shanghai'}};
  const schedule=await f.service.call('schedules.save',{...input,context:pinned,enabled:true});
  expect(schedule.harness?.id).toBe(BUILTIN_HARNESS_IDS.standard);
+ f.response(t=>t.onDelta(t.instructions.includes('你是流程规划节点')?'{"steps":["总结资料"]}':'已总结'));
  await f.service.call('schedules.run',{id:schedule.id,triggerId:randomUUID()});
  await Promise.all([...(f.service as any).pending]);
  expect(f.host.nativeTurns.flatMap(t=>t.tools.map(tool=>tool.name))).toContain('workday_knowledge');
@@ -300,6 +304,7 @@ it('offers knowledge to regular and restored schedules without sending unrequest
  expect(f.store.get<Schedule>('schedules',schedule.id)?.harness).toEqual(legacyReader);
  let content='';
  f.response(async t=>{
+  if(t.instructions.includes('你是流程规划节点'))return t.onDelta('{"steps":["查询资料"]}');
   if(!t.toolsEnabled){await t.onDelta('[]');return;}
   content=JSON.parse(await t.onTool(randomUUID(),'workday_knowledge',{operation:'read',id:doc.id})).content;
   await t.onDelta('已读取资料');

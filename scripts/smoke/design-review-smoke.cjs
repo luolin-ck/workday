@@ -136,7 +136,9 @@ async function main() {
     }
     async function review(prefix, names) {
       const narrow = prefix.endsWith('narrow');
-      const labels = await nav.getByRole('button').evaluateAll(nodes => nodes.map(n => n.innerText.trim()));
+      await button(nav, narrow ? '展开侧栏' : '收起侧栏').waitFor();
+      await page.locator('.app-shell').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      const labels = await nav.locator('button:not([aria-expanded])').evaluateAll(nodes => nodes.map(n => n.innerText.trim()));
       assert.deepEqual(labels, narrow ? namesOfNav.map(()=>'') : namesOfNav, 'Navigation should show labels only with room');
       let firstHeading;
       for (const name of names) {

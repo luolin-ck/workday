@@ -18,7 +18,9 @@ function prepare(root){
  const root=path.resolve(__dirname,'../..'),data=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'workday-registry-ui-'))),projectRoot=path.join(data,'project'),output=path.join(root,'output/playwright/skill-harness-registry');await fs.mkdir(output,{recursive:true});
  const pack=path.join(projectRoot,'.agents/harnesses/review-flow'),skill=path.join(projectRoot,'.agents/skills/explicit-guide');await fs.mkdir(pack,{recursive:true});await fs.mkdir(skill,{recursive:true});
  await fs.writeFile(path.join(pack,'HARNESS.md'),'---\nname: 项目评审流程\ndescription: 项目文件中的执行模板\n---\n');
- const {builtinHarnesses}=require(path.join(root,'dist/main/cowork/harness-validator.js'));await fs.writeFile(path.join(pack,'harness.json'),JSON.stringify(builtinHarnesses()[1].versions[0].graph));
+ const {builtinHarnesses}=require(path.join(root,'dist/main/cowork/harness-validator.js'));
+ const graph=structuredClone(builtinHarnesses()[0].versions.at(-1).graph);
+ await fs.writeFile(path.join(pack,'harness.json'),JSON.stringify(graph));
  await fs.writeFile(path.join(skill,'SKILL.md'),'---\nname: explicit-guide\ndescription: 由用户明确选用的项目工作流\nmetadata:\n  tier: L1\n  policy-reason: Explicit user invocation\n---\nDo the requested work.\n');
  const env={...process.env,WORKDAY_DATA_DIR:data};for(const key of Object.keys(env))if(/TOKEN|SECRET|API_KEY|PASSWORD/.test(key)||key==='ELECTRON_RUN_AS_NODE')delete env[key];
  const result={passed:false,checks:[]};let app,page;
@@ -29,8 +31,36 @@ function prepare(root){
   const call=async(op,input)=>page.evaluate(async({op,input})=>{const r=await window.workday.call(op,input);if(!r.ok)throw Error(JSON.stringify(r));return r.value;},{op,input});
   const project=await call('projects.save',{name:'Registry UI 项目',description:'隔离验收数据',directory:projectRoot});
   const source=await call('sources.save',{name:'UI model fixture',baseUrl:'https://model.invalid/v1',models:[{id:'fixture',name:'fixture',supportsTools:false}]});
+  const projects=page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'项目',exact:true});
+  const composer=page.locator('.composer-footer');
+  const projectPicker=composer.getByRole('combobox',{name:'所属项目'});
+  const picker=composer.getByRole('combobox',{name:'选择工作流',exact:true});
+  const catalog=page.getByRole('complementary',{name:'对话流程目录'});
+  const projectFlow=catalog.getByRole('button',{name:/项目评审流程/});
+  const openProjectDraft=async()=>{
+   await projects.click();
+   await page.getByRole('button',{name:'在'+project.name+'中新建聊天',exact:true}).click();
+   // Finish the composer's own harness.list before delaying the viewer request.
+   await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
+  };
+  const openGlobalFlows=async()=>{
+   await projects.click();await selectDropdown(projectPicker,'');
+   await openConversationFlows(page);
+   await page.getByRole('heading',{name:'标准执行',exact:true}).waitFor();
+   assert.equal(await projectFlow.count(),0);
+  };
+  const detail=page.locator('.harness-detail');
+  const checkVersion=async label=>{
+   const version=detail.locator('.harness-title').getByText(label,{exact:true});
+   await version.waitFor();
+   assert.equal(await detail.getByRole('combobox').count(),0,'Workflow versions must not be switchable');
+   const title=await detail.locator('h2').boundingBox(),box=await version.boundingBox();
+   assert.ok(title&&box&&box.x>=title.x+title.width&&Math.abs(box.y+box.height/2-title.y-title.height/2)<=2,'Keep the version beside the flow title');
+  };
+  await openProjectDraft();
   await openConversationFlows(page);
-  const catalog=page.getByRole('complementary',{name:'对话流程目录'});await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),project.id);await catalog.getByRole('button',{name:/项目评审流程/}).click();
+  assert.equal(await catalog.getByRole('combobox').count(),0);
+  await projectFlow.click();
   await page.getByRole('heading',{name:'项目评审流程',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'编辑为草稿',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'停用',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'保存草稿',exact:true}).count(),0);assert.ok(await catalog.getByText(/项目文件/).count());assert.equal(await page.getByText(/v\d{10,}/).count(),0);
   for(const name of ['新建 Harness','复制新建','设为默认','发布版本','校验结构','结构试运行'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),0,'Viewer must not offer '+name);
   const checkInspector=async()=>{
@@ -39,42 +69,34 @@ function prepare(root){
    assert.equal(await details.locator('.harness-properties :is(input,textarea,select)').count(),0,'Node properties must be static text');
   };
   await checkInspector();
+  await checkVersion('当前文件版本');
   await page.screenshot({path:path.join(output,'project-harness.png')});result.checks.push('Project Harness auto discovery, source and static read-only viewer');
-  await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),'');await page.getByRole('heading',{name:'标准执行',exact:true}).waitFor();assert.equal(await catalog.getByRole('button',{name:/项目评审流程/}).count(),0);
+  await openGlobalFlows();
+  await checkVersion('已发布 v2');
+  await detail.getByRole('button',{name:'规划 节点 流程规划',exact:true}).waitFor();
+  await openProjectDraft();
   await app.evaluate((_,scope)=>{globalThis.__registrySmoke.slowScope=scope;},project.id);
-  await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),project.id);
+  await openConversationFlows(page);
   for(let i=0;i<100&&!await app.evaluate(()=>!!globalThis.__registrySmoke.release);i++)await new Promise(r=>setTimeout(r,20));
   assert.ok(await app.evaluate(()=>!!globalThis.__registrySmoke.release));
-  await selectDropdown(catalog.getByRole('combobox',{name:'所属项目'}),'');await page.getByRole('heading',{name:'标准执行',exact:true}).waitFor();
+  assert.ok(await catalog.getByRole('status').isVisible(),'The delayed request must belong to the workflow viewer');
+  await openGlobalFlows();
   await app.evaluate(()=>{globalThis.__registrySmoke.release();delete globalThis.__registrySmoke.release;});await page.waitForTimeout(100);
-  assert.equal(await catalog.getByRole('button',{name:/项目评审流程/}).count(),0);result.checks.push('Late project catalog response cannot expose a previous scope');
+  assert.equal(await projectFlow.count(),0);result.checks.push('Late project catalog response cannot expose a previous scope');
   const publish=async input=>{const draft=await call('harness.saveDraft',input);await call('harness.validate',{id:draft.id});await call('harness.tryRun',{id:draft.id});return call('harness.publish',{id:draft.id,expectedVersion:draft.version});};
-  const graph=structuredClone(builtinHarnesses()[0].versions[0].graph);let custom=await publish({name:'对话创建的流程',description:'隔离宿主配置变更',graph});
+  let custom=await publish({name:'对话创建的流程',description:'隔离宿主配置变更',graph});
   await catalog.getByRole('button',{name:/对话创建的流程/}).click();await page.getByRole('heading',{name:'对话创建的流程',exact:true}).waitFor();
-  const detail=page.locator('.harness-detail'),versionPicker=detail.getByRole('combobox',{name:'对话流程版本'});
-  const checkVersion=async(label,switchable)=>{
-   assert.equal(await versionPicker.count(),switchable?1:0);
-   const version=switchable?versionPicker:detail.getByText(label,{exact:true});
-   if(switchable){
-    assert.equal(await version.inputValue(),label);
-    assert.equal(await detail.getByText(/^已发布 v\d+$/).count(),0,'Do not repeat the selected version');
-   }
-   const title=await detail.locator('h2').boundingBox(),box=await version.boundingBox();
-   assert.ok(title&&box&&box.x>=title.x+title.width&&Math.abs(box.y+box.height/2-title.y-title.height/2)<=2,'Keep the version beside the flow title');
-  };
   await page.screenshot({path:path.join(output,'single-version.png')});
-  await checkVersion('已发布 v1',false);
-  graph.nodes[0].label='更新后的作者';custom=await publish({id:custom.id,expectedVersion:custom.version,name:custom.name,description:custom.description,graph});
+  await checkVersion('已发布 v1');
+  graph.nodes.find(node=>node.type==='agent').label='更新后的作者';custom=await publish({id:custom.id,expectedVersion:custom.version,name:custom.name,description:custom.description,graph});
   await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
-  await checkVersion('最新版本 · v2',true);
-  await page.screenshot({path:path.join(output,'multiple-versions.png')});
-  await selectDropdown(versionPicker,'1');await page.getByRole('button',{name:'Agent 节点 作者',exact:true}).waitFor();
-  await checkVersion('已发布 v1',true);
-  await selectDropdown(versionPicker,'current');await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
-  await checkVersion('最新版本 · v2',true);
-  result.checks.push('Single and multiple versions stay beside the title as the registry refreshes and the viewer switches v2 → v1 → v2');
+  await checkVersion('已发布 v2');
+  assert.equal(await detail.getByText('已发布 v1',{exact:true}).count(),0);
+  assert.equal(await detail.getByRole('button',{name:'Agent 节点 作者',exact:true}).count(),0);
+  await page.screenshot({path:path.join(output,'latest-version.png')});
+  result.checks.push('Built-in and custom workflows show only the latest published graph and a static title label');
 
-  await page.getByRole('button',{name:'项目',exact:true}).click();await selectDropdown(page.locator('.composer-footer').getByRole('combobox',{name:'所属项目'}),project.id);const picker=page.locator('.composer-footer').getByRole('combobox',{name:'选择工作流',exact:true});await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
+  await projects.click();await selectDropdown(projectPicker,project.id);await picker.click();await page.getByRole('option',{name:/项目评审流程/}).waitFor();await page.keyboard.press('Escape');
   await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:true});await page.waitForTimeout(100);await picker.click();assert.equal(await page.getByRole('option',{name:/对话创建的流程/}).count(),0);await page.keyboard.press('Escape');
   custom=await call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:false});await picker.click();await page.getByRole('option',{name:/对话创建的流程 · v2/}).waitFor();await page.keyboard.press('Escape');result.checks.push('Composer Harness picker refreshes after create, archive and restore');
@@ -96,10 +118,11 @@ function prepare(root){
    await page.screenshot({path:path.join(output,'viewer-'+theme+'.png')});
   }
   result.narrowViewport=await resize(720,780);
-  await checkVersion('已发布 v3',false);
+  await checkVersion('已发布 v3');
   assert.ok(await page.locator('.harness-properties').isVisible());
-  const scopeBox=await catalog.getByRole('combobox',{name:'所属项目'}).boundingBox(),firstBox=await catalog.locator('.harness-catalog-item').first().boundingBox();
-  assert.ok(scopeBox.width>100&&scopeBox.y+scopeBox.height<=firstBox.y,'Project picker must occupy its own row above narrow catalog items');
+  assert.equal(await catalog.getByRole('combobox').count(),0);
+  const catalogBox=await catalog.boundingBox(),firstBox=await catalog.locator('.harness-catalog-item').first().boundingBox();
+  assert.ok(Math.abs(catalogBox.y-firstBox.y)<=1,'Narrow catalog starts directly with workflows');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Narrow view must not overflow the window');
   await page.screenshot({path:path.join(output,'viewer-narrow.png')});
   await page.locator('.harness-properties').scrollIntoViewIfNeeded();await checkInspector();await page.screenshot({path:path.join(output,'viewer-narrow-details.png')});result.checks.push('Light and dark themes plus 720px window show only the static node inspector, with no execution limits');

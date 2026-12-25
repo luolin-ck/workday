@@ -56,13 +56,14 @@ async function verify() {
       await flows.nth(1).waitFor();
       await hoverFrame(flows.nth(1), prefix + '-flows-hover');
       assert.ok(await page.locator('.harness-catalog').evaluate(el => {
-        const project = el.querySelector('[role=combobox]').getBoundingClientRect();
+        if (el.querySelector('[role=combobox],select')) return false;
         const [selected, next] = [...el.querySelectorAll('.harness-catalog-item')];
         const a = selected.getBoundingClientRect(), b = next.getBoundingClientRect();
         const gap = parseFloat(getComputedStyle(el).getPropertyValue('--space-6'));
-        return selected.classList.contains('selected') && a.top - project.bottom >= gap &&
-          (innerWidth <= 760 ? b.left - a.right : b.top - a.bottom) >= gap;
-      }), 'Leave space below the project selector and between selection and hover');
+        const distance = innerWidth <= 760 ? b.left - a.right : b.top - a.bottom;
+        return selected.classList.contains('selected') && Math.abs(a.top - el.getBoundingClientRect().top) <= 1 &&
+          Math.abs(distance - gap) <= 1;
+      }), 'Start with the first workflow and keep the same item gap in both layouts');
       await nav.getByRole('button', { name: '插件', exact: true }).click();
       await page.getByRole('tab', { name: 'Skill', exact: true }).click();
       measurements.push({ title: 'Skill', theme, width, density,

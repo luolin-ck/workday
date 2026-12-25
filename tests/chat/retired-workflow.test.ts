@@ -125,6 +125,6 @@ it('persists an explicit replacement when the next turn uses the ordinary image 
  expect(run).not.toHaveBeenCalled();
  await done(f,await f.service.call('chat.send',{...input,harness:null}));
  expect(run).toHaveBeenCalledOnce();
- const state=await f.service.call('state.get',{});
- expect(f.store.get('conversations',f.chat.id)).toMatchObject({harness:state.defaultHarness,model:f.model});
+ expect(f.store.get<Conversation>('conversations',f.chat.id)?.harness).toBeUndefined();
+ expect(f.store.get('conversations',f.chat.id)).toMatchObject({model:f.model});
 });

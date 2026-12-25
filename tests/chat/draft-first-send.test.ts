@@ -19,6 +19,7 @@ it('commits the selected project, harness, date and draft attachments with the f
  expect(count()).toBe(original);
  expect(f.store.list('requests')).toHaveLength(0);
  expect(await f.service.call('context.attachments.preview',{owner,tokens:[refs[0].token]})).toEqual({});
+ f.response(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["核对文件"]}':'已核对'));
  const sent=await f.service.call('chat.send',payload);
  await done(f,sent);
  expect(count()).toBe(original+1);

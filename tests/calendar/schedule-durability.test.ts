@@ -11,7 +11,10 @@ async function setup(){
   spec:{kind:'once',date:'2099-03-21',time:'08:30',timezone:'Asia/Shanghai'},context:emptyContext(),enabled:true};
  const s=await f.service.call('schedules.save',input);
  const execute=vi.fn(async()=>{});
- f.response(async turn=>{await execute();await turn.onDelta('OK');});
+ f.response(async turn=>{
+  if(turn.instructions.includes('你是流程规划节点'))return turn.onDelta('{"steps":["执行测试任务"]}');
+  await execute();await turn.onDelta('OK');
+ });
  return {...f,s,execute};
 }
 it.each(['success','failed'] as const)('commits each due slot and terminal result atomically (%s)',async status=>{
@@ -72,4 +75,14 @@ it('never scans all runs per missed time, manual trigger or log lookup',async()=
  const scans=reads.mock.calls.filter(([table])=>table==='runs').length;
  console.info('full run-table reads',scans,'for',logs.length,'slots');
  expect(scans).toBe(0);
+});
+
+it('recovers schedules without a saved flow using the current standard graph and matching hash',async()=>{
+ const {s,service,store}=await setup();
+ await store.transaction(()=>store.put('schedules',{...s,harness:undefined}));
+ await service.recover();
+ const state=await service.call('state.get',{});
+ const standard=state.harnesses!.find(item=>item.name==='标准执行')!;
+ const latest=standard.versions.at(-1)!;
+ expect(store.get<Schedule>('schedules',s.id)?.harness).toEqual({id:standard.id,version:latest.version,hash:latest.hash});
 });

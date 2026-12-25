@@ -38,8 +38,11 @@ it('accepts only exact former built-in v1 bindings and uses the current graph fo
   expect(()=>registry.bind({...legacy,hash:'0'.repeat(64)})).toThrow(/版本/);
   expect(()=>registry.bind({...legacy,id:definitions.find(other=>other.id!==d.id)!.id})).toThrow(/版本/);
   await store.transaction(()=>store.put('settings',{id:'default-harness',ref:legacy}));
-  expect(registry.defaultRef()).toEqual(current);
-  expect(await store.transaction(()=>registry.setDefault(legacy))).toEqual(current);
+  const latest={id:d.id,version:d.versions.at(-1)!.version,hash:d.versions.at(-1)!.hash};
+  expect(registry.get(d.id).versions).toEqual(d.versions.slice(-1));
+  expect(registry.bind(current).ref).toEqual(latest);
+  expect(registry.defaultRef()).toEqual(latest);
+  expect(await store.transaction(()=>registry.setDefault(legacy))).toEqual(latest);
  }
 });
 
@@ -64,7 +67,7 @@ it('preserves old file and backup hashes but drops retired limits from model too
  expect(f.registry.bind(original).graph).toEqual(old);
 });
 
-it('publishes a restored legacy draft without rewriting the earlier version or accepting a forged hash',async()=>{
+it('replaces a restored publication, moves saved bindings and preserves the existing work snapshot',async()=>{
  const {registry,store}=await fixture();
  const legacy={nodes:graph().nodes,budget:oldLimits};
  const before=harnessHash(legacy);
@@ -72,10 +75,24 @@ it('publishes a restored legacy draft without rewriting the earlier version or a
  const old={version:1,hash:before,graph:legacy,publishedAt:draft.createdAt};
  const ref={id:draft.id,version:1,hash:before};
  await store.transaction(()=>store.put('harnesses',{...draft,draft:legacy,versions:[old],validatedHash:before,trialHash:before}));
+ const snapshot=registry.bind(ref);
+ await store.transaction(()=>{
+  registry.setDefault(ref);
+  store.put('conversations',{id:'chat',version:5,harness:ref});
+  store.put('schedules',{id:'schedule',version:6,harness:ref});
+  store.put('schedules',{id:'invalid',version:7,harness:{...ref,hash:'0'.repeat(64)}});
+  store.put('workSessions',{id:'running',harness:snapshot});
+ });
  const updated=await store.transaction(()=>registry.publish(draft.id,draft.version));
- expect(updated.versions[0]).toEqual(old);
- expect(registry.bind(ref).graph).toEqual(legacy);
- const current=updated.versions[1];
+ expect(updated.versions).toHaveLength(1);
+ const current=updated.versions[0];
+ const latest={id:draft.id,version:2,hash:current.hash};
+ expect(registry.defaultRef()).toEqual(latest);
+ expect(store.get('conversations','chat')).toMatchObject({harness:latest});
+ expect(store.get('schedules','schedule')).toMatchObject({harness:latest});
+ expect(store.get('schedules','invalid')).toMatchObject({harness:{hash:'0'.repeat(64)}});
+ expect(store.get('workSessions','running')).toMatchObject({harness:snapshot});
+ expect(()=>registry.bind(ref)).toThrow(/版本/);
  expect(current.graph).toEqual({nodes:legacy.nodes});
  expect(current.hash).toBe(harnessHash(current.graph));
  expect(()=>registry.bind({...ref,hash:current.hash})).toThrow(/版本/);
@@ -102,11 +119,13 @@ it('retires the reader from discovery but resolves only its two exact historical
  expect(registry.diagnostics().some(d=>d.message.includes('ID 冲突'))).toBe(true);
 });
 
-it('resolves only exact retired iteration defaults and new bindings to adversarial v2, preserving adversarial v1',async()=>{
+it('resolves only exact retired iteration defaults and new bindings to the current dual-model flow',async()=>{
  const {registry,store}=await fixture(),id=BUILTIN_HARNESS_IDS.iteration;
  expect(registry.list().some(d=>d.id===id)).toBe(false);
  const review=registry.get(BUILTIN_HARNESS_IDS.adversarial);
- const next={id:review.id,version:2,hash:'f8ac769ec392464d4542f573a005f626e987896bb6fb481a7e75eaeb7c395a7f'};
+ const next=reference(review);
+ expect(next.version).toBe(3);
+ expect(registry.bind({id:review.id,version:2,hash:'f8ac769ec392464d4542f573a005f626e987896bb6fb481a7e75eaeb7c395a7f'}).ref).toEqual(next);
  expect(registry.bind(reference(review)).ref).toEqual(reference(review));
  expect(harnessBackupSchema.parse(review).versions).toEqual(review.versions);
  for(const hash of ['4c5fd40c7eec9165cc91c26763ab4d8f41c6cfd0e565f097f53641cade346bc5','c71f602868b0b205cf736f7e70e908efd1c93504d8cffc8742c8de8297d1d225']){
@@ -208,4 +227,20 @@ it('reserves two-model dispatch for the exact built-in, including files and rest
  const restored={...review,id:'fake',builtin:false,name:'Restored'};
  await f.store.transaction(()=>f.store.put('harnesses',restored));
  expect(()=>f.registry.bind({...ref,id:restored.id})).toThrow();
+});
+
+it('projects multiple legacy publications to one current graph without accepting invalid refs or exposing the draft',async()=>{
+ const {store,registry}=await fixture(),graph1=graph(),graph2=graph(),draft=graph();
+ graph2.nodes[0].label='Second';
+ draft.nodes[0].label='Unpublished';
+ const saved=await store.transaction(()=>registry.save({name:'Imported',description:'',graph:draft}));
+ const versions=[graph1,graph2].map((graph,i)=>({version:i+1,hash:harnessHash(graph),publishedAt:saved.createdAt,graph}));
+ await store.transaction(()=>store.put('harnesses',{...saved,versions}));
+ const old={id:saved.id,version:1,hash:versions[0].hash};
+ expect(registry.get(saved.id).versions).toEqual([versions[1]]);
+ expect(registry.bind(old).graph).toEqual(graph2);
+ expect(()=>registry.bind({...old,hash:versions[1].hash})).toThrow();
+ expect(readHarness(registry,{operation:'get',id:saved.id},null)).toMatchObject({graph:graph2,draft:false,ref:{version:2}});
+ expect(()=>readHarness(registry,{operation:'get',id:saved.id,publishedVersion:1},null)).toThrow();
+ expect(JSON.stringify(harnessTools)).not.toContain('publishedVersion');
 });

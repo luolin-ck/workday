@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {expect,it,vi} from 'vitest';
+import {BUILTIN_HARNESS_IDS} from '../../src/shared/cowork';
 import {OPERATIONS} from '../../src/shared/api';
 import {emptyContext,type Conversation} from '../../src/shared/types';
 import {runModelTurn} from '../../src/main/chat/model-adapter';
@@ -223,4 +224,22 @@ it('chains the first atomic draft send with the next message without a setup ste
  const previous=turns.at(-1)!.id;
  const chat=f.store.get<Conversation>('conversations',sent.conversationId)!;
  expect((await send(chat,'And then'))[0].link).toBe(previous);
+});
+
+it('recognizes the exact direct-chat marker saved by 0.2.20 without changing explicit workflow selections',async()=>{
+ const {f,send}=await setup();
+ const ref={id:BUILTIN_HARNESS_IDS.standard,version:1,hash:'6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88'};
+ const saved={...f.chat,engine:'workday' as const,continuity:true as const,harness:ref};
+ const invalid={...saved,id:randomUUID(),harness:{...ref,hash:'0'.repeat(64)}};
+ const explicit={...saved,id:randomUUID(),harness:(await f.service.call('state.get',{})).defaultHarness!};
+ await f.store.transaction(()=>{for(const c of [saved,invalid,explicit])f.store.put('conversations',c);});
+ const chats=(await f.service.call('state.get',{})).conversations;
+ expect(chats.find(c=>c.id===saved.id)?.harness).toBeUndefined();
+ expect(chats.find(c=>c.id===invalid.id)?.harness).toEqual(invalid.harness);
+ expect(chats.find(c=>c.id===explicit.id)?.harness).toEqual(explicit.harness);
+ expect(f.store.get<Conversation>('conversations',saved.id)?.harness).toEqual(ref);
+ const turns=await send(saved,'Continue normally');
+ expect(turns[0].enabled).toBe(true);
+ expect((await send(saved,'Next turn'))[0].link).toBe(turns.at(-1)!.id);
+ expect((await f.service.call('work.list',{conversationId:saved.id})).every(w=>w.harness.name==='普通聊天')).toBe(true);
 });

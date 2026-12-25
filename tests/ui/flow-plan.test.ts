@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { WorkPlan, replyStatus } from '../../src/renderer/chat/TurnActivity';
 import { HarnessGraph } from '../../src/renderer/harness/HarnessGraph';
-import { harnessOptions } from '../../src/renderer/harness/HarnessPicker';
+import { currentSelection, harnessOptions } from '../../src/renderer/harness/HarnessPicker';
 import { BUILTIN_HARNESS_IDS, type HarnessDefinition, type HarnessGraph as Graph, type WorkSession } from '../../src/shared/cowork';
 import type { Message } from '../../src/shared/types';
 
@@ -39,32 +39,33 @@ it('shows a distinct planning node and the planning phase before a list exists',
   expect(replyStatus(reply, work)?.label).toBe('正在执行第 2 步');
 });
 
-it('keeps ordinary chat separate from planned execution and preserves existing pinned versions', () => {
+it('keeps ordinary chat separate from planned execution and offers only the latest publication even with an older selection', () => {
   const current = work.harness.ref, old = { ...current, version: 1, hash: 'a'.repeat(64) };
   const standard: HarnessDefinition = {
     id: current.id, version: 2, createdAt: '', updatedAt: '', name: '标准执行', description: '', builtin: true, archived: false, draft: null,
     versions: [{ ...old, graph: { nodes: graph.nodes.slice(1) }, publishedAt: '' }, { ...current, graph, publishedAt: '' }]
   };
-  const labels = (ref: typeof current | null) => harnessOptions([standard], ref).map(item => item.label);
-  expect(labels(null)).toEqual(['标准执行 · v2']);
-  expect(labels(current)).toEqual(labels(null));
-  expect(labels(old)).toEqual(['标准执行 · v2', '标准执行 · v1']);
+  const labels = () => harnessOptions([standard]).map(item => item.label);
+  expect(labels()).toEqual(['标准执行 · v2']);
+  expect(currentSelection([standard],current)).toEqual(current);
+  expect(currentSelection([standard],old)).toEqual(current);
+  const unknown = {...old,hash:'0'.repeat(64)};
+  expect(currentSelection([standard],unknown,unknown)).toEqual(unknown);
   expect(standard.versions[0].version).toBe(1);
-  expect(harnessOptions([{ ...standard, id: 'custom', builtin: false }], null)).toHaveLength(2);
+  expect(harnessOptions([{ ...standard, id: 'custom', builtin: false }])).toHaveLength(1);
 });
 
-it('offers the latest review only, while keeping exact older bindings and hiding retired iteration', () => {
+it('offers the latest review only, hiding all older bindings and retired iteration', () => {
   const review: HarnessDefinition = {
     id: BUILTIN_HARNESS_IDS.adversarial, version: 3, name: '对抗评审', createdAt: '', updatedAt: '', description: '', builtin: true, archived: false, draft: null,
     versions: [1, 2, 3].map(version => ({ version, hash: String(version).repeat(64), graph, publishedAt: '' }))
   };
   const retired = { ...review, id: BUILTIN_HARNESS_IDS.iteration, name: '迭代改进' };
   const old = { id: review.id, version: 1, hash: review.versions[0].hash };
-  const labels = (ref: typeof old | null) => harnessOptions([retired, review], ref).map(item => item.label);
-  expect(labels(null)).toEqual(['对抗评审 · v3']);
-  expect(labels({ ...old, hash: review.versions[1].hash })).toEqual(labels(null));
-  expect(labels(old)).toEqual(['对抗评审 · v3', '对抗评审 · v1']);
-  expect(labels({ ...old, version: 2, hash: review.versions[1].hash })).toEqual(['对抗评审 · v3', '对抗评审 · v2']);
+  const labels = () => harnessOptions([retired, review]).map(item => item.label);
+  expect(labels()).toEqual(['对抗评审 · v3']);
+  expect(currentSelection([review], old)?.version).toBe(3);
+  expect(currentSelection([{...review,source:'project'}], old)).toEqual(old);
 });
 
 it('shows evidence feedback and both completion checks only on the pinned evidence review loop', () => {

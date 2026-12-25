@@ -21,6 +21,7 @@ it.each(['chat','schedule'])('%s finds a synthesized workflow on demand, and wit
  expect(pinned).toMatchObject({category:'数据分析',name:entry.title,version:entry.version});
  const results:any[]=[];
  f.response(async t=>{
+  if(t.instructions.includes('你是流程规划节点'))return t.onDelta('{"steps":["查阅资料"]}');
   for(const args of [{operation:'search',query:'全部数据',category:'数据分析'},{operation:'read',id:entry.id},{operation:'read',id:raw.id}]){
    results.push(JSON.parse(await t.onTool(randomUUID(),'workday_knowledge',args)));
   }

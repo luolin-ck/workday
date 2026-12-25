@@ -17,6 +17,17 @@ const correction = '补充一点，靠声音交代转折的片子要保留关键
 const suggestion = '我建议每段都配鼓点。';
 const title = '门还没敲响，故事已经发生了';
 
+const firstSummary = '手指缩回来，才看得出犹豫';
+const nextSummary = '两处改动，都把判断留给观众';
+function writeSummary(materials) {
+  const sections = [{ heading: '镜头多留一瞬', body: '剪到碰上门环为止，观众只看见敲门。把收手的动作也留下来，才有人读出犹豫。' }];
+  if (materials.length > 1) sections.push({ heading: '修伞师傅是怎样收摊的', body: '稿子删去了对师傅的评价，改写他撑开伞、转动伞柄、用手摸过伞骨的动作。' });
+  return [{ keys: materials.map(m => m.key), category: '项目总结', topic: '项目进展',
+    title: sections.length > 1 ? nextSummary : firstSummary,
+    lead: sections.length > 1 ? '雨巷里收回的手和修伞师傅忙碌的手，让观众自己读懂了人物。' : '同一个敲门镜头，剪在哪里，决定了观众能不能看出人物的心思。',
+    sections }];
+}
+
 function writeArticles(materials) {
   const keys = (...titles) => materials.filter(m => titles.includes(m.title)).map(m => m.key);
   const corrected = materials.some(m => m.points.some(p => p.includes('咳嗽')));
@@ -30,7 +41,7 @@ function writeArticles(materials) {
       (corrected ? '\n\n有些转折得用耳朵听。要是门里传来一声咳嗽，门外的人才缩回手，试映时就该留下那声咳嗽。拿走它，连犹豫的缘由也一起拿走了。' : '')
   });
   const articles = [
-    { keys: keys('门环镜头', '试看片段'), category: '短片创作', topic: '剪辑节奏', title,
+    { keys: keys('剪点对比', '试看片段'), category: '短片创作', topic: '剪辑节奏', title,
       lead: '一个镜头该留多久？有时，答案在动作结束以后。多留一瞬，观众才能看见一个人如何改变主意。', sections },
     { keys: keys('雨声层次'), category: '短片创作', topic: '声音设计', title: '关上门，让雨退到远处',
       lead: '一扇门能隔开两个空间。关门前后的雨声只要有了远近，画面就多了一层看得见的纵深。',
@@ -38,7 +49,7 @@ function writeArticles(materials) {
         { heading: '让声音跟着人走', body: '门外的雨铺满巷子。门一关，只剩屋檐往下滴水的声音。听的人随之从街上回到屋里，心也静下来。' },
         { heading: '换个地方再听', body: '摘下耳机，用小音箱重放关门前后那一段。闭上眼，听听能否分出门里和门外。若雨还贴在耳边，先检查哪一层雨声穿过了门。' }
       ] },
-    { keys: keys('人物改稿'), category: '人物写作', topic: '细节取舍', title: '把一个形容词还给一双手',
+    { keys: keys('用动作写人物'), category: '人物写作', topic: '细节取舍', title: '把一个形容词还给一双手',
       lead: '写一个人认真，读者得到的是作者的判断。看他怎样收摊，读者就有了自己的判断。',
       sections: [
         { heading: '在收摊时多看一会儿', body: '修伞师傅把修好的伞重新撑开，转过一圈，伸手挨根摸过伞骨。伞已经修好，这多出来的几下动作，才是他跟别人的分别。' },
@@ -60,6 +71,10 @@ async function main() {
     const { sources, materials } = JSON.parse(user);
     if (materials) {
       for (const text of [cut, sound, trial, portrait, correction, suggestion, 'messageId', 'conversationId']) assert.ok(!user.includes(text));
+      if (materials.some(m => ['门环镜头', '人物改稿'].includes(m.title))) {
+        assert.ok(materials.every(m => ['门环镜头', '人物改稿'].includes(m.title)), 'Project and method notes must stay separate');
+        return { text: JSON.stringify(writeSummary(materials)), delay: 1 };
+      }
       return { text: JSON.stringify(writeArticles(materials)), delay: 1 };
     }
     const step = (quote, text) => {
@@ -69,6 +84,7 @@ async function main() {
     };
     if (sources.some(s => s.text.includes(cut))) return { text: JSON.stringify([
       { kind: 'projectExperience', title: '门环镜头', steps: [step(cut, '雨巷片段两种剪法的差别在于，保留碰门环后收手的瞬间才让观众读出犹豫。')] },
+      { kind: 'workflow', title: '剪点对比', steps: [step(cut, '比较动作结束前后的剪法，让观众复述两版中人物的意图。')] },
       { kind: 'workflow', title: '雨声层次', steps: [step(sound, '关门后只保留檐下滴水声表现距离，换小音箱复听。')] }
     ]), delay: 1 };
     const corrected = sources.some(s => s.text.includes(correction));
@@ -77,6 +93,7 @@ async function main() {
     if (corrected) steps.push(step(correction, '试映要保留门内咳嗽这类推动情节的声音。'));
     return { text: JSON.stringify([
       { kind: 'projectExperience', title: '人物改稿', steps: [step(portrait, '以修伞师傅收摊前撑伞、转伞、摸伞骨的细节代替认真的评语。')] },
+      { kind: 'workflow', title: '用动作写人物', steps: [step(portrait, '把性格判断换成具体的手上动作。')] },
       { kind: 'workflow', title: '试看片段', steps }
     ]), delay: 1 };
   }});
@@ -114,13 +131,13 @@ async function main() {
         const state = await call('state.get');
         const conversation = state.conversations.find(c => c.id === chat.id);
         events = state.workSessions.filter(w => w.requestId === requestId).flatMap(w => w.events.map(e => e.type));
-        if (!conversation.activeRequestId && ready(state.distillations, events)) return state.distillations;
+        if (!conversation.activeRequestId && ready(state.distillations, events, state.knowledge.filter(doc => doc.projectSummary))) return state.distillations;
         await new Promise(resolve => setTimeout(resolve, 100));
       } while (Date.now() < until);
       throw Error('Synthetic chat did not reach expected state: ' + JSON.stringify({ events, failures }));
     };
-    const initial = await send(first, cut + sound, articles => articles.length === 2);
-    const combined = await send(second, trial + portrait, articles => articles.length === 3);
+    const initial = await send(first, cut + sound, (articles, _, summaries) => articles.length === 2 && summaries.length === 1);
+    const combined = await send(second, trial + portrait, (articles, _, summaries) => articles.length === 3 && summaries.length === 2);
     const article = entries => entries.find(e => e.topic === '剪辑节奏');
     assert.equal(article(initial).id, article(combined).id);
     assert.ok(article(combined).version > article(initial).version);
@@ -138,14 +155,16 @@ async function main() {
     assert.equal((await rebuild()).processed, 0);
     const { distillations, knowledge } = await call('state.get');
     assert.equal(distillations.length, 3);
-    assert.equal(knowledge.length, 3);
+    assert.equal(knowledge.length, 5);
+    assert.deepEqual(knowledge.filter(doc => doc.projectSummary).map(doc => doc.name), [firstSummary, nextSummary]);
     assert.match(article(distillations).sections.at(-1).body, /咳嗽/);
     assert.equal(article(distillations).id, article(initial).id);
     const banned = [first.title, second.title, cut, trial, correction, suggestion, '查看来源', '定位原话', '项目经验', '我的工作链路'];
     for (const value of [...banned, '"evidence"', '"conversationId"', '"keys"', '"routeHash"']) assert.ok(!JSON.stringify({ distillations, knowledge }).includes(value));
 
-    const reader = home.locator('.knowledge-reader');
-    const tree = home.locator('.knowledge-tree');
+    const panel = home.getByRole('tabpanel');
+    const reader = panel.locator('.knowledge-reader');
+    const tree = panel.locator('.knowledge-tree');
     const branch = tree.locator('.knowledge-branch').filter({ hasText: '短片创作' });
     const leaf = name => tree.locator('.knowledge-leaf').filter({ hasText: name });
     const search = home.getByLabel('搜索知识树', { exact: true });
@@ -157,7 +176,7 @@ async function main() {
       await setFixtureTheme(page, theme, density);
       await nav.click();
       await home.getByRole('tab', { name: /^知识树\s*3$/, selected: true }).waitFor();
-      await home.getByRole('tab', { name: /^我的资料\s*0$/ }).waitFor();
+      await home.getByRole('tab', { name: /^我的资料\s*2$/ }).waitFor();
       assert.equal(await home.getByRole('tab').count(), 2);
       await reader.getByRole('heading', { name: title, exact: true }).waitFor();
       assert.equal(await reader.locator('section h3').count(), 3);
@@ -166,7 +185,7 @@ async function main() {
       assert.equal(await tree.locator('.knowledge-leaf').count(), 3);
       assert.equal(await branch.getAttribute('aria-expanded'), 'true');
       assert.equal(await leaf('剪辑节奏').getAttribute('aria-current'), 'true');
-      const layout = await home.evaluate(el => {
+      const layout = await panel.evaluate(el => {
         const boxes = selector => [...el.querySelectorAll(selector)].map(node => {
           const range = document.createRange();
           range.selectNodeContents(node);
@@ -203,6 +222,34 @@ async function main() {
       await tree.locator('.knowledge-outline button').last().click();
       await reader.locator('section').last().getByText(/咳嗽/).first().waitFor();
       assert.ok(await reader.locator('section').last().evaluate(el => el.getBoundingClientRect().top < innerHeight));
+      await home.getByRole('tab', { name: /^我的资料/ }).click();
+      await reader.getByRole('heading', { name: nextSummary }).waitFor();
+      await reader.getByRole('button', { name: '纠正', exact: true }).waitFor();
+      assert.equal(await reader.getByRole('button', { name: /引用|插入/ }).count(), 0);
+      const projectSearch = tree.getByRole('textbox', { name: '搜索资料' });
+      await projectSearch.waitFor();
+      assert.equal(await panel.getByRole('combobox').count(), 0);
+      const editions = tree.locator('.knowledge-leaf');
+      assert.equal(await editions.count(), 2);
+      const alignment = await editions.evaluateAll(buttons => buttons.map(button => {
+        const label = button.querySelector('.knowledge-label').getBoundingClientRect();
+        const time = button.querySelector('small').getBoundingClientRect();
+        return [label.left, time.left, time.top - label.bottom];
+      }));
+      assert.ok(alignment.every(([left, time, gap]) => Math.abs(left - time) <= 1 && Math.abs(left - alignment[0][0]) <= 1 && gap >= 0));
+      assert.ok(await panel.evaluate(el => [...el.querySelectorAll('.knowledge-tree,.knowledge-reader')]
+        .every(n => n.scrollWidth <= n.clientWidth + 1)));
+      await page.screenshot({ path: path.join(output, 'projects-' + theme + '-' + density + '-' + width + '.png'), scale: 'css', animations: 'disabled' });
+      await leaf(firstSummary).click();
+      await reader.getByRole('heading', { name: firstSummary }).waitFor();
+      await projectSearch.fill('转动伞柄');
+      await reader.getByRole('heading', { name: nextSummary }).waitFor();
+      assert.equal(await editions.count(), 1);
+      await projectSearch.press('Escape');
+      await reader.getByRole('heading', { name: firstSummary }).waitFor();
+      assert.equal(await editions.count(), 2);
+      await leaf(nextSummary).click();
+      await home.getByRole('tab', { name: /^知识树/ }).click();
     }
     const memory = home.getByLabel('自动记忆', { exact: true });
     const organize = home.getByRole('button', { name: '整理', exact: true });

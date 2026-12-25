@@ -179,3 +179,19 @@ it('reports a denied write locally and exposes only the latest text after a succ
  await Promise.resolve();
  expect(state.unavailable(scope)).toBe(false);
 });
+
+it('keeps a project summary in the current draft only, alongside persistent manual documents',async()=>{
+ const drafts=createComposerDrafts(),chat={...newChat(),projectId:randomUUID()};
+ const manual={id:randomUUID(),version:1},summary={id:randomUUID(),version:1};
+ const chosen={...emptyContext(),knowledgeRefs:[manual,summary]};
+ let saved:ContextSelection|undefined;
+ const call=async(_op:string,p:{context:ContextSelection})=>{
+  saved=p.context;return {...chat,version:2,context:saved};
+ };
+ await drafts.choose(chat.id,chat,chosen,call as Call,new Set([summary.id]));
+ expect(saved?.knowledgeRefs).toEqual([manual]);
+ const latest={...chat,version:2,context:saved!};
+ expect(drafts.selection(latest,chosen).knowledgeRefs).toEqual([manual,summary]);
+ expect(drafts.selection(latest,emptyContext()).knowledgeRefs).toEqual([manual]);
+ expect(drafts.selection({...latest,projectId:randomUUID(),context:emptyContext()},chosen).knowledgeRefs).toEqual([]);
+});

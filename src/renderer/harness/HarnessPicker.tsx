@@ -3,17 +3,25 @@ import { BUILTIN_HARNESS_IDS, type HarnessRef, type HarnessDefinition } from '..
 import { Dropdown, useApp, type DropdownWidth } from '../shared/ui';
 
 export const harnessValue = (ref: HarnessRef | null | undefined) => ref ? JSON.stringify([ref.id, ref.version, ref.hash]) : '';
-export function harnessOptions(definitions: HarnessDefinition[], value: HarnessRef | null) {
-  return definitions.filter(item => !item.archived && item.id !== BUILTIN_HARNESS_IDS.iteration).flatMap(item => {
-    // Only show an older built-in version when this conversation or schedule is pinned to it.
-    const versions = item.id === BUILTIN_HARNESS_IDS.standard || item.id === BUILTIN_HARNESS_IDS.adversarial
-      ? item.versions.filter(version => version === item.versions.at(-1)
-        || (value?.id === item.id && value.version === version.version && value.hash === version.hash)).reverse()
-      : item.versions;
-    return versions.map(version => ({
+export function currentSelection(definitions: HarnessDefinition[] | undefined, value: HarnessRef | null, saved?: HarnessRef) {
+  if (!value) return null;
+  // The host already resolved verified saved references. Don't repair unknown hashes in the UI.
+  if (saved && saved.id === value.id && saved.version === value.version && saved.hash === value.hash) return value;
+  const item = definitions?.find(d => d.id === value.id && !d.archived);
+  const published = item?.versions.at(-1);
+  // A file change requires a fresh selection. Only follow newer local publications.
+  if (!item || item.source === 'project' || item.source === 'global' || !published || published.version <= value.version) return value;
+  return { id: item.id, version: published.version, hash: published.hash };
+}
+
+export function harnessOptions(definitions: HarnessDefinition[]) {
+  return definitions.flatMap(item => {
+    const version = item.versions.at(-1);
+    if (!version || item.archived || item.id === BUILTIN_HARNESS_IDS.iteration || item.id === BUILTIN_HARNESS_IDS.knowledge) return [];
+    return [{
       value: harnessValue({ id: item.id, version: version.version, hash: version.hash }),
       label: item.source==='global'||item.source==='project'?`${item.name} · ${item.source==='project'?'项目文件':'全局文件'}`:`${item.name} · v${version.version}`
-    }));
+    }];
   });
 }
 export function HarnessPicker({ value, onChange, onDiscover, disabled, simple = true, width = 'fill', id, projectId=null }: {
@@ -24,7 +32,7 @@ export function HarnessPicker({ value, onChange, onDiscover, disabled, simple = 
   const revision=JSON.stringify(state.harnesses?.map(h=>[h.id,h.version,h.archived]));
   useEffect(()=>{let live=true;void latest.current.call('harness.list',{projectId}).then(items=>{if(live)setCatalog({scope:projectId,items});}).catch(e=>{if(live){setCatalog({scope:projectId,items:[]});latest.current.report(e.message);}});return()=>{live=false;};},[projectId,revision]);
   const definitions = catalog.scope===projectId?catalog.items:[];
-  const available = harnessOptions(definitions, value);
+  const available = harnessOptions(definitions);
   const current = harnessValue(value);
   const unavailable=current&&!available.some(item=>item.value===current);
   return <Dropdown id={id} width={width} className="harness-picker" aria-label="选择工作流" value={current || null} disabled={disabled}
@@ -40,7 +48,7 @@ export function HarnessPicker({ value, onChange, onDiscover, disabled, simple = 
     data={[
       ...(onDiscover ? [{value:'discover',label:'查找工作流…'}] : []),
       ...(simple ? [{ value: '', label: '普通聊天' }] : []),
-      ...(unavailable ? [{ value: current, label: '已绑定版本（不可用）', disabled: true }] : []),
+      ...(unavailable ? [{ value: current, label: '工作流不可用', disabled: true }] : []),
       ...(available.length ? [{group:'对话工作流',items:available}] : [])
     ]} />;
 }

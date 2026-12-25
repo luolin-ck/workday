@@ -1,214 +1,51 @@
-# WorkDay
+<h1 align="center">
+  <img src="assets/branding/workday-logo.svg" width="72" alt=""><br>
+  WorkDay
+</h1>
 
-[Latest macOS release](https://github.com/luolin-ck/workday/releases/latest) · [Release workflow](.github/workflows/release.yml)
+<p align="center">
+  <strong>Put AI to work from your calendar.</strong><br>
+  Draft a proposal from your project files, check the sources, and pick up where you left off tomorrow.
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<p align="center">
+  <strong><a href="https://github.com/luolin-ck/workday/releases/latest">Download for Mac</a></strong> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-WorkDay is a local desktop workspace that brings a monthly calendar, tasks, AI conversations, and project context together. It is built with Electron, React, TypeScript, and SQLite. The interface is currently primarily in Chinese.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/workday/agenda-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/workday/agenda.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workday/today-dark.png">
+  <img src="docs/images/workday/today.png" width="100%" alt="Example WorkDay calendar with a 2 pm design review and the matching task selected in the AI composer">
+</picture>
 
-## What is being built
+## Bring a customer’s own words to the 2 pm review
 
-- **Calendar and tasks:** daily tasks, notes, deadlines, completion and undo, lunar dates, solar terms, holidays, and city weather. Holiday names and official rest/workday arrangements are displayed separately.
-- **AI conversations:** direct Responses and Chat Completions API sources, streaming replies, attachments, local task/document tools, task drafts, and chat archiving. WorkDay manages conversation workflows through Cowork.
-- **Project context:** In a project chat, the agent can use tools to read the README, browse folders, search files and inspect GitHub repository metadata as needed. It can page through large local UTF-8 files, search a specific file and jump directly to a match. Single-file create and update proposals require your confirmation. You control Git commits and pushes.
-- **Knowledge and extensions:** selected Markdown/text knowledge, instruction-based Skills, authorized MCP tools/resources, and local declarative Plugin packages.
-- **Scheduled tasks** can be created in ordinary chat. Ask “Summarize my tasks every day at 9 am”, then view, pause, or edit the result in Schedules. One-time, daily, weekly, and biweekly schedules can use a pinned local conversation workflow and model while WorkDay is running.
-- **Local data:** SQLite persistence and validated backup copies that exclude credentials and tool authorizations, plus light, dark and system appearance modes with compact or standard density.
+You’re redesigning a coffee shop’s homepage. Feedback is scattered across interview transcripts. Choose **交给 AI** (Hand off to AI) beside the task in your calendar. Ask for one change worth making first, backed by a quote from the project files.
 
-These features are still evolving. Their presence in the source does not imply that the first version has passed a complete acceptance review.
+One regular buys the same beans every week and has to search for them every time. Now the team has a decision to make. **Should returning customers see a “Buy another bag” button on the homepage?**
 
-## Everyday shortcuts
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/workday/reply-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/workday/reply.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workday/brief-dark.png">
+  <img src="docs/images/workday/brief.png" width="100%" alt="Sample brief quoting interview 03 and proposing a test that measures how quickly customers can add a repeat order to their cart">
+</picture>
 
-- While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
-- Press **⌘K** to find projects, chats, tasks, schedules and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
-- On Home, click **新增待办** to add tasks. In smaller windows, **查看日程** and **返回月历** switch between the selected day and the month. Enter saves and keeps the field open. Esc closes it. Use **快速改期** to preview and confirm a date change locally.
-- Click the illustrated banner above the Home agenda to play the [offline I Ching game](docs/iching.md). Toss three coins six times or complete the cast in one click. The banner shows your progress until you change dates or reload.
-- New Home chats start with the selected date. Use **交给 AI** or the chat **+** menu to include specific tasks. **总结全天** includes tasks and notes across all projects for the selected day, including completed tasks. Changing dates clears this selection.
-- Edit or exclude individual changes before applying an AI task proposal. WorkDay keeps up to 20 recent proposals available for undo during the current app session. Undo stops if a task has changed again.
-- Open **知识库 → 知识树** to browse experience by topic. With automatic memory enabled, the original model synthesizes related lessons across chats within the same scope. Choose **整理** to organize previously extracted notes.
-- In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local UTF-8 Markdown or TXT file. WorkDay reads it in chunks and stores the full text, which requires enough memory and disk space. New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
+## Put the proposal to the test
 
-## Local conversation workflows
+**What did the customer say next?** Ask AI to find a phrase in a long transcript and read the surrounding passages. Open the original beside the chat to check the quote as you write.
 
-Open **工作流** to review workflow versions and steps by project. Select a published version in chat or when editing a schedule. See the [conversation workflow guide](docs/cowork.md).
+**What if those beans are out of stock?** Have two models draft answers independently, swap drafts, and challenge each other’s assumptions. WorkDay brings both perspectives into one recommendation.
 
-Legacy image workflows are retired. Saved tasks, past runs and image results remain available. Choose a conversation workflow to continue a chat. To resume a schedule, select its workflow and model and enable it explicitly. Local workflow files and installed runtimes stay on disk.
+**Will I have to explain this again?** Reopen the chat with your selected tasks and references still in place. Turn on automatic memory to collect lessons from chats that share a project and model configuration. You can cite the resulting article in your next review.
 
-## Screenshots and scrolling capture
+---
 
-On macOS, press **⌥A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌥Q** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. Click **WorkDay** on the left of the title bar for Quick Open (**⌘K**), region capture and scrolling capture.
+**[Download WorkDay](https://github.com/luolin-ck/workday/releases/latest)** for Apple silicon and Intel Macs. The interface is primarily in Chinese. Connect your own model provider or Codex CLI for AI features.
 
-Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](docs/screenshots.md).
+WorkDay keeps your work history on your Mac. When you use AI, your provider may receive and store relevant content. [How your data is used](docs/guide.md#data-and-service-boundaries)
 
-## Web research and DingTalk documents
-
-Use a tool-capable model in ordinary chat under **Projects**, including conversations outside a project.
-
-- **Find public sources.** Ask WorkDay to search online and cite original pages. AI can infer public search terms from your chat and search without a prompt. Say “offline only” to disable web search and browsing for that turn.
-- **Verify results.** Queries go to Bing, with DuckDuckGo as a fallback. WorkDay reads public HTTPS results without browser cookies. AI can automatically open dynamic pages in the side browser. If a site requires sign-in, sign in yourself and select **已登录，重新读取** to resume reading. A search summary or a 1688 search page is insufficient evidence of a supplier quote.
-- **Read DingTalk documents.** With the local Codex `dingtalk-doc-rw` skill configured, paste a node URL or select a task containing one in its title or notes and send a new message. The all-day calendar summary grants no document access. If Markdown omits an embedded card, the model can request blocks for the same document. DingTalk may still withhold the embedded details.
-
-## Browser and file previews in project chats
-
-The browser opens automatically when AI needs to interact with a page. You can also click **打开浏览器** in the upper right of a chat. Use **+** for another tab or choose a local file with the folder button. Drag the divider to resize and double-click it to reset. Narrow windows stack the two panes. Expand the page for more room or collapse the pane to keep its tabs available.
-
-- **Search with Google.** Type public keywords in the address bar. WorkDay sends them to Google only when you press Enter or click the magnifying glass. No API key is needed. Web addresses open directly. For single-label intranet hosts, include the scheme, as in `http://intranet`. Chat searches still use Bing and DuckDuckGo.
-- **Open from chat.** Click a website or project file link in a reply, a sent attachment, the preview action beside a generated image, or an artifact's filename. Use the file picker for files outside the project. Older PDFs may have only extracted text available. Local preview copies of regular PDF attachments are excluded from business backups.
-- **Preview formats.** Open HTML, PDF, Markdown, text and code, JSON, CSV/TSV, common images, and browser-supported audio and video. On macOS, DOCX, XLSX, and PPTX previews show text, tables, or cached values. Use the original application for precise layouts, graphics, and formulas. Jump to a page in long text or seek within audio and video. Office previews indicate when only part of a large archive can be expanded. Local HTML has restricted network access.
-- **Ask AI to read large attachments.** Choose a model that supports tools and pick files from disk or paste files copied from Finder. WorkDay sends a preview of long text and PDF files. The model can request more pages or search a text file. Access is scoped to that message. Select the file again if you move or change it, restart WorkDay or need it for another message. Clipboard data without a local file still has transfer limits.
-- **Ask AI to use a page.** Choose a tool-capable model and ask it to expand a report and check the conclusion. Websites, blank tabs, attachments, project files, files opened with the picker, and generated previews need no separate approval. Reading, clicking, typing, and key presses run directly. Handle sign-in and sensitive input yourself.
-- **Control access.** Page text, including signed-in content, and screenshots may go directly to your selected model provider. Screenshots require image support. Once AI starts operating a page, click the hand icon **接管浏览器** to take over. Switching tabs or chats, collapsing the pane or ending the turn stops further actions for that turn. Completed actions remain in effect.
-
-Pages run locally in WorkDay. The browser tool can only interact with tabs in the current chat. Other desktop applications remain outside its reach.
-
-## Development requirements
-
-- **macOS:** the current build compiles Swift helpers for file access, attachments, and image conversion. A complete Windows or Linux build is not currently supported.
-- **Xcode Command Line Tools:** `xcrun`, the macOS SDK, Swift compiler, and `codesign` must be available. Install the tools with `xcode-select --install` if needed.
-- **Node.js 22.12 or newer**, with Node.js 24 recommended, and npm.
-- Network access for the initial dependency installation. Real AI services require your own compatible endpoint and, where applicable, credentials.
-
-## Run from source
-
-```sh
-git clone https://github.com/luolin-ck/workday.git
-cd workday
-npm ci --legacy-peer-deps --registry=https://registry.npmjs.org --cache=.npm-cache
-npm run build
-WORKDAY_DATA_DIR="$PWD/test-data/development" npm start
-```
-
-The last command uses an isolated development data directory. To use the normal application data directory instead, run `npm start` without `WORKDAY_DATA_DIR`. Rebuild after changing the source.
-
-Install development dependencies for builds. Vite bundles renderer-only libraries from `devDependencies` and generates `dist/renderer/THIRD-PARTY-LICENSES.md`. The macOS packager copies the runtime `dependencies` for the main process and preload scripts, including their transitive dependencies.
-
-Ordinary chat uses the selected model source. WorkDay manages tool execution, persistent work checkpoints, bounded agent/review loops, progress, pause/resume and file delivery. See [Cowork and Harness](docs/cowork.md).
-
-### Start a chat or generate an image with the OpenAI API
-
-Open **设置 → 使用指南** (Settings → Usage guide) and choose chat or image generation. The guide takes you to the next step based on your existing setup. Choose **OpenAI 官方 API** to add an API source, [create an API key](https://platform.openai.com/api-keys), and paste it only into the source's API Key field.
-
-Add a text model for chat or an available [GPT Image model](https://developers.openai.com/api/docs/guides/image-generation) for pictures. Select its default under **设置 → 系统**. You can insert an example into an empty Home composer and edit it before sending. API usage may incur charges.
-
-### Follow up in the same chat
-
-New standard chats remember the tasks and materials you select, even after you switch chats or reopen WorkDay. Removing a task stops future messages from using it to access DingTalk documents. Attachments apply to one message. Existing chats keep their previous behavior.
-
-New standard chats with a Responses source use server-side continuation by default. WorkDay asks the provider to save messages and tool results under its retention policy. If the previous response expires or the provider rejects the feature or does not confirm storage, WorkDay automatically continues from local history.
-
-WorkDay also keeps the full transcript on your device. For long chats, it sends an excerpt of the initial goal, recent messages and current selections to the model.
-
-### Use a local Codex CLI
-
-In **设置 → 模型 → 模型源 → ＋** (Settings → Models → Model sources → Add), select **本地 Codex CLI**. The dialog and existing local source details check the active CLI against the latest stable [OpenAI Codex release](https://github.com/openai/codex/releases/latest). Click to install a missing CLI or update an older version. WorkDay verifies the download and the OpenAI signature before replacing its own copy in the WorkDay data folder. Your terminal installation stays unchanged.
-
-Save the source and choose **CLI 默认模型** in chat to use the CLI's configured default. To select a specific model, fetch the source's models and add it to the chat model list. WorkDay reuses your Codex login and provider settings. For a first-time login with the WorkDay copy, open a terminal in the WorkDay data folder and run `./codex-cli/codex login`.
-
-This integration uses the Codex `app-server` protocol. WorkDay selects the newest available CLI among its own copy, the standalone installation and desktop app bundles. To pin a specific executable and manage updates yourself, set `WORKDAY_CODEX_CLI` to its absolute path before launching WorkDay. The selected CLI supplies the model catalog. For both chat and connection tests, Codex sends its global instructions (such as `$CODEX_HOME/AGENTS.md` or its override) to its configured model provider.
-
-When you switch model sources in an existing chat, the composer lets you include recent chat text from the previous source in your next message. Select **带入此前对话** before sending. This switch is off by default and resets after sending. It includes up to 20 recent questions and completed replies across the selected sources. Attachments and tool results are excluded.
-
-When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Test the connection in the model source settings. Eligible subscriptions may also include [API credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions). Check [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) in the linked API organization to confirm receipt.
-
-### Try the local mock model
-
-Run the following in a separate terminal:
-
-```sh
-npm run mock
-```
-
-In WorkDay, open **设置 → 模型** (Settings → Models) and add a source manually:
-
-| Field | Value |
-| --- | --- |
-| Base URL | `http://127.0.0.1:4319/v1` |
-| Model ID | `workday-mock` |
-| API key | Leave empty |
-| Tools | Enable support explicitly |
-
-After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **设置 → 系统 → 默认模型** (Settings → System → Default models).
-
-This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
-
-### Browse the plugin marketplace
-
-Open **插件 → 插件市场** and search the [official Hugging Face Skills](https://github.com/huggingface/skills) for a term such as `papers`. Review the instructions, original text and file list. WorkDay shows a Chinese description when the source provides one. **确认加入** copies the original Skill directory into WorkDay and leaves it disabled. Check tool, account and billing requirements before use.
-
-Opening or refreshing the catalog requests the latest Skill list. If unavailable, WorkDay keeps the last snapshot and its sync time. Without a cache, Skills stay hidden until a sync succeeds. Refreshing never replaces an installed Skill. Entries with conflicting names or licenses that need review are view-only.
-
-Filter by MCP or Plugin to browse four pinned manifests and their licenses offline. The Skill refresh leaves these entries unchanged. The listed MCP servers require local configuration. Plugins require a complete local package and compatibility checks. The catalog cannot install or launch these entries.
-
-### Generate the example Plugin
-
-```sh
-node scripts/tools/create-example.cjs
-```
-
-This creates `examples/summary-plugin` with a summary Skill and a local mock MCP connection. The generated configuration contains the current Node executable and project paths, so it is excluded from Git and must be regenerated after moving the checkout. Import the generated folder through the Plugin page. Its MCP connection remains disabled until explicitly enabled, discovered, and authorized.
-
-## Checks
-
-```sh
-npm run typecheck
-npm test
-npm run build
-```
-
-Tests use synthetic fixtures; some integration tests need local loopback listeners, and native helper tests need the macOS development tools. Test and application data, generated builds, and verification output are excluded from Git.
-
-Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](tests/fixtures/platform-copies/README.md). See [Cowork execution paths](docs/cowork.md) for how HTTP and local Codex calls run.
-
-The optional desktop smoke check uses Playwright's Electron API:
-
-```sh
-npm run smoke
-```
-
-For UI changes, follow the [interface design guide (Chinese)](docs/design/interface-style.md). After building, run `npm run smoke:design` to check navigation, layout and keyboard focus in isolated Electron windows. Screenshots go to `output/playwright/design-review/`.
-
-On macOS, `npm run smoke` starts with the menu bar window checks in compact and standard density. Run `npm run smoke:menubar` to check the menu bar on its own.
-
-It requires an already available Playwright module; alternatively, set `WORKDAY_PLAYWRIGHT_MODULE` to its module path. It uses isolated data under `test-data/` and writes results under `output/playwright/`. It also checks the public government holiday service, so it needs network access. Running this command is a development check, not a complete product acceptance test.
-
-## Data and service boundaries
-
-- Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.
-- Model, MCP, and GitHub credentials are encrypted with AES-256-GCM in a private local directory (0700), with a separate random key and credential files (0600). The current macOS account can read both; this is not system Keychain isolation. Reading those credentials during daily use and restart does not call OS storage. Re-entering a credential stores it locally. Existing Keychain-encrypted records are retained. Only an explicit import through Settings → Models → Import existing keys requests Keychain access. WorkDay does not retry on cancellation or failure. Credentials, encryption keys, and authorizations are excluded from business backups.
-- Local storage does not make AI requests local. Selected messages, attachments, knowledge, and project content are sent to the configured model source when used. Review the data you select and the services you trust.
-- Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. Project path and credential filters reduce exposure. Check the selected files for secrets before sharing.
-- MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
-- Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
-- Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
-- A recurring schedule keeps its next time slot when the previous run is still active. One-time schedules pause after a failed start or an interruption. Run history updates live, with the newest entries first and timestamps in the schedule’s time zone.
-- Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
-- **Unsent chat text.** WorkDay encrypts `composer-private/drafts-v2.bin` with AES-256-GCM using a separate, locally generated `drafts-v2.key`. The current OS account can read both files. Saving and restoring drafts never requests Keychain access. The former system-encrypted `drafts.bin` is preserved and left unread. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each. Business backups exclude both drafts and their key. If the app warns that secure saving is unavailable, copy the draft before quitting.
-- Restored queued messages appear as editable drafts in their original conversation. Select a model and send each draft when ready.
-- Before upgrading a v1 database, WorkDay saves a verified SQLite copy under `migration-backups/` in the data directory. Open its `knowledge` table to read old handwritten or imported notes. When restoring an older JSON backup, the restore result gives the path to the archived notes.
-- After an interrupted credential update, WorkDay checks the database receipt and the encrypted credential file. If it cannot determine the final state, local tasks, chats and data export remain available. Open Settings → Models for recovery instructions.
-
-## Current limits
-
-The first version is unfinished. Compatibility with arbitrary model endpoints and MCP servers is not guaranteed. The UI and calendar conventions currently focus on Chinese-language use; some native calendar integration also depends on local macOS calendar configuration.
-
-There is no cloud synchronization, account system, online Plugin marketplace, arbitrary Plugin script execution, or unattended project commit/push. Local Plugin support is declarative. Model inputs, decoded image dimensions, conversion output and full backups still have limits. The desktop app commits SQLite changes directly to disk.
-
-Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. Builds use ad hoc signing and have no Apple Developer ID signature or notarization.
-
-## Source guide and contributing
-
-| Path | Purpose |
-| --- | --- |
-| `src/main/` | Electron entry points and feature folders such as `skill/`, `mcp/`, `plugin/`, `chat/`, and `projects/` |
-| `src/preload/` | Renderer bridge |
-| `src/renderer/` | React feature folders, their assets, and shared UI/theme components |
-| `src/shared/` | Shared types, protocols, and date rules |
-| `native/` | macOS Swift helper sources |
-| `tests/` | Tests grouped by feature; shared fixtures stay in `tests/fixtures/` |
-| `scripts/` | Build, release, fixture, smoke, browser, and development tools |
-
-See the [project structure guide](docs/project-structure.md) for module ownership, entry points, and commands. Before contributing, read the [development conventions](AGENTS.md). See [theme customization](docs/theming.md) and [platform capabilities](docs/platform-capabilities.md) for implementation details. Keep credentials, personal data, generated artifacts, and local verification output out of commits. Development fixes and documentation improvements are welcome; the project is still working toward its first version.
-
-## License
-
-WorkDay's original source is available under the [MIT License](LICENSE), copyright © 2026 luolin-ck. Third-party components retain their own licenses. In particular, the bundled Lucide/Feather icon notices are preserved in [public/lucide-LICENSE.txt](public/lucide-LICENSE.txt).
+[Get started](docs/guide.md#get-started) · [Run from source](docs/guide.md#run-from-source) · [Contribute](docs/guide.md#source-guide-and-contributing) · [MIT license](LICENSE) · [Icon licenses](public/lucide-LICENSE.txt)

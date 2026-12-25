@@ -68,8 +68,8 @@ export function workflowCatalog(items:HarnessDefinition[],env:Environment,pin?:H
   const entries:WorkflowEntry[]=[];
   for(const item of items){
     if(!item.source||item.archived||(pin&&item.id!==pin.id))continue;
-    const published=pin?item.versions.find(v=>v.version===pin.version&&v.hash===pin.hash):item.versions.at(-1);
-    if(!published)continue;
+    const published=item.versions.at(-1);
+    if(!published||(pin&&(published.version!==pin.version||published.hash!==pin.hash)))continue;
     const {version,hash,graph}=published;
     const validation=validateHarness(graph);
     if(!validation.valid||validation.hash!==hash||(!item.builtin&&graph.nodes.some(n=>n.type==='debate')))continue;

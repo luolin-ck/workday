@@ -144,7 +144,7 @@ it('component management keeps a single standard agent and component acceptance 
  const sent=await f.service.call('chat.send',{conversationId:start.conversation.id,text:'创建一个生成 HTML 报告的 Skill',model:f.model,context:start.conversation.context});
  await wait(f,sent.requestId);
  const work=(await f.service.call('work.list',{conversationId:start.conversation.id}))[0];
- expect(work.harness.ref.id).toBe(definitions[0].id);expect(work.deliverable).toEqual({format:'answer',required:false});
+ expect(work.harness.graph.nodes.map(n=>n.type)).toEqual(['agent','verify']);expect(definitions.some(d=>d.id===work.harness.ref.id)).toBe(false);expect(work.deliverable).toEqual({format:'answer',required:false});
  expect(work.status).toBe('completed');expect(f.engine.turns).toHaveLength(1);
  expect(f.store.list<ComponentDraft>('drafts')[0].status).toBe('pending');expect(work.artifacts).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import { themeConfig } from '../shared/theme';
 import { ActionIcon, Button, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
-import { useContext, useEffect, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { UpdateAvailableContext } from '../shared/UpdateMenu';
 import type { Model, ModelRef, Source, WeatherPreference } from '../../shared/types';
 import type { ModelProtocol } from '../../shared/cowork';
@@ -258,15 +258,26 @@ function ImageGenerationSettings() {
     {!sources.length && <p className="muted">先在模型源中添加生图模型。</p>}
   </div>;
 }
-const appearanceThemes = [...themes, { id: 'system' as const, name: '跟随系统', description: '随系统切换浅色和深色' }];
+const appearanceThemes = [...themes, { id: 'system' as const, name: '跟随系统' }];
 
 function ThemePreview({ theme }: { theme: Appearance['theme'] }) {
   return <span className="theme-preview" aria-hidden="true">
     {themes.filter(({ id }) => theme === 'system' || theme === id).map(({ id }) => {
       const { palette } = themeConfig.themes[id];
-      return <span key={id} style={{
-        '--preview-frame': palette['app-surface'], '--preview-card': palette.surface, '--preview-ink': palette.text
-      } as CSSProperties} />;
+      return <svg key={id} viewBox="0 0 44 28" color={palette.text} fill="currentColor">
+        <rect width="44" height="28" fill={palette['surface-strong']} />
+        <g opacity=".48">
+          <circle cx="4" cy="4" r="1" />
+          <circle cx="7" cy="4" r="1" />
+          <circle cx="10" cy="4" r="1" />
+        </g>
+        <rect x="3" y="9" width="8" height="3" rx="1.5" opacity=".26" />
+        <rect x="14" y="6" width="28" height="20" rx="2.5" fill={palette.surface} />
+        <g fill="none" stroke="currentColor" strokeLinecap="round">
+          <path d="M18 11h10" strokeWidth="2" opacity=".8" />
+          <path d="M18 16h19M18 20h13" strokeWidth="1.5" opacity=".28" />
+        </g>
+      </svg>;
     })}
   </span>;
 }
@@ -281,12 +292,13 @@ function AppearanceSettings({ appearance, disabled, onChange }: { appearance: Ap
       <div className="theme-setting">
         <strong>主题</strong>
         <div role="group" aria-label="主题">
-          {appearanceThemes.map(({ id, name, description }) => <UnstyledButton key={id} type="button"
-            data-theme-option={id} title={description} aria-pressed={appearance.theme === id} disabled={locked}
-            onClick={() => { if (appearance.theme !== id) void run(() => onChange({ theme: id })); }}>
-            <ThemePreview theme={id} />
-            {name}
-          </UnstyledButton>)}
+          {appearanceThemes.map(({ id, name }) => <Hint key={id} label={name}>
+            <UnstyledButton type="button" data-theme-option={id} aria-label={name}
+              aria-pressed={appearance.theme === id} disabled={locked}
+              onClick={() => { if (appearance.theme !== id) void run(() => onChange({ theme: id })); }}>
+              <ThemePreview theme={id} />
+            </UnstyledButton>
+          </Hint>)}
         </div>
       </div>
       <div className="density-setting">

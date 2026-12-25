@@ -8,8 +8,8 @@ import {Credentials} from '../../src/main/storage/credentials';
 import {AppService} from '../../src/main/service';
 import {settledRequest} from '../fixtures/request-completion';
 import {clearLegacyChats,filterLegacyChatBackup} from '../../src/main/storage/legacy-chat-cleanup';
-import {emptyContext} from '../../src/shared/types';
-import {BUILTIN_HARNESS_IDS,type HarnessBinding} from '../../src/shared/cowork';
+import {emptyContext,type ModelRef} from '../../src/shared/types';
+import {BUILTIN_HARNESS_IDS,type HarnessAgentNode,type HarnessBinding,type HarnessDefinition,type HarnessGraph} from '../../src/shared/cowork';
 import type {WorkRecord} from '../../src/main/cowork/work-coordinator';
 import {readTree,treeHash} from '../../src/main/plugin/components';
 
@@ -55,7 +55,7 @@ it('backup retains legacy and workday messages and media while removing private 
 });
 
 it('persists explicit source protocol and exposes built-in executable harness definitions',async()=>{
- const {service}=await fixture();const source=await service.call('sources.save',{name:'Synthetic',baseUrl:'https://cowork.invalid/v1',protocol:'chat-completions',models:[{id:'test',name:'test',supportsTools:true}]});expect(source.protocol).toBe('chat-completions');const harnesses=await service.call('harness.list',{});expect(harnesses.some(h=>h.builtin&&h.name==='读知识库')).toBe(false);expect(harnesses.every(h=>h.versions[0].graph.nodes.at(-1)?.type==='verify')).toBe(true);
+ const {service}=await fixture();const source=await service.call('sources.save',{name:'Synthetic',baseUrl:'https://cowork.invalid/v1',protocol:'chat-completions',models:[{id:'test',name:'test',supportsTools:true}]});expect(source.protocol).toBe('chat-completions');const harnesses=await service.call('harness.list',{});expect(harnesses.some(h=>h.builtin&&h.name==='读知识库')).toBe(false);expect(harnesses.every(h=>h.versions.length===1&&h.versions[0].graph.nodes.at(-1)?.type==='verify')).toBe(true);
 });
 
 
@@ -98,8 +98,41 @@ it('ordinary unassigned chat exposes the built-in system skill and all personal 
 });
 
 
-it('archiving the current custom default returns ordinary chat to the standard built-in harness',async()=>{
- const {service}=await fixture();const builtin=(await service.call('harness.list',{}))[0];let custom=await service.call('harness.saveDraft',{name:'Custom',description:'test',graph:builtin.versions[0].graph});await service.call('harness.validate',{id:custom.id});await service.call('harness.tryRun',{id:custom.id});custom=await service.call('harness.publish',{id:custom.id,expectedVersion:custom.version});await service.call('harness.setDefault',{ref:{id:custom.id,version:custom.versions[0].version,hash:custom.versions[0].hash}});await service.call('harness.archive',{id:custom.id,expectedVersion:custom.version,archived:true});expect((await service.call('state.get',{})).defaultHarness?.id).toBe(builtin.id);
+function publishedRef(h:HarnessDefinition){
+ const {version,hash}=h.versions.at(-1)!;
+ return {id:h.id,version,hash};
+}
+
+// Exercise author/reviewer isolation independently of the built-in planner and two-model debate.
+async function publishReview(service:AppService,options:{author?:ModelRef;reviewer?:ModelRef;loop?:boolean}){
+ const body:HarnessAgentNode[]=[
+  {id:'author',type:'agent',label:'Author',instructions:'Write a candidate.',model:options.author??null},
+  {id:'reviewer',type:'review',label:'Reviewer',instructions:'Review independently.',model:options.reviewer??null}
+ ];
+ const graph:HarnessGraph={nodes:options.loop
+  ?[{id:'challenge',type:'loop',label:'Review',mode:'at_most',iterations:3,body}]
+  :body};
+ graph.nodes.push({id:'verify',type:'verify',label:'Verify'});
+ const draft=await service.call('harness.saveDraft',{name:'Independent review',description:'Test review roles',graph});
+ await service.call('harness.validate',{id:draft.id});
+ await service.call('harness.tryRun',{id:draft.id});
+ return publishedRef(await service.call('harness.publish',{id:draft.id,expectedVersion:draft.version}));
+}
+
+it('archiving the current custom default restores the latest standard workflow and direct chat',async()=>{
+ const f=await fixture(),{service}=f,{model,conversation}=await configured(f);
+ const builtin=await service.call('harness.get',{id:BUILTIN_HARNESS_IDS.standard});
+ const custom=await publishReview(service,{});
+ await service.call('harness.setDefault',{ref:custom});
+ const definition=await service.call('harness.get',{id:custom.id});
+ await service.call('harness.archive',{id:custom.id,expectedVersion:definition.version,archived:true});
+ expect((await service.call('state.get',{})).defaultHarness).toEqual(publishedRef(builtin));
+ const fetch=vi.fn(async()=>chatReply({content:'Direct answer'}));
+ vi.stubGlobal('fetch',mockModel(fetch));
+ const sent=await service.call('chat.send',{conversationId:conversation.id,text:'Hello',model,context:emptyContext()});
+ expect((await settled(f,sent.requestId)).status).toBe('complete');
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect((await service.call('state.get',{})).conversations.find(c=>c.id===conversation.id)?.harness).toBeUndefined();
 });
 
 const chatReply=(message:any)=>new Response(JSON.stringify({id:randomUUID(),choices:[{index:0,finish_reason:message.tool_calls?'tool_calls':'stop',message:{role:'assistant',...message}}],usage:{prompt_tokens:5,completion_tokens:3}}),{headers:{'content-type':'application/json'}});
@@ -158,10 +191,13 @@ it('maps old iteration conversation and schedule references for new work without
   f.store.put('schedules',{...schedule,harness:frozen.ref});
   f.store.put('workSessions',{...f.store.list<WorkRecord>('workSessions')[0],harness:frozen});
  });
- const state=await f.service.call('state.get',{}),next={id:BUILTIN_HARNESS_IDS.adversarial,version:2};
- expect(state.conversations.find(c=>c.id===conversation.id)?.harness).toMatchObject(next);
- expect(state.schedules.find(s=>s.id===schedule.id)?.harness).toMatchObject(next);
+ const state=await f.service.call('state.get',{}),review=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial});
+ const next=publishedRef(review);
+ expect(review.versions[0].graph.nodes[0].type).toBe('debate');
+ expect(state.conversations.find(c=>c.id===conversation.id)?.harness).toEqual(next);
+ expect(state.schedules.find(s=>s.id===schedule.id)?.harness).toEqual(next);
  expect(state.workSessions?.[0]?.harness).toEqual(frozen);
+ await expect(f.service.call('chat.send',{conversationId:conversation.id,text:'Review again',model,context:emptyContext()})).rejects.toThrow('请先选择两个对话模型');
  // An independently published copy has the same content hash but keeps its own fixed loop.
  const draft=await f.service.call('harness.saveDraft',{name:'Custom exact',description:'',graph:frozen.graph});
  await f.service.call('harness.validate',{id:draft.id});
@@ -258,7 +294,8 @@ it('pause, durable steer and resume keep cumulative work usage and stop emits a 
  const events:any[]=[];f.service.subscribe(e=>events.push(e));const next=await f.service.call('chat.send',{conversationId:conversation.id,text:'Hold the next work',model,context:emptyContext()});await vi.waitFor(()=>expect(calls).toBe(4));const stopped=(await f.service.call('work.list',{conversationId:conversation.id})).at(-1)!;await f.service.call('work.stop',{id:stopped.id});expect((await f.service.call('work.get',{id:stopped.id})).status).toBe('stopped');expect(events.some(e=>e.type==='chatCancelled'&&e.requestId===next.requestId)).toBe(true);await expect(f.service.call('work.resume',{id:stopped.id})).rejects.toThrow();
 });
 it('retries malformed read-only Review reports with the same candidate and cumulative usage',async()=>{
- const f=await fixture(),{model,conversation}=await configured(f);const h=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial});let count=0;const bodies:any[]=[];vi.stubGlobal('fetch',mockModel(vi.fn(async(_url:any,init:any)=>{const b=JSON.parse(init.body);bodies.push(b);count++;if(count===1)return chatReply({content:'Candidate answer',reasoning_content:'AUTHOR_PRIVATE_REASONING'});if(count===2)return chatReply({content:'not valid review JSON'});const candidate=b.messages.filter((m:any)=>m.role==='user').map((m:any)=>{try{return JSON.parse(typeof m.content==='string'?m.content:m.content.map((p:any)=>p.text??'').join('')).candidate;}catch{return null;}}).find(Boolean);expect(candidate).toBeTruthy();expect(JSON.stringify(b)).not.toContain('AUTHOR_PRIVATE_REASONING');expect(b.tools.every((t:any)=>!['workday_artifact_write','workday_plan_update','workday_media_generate','workday_project'].includes(t.function.name))).toBe(true);return chatReply({content:JSON.stringify({candidateHash:candidate.hash,verdict:'pass',findings:[]})});})));const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Answer and review',model,context:emptyContext(),harness:{id:h.id,version:1,hash:h.versions[0].hash}});expect((await settled(f,sent.requestId)).status).toBe('failed');const w=(await f.service.call('work.list',{conversationId:conversation.id}))[0];await f.service.call('work.resume',{id:w.id});expect((await settled(f,sent.requestId)).status).toBe('complete');const done=await f.service.call('work.get',{id:w.id});expect(done.usage.modelCalls).toBe(5);expect(f.store.get<any>('messages',done.assistantMessageId).content).toBe('Candidate answer');
+ const f=await fixture(),{model,conversation}=await configured(f);const harness=await publishReview(f.service,{loop:true});
+ let count=0;const bodies:any[]=[];vi.stubGlobal('fetch',mockModel(vi.fn(async(_url:any,init:any)=>{const b=JSON.parse(init.body);bodies.push(b);count++;if(count===1)return chatReply({content:'Candidate answer',reasoning_content:'AUTHOR_PRIVATE_REASONING'});if(count===2)return chatReply({content:'not valid review JSON'});const candidate=b.messages.filter((m:any)=>m.role==='user').map((m:any)=>{try{return JSON.parse(typeof m.content==='string'?m.content:m.content.map((p:any)=>p.text??'').join('')).candidate;}catch{return null;}}).find(Boolean);expect(candidate).toBeTruthy();expect(JSON.stringify(b)).not.toContain('AUTHOR_PRIVATE_REASONING');expect(b.tools.every((t:any)=>!['workday_artifact_write','workday_plan_update','workday_media_generate','workday_project'].includes(t.function.name))).toBe(true);return chatReply({content:JSON.stringify({candidateHash:candidate.hash,verdict:'pass',findings:[]})});})));const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Answer and review',model,context:emptyContext(),harness});expect((await settled(f,sent.requestId)).status).toBe('failed');const w=(await f.service.call('work.list',{conversationId:conversation.id}))[0];await f.service.call('work.resume',{id:w.id});expect((await settled(f,sent.requestId)).status).toBe('complete');const done=await f.service.call('work.get',{id:w.id});expect(done.usage.modelCalls).toBe(5);expect(f.store.get<any>('messages',done.assistantMessageId).content).toBe('Candidate answer');
 });
 
 it('consumes a supplement arriving during model dispatch in another real model call before completing',async()=>{
@@ -303,14 +340,30 @@ it('recovery retains the durable model checkpoint and usage without automaticall
   expect((await recovered.call('work.get',{id:w.id})).usage.modelCalls).toBe(3);
  }finally{await recovered.dispose();copied.close();}
 });
-it('scheduled work retains its exact saved harness version after the global default changes',async()=>{
- const f=await fixture(),{model}=await configured(f),review=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial});const saved=await f.service.call('schedules.save',{name:'Fixed graph',prompt:'Scheduled answer',projectId:null,model,context:emptyContext(),spec:{kind:'once',date:'2099-11-12',time:'09:00',timezone:'Asia/Shanghai'}});await f.service.call('harness.setDefault',{ref:{id:review.id,version:1,hash:review.versions[0].hash}});const fetch=vi.fn(async()=>chatReply({content:'Scheduled result'}));vi.stubGlobal('fetch',mockModel(fetch));const run=await f.service.runSchedule(saved.id,randomUUID());await vi.waitFor(()=>expect(f.store.get<any>('runs',run.id).status).toBe('success'),{timeout:5000});const work=(await f.service.call('work.list',{conversationId:run.conversationId!}))[0];expect(work.harness.ref).toEqual(saved.harness);expect(work.harness.ref.id).toBe(BUILTIN_HARNESS_IDS.standard);expect(fetch).toHaveBeenCalledTimes(1);
+const oneStepPlan=()=>chatReply({content:'{"steps":["Answer the scheduled request"]}'});
+it('scheduled work uses the latest saved workflow when the global default changes',async()=>{
+ const f=await fixture(),{model}=await configured(f);
+ const standard=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.standard});
+ const review=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial});
+ const saved=await f.service.call('schedules.save',{name:'Scheduled workflow',prompt:'Scheduled answer',projectId:null,model,context:emptyContext(),spec:{kind:'once',date:'2099-11-12',time:'09:00',timezone:'Asia/Shanghai'}});
+ expect(saved.harness).toEqual(publishedRef(standard));
+ await f.service.call('harness.setDefault',{ref:publishedRef(review)});
+ const fetch=vi.fn(async()=>chatReply({content:'Scheduled result'})).mockResolvedValueOnce(oneStepPlan());
+ vi.stubGlobal('fetch',mockModel(fetch));
+ const run=await f.service.runSchedule(saved.id,randomUUID());
+ await vi.waitFor(()=>expect(f.store.get<any>('runs',run.id).status).toBe('success'),{timeout:5000});
+ const work=(await f.service.call('work.list',{conversationId:run.conversationId!}))[0];
+ expect(work.harness.ref).toEqual(saved.harness);
+ expect(work.plan?.map(item=>item.status)).toEqual(['completed']);
+ expect(fetch).toHaveBeenCalledTimes(2);
 });
 it.each(['success','failure'] as const)('a late %s from an older epoch cannot overwrite a newer run',async outcome=>{
  const f=await fixture(),{model,conversation,source}=await configured(f),coordinator=(f.service as any).works;const h=(f.service as any).harnesses.bind();const w=await f.store.transaction(()=>coordinator.create({conversationId:conversation.id,requestId:randomUUID(),userMessageId:randomUUID(),assistantMessageId:randomUUID(),goal:'Epoch test',harness:h,model,sourceVersion:source.configVersion,projectId:null},()=>source));let release!:(value:any)=>void,reject!:(error:unknown)=>void,entered=false;const run=coordinator.run(w.id,new AbortController().signal,{authorize:async()=>{},resolve:()=>({baseUrl:source.baseUrl,secret:''}),instructions:'test',messages:[{role:'user',content:[{type:'text',text:'epoch'}]}],tools:[],execute:async()=>'',onDelta:async()=>{},runModel:async()=>new Promise((a,b)=>{release=a;reject=b;entered=true;})});const assertion=expect(run).rejects.toThrow();await vi.waitFor(()=>expect(entered).toBe(true));await coordinator.update(w.id,(value:any)=>{value.epoch++;value.status='running';value.stopReason='new epoch remains authoritative';});if(outcome==='success')release({text:'stale final',calls:[],nativeOutput:[{role:'assistant',content:'stale final'}]});else reject(new Error('stale failure'));await assertion;const current=await f.service.call('work.get',{id:w.id});expect(current).toMatchObject({epoch:2,status:'running',stopReason:'new epoch remains authoritative'});
 });
 it('a changed independent Review source is rejected before its first API call',async()=>{
- const f=await fixture(),{model,conversation}=await configured(f);let review=await f.service.call('sources.save',{name:'Reviewer',baseUrl:'https://review.invalid/v1',protocol:'chat-completions',models:[{id:'review',name:'Review',supportsTools:true}]});const standard=(await f.service.call('harness.list',{}))[0];const graph=structuredClone(standard.versions[0].graph);graph.nodes.splice(1,0,{id:'reviewer',type:'review',label:'Reviewer',instructions:'Review independently',model:{sourceId:review.id,modelId:'review'}});let h=await f.service.call('harness.saveDraft',{name:'Separate models',description:'test',graph});await f.service.call('harness.validate',{id:h.id});await f.service.call('harness.tryRun',{id:h.id});h=await f.service.call('harness.publish',{id:h.id,expectedVersion:h.version});const fetch=vi.fn(async()=>{review=await f.service.call('sources.save',{id:review.id,expectedVersion:review.version,name:review.name,baseUrl:review.baseUrl,protocol:review.protocol,models:review.models});return chatReply({content:'Author candidate'});});vi.stubGlobal('fetch',mockModel(fetch));const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Review this answer',model,context:emptyContext(),harness:{id:h.id,version:1,hash:h.versions[0].hash}});await settled(f,sent.requestId);const w=(await f.service.call('work.list',{conversationId:conversation.id}))[0];expect(w.status).toBe('failed');expect(w.stopReason).toContain('角色模型源已变化');expect(fetch).toHaveBeenCalledTimes(1);await expect(f.service.call('work.resume',{id:w.id})).rejects.toThrow('角色模型源已变化');
+ const f=await fixture(),{model,conversation}=await configured(f);let review=await f.service.call('sources.save',{name:'Reviewer',baseUrl:'https://review.invalid/v1',protocol:'chat-completions',models:[{id:'review',name:'Review',supportsTools:true}]});
+ const harness=await publishReview(f.service,{reviewer:{sourceId:review.id,modelId:'review'}});
+ const fetch=vi.fn(async()=>{review=await f.service.call('sources.save',{id:review.id,expectedVersion:review.version,name:review.name,baseUrl:review.baseUrl,protocol:review.protocol,models:review.models});return chatReply({content:'Author candidate'});});vi.stubGlobal('fetch',mockModel(fetch));const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Review this answer',model,context:emptyContext(),harness});await settled(f,sent.requestId);const w=(await f.service.call('work.list',{conversationId:conversation.id}))[0];expect(w.status).toBe('failed');expect(w.stopReason).toContain('角色模型源已变化');expect(fetch).toHaveBeenCalledTimes(1);await expect(f.service.call('work.resume',{id:w.id})).rejects.toThrow('角色模型源已变化');
 });
 
 it('review fix: export enforces the same aggregate artifact limit as restore across work sessions',async()=>{
@@ -355,21 +408,22 @@ it.each(['builtin','mcp','skill'] as const)('review fix: author role owns %s too
   const skill=await f.service.call('skills.save',{name:'Fixture workflow',description:'Read local notes',content:'Read the installed workflow.'}),root=path.join(f.dir,'skills',skill.id);await fs.mkdir(root,{recursive:true});await fs.writeFile(path.join(root,'SKILL.md'),'---\nname: fixture-workflow\ndescription: Read local notes\n---\nFixture installed workflow');const tree=await readTree(root);
   await f.store.transaction(()=>f.store.put('skills',{...skill,installation:{root:'skills/'+skill.id,entry:'SKILL.md',treeHash:treeHash(tree)}}));context.skillRef={id:skill.id,version:skill.version};
  }
- const standard=(await f.service.call('harness.list',{}))[0],graph=structuredClone(standard.versions[0].graph);Object.assign(graph.nodes[0],{model:roleModel});graph.nodes.splice(1,0,{id:'reviewer',type:'review',label:'Reviewer',instructions:'Review independently',model:roleModel});let h=await f.service.call('harness.saveDraft',{name:'Role tools',description:'Role model capability',graph});await f.service.call('harness.validate',{id:h.id});await f.service.call('harness.tryRun',{id:h.id});h=await f.service.call('harness.publish',{id:h.id,expectedVersion:h.version});
+ const harness=await publishReview(f.service,{author:roleModel,reviewer:roleModel});
  let turns=0;const bodies:any[]=[];vi.stubGlobal('fetch',mockModel(vi.fn(async(url:any,init:any)=>{expect(String(url)).toContain('role.invalid');const body=JSON.parse(init.body);bodies.push(body);turns++;
   if(turns===1){const names=(body.tools??[]).map((t:any)=>t.function.name),name=channel==='builtin'?'workday_tasks_list':channel==='skill'?'workday_skill_read':names.find((n:string)=>n.startsWith('wd_'));expect(names).toContain(name);return chatReply(call('role-tool',name,channel==='skill'?{path:'SKILL.md'}:{}));}
   if(turns===2)return chatReply({content:'Candidate after actual tool receipt.'});
   const candidate=body.messages.filter((m:any)=>m.role==='user').map((m:any)=>{try{return JSON.parse(typeof m.content==='string'?m.content:m.content.map((p:any)=>p.text??'').join('')).candidate;}catch{return null;}}).find(Boolean);expect(candidate).toBeTruthy();const names=(body.tools??[]).map((t:any)=>t.function.name);expect(names).not.toContain('workday_artifact_write');expect(names).not.toContain('workday_skill_run');expect(names.some((n:string)=>n.startsWith('wd_'))).toBe(false);return chatReply({content:JSON.stringify({candidateHash:candidate.hash,verdict:'pass',findings:[]})});
  })));
- const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Read the authorized tool and review the result',model,context,harness:{id:h.id,version:1,hash:h.versions[0].hash}});await settled(f,sent.requestId);const work=(await f.service.call('work.list',{conversationId:conversation.id}))[0];expect(work.status,work.stopReason).toBe('completed');expect(work.usage).toMatchObject({modelCalls:5,toolCalls:3});expect(bodies).toHaveLength(3);
+ const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Read the authorized tool and review the result',model,context,harness});await settled(f,sent.requestId);const work=(await f.service.call('work.list',{conversationId:conversation.id}))[0];expect(work.status,work.stopReason).toBe('completed');expect(work.usage).toMatchObject({modelCalls:5,toolCalls:3});expect(bodies).toHaveLength(3);
  if(channel==='mcp')expect(f.service.mcp.call).toHaveBeenCalledTimes(1);
 });
 
 it('explicitly disabled authors make no model request and cannot borrow review capability',async()=>{
- noProcesses();const f=await fixture(),{conversation}=await configured(f),source=await f.service.call('sources.save',{name:'No tools',baseUrl:'https://text.invalid/v1',protocol:'chat-completions',models:[{id:'text',name:'Text',supportsTools:false,toolPolicy:'disabled'}]}),model={sourceId:source.id,modelId:'text'};
+ noProcesses();const f=await fixture(),{conversation,model:reviewer}=await configured(f),source=await f.service.call('sources.save',{name:'No tools',baseUrl:'https://text.invalid/v1',protocol:'chat-completions',models:[{id:'text',name:'Text',supportsTools:false,toolPolicy:'disabled'}]}),model={sourceId:source.id,modelId:'text'};
  const fetch=vi.fn();vi.stubGlobal('fetch',fetch);await expect(f.service.call('chat.send',{conversationId:conversation.id,text:'Explain this simply',model,context:emptyContext()})).rejects.toThrow(/停用工具/);expect(fetch).not.toHaveBeenCalled();
- const skill=await f.service.call('skills.save',{name:'Installed fixture',description:'Read files',content:'Workflow'});await f.store.transaction(()=>f.store.put('skills',{...skill,installation:{root:'skills/'+skill.id,entry:'SKILL.md',treeHash:'a'.repeat(64)}}));const standard=(await f.service.call('harness.list',{}))[0],graph=structuredClone(standard.versions[0].graph);graph.nodes.splice(1,0,{id:'reviewer',type:'review',label:'Reviewer',instructions:'Review only',model:{sourceId:f.store.list<any>('sources')[0].id,modelId:'agent'}});let h=await f.service.call('harness.saveDraft',{name:'Read-only review',description:'Review cannot authorize an author',graph});await f.service.call('harness.validate',{id:h.id});await f.service.call('harness.tryRun',{id:h.id});h=await f.service.call('harness.publish',{id:h.id,expectedVersion:h.version});
- await expect(f.service.call('chat.send',{conversationId:conversation.id,text:'Use this installed workflow',model,context:{...emptyContext(),skillRef:{id:skill.id,version:skill.version}},harness:{id:h.id,version:1,hash:h.versions[0].hash}})).rejects.toThrow(/停用工具/);expect(fetch).not.toHaveBeenCalled();
+ const skill=await f.service.call('skills.save',{name:'Installed fixture',description:'Read files',content:'Workflow'});await f.store.transaction(()=>f.store.put('skills',{...skill,installation:{root:'skills/'+skill.id,entry:'SKILL.md',treeHash:'a'.repeat(64)}}));
+ const harness=await publishReview(f.service,{reviewer});
+ await expect(f.service.call('chat.send',{conversationId:conversation.id,text:'Use this installed workflow',model,context:{...emptyContext(),skillRef:{id:skill.id,version:skill.version}},harness})).rejects.toThrow(/停用工具/);expect(fetch).not.toHaveBeenCalled();
 });
 
 it('persists global execution defaults including an explicit all-off over the launch default',async()=>{
@@ -391,7 +445,8 @@ it('inherits global execution defaults for new personal, project and scheduled w
  const f=await fixture(),{model,conversation}=await configured(f),coordinator=(f.service as any).works;
  const enabled={version:2 as const,compactCatalog:true,discovery:true,feedback:true,memory:true};
  const disabled={version:2 as const,compactCatalog:false,discovery:false,feedback:false,memory:false};
- vi.stubGlobal('fetch',mockModel(async()=>chatReply({content:'Ready.'})));
+ const fetch=vi.fn(async()=>chatReply({content:'Ready.'}));
+ vi.stubGlobal('fetch',mockModel(fetch));
  async function send(conversationId:string,selected=model){
   const sent=await f.service.call('chat.send',{conversationId,text:'Hello',model:selected,context:emptyContext()});
   expect((await settled(f,sent.requestId)).status).toBe('complete');
@@ -411,6 +466,7 @@ it('inherits global execution defaults for new personal, project and scheduled w
  const projectChat=await f.service.call('conversations.create',{projectId:project.id,date:null,model:future});
  expect(coordinator.policy((await send(projectChat.id,future)).workId)).toEqual(enabled);
  const scheduled=await f.service.call('schedules.save',{name:'Scheduled',prompt:'Hello',projectId:project.id,model:future,context:emptyContext(),spec:{kind:'once',date:'2099-12-07',time:'09:00',timezone:'Asia/Shanghai'}});
+ fetch.mockResolvedValueOnce(oneStepPlan());
  const run=await f.service.runSchedule(scheduled.id,randomUUID());
  await vi.waitFor(()=>expect(f.store.get<any>('runs',run.id).status).toBe('success'),{timeout:5000});
  expect(coordinator.policy((await f.service.call('work.list',{conversationId:run.conversationId!}))[0].id)).toEqual(enabled);
@@ -445,7 +501,8 @@ it('pins rollout by scope and model and keeps existing work on its original poli
    f.service.call('settings.executionPolicy',{model,scope,policy:value});
  expect(await f.service.call('settings.executionPolicies',{})).toEqual([]);
  await choose('personal',policy);
- vi.stubGlobal('fetch',mockModel(vi.fn(async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:'Ready.'}}]}),{headers:{'content-type':'application/json'}}))));
+ const fetch=vi.fn(async()=>chatReply({content:'Ready.'}));
+ vi.stubGlobal('fetch',mockModel(fetch));
  const send=async()=>{const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'Hello',model,context:emptyContext()});
   await vi.waitFor(()=>expect(f.store.get<any>('requests',sent.requestId)?.status).not.toBe('running'),{timeout:5000});
   return f.store.get<any>('requests',sent.requestId).workId;};
@@ -458,6 +515,7 @@ it('pins rollout by scope and model and keeps existing work on its original poli
  const schedulePolicy={...policy,discovery:false,memory:false};
  await choose('schedule',schedulePolicy);
  const saved=await f.service.call('schedules.save',{name:'Synthetic scheduled work',prompt:'Read date',projectId:null,model,context:emptyContext(),spec:{kind:'once',date:'2099-12-07',time:'09:00',timezone:'Asia/Shanghai'}});
+ fetch.mockResolvedValueOnce(oneStepPlan());
  const scheduled=await f.service.runSchedule(saved.id,randomUUID());
  await vi.waitFor(()=>expect(f.store.get<any>('runs',scheduled.id).status).toBe('success'),{timeout:5000});
  const scheduledWork=(await f.service.call('work.list',{conversationId:scheduled.conversationId!}))[0];

@@ -34,7 +34,7 @@ describe('theme configuration consumers', () => {
   it('provides every application CSS variable without invalid variable media queries', () => {
     const variables = themeVariables(getTheme(themeConfig.defaultTheme));
     // Keep local measurements scoped to their owning component.
-    const local = new Set(['--reply-caret-animation', '--media-width', '--media-ratio', '--icon-size', '--preview-frame', '--preview-card', '--preview-ink', '--project-sidebar-width', '--project-sidebar-default']);
+    const local = new Set(['--reply-caret-animation', '--media-width', '--media-ratio', '--icon-size', '--project-sidebar-width', '--project-sidebar-default']);
     for (const key of ['--day-fill','--agenda-gutter','--agenda-inset','--agenda-gap','--project-indent',
       '--banner-bleed','--banner-inset','--banner-paper','--tree-inset','--model-controls-min']) {
       expect(css).toContain(key + ':');

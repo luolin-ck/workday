@@ -18,7 +18,7 @@ async function publish(f:Fixture,graph:HarnessGraph,previous?:HarnessDefinition)
  await f.service.call('harness.tryRun',{id});
  return f.service.call('harness.publish',{id,expectedVersion:draft.version});
 }
-it('discovers only published metadata offline and sends the pinned graph after newer releases',async()=>{
+it('discovers only published metadata offline and refuses stale route confirmations after a replacement',async()=>{
  const f=await fixture(),project=scope(f);
  const saved=await publish(f,standard());
  const draft=await f.service.call('harness.saveDraft',{name:'不可选',description:'',graph:standard()});
@@ -30,14 +30,17 @@ it('discovers only published metadata offline and sends the pinned graph after n
  expect(item).toMatchObject({name:'会议纪要',source:'user',ref:{id:saved.id,version:1,hash:saved.versions[0].hash},blocked:null});
  expect(f.store.list('requests')).toHaveLength(0);
  expect(fetch).not.toHaveBeenCalled();
- const newer=await publish(f,builtinHarnesses()[0].versions[1].graph,saved);
+ const graph=standard();graph.nodes[0].label='更新作者';
+ const newer=await publish(f,graph,saved);
  const ref=item.ref;
  expect((await f.service.call('harness.discover',project)).find(i=>i.ref.id===ref.id)?.ref.version).toBe(2);
- expect((await f.service.call('harness.discover',{...project,ref}))[0].ref).toEqual(ref);
+ await expect(f.service.call('harness.discover',{...project,ref})).rejects.toThrow(/版本/);
  await expect(f.service.call('harness.discover',{...project,ref:{...ref,hash:'0'.repeat(64)}})).rejects.toThrow(/版本/);
  const payload={conversationId:f.chat.id,text:'请整理会议纪要：合成内容',model:f.model,harness:ref,discoveryRouteHash:item.routeHash,context:emptyContext()};
- await done(f,await f.service.call('chat.send',payload));
- expect((await f.service.call('work.list',{conversationId:f.chat.id}))[0].harness.ref).toEqual(ref);
+ await expect(f.service.call('chat.send',payload)).rejects.toThrow(/版本|变化/);
+ const current=(await f.service.call('harness.discover',project)).find(i=>i.ref.id===ref.id)!;
+ await done(f,await f.service.call('chat.send',{...payload,harness:current.ref,discoveryRouteHash:current.routeHash}));
+ expect((await f.service.call('work.list',{conversationId:f.chat.id}))[0].harness.ref).toEqual(current.ref);
  await f.service.call('harness.archive',{id:ref.id,expectedVersion:newer.version,archived:true});
  await expect(f.service.call('harness.discover',{...project,ref})).rejects.toThrow(/版本/);
  await expect(f.service.call('chat.send',payload)).rejects.toThrow(/归档/);
@@ -132,4 +135,41 @@ it('fails closed inside chat.send if a route changes after discovery',async()=>{
   discoveryRouteHash:entry.routeHash,context:emptyContext()})).rejects.toThrow(/来源或依赖/);
  expect(f.store.list('requests')).toHaveLength(0);
  expect(f.host.turns).toHaveLength(0);
+});
+
+it('uses a replacement in existing chats, defaults and schedules while retaining completed work',async()=>{
+ const f=await fixture();
+ await f.service.call('knowledge.setAutoMemory',{enabled:false});
+ const first=await publish(f,standard());
+ const [v1]=first.versions;
+ const ref={id:first.id,version:v1.version,hash:v1.hash};
+ await f.service.call('harness.setDefault',{ref});
+ const conversationId=f.chat.id;
+ const input={conversationId,model:f.model,context:emptyContext()};
+ const before=await f.service.call('chat.send',{...input,text:'第一轮',harness:ref});
+ await done(f,before);
+ const schedule=await f.service.call('schedules.save',{projectId:null,name:'合成测试',prompt:'汇总',model:f.model,
+  context:emptyContext(),harness:ref,spec:{kind:'daily',time:'11:00',timezone:'Asia/Shanghai'}});
+ const graph=standard();
+ const author=graph.nodes[0];
+ if(author.type!=='agent')throw Error('Expected an author');
+ author.instructions='REPLACEMENT_RULE';
+ const second=await publish(f,graph,first);
+ const [v2]=second.versions;
+ const latest={id:first.id,version:2,hash:v2.hash};
+ const state=await f.service.call('state.get',{});
+ expect(state.defaultHarness).toEqual(latest);
+ expect(state.conversations.find(c=>c.id===conversationId)?.harness).toEqual(latest);
+ expect(state.schedules.find(s=>s.id===schedule.id)?.harness).toEqual(latest);
+ const start=f.host.turns.length;
+ await done(f,await f.service.call('chat.send',{...input,text:'第二轮'}));
+ const run=await f.service.call('schedules.run',{id:schedule.id,triggerId:randomUUID()});
+ await vi.waitFor(()=>expect(f.store.get('runs',run.id)).toMatchObject({status:'success'}),{timeout:10000});
+ const turns=f.host.turns.slice(start);
+ expect(turns).toHaveLength(2);
+ for(const turn of turns)expect(turn.instructions).toContain('REPLACEMENT_RULE');
+ const works=await f.service.call('work.list',{conversationId});
+ expect(works.find(w=>w.requestId===before.requestId)?.harness).toMatchObject({ref,graph:v1.graph});
+ expect(works.find(w=>w.requestId!==before.requestId)?.harness).toMatchObject({ref:latest,graph});
+ await (f.service as any).validateBackup(await f.service.backup());
 });

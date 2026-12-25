@@ -9,7 +9,7 @@ import { McpManager } from '../plugin/plugins';
 import { emptyContext, type Schedule, type ScheduleRun, type ScheduleSpec } from '../../shared/types';
 import { hasRetiredBinding, isRetiredModel, RETIRED_WORKFLOW_NOTICE } from '../../shared/retired-workflow';
 import { InputError, ContextEditor, Empty, Field, Hint, localDate, Modal, ModelPicker, ProjectPicker, useAction, useApp } from '../shared/ui';
-import { HarnessPicker } from '../harness/HarnessPicker';
+import { currentSelection, HarnessPicker } from '../harness/HarnessPicker';
 function scheduleReceipt(s: Schedule) {
   if (s.enabled && s.nextRunAt) return `下次执行 ${new Date(s.nextRunAt).toLocaleString('zh-CN',{timeZone:s.spec.timezone,hour12:false})}（${s.spec.timezone}）`;
   return [statusText[s.status], s.pauseReason].filter(Boolean).join(' · ');
@@ -31,7 +31,8 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   // An old binding must never inherit the current defaults simply by opening the editor.
   const retired = hasRetiredBinding(schedule);
   const [model, setModel] = useState(retired ? null : schedule?.model ?? state.defaultModel);
-  const [harness, setHarness] = useState(retired ? null : schedule?.harness ?? state.defaultHarness ?? null);
+  const [chosenHarness, setHarness] = useState(retired ? null : schedule?.harness ?? state.defaultHarness ?? null);
+  const harness = currentSelection(state.harnesses, chosenHarness, schedule?.harness);
   const debate = isDebateHarness(harness);
   const [opponent, setOpponent] = useState(retired ? null : schedule?.opponent ?? null);
   const needsBinding = retired && (!model || !harness || (debate && !validDebateModels(state.sources, model, opponent)));
@@ -48,7 +49,7 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
   async function save(enabled?: boolean) {
     if (locked.current) throw new InputError('正在保存计划，请稍候。');
     if (!fields.name || !prompt.trim()) throw new InputError('请填写计划名称和提示词。');
-    if (!harness) throw new InputError('请选择固定的工作流。');
+    if (!harness) throw new InputError('请选择工作流。');
     if (debate&&!validDebateModels(state.sources,model,opponent)) throw new InputError('请选择两个不同的对话模型，模型 A 需要支持工具调用。');
     if (!model) throw new InputError('请选择固定的模型源与模型。');
     locked.current = true;
@@ -137,7 +138,7 @@ function ScheduleEditor({ schedule: initial, onClose, onSaved }: {
         <ModelPicker value={model} onChange={setModel} required />
       </Field>}
     </div>
-    <Field label="固定工作流"><HarnessPicker projectId={projectId} value={harness} onChange={setHarness} simple={false} /></Field>
+    <Field label="工作流"><HarnessPicker projectId={projectId} value={harness} onChange={setHarness} simple={false} /></Field>
     {debate&&<>
       <DebateModels model={model} opponent={opponent} onModel={setModel} onOpponent={setOpponent} />
       <p className="notice">每次执行时，两个模型会收到本次提示词并交换方案，由模型 A 汇总交付。</p>

@@ -1,3 +1,4 @@
+import {articleContent} from './knowledge/articles';
 import {modelResourcesSchema} from './cowork/resource-feedback';
 import {harnessGraphSchema,harnessRefSchema,modelProtocolSchema} from './cowork/cowork-schemas';
 import {z} from 'zod';
@@ -88,6 +89,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'knowledge.evalReference':object({claimId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.endTrial':object({claimId:id,expectedVersion:z.number().int().positive()}),
  'knowledge.trial':object({claimId:id,expectedVersion:z.number().int().positive(),conversationId:id}),
+ 'knowledge.correctSummary':expected.extend({name:articleContent.shape.title,lead:articleContent.shape.lead,sections:articleContent.shape.sections}).strict(),
  'knowledge.organize':object({}),
  'knowledge.rebuild':object({conversationId:id}),
  'knowledge.organizeCase':object({caseId:id,expectedVersion:z.number().int().positive(),targetCaseId:id.optional(),targetVersion:z.number().int().positive().optional(),conversationId:id.optional(),title:text(200).min(1).optional(),deliverable:text(200).min(1).optional()}),

@@ -26,6 +26,7 @@ export function createComposerDrafts(bridge?:DraftBridge) {
   type Save={projectId:string|null;context:ContextSelection;ready?:Promise<number>;version:number;failed?:boolean};
   const saves=new Map<string,Save>();
   const owners=new WeakMap<NonNullable<ContextSelection['attachmentRefs']>,string>();
+  const singleUse=new WeakMap<ContextSelection['knowledgeRefs'],{owner:string;refs:ContextSelection['knowledgeRefs']}>();
   const scopeOf=(c:Conversation)=>JSON.stringify([c.id,c.projectId]);
   // Only the current conversation can restore references. Draft text and
   // attachment tokens have a separate lifetime, including after project moves.
@@ -34,21 +35,29 @@ export function createComposerDrafts(bridge?:DraftBridge) {
     const save=saves.get(conversation.id);
     const live=save?.projectId===conversation.projectId&&(save.ready||save.version>conversation.version||save.failed&&save.version===conversation.version)
       ?save.context:conversation.context;
+    const once=singleUse.get(draft.knowledgeRefs);
+    const selected=once?.owner===scopeOf(conversation)?{...live,knowledgeRefs:[...live.knowledgeRefs,...once.refs]}:live;
     return draft.attachmentRefs?.length&&owners.get(draft.attachmentRefs)===scopeOf(conversation)
-      ?{...live,attachmentRefs:draft.attachmentRefs}:live;
+      ?{...selected,attachmentRefs:draft.attachmentRefs}:selected;
   }
   function pendingSave(conversation:Conversation){
     if(!conversation.continuity||conversation.componentMode)return;
     const save=saves.get(conversation.id);
     return save?.projectId===conversation.projectId?save.ready:undefined;
   }
-  async function choose(key:string,conversation:Conversation|undefined,context:ContextSelection,call:Call){
+  async function choose(key:string,conversation:Conversation|undefined,context:ContextSelection,call:Call,summaryIds?:ReadonlySet<string>){
     pendingContexts.set(key,context);
     if(!conversation?.continuity||conversation.componentMode||conversation.id!==key)return;
     const {id,projectId,version}=conversation;
     if(context.attachmentRefs?.length)owners.set(context.attachmentRefs,scopeOf(conversation));
     const {attachmentRefs,...references}=context;
     const {attachmentRefs:originalFiles,...current}=selection(conversation,context);
+    if(summaryIds?.size){
+      const refs=context.knowledgeRefs.filter(ref=>summaryIds.has(ref.id));
+      if(refs.length)singleUse.set(context.knowledgeRefs,{owner:scopeOf(conversation),refs});
+      references.knowledgeRefs=references.knowledgeRefs.filter(ref=>!summaryIds.has(ref.id));
+      current.knowledgeRefs=current.knowledgeRefs.filter(ref=>!summaryIds.has(ref.id));
+    }
     if(JSON.stringify(current)===JSON.stringify(references))return;
     // Each successful conversations.context write advances the conversation
     // version. Chain rapid edits so the last click survives even after navigation.

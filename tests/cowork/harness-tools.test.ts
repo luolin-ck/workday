@@ -17,6 +17,7 @@ for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary ch
  expect(manager).toMatchObject({tier:'L2',source:'builtin'});
  const changed=vi.fn();const off=f.service.subscribe(e=>{if(e.type==='stateChanged')changed();});let created:any;
  f.response(async turn=>{
+  if(turn.instructions.includes('你是流程规划节点'))return turn.onDelta(JSON.stringify({steps:['更新工作流']}));
   const call=async(name:string,args:Record<string,unknown>)=>JSON.parse(await turn.onTool(randomUUID(),name,args));
   const body=await call('workday_skill_read',{skillId:manager!.id,path:'SKILL.md'});expect(JSON.stringify(body)).toContain('workday_harness_write');
   const list=await call('workday_harness_read',{operation:'list',limit:1});expect(list.items).toHaveLength(1);expect(list.nextCursor).toBe(1);expect(list.items[0]).not.toHaveProperty('graph');
@@ -27,15 +28,18 @@ for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary ch
   expect((await call('workday_harness_write',{operation:'set_default',ref:update.ref})).applied).toBe(true);
   const archived=await call('workday_harness_write',{operation:'archive',id:update.harness.id,expectedVersion:update.harness.version,archived:true});expect(archived.harness.archived).toBe(true);expect(archived.recoverable).toBe(true);
   const restored=await call('workday_harness_write',{operation:'archive',id:archived.harness.id,expectedVersion:archived.harness.version,archived:false});expect(restored.harness.archived).toBe(false);
-  const read=await call('workday_harness_read',{operation:'get',id:restored.harness.id,publishedVersion:1});expect(read.graph).toEqual(source.graph);expect(read.harness.version).toBe(restored.harness.version);
+  const read=await call('workday_harness_read',{operation:'get',id:restored.harness.id});expect(read.graph).toEqual(edited);expect(read.versions).toEqual([update.ref]);expect(read.harness.version).toBe(restored.harness.version);
   await turn.onDelta('Harness changes completed from host receipts.');
  });
  const h=builtinHarnesses()[0],sent=await f.service.call('chat.send',{conversationId:f.chat.id,text:'管理 Harness',model:f.model,context:emptyContext(),...(explicit?{harness:{id:h.id,version:1,hash:h.versions[0].hash}}:{})});
  await done(f,sent);off();expect(changed).toHaveBeenCalled();
- const saved=f.store.get<any>('harnesses',created.harness.id);expect(saved).toMatchObject({name:'Updated flow',archived:false,draft:null});expect(saved.versions).toHaveLength(2);expect(harnessBackupSchema.safeParse(saved).success).toBe(true);
- const work=f.store.list<any>('workSessions')[0];expect(work.harness.ref.id).toBe(h.id);expect(work.harness.graph).toEqual(h.versions[0].graph);expect((await f.service.call('state.get',{})).defaultHarness!.id).toBe(h.id);
+ const saved=f.store.get<any>('harnesses',created.harness.id);expect(saved).toMatchObject({name:'Updated flow',archived:false,draft:null});expect(saved.versions).toHaveLength(1);expect(harnessBackupSchema.safeParse(saved).success).toBe(true);
+ const work=f.store.list<any>('workSessions')[0];expect(work.harness.graph).toEqual(h.versions[explicit?1:0].graph);
+ if(explicit)expect(work.harness.ref).toMatchObject({id:h.id,version:2});
+ else expect((await f.service.call('state.get',{})).conversations.find(c=>c.id===f.chat.id)?.harness).toBeUndefined();
+ expect((await f.service.call('state.get',{})).defaultHarness!.id).toBe(h.id);
  const calls=f.store.list<any>('messages').flatMap(m=>m.toolCalls??[]);expect(calls.filter(c=>c.name==='workday_harness_write')).toHaveLength(5);expect(calls.every(c=>c.status==='success')).toBe(true);
- expect(f.host.nativeTurns[0].tools.map(t=>t.name)).toEqual(['workday_skill_read']);expect(f.host.nativeTurns[1].tools.map(t=>t.name)).toContain('workday_harness_write');
+ expect(f.host.nativeTurns[0].tools.map(t=>t.name)).toEqual(['workday_skill_read']);expect(f.host.nativeTurns.some(turn=>turn.tools.some(t=>t.name==='workday_harness_write'))).toBe(true);
  await (f.service as any).validateBackup(await f.service.backup());
 });
 
@@ -47,7 +51,9 @@ it('rolls back invalid graphs, stale versions, readonly edits and failed persist
  const persist=vi.spyOn(f.store as any,'persist').mockRejectedValueOnce(new Error('fixture persistence failure'));
  await expect(tool(f,'workday_harness_write',{...save,graph})).rejects.toThrow('fixture persistence failure');persist.mockRestore();expect(f.store.list('harnesses')).toEqual(before);
  await f.store.transaction(()=>f.store.put('harnesses',{...before[0] as any,versions:Array.from({length:100},(_,i)=>({hash:created.ref.hash,version:i+1,graph,publishedAt:new Date().toISOString()}))}));
- await expect(tool(f,'workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,graph})).rejects.toThrow(/版本.*上限/);expect(f.store.get<any>('harnesses',created.harness.id).draft).toBeNull();
+ const replacement=await tool(f,'workday_harness_write',{...save,id:created.harness.id,expectedVersion:created.harness.version,graph});
+ expect(replacement.ref.version).toBe(101);
+ expect(f.store.get<any>('harnesses',created.harness.id).versions).toHaveLength(1);
 });
 
 it('keeps project file reads scoped and rejects forged scope, schedule and component writes',async()=>{

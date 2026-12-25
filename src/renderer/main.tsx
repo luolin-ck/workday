@@ -1,6 +1,6 @@
 import { Button, UnstyledButton } from '@mantine/core';
 import '@mantine/core/styles.css';
-import { useMediaQuery } from '@mantine/hooks';
+import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { useWindowAppearance, WorkDayProvider } from './shared/component-theme';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -41,6 +41,20 @@ const navigation = pages.filter(item => item !== '设置');
 function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [{page, jump, initialId}, navigate] = useState<{page: Page; jump: number; initialId?: string}>({page:'Home', jump:0});
+  const narrowNav = useMediaQuery('(max-width: 1160px)', undefined, { getInitialValueInEffect:false });
+  const [wideCollapsed, setWideCollapsed] = useLocalStorage<boolean>({
+    key: 'workday.navigation-collapsed', defaultValue: false, getInitialValueInEffect: false,
+    deserialize: value => value === 'true'
+  });
+  // Expanding a narrow window must not overwrite the preferred wide layout.
+  const [narrowExpanded, setNarrowExpanded] = useState(false);
+  useEffect(() => { if (!narrowNav) setNarrowExpanded(false); }, [narrowNav]);
+  const navCollapsed = narrowNav ? !narrowExpanded : wideCollapsed;
+  const navAction = navCollapsed ? '展开侧栏' : '收起侧栏';
+  function toggleNav() {
+    if (narrowNav) setNarrowExpanded(!narrowExpanded);
+    else setWideCollapsed(!wideCollapsed);
+  }
   const narrow = useMediaQuery('(max-width: 970px)', undefined, { getInitialValueInEffect:false });
   const [monthExpanded, setMonthExpanded] = useState(false);
   const weekView = narrow && !monthExpanded;
@@ -252,7 +266,7 @@ function App() {
     </Hint>;
   }
   return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
-    <ShortcutProvider><div className="app-shell">
+    <ShortcutProvider><div className={navCollapsed ? 'app-shell nav-collapsed' : 'app-shell'}>
       <AppUpdates currentVersion={state.appVersion} inSettings={page === '设置'}>
       <QuickOpen onOpen={quickOpen}>{show =>
         <header className="titlebar">
@@ -263,8 +277,16 @@ function App() {
         </header>}
       </QuickOpen>
       <nav className="navigation" aria-label="全局导航">
-        <div className="nav-items">{navigation.map(navButton)}</div>
-        {navButton('设置')}
+        <div className="nav-items" id="nav-items">{navigation.map(navButton)}</div>
+        <div className="nav-footer">
+          {navButton('设置')}
+          <Hint label={navAction} position="right">
+            <UnstyledButton type="button" className="nav-toggle" aria-label={navAction}
+              aria-expanded={!navCollapsed} aria-controls="nav-items" onClick={toggleNav}>
+              <Icon name={navCollapsed ? 'panel-left-open' : 'panel-left-close'} size="nav" />
+            </UnstyledButton>
+          </Hint>
+        </div>
       </nav>
       <main className={`workspace ${page === 'Home' ? 'home' : page === '项目' ? 'projects' : 'full'}`}>
         <div className="workspace-surface panel">
@@ -283,7 +305,7 @@ function App() {
               {page === '定时任务' && <Schedules key={jump} initialScheduleId={initialId} />}
 
               {page === '插件' && <PluginsPage />}
-              {page === '工作流' && <section className="page"><h1>工作流</h1><HarnessPage key={jump} /></section>}
+              {page === '工作流' && <section className="page"><h1>工作流</h1><HarnessPage key={jump} projectId={currentProjectId} /></section>}
             </div>
             <aside className="conversation-column" hidden={!conversationPage}>
               <div className="daily-wrapper" hidden={page !== 'Home'}>

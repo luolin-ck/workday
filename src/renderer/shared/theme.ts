@@ -287,6 +287,7 @@ export const themeDefaults = {
   },
   "motion": {
     "chatDots": ".9s",
+    "navSlide": "260ms cubic-bezier(.32,.04,.22,1)",
     "fast": ".15s"
   },
   "mantineRadius": { "xs": "var(--radius-xs)", "sm": "var(--radius-sm)", "md": "var(--radius-md)", "lg": "var(--radius-lg)", "xl": "var(--radius-xl)" },

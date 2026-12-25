@@ -25,37 +25,33 @@ function render(items = docs) {
   return html;
 }
 
-it('keeps closed references out of the page body and removes the obsolete file limit',()=>{
-  expect(render([])).not.toContain('1 MiB');
-  expect(render()).not.toContain('下一步计划');
+it.each([{items:docs}, {items:[]}])('keeps the only search box above the directory with $items.length documents', ({items}) => {
+  const html = render(items);
+  const menu = html.match(/<nav[^>]*aria-label="项目资料"[\s\S]*?<\/nav>/)?.[0] ?? '';
+  expect(menu).toMatch(/aria-label="搜索资料"[\s\S]*class="knowledge-groups"/);
+  expect(html.match(/<input\b/g)).toHaveLength(1);
+  expect(html).not.toMatch(/<select\b|筛选资料|reference-toolbar|1 MiB/);
 });
 
-it('shows categories beside each document and one filter choice per category', () => {
-  const html = render();
-  expect(html).toContain('aria-label="按项目筛选资料"');
-  expect(html).toContain('aria-label="按分类筛选资料"');
-  expect(html).toContain('aria-label="搜索资料"');
-  expect(html.match(/<option[^>]*>会议纪要<\/option>/g)).toHaveLength(1);
-  const summaries = html.match(/<summary>[\s\S]*?<\/summary>/g) ?? [];
-  expect(summaries.filter(row => row.includes('未分类'))).toHaveLength(2);
-  expect(summaries.find(row => row.includes('评审记录'))).toContain('会议纪要');
-  expect(summaries.find(row => row.includes('旧版规范'))).toContain('API 文档');
+it('groups manual documents with their categories, rendering only the selected body', () => {
+  const html = render(docs.map(item=>item.id==='other'?{...item,content:'最新资料的内容'}:item));
+  const rows = html.match(/<button[^>]+class="knowledge-leaf"[\s\S]*?<\/button>/g) ?? [];
+  expect(rows).toHaveLength(5);
+  expect(rows.filter(row => row.includes('未分类'))).toHaveLength(2);
+  expect(rows.find(row => row.includes('评审记录'))).toContain('会议纪要');
+  expect(rows.find(row => row.includes('旧版规范'))).toContain('API 文档');
+  expect(html).toContain('最新资料的内容');
+  expect(html).not.toContain('下一步计划');
 });
 
-it('retains editing, removal and insertion only for non-archived projects', () => {
-  const html = render();
-  expect(html).toContain('已归档');
-  for (const action of ['编辑','移除','在新聊天中引用']) expect(html.split('>'+action+'<')).toHaveLength(5);
-});
-
-it('derives the choices from the selected project, without hiding options during a search', () => {
-  const project = referenceResults(docs, 'p', '会议纪要', '下一步');
-  expect(project.categories.sort()).toEqual(['会议纪要', '未分类']);
-  expect(project.list.map(d => d.id)).toEqual(['note']);
-  const personal = referenceResults(docs, '', '未分类', '');
-  expect(personal.list.map(d => d.id)).toEqual(['legacy']);
-  expect(referenceResults(docs, 'p', '未分类', '').list.map(d => d.id)).toEqual(['empty']);
-  expect(referenceResults(docs, '*', '会议纪要', '').list.map(d => d.id)).toEqual(['other','note']);
+it('retains editing, removal and insertion only for non-archived manual documents', () => {
+  for(const doc of docs){
+    const html = render([doc]);
+    expect(html).not.toContain('已归档');
+    for (const action of ['编辑','移除','在新聊天中引用']) {
+      expect(html.includes('>'+action+'<')).toBe(doc.projectId!=='archived');
+    }
+  }
 });
 
 it.each([
@@ -63,13 +59,14 @@ it.each([
   ['下一步计划', ['note']],
   [' api 文档 ', ['archive']],
   ['未分类', ['legacy','empty']],
-  ['完全不匹配', []]
-] as const)('searches names, bodies and categories with "%s"', (query, expected) => {
-  expect(referenceResults(docs, '*', '', query).list.map(item => item.id)).toEqual(expected);
-});
-
-it('clears a category that disappeared after an edit and keeps the document visible', () => {
-  const result = referenceResults(docs, 'p', '已不存在的分类', '');
-  expect(result.selectedCategory).toBe('');
-  expect(result.list.map(item => item.id)).toEqual(['empty','note']);
+  ['会议纪要', ['other','note']],
+  ['本周计划', ['empty','note']],
+  ['已完成项目', ['archive']],
+  ['完全不匹配', []],
+  ['  ', ['other','legacy','empty','note','archive']]
+] as const)('searches all local documents by keyword "%s" without changing their order in storage', (query, expected) => {
+  const names = new Map([['p','本周计划'],['archived','已完成项目']]);
+  const original = docs.map(doc=>doc.id);
+  expect(referenceResults(docs, query, names).map(item => item.id)).toEqual(expected);
+  expect(docs.map(doc=>doc.id)).toEqual(original);
 });

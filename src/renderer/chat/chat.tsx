@@ -12,7 +12,7 @@ import { DebateDialog, type DebatePair } from './DebateDialog';
 import {hasRetiredBinding,isRetiredModel,isRetiredWorkflow,RETIRED_WORKFLOW_NOTICE} from '../../shared/retired-workflow';
 import {hasPrivateMcpLink,MCP_ADDRESS_NOTICE} from '../../shared/mcp-address';
 import {useWorkflowDiscovery} from './WorkflowDiscovery';
-import { HarnessPicker } from '../harness/HarnessPicker';
+import { currentSelection, HarnessPicker } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
 import { UnboundWorkFiles } from './MessageArtifacts';
 import { QueuedMessages, WorkControls, WorkQuestion } from './WorkInteraction';
@@ -174,7 +174,8 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const [input, setInput] = useState(() => home ? inputDrafts.get(pendingKey) ?? '' : '');
   const chatModel=isRetiredModel(conversation?.model)?null:conversation?.model??state.defaultModel;
   const [model, setModel] = useState<ModelRef | null>(pendingModels.has(pendingKey) ? pendingModels.get(pendingKey)! : chatModel);
-  const [harness, setHarness] = useState<HarnessRef | null>(pendingHarnesses.has(pendingKey) ? pendingHarnesses.get(pendingKey)! : conversation?.harness ?? null);
+  const [chosenHarness, setHarness] = useState<HarnessRef | null>(pendingHarnesses.has(pendingKey) ? pendingHarnesses.get(pendingKey)! : conversation?.harness ?? null);
+  const harness = useMemo(() => currentSelection(state.harnesses, chosenHarness, conversation?.harness), [state.harnesses, chosenHarness, conversation?.harness]);
   const [componentSession,setComponentSession]=useState<ComponentSession|null>(null);
   const managerSelected=!!conversation?.componentMode;
   const managerChat=managerSelected||!!componentSession;
@@ -237,11 +238,12 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   const invokedSkill=useRef<{id:string;version:number}|null>(null);
   useEffect(()=>{invokedSkill.current=null;},[pendingKey,conversation?.projectId,newProjectId]);
   const invokeSkill=(ref:{id:string;version:number})=>{invokedSkill.current=ref;};
+  const summaryIds=new Set(state.knowledge.filter(doc=>doc.projectSummary).map(doc=>doc.id));
   function chooseContext(next: ContextSelection) {
     if(conversation?.componentMode&&(next.skillRef||next.mcpRefs.length||next.pluginRefs?.length)){report('管理对话不能混合普通组件，请新建普通聊天。');return;}
     if(invokedSkill.current&&next.skillRef?.id!==invokedSkill.current.id)invokedSkill.current=null;
     const selected = bindTaskScope(next,homeDate);
-    void composerDrafts.choose(pendingKey,conversation,selected,call).catch(error=>report('未能保存对话引用，请核对选择。'+error.message));
+    void composerDrafts.choose(pendingKey,conversation,selected,call,summaryIds).catch(error=>report('未能保存对话引用，请核对选择。'+error.message));
     setContext(selected);
   }
   useEffect(()=>{
@@ -664,7 +666,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     if(isCurrent())discovery.reset();
     setShareChoice(null);
     const id = sent.conversationId;
-    const sentContext={...context,attachmentRefs:[]};
+    const sentContext={...context,attachmentRefs:[],knowledgeRefs:context.knowledgeRefs.filter(ref=>!summaryIds.has(ref.id))};
     const sameDraft=draftKey(pendingKey)===owner.draftKey&&(inputDrafts.get(pendingKey)??'')===input;
     if(!conversationId||sameDraft)pendingContexts.set(id,sentContext);
     if (!conversationId) {

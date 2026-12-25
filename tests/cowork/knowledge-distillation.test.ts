@@ -42,7 +42,7 @@ it('consolidates a continuous conversation and its later correction into one art
  await send(first);await send(later);
  const state=await f.service.call('state.get',{});
  const entries=state.distillations!;
- expect(entries).toMatchObject([{projectId:project.id,topic:'跨机延迟',sections:[{body:expect.stringContaining('校时后')}]}]);
+ expect(entries).toMatchObject([{projectId:project.id,topic:'跨机延迟',sections:[{body:'排查延迟时，先核对两端的时钟。'}]}]);
  const notes=librarySnapshot(f.store).materials;
  expect(notes).toHaveLength(2);
  expect(notes.find(x=>x.kind==='workflow')?.steps.map(s=>s.text)).toEqual(['排查时先画请求时序，再核对两端时间差。','仅在跨机调用时使用。']);
@@ -51,7 +51,7 @@ it('consolidates a continuous conversation and its later correction into one art
  expect(invocations).toBe(2);
  const rebuilt=await f.service.call('knowledge.rebuild',{conversationId:chat.id});
  expect(rebuilt.failed).toBe(0);expect(invocations).toBe(2);
- const backup=await f.service.backup();expect(backup.version).toBe(8);expect(backup.rows.knowledgeArticles).toHaveLength(1);expect(backup.rows.distillations).toHaveLength(2);
+ const backup=await f.service.backup();expect(backup.version).toBe(9);expect(backup.rows.knowledgeArticles).toHaveLength(1);expect(backup.rows.distillations).toHaveLength(2);
  f.backup(path.join(f.dir,'distillation.json'));
  await f.service.call('data.backup',{});
  const preview=await f.service.call('data.validate',{});

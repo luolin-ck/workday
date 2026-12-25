@@ -67,11 +67,17 @@ it('shows two accessible appearance rows with preview buttons and no hidden edit
   expect(controls).not.toMatch(/<details|type="file"|type="color"/);
   expect(controls).toContain('aria-label="主题"');
   expect(controls).toContain('aria-label="界面密度"');
-  const buttons = [...controls.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>(.*?)<\/button>/g)];
-  expect(buttons.map(([, pressed, label]) => [label.replace(/<[^>]*>/g, ''), pressed])).toEqual([
-    ['浅色', 'true'], ['深色', 'false'], ['跟随系统', 'false'], ['紧凑', 'true'], ['标准', 'false']
+  const buttons = [...controls.matchAll(/<button([^>]*aria-pressed="(true|false)"[^>]*)>(.*?)<\/button>/g)];
+  expect(buttons.map(([, attrs, pressed, content]) => [
+    attrs.match(/aria-label="([^"]+)"/)?.[1], content.replace(/<[^>]*>/g, ''), pressed
+  ])).toEqual([
+    ['浅色', '', 'true'], ['深色', '', 'false'], ['跟随系统', '', 'false'],
+    [undefined, '紧凑', 'true'], [undefined, '标准', 'false']
   ]);
-  for (const [, , label] of buttons.slice(0, 3)) expect(label).toContain('theme-preview');
+  for (const [, attrs, , content] of buttons.slice(0, 3)) {
+    expect(attrs).not.toContain('title=');
+    expect(content).toContain('class="theme-preview" aria-hidden="true"');
+  }
 });
 
 it('offers only chat and image model sections for a remote source', () => {

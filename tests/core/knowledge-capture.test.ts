@@ -214,6 +214,7 @@ it('rejects a project move during import, and never triggers from a scheduled pr
  await expect(f.capture('导入资料')).rejects.toThrow('聊天');
  const schedule=await f.service.call('schedules.save',{name:'计划测试',projectId:null,model:f.model,prompt:'导入资料',enabled:false,
   context:emptyContext(),spec:{kind:'daily',time:'09:00',timezone:'Asia/Shanghai'}});
+ f.response(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["核对定时任务"]}':'已核对'));
  const run=await f.service.call('schedules.run',{id:schedule.id,triggerId:randomUUID()});
  await vi.waitFor(()=>expect(f.store.get('runs',run.id)).toMatchObject({status:'success'}));
  expect(f.filePicker).toHaveBeenCalledOnce();expect(f.store.list('knowledge')).toHaveLength(0);

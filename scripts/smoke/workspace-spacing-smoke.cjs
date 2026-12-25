@@ -39,13 +39,15 @@ function measure() {
   const wordmark = find('.wordmark');
   const brandText = [...wordmark.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() === 'WorkDay');
   const active = find('.navigation [aria-current="page"]');
-  const collapsed = innerWidth <= 1160;
+  const toggle = find('.navigation button[aria-expanded]');
+  const collapsed = toggle.getAttribute('aria-expanded') === 'false';
   const titlebar = {
     logo:rect(find('.wordmark-logo')), text:textRect(brandText),
     logoGap:parseFloat(style.getPropertyValue('--space-6')),
     trigger:rect(find('.title-menu')), label:wordmark.innerText.trim(),
     summary:textRect(find('.today-summary')), summaryText:find('.today-summary').innerText,
-    collapsed, iconCenters:Array.from(document.querySelectorAll('.navigation button .icon'), icon => {
+    collapsed, toggle:rect(toggle), settings:rect(find('.settings-nav')),
+    iconCenters:Array.from(document.querySelectorAll('.navigation button:not([aria-expanded]) .icon'), icon => {
       const bounds = rect(icon);
       return (bounds.left + bounds.right) / 2;
     }),
@@ -100,6 +102,7 @@ async function main() {
     assert.equal(viewport[0], w);
     assert.ok(viewport[1] >= 620 && viewport[1] <= h);
     await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, viewport);
+    await button(w <= 1160 ? '展开侧栏' : '收起侧栏').waitFor();
   };
   const frame = async name => {
     await page.mouse.move(1, 1);
@@ -109,6 +112,7 @@ async function main() {
   };
   const capture = async name => {
     await page.mouse.move(1, 1);
+    await page.locator('.app-shell').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
     await page.locator('.project-sidebar-resizer').evaluateAll(async handles => {
       for (const handle of handles) {
         handle.blur();
@@ -142,9 +146,14 @@ async function main() {
     assert.equal(logo.bottom - logo.top,28,name + ' logo height');
     near(sectionGap,expectedGap,name + ' navigation section gap');
     assert.equal(iconCenters.length,7);
+    const {toggle, settings} = m.titlebar;
     if (collapsed) {
       iconCenters.forEach(x => near(x, m.box.left / 2, name + ' centered navigation icon'));
+      near((toggle.left + toggle.right) / 2, m.box.left / 2, name + ' centered expand button');
+      assert.ok(toggle.bottom <= settings.top, name + ' expand above settings');
     } else {
+      near((toggle.top + toggle.bottom) / 2, (settings.top + settings.bottom) / 2, name + ' collapse aligned with settings');
+      assert.ok(toggle.left >= settings.right, name + ' collapse right of settings');
       assert.equal(labels.length,7);
       near(Math.max(...iconCenters),Math.min(...iconCenters),name + ' aligned navigation icons');
       near(Math.max(...labels),Math.min(...labels),name + ' aligned navigation labels');
@@ -323,6 +332,13 @@ async function main() {
     await frame('settings-official-form');
     await dialog.getByRole('button',{name:'取消',exact:true}).click();
     await tab('系统').click(); await capture('settings-appearance');
+    await nav('收起侧栏');
+    assert.ok((await capture('settings-icons')).titlebar.collapsed);
+    await page.locator('.settings-nav').hover();
+    await page.getByRole('tooltip', { name:'设置', exact:true }).waitFor();
+    await nav('展开侧栏');
+    assert.equal((await capture('settings-expanded')).titlebar.collapsed, false);
+    await page.getByRole('tab', { name:'系统', selected:true }).waitFor();
 
     await nav('Home');
     for (const [w,h] of [[1500,800],[1100,800],[660,620]]) {

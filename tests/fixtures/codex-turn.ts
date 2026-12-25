@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {CodexTurn} from '../../src/main/chat/codex-app-server';
 import type {ModelTurnInput,ModelTurnResult,ModelTurnRunner,RuntimeToolCall} from '../../src/main/cowork/runtime-contracts';
 import type {TokenUsage} from '../../src/shared/types';
+import {projectInstructions} from '../../src/main/knowledge/project-summaries';
 import {articleInstructions} from '../../src/main/knowledge/articles';
 import {memoryInstructions} from '../../src/main/cowork/knowledge-memory';
 
@@ -17,7 +18,7 @@ export function createTurnFixture(){
  const native=(d:Driver,calls:RuntimeToolCall[])=>d.input.route.protocol==='responses'?[...(d.text?[{type:'message',role:'assistant',content:[{type:'output_text',text:d.text}]}]:[]),...calls.map(c=>({type:'function_call',call_id:c.id,name:c.name,arguments:c.arguments}))]:[{role:'assistant',content:d.text||null,...(calls.length?{tool_calls:calls.map(c=>({id:c.id,type:'function',function:{name:c.name,arguments:c.arguments}}))}:{})}];
  const settle=(d:Driver,calls:RuntimeToolCall[])=>d.resolve({text:d.text,calls,nativeOutput:native(d,calls),...(d.usage?{usage:d.usage}:{})});
  const run:ModelTurnRunner=async input=>new Promise<ModelTurnResult>((resolve,reject)=>{
-  const memory=input.instructions===memoryInstructions||input.instructions===articleInstructions;
+  const memory=input.instructions===memoryInstructions||input.instructions===articleInstructions||input.instructions===projectInstructions;
   if(memory&&!memoryReply){resolve({text:'[]',calls:[],nativeOutput:[]});return;}
   const {signal:_signal,onDelta:_onDelta,onActivity:_onActivity,responseChain:_chain,...snapshot}=input;if(!memory)nativeTurns.push(structuredClone(snapshot));
   if(input.tools.length===1&&input.tools[0].name==='workday_skill_read'){

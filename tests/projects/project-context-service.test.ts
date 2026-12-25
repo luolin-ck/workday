@@ -58,9 +58,13 @@ it('does not treat text resembling an old inline command as a tool call',async()
  expect(receipts(f,sent.requestId)).toEqual([systemRead]);
 });
 it('includes the explicitly bound project read scope in schedule requests',async()=>{
- const f=await fixture();const sent=await (f.service as any).send({conversationId:f.c.id,text:'Schedule fixture',model:f.model,context:emptyContext()},'schedule','synthetic-schedule');
- await wait(f,sent.requestId);expect(f.engine.turns[0].instructions).toContain('LOCAL_ROOT_README_SENTINEL');
- expect((f.engine.turns[0] as any).native.tools.some((t:any)=>t.name==='workday_project_read')).toBe(true);
+ const f=await fixture();
+ f.engine.reply(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["检查项目"]}':'已检查'));
+ const sent=await (f.service as any).send({conversationId:f.c.id,text:'Schedule fixture',model:f.model,context:emptyContext()},'schedule','synthetic-schedule');
+ await wait(f,sent.requestId);
+ const author=f.engine.turns.find(t=>t.instructions.includes('当前执行计划第'));
+ expect(author?.instructions).toContain('LOCAL_ROOT_README_SENTINEL');
+ expect((author as any).native.tools.some((t:any)=>t.name==='workday_project_read')).toBe(true);
 });
 it('continues the same Work with completed tool evidence and rejects changed project bindings',async()=>{
  const f=await fixture();f.engine.reply(async turn=>{await projectCall(turn,'read','src/answer.ts');throw Error('failure after tool result');});
@@ -88,7 +92,7 @@ it('denies a tool result after the bound project changes mid-turn',async()=>{
  expect(JSON.stringify(f.engine.nativeTurns)).not.toContain('DEEP_SOURCE_SENTINEL');
 });
 it('counts Skill and project reads without stopping on old tool limits or running README commands',async()=>{
- const f=await fixture();const base=(await f.service.call('harness.list',{}))[0],graph=structuredClone(base.versions[0].graph);graph.budget={maxModelCalls:1,maxToolCalls:4,maxDurationMs:1000,maxAgentRounds:1};const draft=await f.service.call('harness.saveDraft',{name:'Four-tool budget',description:'',graph});await f.service.call('harness.validate',{id:draft.id});await f.service.call('harness.tryRun',{id:draft.id});const published=await f.service.call('harness.publish',{id:draft.id,expectedVersion:draft.version}),v=published.versions.at(-1)!;await f.service.call('harness.setDefault',{ref:{id:published.id,version:v.version,hash:v.hash}});await fs.writeFile(path.join(f.folder,'README.md'),command('read','.env'));
+ const f=await fixture();const base=(await f.service.call('harness.list',{}))[0],graph=structuredClone(base.versions[0].graph);graph.nodes=graph.nodes.filter(n=>n.type!=='plan');graph.budget={maxModelCalls:1,maxToolCalls:4,maxDurationMs:1000,maxAgentRounds:1};const draft=await f.service.call('harness.saveDraft',{name:'Four-tool budget',description:'',graph});await f.service.call('harness.validate',{id:draft.id});await f.service.call('harness.tryRun',{id:draft.id});const published=await f.service.call('harness.publish',{id:draft.id,expectedVersion:draft.version}),v=published.versions.at(-1)!;await f.service.call('harness.setDefault',{ref:{id:published.id,version:v.version,hash:v.hash}});await fs.writeFile(path.join(f.folder,'README.md'),command('read','.env'));
  f.engine.reply(async turn=>{for(let i=0;i<5;i++)await projectCall(turn,'list','');await turn.onDelta('Finished reads');});
  const sent=await send(f);await wait(f,sent.requestId);
  const calls=receipts(f,sent.requestId);
