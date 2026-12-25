@@ -7,11 +7,12 @@ export type ShotState=
  | {phase:'select';scroll:boolean;frame:string}
  | {phase:'tracking';height:number;count:number;hint:string}
  | {phase:'preview';png:string;width:number;height:number;note?:string}
+ | {phase:'permission-guide';canDrag:boolean}
  | {phase:'error';message:string;permission?:boolean};
 export type ShotAction=
  | {type:'scroll';rect:ShotRect}
  | {type:'export';target:'copy'|'save';png:Uint8Array}
- | {type:'cancel'|'copy'|'save'|'finish'|'permission'};
+ | {type:'cancel'|'copy'|'save'|'finish'|'permission'|'drag-app'|'reveal-app'};
 export interface ShotBridge {
   view():Promise<ShotState>;
   subscribe(listener:(state:ShotState)=>void):()=>void;

@@ -52,8 +52,7 @@
  color:var(--accent-text);
  background:var(--surface-selected);
 }
-.shot-preview,.shot-error {flex-direction:column}
-.shot-preview {background:var(--surface-subtle)}
+.shot-preview {flex-direction:column;background:var(--surface-subtle)}
 .shot-preview header {
  flex:none;
  gap:var(--space-12);
@@ -128,25 +127,56 @@
 }
 .shot-tracking strong {white-space:nowrap;font-size:min(14px,var(--text-md));font-weight:var(--weight-semibold)}
 .shot-tracking small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shot-error {padding:var(--space-24);gap:var(--space-16)}
-.shot-error h2 {
+.shot-error .modal-header {-webkit-app-region:drag}
+.shot-error .mantine-Modal-close {-webkit-app-region:no-drag}
+.shot-error .modal-body {overflow-wrap:anywhere}
+.shot-error .shot-settings-path {
+ display:flex;
+ align-items:center;
+ gap:var(--space-4);
+ margin-top:var(--space-8);
+}
+.shot-permission-guide {
+ position:absolute;
+ inset:0;
+ margin:auto;
+ width:fit-content;
+ height:fit-content;
+ max-width:calc(100% - var(--space-24));
+ display:flex;
+ align-items:center;
  gap:var(--space-12);
- font-size:var(--text-xl);
+ padding:var(--space-10) var(--space-12);
+ border:var(--border-width-thin) solid var(--border);
+ border-radius:var(--radius-panel);
+ background:var(--modal-background);
+ box-shadow:var(--shadow-tooltip);
  -webkit-app-region:drag;
 }
-.shot-error [role=alert] {
- flex:1;
- min-height:0;
- overflow:auto;
- overflow-wrap:anywhere;
- color:var(--soft-text);
- font-size:var(--text-content);
-}
-.shot-error p+p {margin-top:var(--space-8);color:var(--danger)}
-.shot-error footer {
+.shot-permission-guide strong {font-weight:var(--weight-semibold)}
+.shot-permission-guide p {color:var(--muted);font-size:var(--text-sm);line-height:var(--line-compact)}
+.shot-permission-guide button {
+ display:flex;
  flex:none;
- justify-content:flex-end;
- padding-top:var(--space-16);
- border-top:var(--border-width-thin) solid var(--border);
+ align-items:center;
+ justify-content:center;
+ padding:0;
+ color:var(--muted);
+ border:0;
+ background:transparent;
+ -webkit-app-region:no-drag;
 }
-.shot-error button:not(.primary) {background:var(--surface-soft)}
+.shot-permission-guide button:hover {color:var(--text);background:var(--button-hover)}
+.shot-permission-guide .shot-permission-app {cursor:grab;gap:var(--space-3);padding:var(--space-4)}
+.shot-permission-guide .shot-permission-app:active {cursor:grabbing}
+.shot-permission-app svg {pointer-events:none}
+.shot-app-mark {
+ width:var(--size-input);
+ height:var(--size-input);
+ color:var(--text);
+ background:var(--surface);
+ border:var(--border-width-thin) solid var(--border);
+ border-radius:var(--radius-card);
+ box-shadow:var(--shadow-button);
+}
+.shot-permission-close {width:var(--size-action);height:var(--size-action)}

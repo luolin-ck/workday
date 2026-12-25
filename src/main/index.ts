@@ -38,9 +38,11 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
  const renderer=path.resolve(__dirname,'../renderer/index.html');const allowedUrl=pathToFileURL(renderer).href;
  app.on('second-instance',()=>showMain());
  app.whenReady().then(async()=>{
+  let appBundle:string|undefined;
   if(process.platform==='darwin'&&!process.env.WORKDAY_DATA_DIR){
    const bundle=path.resolve(path.dirname(process.execPath),'../..');
    if(path.basename(bundle)==='WorkDay.app'&&app.getAppPath()===path.join(bundle,'Contents','Resources','app')){
+    appBundle=bundle;
     const stop=observeDockPlacement(app.getPath('home'),bundle,policy=>app.setActivationPolicy(policy));
     if(stop)app.once('before-quit',stop);
    }
@@ -108,7 +110,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    window.webContents.on('did-start-loading',()=>browser?.clear());
    window.webContents.on('render-process-gone',()=>browser?.clear());
    window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
-  screenshots=createScreenshots({renderer,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
+  screenshots=createScreenshots({renderer,appBundle,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
    page:async()=>{if(!browser)throw Error('请先打开项目中的网页。');return browser.captureFullPage();}});
   const shortcuts=await openShortcuts(path.join(directory,'shortcuts.json'),globalShortcut,()=>screenshots?.desktop('region'),process.platform,process.env.WORKDAY_DATA_DIR);
   let recording=false;

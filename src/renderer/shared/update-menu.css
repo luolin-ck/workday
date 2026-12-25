@@ -14,12 +14,12 @@
   border:var(--border-width-thin) solid var(--border);
   border-radius:var(--radius-panel);
   box-shadow:var(--shadow-notification);
-  padding:var(--space-16) var(--space-20);
   font-size:var(--text-md);
   line-height:var(--line-normal);
   overflow-wrap:anywhere
 }
 .update-heading,.update-title,.update-actions {display:flex;align-items:center;gap:var(--space-10)}
+.update-heading {padding:var(--space-16) var(--space-20) 0}
 .update-mark {
   flex:none;
   width:var(--space-30);
@@ -34,7 +34,7 @@
 .update-version {color:var(--muted)}
 .update-version b {color:var(--text);font-weight:var(--weight-medium)}
 .update-heading button {margin-left:auto;margin-right:calc(-1 * var(--space-6))}
-.update-notes,.update-error {user-select:text;color:var(--soft-text)}
+.update-notes,.update-error {margin-inline:var(--space-20);user-select:text;color:var(--soft-text)}
 .update-notes ul {
   margin:0;
   padding-left:var(--space-20);
@@ -47,14 +47,13 @@
 .update-notice:not(:first-child) {margin-top:var(--space-10)}
 .update-notice svg {flex:none;align-self:flex-start;margin-top:var(--space-2)}
 .update-error {color:var(--danger);max-height:6lh;overflow:auto;white-space:pre-line}
-.update-card progress {width:100%;height:var(--space-8);accent-color:var(--accent)}
-.update-actions {justify-content:flex-end;flex-wrap:wrap;gap:var(--space-8)}
+.update-card progress {width:calc(100% - 2 * var(--space-20));margin-inline:var(--space-20);height:var(--space-8);accent-color:var(--accent)}
+.update-actions {justify-content:flex-end;flex-wrap:wrap;gap:var(--space-8);padding:0 var(--space-20) var(--space-16)}
 .update-actions>span {margin-right:auto;font-size:var(--text-sm);color:var(--muted)}
 .update-actions [data-variant=subtle] {color:var(--soft-text);border-color:transparent;background:transparent}
 .update-actions [data-variant=subtle]:hover:not(:disabled) {color:var(--text);background:var(--button-hover);border-color:transparent}
 .update-actions [aria-expanded] {color:var(--muted);margin-left:calc(-1 * var(--space-10));margin-right:auto}
 .update-actions [aria-expanded=true] svg {transform:rotate(90deg)}
-.update-notes+.update-actions {border-top:var(--border-width-thin) solid var(--border-subtle);padding-top:var(--space-12)}
 @media (prefers-reduced-motion:no-preference) {
   .update-card {animation:update-enter var(--motion-fast) ease-out}
   @keyframes update-enter {from {opacity:0;transform:translateY(var(--space-8))}}

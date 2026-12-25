@@ -9,6 +9,7 @@ import {Credentials} from '../../src/main/storage/credentials';
 import {Store,atomicWrite} from '../../src/main/storage/store';
 import {createTurnFixture} from '../fixtures/codex-turn';
 import {dayTasks} from '../../src/shared/dates';
+import {deadlineInput} from '../../src/renderer/calendar/agenda';
 import type {Task,TaskAction,TaskDraft} from '../../src/shared/types';
 
 const cleanups:(()=>Promise<unknown>)[]=[];
@@ -81,6 +82,20 @@ describe('daily task ordering',()=>{
   const c=await f.create('C');expect(ids(dayTasks(f.store.list('tasks'),date))).toEqual([b.id,a.id,c.id]);
   await f.store.transaction(()=>f.store.put('tasks',{...c,dayOrder:{date:nextDate,position:0}}));
   expect(ids(dayTasks(f.store.list('tasks'),date))).toEqual([b.id,a.id,c.id]);
+ });
+ it('persists deadline-only edits and undo without moving a ranked task',async()=>{
+  const f=await fixture(),a=await f.create('A'),b=await f.create('B');
+  const [ranked]=await f.service.call('tasks.reorder',{date,items:versions([b,a])});
+  const changed=await f.service.call('tasks.save',deadlineInput(ranked,'2028-05-19'));
+  expect(changed).toMatchObject({date,dueDate:'2028-05-19',dayOrder:ranked.dayOrder});
+  const restored=await f.service.call('tasks.save',deadlineInput(changed,ranked.dueDate));
+  expect(restored).toMatchObject({date,dueDate:nextDate,dayOrder:ranked.dayOrder});
+  await expect(f.service.call('tasks.save',deadlineInput(changed,null))).rejects.toMatchObject({code:'CONFLICT'});
+  const reopened=await Store.open(f.store.file);
+  try{
+   expect(reopened.get<Task>('tasks',b.id)).toEqual(restored);
+   expect(ids(dayTasks(reopened.list('tasks'),date))).toEqual([b.id,a.id]);
+  }finally{reopened.close();}
  });
  it('orders by completion day, keeps same-day edits and completion positions, and appends moved-in tasks',async()=>{
   const f=await fixture(),a=await f.create('A'),b=await f.create('B');

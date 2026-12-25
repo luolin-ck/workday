@@ -1,5 +1,5 @@
 import {
- BrowserWindow,clipboard,ClipboardItem,dialog,globalShortcut,ipcMain,nativeImage,powerMonitor,screen,shell,
+ app,BrowserWindow,clipboard,ClipboardItem,dialog,globalShortcut,ipcMain,nativeImage,powerMonitor,screen,shell,
  type Display,type NativeImage,type IpcMainInvokeEvent
 } from 'electron';
 import {pathToFileURL} from 'node:url';
@@ -12,6 +12,7 @@ import {ScrollStitcher} from './stitch';
 
 type Options={
  renderer:string;
+ appBundle?:string;
  preload:string;
  main:()=>BrowserWindow|null;
  page:()=>Promise<NativeImage>;
@@ -21,6 +22,7 @@ type Session={
  display:Display;
  state:ShotState;
  image?:NativeImage;
+ appIcon?:NativeImage;
  timer?:NodeJS.Timeout;
  deadline?:NodeJS.Timeout;
  pressing:boolean;
@@ -78,6 +80,22 @@ export function createScreenshots(options:Options){
  function fail(s:Session,error:unknown){
   if(!valid(s))return;
   present(s,{phase:'error',message:error instanceof Error?error.message:'截图失败，请重试。',permission:error instanceof ScreenPermission});
+ }
+ async function openPermissionGuide(s:Session){
+  // Prepare the native icon before the drag gesture. macOS requires a non-empty image.
+  const file=options.appBundle;
+  const icon=file?await app.getFileIcon(file).catch(()=>undefined):undefined;
+  if(!valid(s))return;
+  await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  if(!valid(s))return;
+  s.appIcon=icon&&!icon.isEmpty()?icon:undefined;
+  const {window:win,display:{workArea:view}}=s;
+  const width=Math.min(404,view.width),height=Math.min(100,view.height);
+  win.hide();
+  win.setBounds({width,height,x:view.x+Math.floor((view.width-width)/2),y:view.y+view.height-height});
+  win.setAlwaysOnTop(true,'floating');
+  update(s,{phase:'permission-guide',canDrag:!!s.appIcon});
+  win.showInactive();
  }
  function preview(s:Session,raw:NativeImage,note?:string){
   if(!valid(s))return;
@@ -157,10 +175,11 @@ export function createScreenshots(options:Options){
  }
  async function start(request:ShotRequest){
   if(disposed)return;
+  if(current?.state.phase==='permission-guide')close(current);
   if(current){if(current.state.phase!=='preparing'){current.window.show();current.window.focus();}return;}
   const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const win=new BrowserWindow({...display.workArea,title:'WorkDay 截图',show:false,frame:false,transparent:true,hasShadow:false,
-   skipTaskbar:true,fullscreenable:false,resizable:false,minimizable:false,backgroundColor:'#00000000',
+   skipTaskbar:true,fullscreenable:false,resizable:false,minimizable:false,acceptFirstMouse:true,backgroundColor:'#00000000',
    webPreferences:{preload:options.preload,sandbox:true,nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
   const s:Session={display,window:win,state:{phase:'preparing'},pressing:false};
   current=s;
@@ -223,11 +242,18 @@ export function createScreenshots(options:Options){
    else if(action.type==='export'&&s.state.phase==='select')await output(s,decodePng(action.png),action.target);
    else if(action.type==='finish'&&s.state.phase==='tracking')await finish(s);
    else if(action.type==='permission'&&s.state.phase==='error'&&s.state.permission){
-    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');close(s);
+    await openPermissionGuide(s);
+   }else if(s.state.phase==='permission-guide'&&s.appIcon&&options.appBundle){
+    if(action.type==='drag-app')s.window.webContents.startDrag({file:options.appBundle,icon:s.appIcon});
+    if(action.type==='reveal-app')shell.showItemInFolder(options.appBundle);
    }else if(s.image&&s.state.phase==='preview'&&(action.type==='copy'||action.type==='save')){
     await output(s,s.image,action.type);
    }
-  }catch{return '操作失败，请重试或更换保存位置。';}
+  }catch{
+   if(action.type==='permission')return '无法打开系统设置，请按上方路径手动打开。';
+   if(s.state.phase==='permission-guide')return '请点列表下方的「＋」添加 WorkDay。';
+   return '操作失败，请重试或更换保存位置。';
+  }
   finally{s.pressing=false;}
  });
  powerMonitor.on('suspend',cancel);powerMonitor.on('lock-screen',cancel);

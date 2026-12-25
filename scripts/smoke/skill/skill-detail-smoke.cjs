@@ -140,13 +140,17 @@ async function main() {
         return { viewport: { width: innerWidth, height: innerHeight }, root: rect(root), reader: rect(reader), footer: rect(footerButton),
           radius: style.borderTopLeftRadius, expectedRadius: style.getPropertyValue('--radius-md').trim(),
           divider: getComputedStyle(footer).borderTopWidth, close: rect(footer.querySelector('button')),
+          headerFill: getComputedStyle(root.querySelector('.skill-detail-header')).backgroundImage,
+          footerFill: getComputedStyle(footer).backgroundImage,
           readerOverflowY: getComputedStyle(reader).overflowY, readerClient: reader.clientHeight, readerScroll: reader.scrollHeight,
           rootClient: root.clientHeight, rootScroll: root.scrollHeight, rootClientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth };
       });
       assert.ok(geometry.root.x >= -1 && geometry.root.y >= -1 && geometry.root.right <= width + 1 && geometry.root.bottom <= height + 1, 'Details fit viewport');
       assert.ok(geometry.footer.bottom <= height && geometry.footer.y >= 0, 'Try button remains visible');
       assert.equal(geometry.radius, geometry.expectedRadius);
-      assert.equal(geometry.divider, '1px');
+      assert.equal(geometry.divider, '0px');
+      assert.match(geometry.headerFill, /^linear-gradient\(/);
+      assert.match(geometry.footerFill, /^linear-gradient\(to top,/);
       assert.ok(geometry.close.right < geometry.footer.x && Math.abs(geometry.close.y - geometry.footer.y) <= 1);
       assert.ok(geometry.readerScroll > geometry.readerClient, 'Long body really overflows');
       assert.ok(['auto', 'scroll'].includes(geometry.readerOverflowY), 'Only the reader scrolls long instructions');

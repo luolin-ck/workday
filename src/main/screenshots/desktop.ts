@@ -4,7 +4,7 @@ import {captureArea,fits} from './geometry';
 import {SCROLL_LIMITS} from './stitch';
 
 export class ScreenPermission extends Error {
- constructor(){super('请在「隐私与安全性 → 屏幕与系统音频录制」中允许 WorkDay 录制屏幕，然后重新打开应用。窗口、网页和对话长截图无需此权限。');}
+ constructor(){super('打开 WorkDay 旁的开关，然后重启应用。');}
 }
 export function checkPermission(afterCapture=false){
  if(process.platform!=='darwin')return;

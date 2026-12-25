@@ -49,15 +49,16 @@ async function main() {
     const geometry = () => modal.evaluate(el => {
       const body = el.querySelector('.modal-body');
       const heading = getComputedStyle(el.querySelector('.mantine-Modal-title'));
+      const header = getComputedStyle(el.querySelector('.modal-header'));
       const footer = getComputedStyle(el.querySelector('.modal-footer'));
       const rect = node => { const r = node.getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right}; };
       return {
         viewport: {width: innerWidth, height: innerHeight},
         modal: rect(el), title: rect(el.querySelector('.mantine-Modal-title')),
         header: rect(el.querySelector('.modal-header')), footer: rect(el.querySelector('.modal-footer')),
-        titleSize: heading.fontSize, weight: heading.fontWeight, headerBorder: getComputedStyle(el.querySelector('.modal-header')).borderBottomWidth,
+        titleSize: heading.fontSize, weight: heading.fontWeight, headerBorder: header.borderBottomWidth,
         footerBorder: footer.borderTopWidth, footerAlignment: footer.justifyContent,
-        shadow: getComputedStyle(body).backgroundAttachment,
+        headerFill: header.backgroundImage, footerFill: footer.backgroundImage, bodyFade: getComputedStyle(body).maskImage,
         horizontalOverflow: el.scrollWidth > el.clientWidth + 1 || body.scrollWidth > body.clientWidth + 1,
         scrollTop: body.scrollTop, scrollHeight: body.scrollHeight, clientHeight: body.clientHeight
       };
@@ -66,9 +67,11 @@ async function main() {
     assert.equal(before.titleSize, '15px');
     assert.equal(before.weight, '600');
     assert.equal(before.headerBorder, '0px');
-    assert.equal(before.footerBorder, '1px');
+    assert.equal(before.footerBorder, '0px');
     assert.equal(before.footerAlignment, 'flex-end');
-    assert.equal(before.shadow, 'local, local, scroll, scroll');
+    assert.match(before.headerFill, /^linear-gradient\(/);
+    assert.match(before.footerFill, /^linear-gradient\(to top,/);
+    assert.match(before.bodyFade, /^linear-gradient\(/);
     assert.equal(await page.locator('.mantine-Modal-overlay').last().evaluate(el => getComputedStyle(el).backdropFilter), 'blur(2px)');
     assert.equal(before.horizontalOverflow, false, 'dialog and body must not overflow horizontally');
     for (const part of ['modal', 'title', 'header', 'footer']) {

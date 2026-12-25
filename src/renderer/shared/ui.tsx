@@ -182,7 +182,7 @@ export function ModalFooter({ onClose, closeLabel = '关闭', disabled, autoFocu
   </div>;
 }
 export function Modal({ title, onClose, onSubmit, children, submit = '保存', submitDisabled = false,
-  closeLabel, footerActions, wide = false, confirmation = false, alternate, pending = false }: {
+  closeLabel, footerActions, clearAction, wide = false, confirmation = false, alternate, pending = false }: {
   title: ReactNode;
   onClose: () => void;
   onSubmit?: () => Promise<void>;
@@ -191,6 +191,7 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', s
   submitDisabled?: boolean;
   closeLabel?: string;
   footerActions?: ReactNode;
+  clearAction?: { ariaLabel: string; onClear: () => Promise<void> };
   wide?: boolean;
   confirmation?: boolean;
   alternate?: { label: string; onSubmit: () => Promise<void> };
@@ -200,21 +201,25 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', s
   const mounted = useRef(true);
   const [opened, setOpened] = useState(false);
   useEffect(() => { mounted.current = true; setOpened(true); return () => { mounted.current = false; }; }, []);
-  const [busy, setBusy] = useState(false);
+  const [activeAction, setActiveAction] = useState<'submit' | 'clear' | null>(null);
   const [error, setError] = useState('');
   const lock = useRef(false);
+  const busy = activeAction !== null;
   const disabled = busy || pending || !opened;
-  async function save(e: FormEvent) {
+  function save(e: FormEvent) {
     e.preventDefault();
     e.stopPropagation();
-    if (disabled || submitDisabled || lock.current || !onSubmit)
-      return;
+    if (submitDisabled || !onSubmit) return;
+    const alternateClicked = (e.nativeEvent as SubmitEvent).submitter?.hasAttribute('data-alternate');
+    return commit('submit', alternateClicked && alternate ? alternate.onSubmit : onSubmit);
+  }
+  async function commit(kind: 'submit' | 'clear', action: () => Promise<void>) {
+    if (disabled || lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setActiveAction(kind);
     setError('');
     try {
-      const alternateClicked = (e.nativeEvent as SubmitEvent).submitter?.hasAttribute('data-alternate');
-      await (alternateClicked && alternate ? alternate.onSubmit : onSubmit)();
+      await action();
       setOpened(false);
     }
     catch (e) {
@@ -222,7 +227,7 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', s
     }
     finally {
       lock.current = false;
-      setBusy(false);
+      setActiveAction(null);
     }
   }
   return <MantineModal opened={opened} onClose={() => { if (!pending && !lock.current) setOpened(false); }} onExitTransitionEnd={onClose} title={title}
@@ -234,9 +239,11 @@ export function Modal({ title, onClose, onSubmit, children, submit = '保存', s
         {children}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <ModalFooter onClose={() => setOpened(false)} closeLabel={closeLabel ?? (onSubmit ? '取消' : '关闭')} autoFocus={confirmation} disabled={disabled}>
+      <ModalFooter onClose={() => setOpened(false)} closeLabel={closeLabel ?? (onSubmit ? '取消' : '关闭')} autoFocus={confirmation} disabled={disabled}
+        note={clearAction && <Button type="button" variant="subtle" mr="auto" aria-label={clearAction.ariaLabel}
+          disabled={disabled} loading={activeAction === 'clear'} onClick={() => void commit('clear', clearAction.onClear)}>清除</Button>}>
         {footerActions}
-        {onSubmit && <Button type="submit" className={alternate ? undefined : 'primary'} loading={busy} disabled={disabled || submitDisabled} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{busy ? '处理中…' : submit}</Button>}
+        {onSubmit && <Button type="submit" className={alternate ? undefined : 'primary'} loading={activeAction === 'submit'} disabled={disabled || submitDisabled} onClick={e => { if (confirmation && e.detail > 1) e.preventDefault(); }} onKeyDown={e => { if (confirmation && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>{activeAction === 'submit' ? '处理中…' : submit}</Button>}
         {alternate && <Button type="submit" data-alternate className="primary" disabled={disabled || submitDisabled}>{alternate.label}</Button>}
       </ModalFooter>
     </form>

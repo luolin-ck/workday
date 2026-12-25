@@ -8,8 +8,8 @@ export function newTaskKey(event: Pick<KeyboardEvent, 'key' | 'keyCode' | 'isCom
   if (event.key === 'Enter') return 'continue';
 }
 
-export function rescheduleInput(task: Task, date: string) {
-  const { id, version, title, notes, dueDate, projectId, priority, completed, completedDate } = task;
+export function deadlineInput(task: Task, dueDate: Task['dueDate']) {
+  const { id, version, title, notes, date, projectId, priority, completed, completedDate } = task;
   return { id, expectedVersion: version, title, date, notes, dueDate, projectId, priority, completed, completedDate };
 }
 

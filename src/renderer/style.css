@@ -1242,7 +1242,7 @@ button.message-artifact-media,button.message-artifact-media:hover {background:tr
 .message-metrics-section {margin-top:var(--space-4)!important;padding-top:var(--space-8);border-top:var(--border-width-thin) solid var(--message-info-border)}
 .message-metrics dd.message-metrics-secondary {color:var(--message-info-muted);font-size:var(--text-xs)}
 .message-metrics dd.message-metrics-cache {color:var(--message-info-cache)}
-.mantine-Modal-content.message-info-dialog,.mantine-Modal-header.message-info-dialog-header {background:color-mix(in srgb,var(--message-info-background) var(--material-popup),transparent);color:var(--message-info-text)}
+.mantine-Modal-content.message-info-dialog {background:color-mix(in srgb,var(--message-info-background) var(--material-popup),transparent);color:var(--message-info-text)}
 .message-info-dialog {--modal-background:var(--message-info-background);--border-subtle:var(--message-info-border)}
 .message-info-dialog .modal-header .message-info-dialog-close {color:var(--message-info-muted)}
 .message-info-dialog .message-info-dialog-close:hover {background:var(--message-info-border);color:var(--message-info-text)}
@@ -2342,11 +2342,17 @@ th {
 .skill-detail-body {
   display:flex;
   flex-direction:column;
-  gap:var(--space-16);
   height:min(var(--size-skillDetailHeight),calc(100dvh - 2 * var(--space-20) - 2px));
   min-height:0;
-  padding:var(--space-20) var(--space-20) 0;
+  padding:0;
   overflow:hidden
+}
+.skill-detail-header {
+  display:flex;
+  flex-direction:column;
+  flex:none;
+  gap:var(--space-16);
+  padding:var(--space-20) var(--space-20) var(--space-8)
 }
 .skill-detail-toolbar,.skill-detail-controls,.skill-detail-title {
   display:flex;
@@ -2385,10 +2391,8 @@ th {
   min-height:0;
   overflow:auto;
   overscroll-behavior:contain;
-  border:var(--border-width-thin) solid var(--border-subtle);
-  border-radius:var(--radius-card);
-  background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);
-  padding:var(--space-16)
+  padding:var(--space-16) var(--space-20);
+  outline-offset:calc(-1 * var(--border-width-focusOffset))
 }
 .skill-markdown {font-size:var(--text-md);line-height:var(--line-normal);overflow-wrap:anywhere}
 .skill-markdown>:first-child {margin-top:0}
@@ -2409,10 +2413,9 @@ th {
 .skill-markdown th,.skill-markdown td {padding:var(--space-6) var(--space-8);border:var(--border-width-thin) solid var(--border-subtle)}
 .skill-markdown-link {text-decoration:underline;text-underline-offset:var(--space-3)}
 .skill-source {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono);font-size:var(--text-sm);line-height:var(--line-normal)}
-.skill-detail-footer {margin-inline:calc(-1 * var(--space-20))}
 .skill-detail-footer>span:first-child {margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm)}
 .skill-detail-footer>span:last-child {flex:none}
-.skill-detail-error {flex:none;margin:0;max-height:20vh;overflow:auto;font-size:var(--text-sm)}
+.skill-detail-error {flex:none;margin:0 var(--space-20);max-height:20vh;overflow:auto;font-size:var(--text-sm)}
 .modal-container {
   display:flex;
   flex-direction:column;
@@ -2429,6 +2432,12 @@ th {
   flex-direction:column;
   flex:1;
   min-height:0
+}
+.modal-header,.skill-detail-header,.update-heading {
+  background:linear-gradient(to bottom,color-mix(in srgb,currentColor 5%,transparent),transparent)
+}
+.modal-footer,.update-actions {
+  background:linear-gradient(to top,color-mix(in srgb,currentColor 5%,transparent),transparent)
 }
 .modal-header {
   display:flex;
@@ -2458,16 +2467,12 @@ th {
   min-height:0;
   padding:var(--space-18) var(--space-20);
   overflow:auto;
-  overscroll-behavior:contain;
-  /* The first two layers scroll with the content, covering the shadows at each end. */
-  background:
-    linear-gradient(var(--modal-background) 30%,transparent) top,
-    linear-gradient(transparent,var(--modal-background) 70%) bottom,
-    linear-gradient(var(--border-subtle),transparent) top,
-    linear-gradient(transparent,var(--border-subtle)) bottom;
-  background-size:100% 32px,100% 32px,100% 8px,100% 8px;
-  background-repeat:no-repeat;
-  background-attachment:local,local,scroll,scroll
+  overscroll-behavior:contain
+}
+/* Only the scroll edges fade. Keep the resting content and focus rings inside the padding. */
+.modal-body,.skill-detail-reader {
+  scroll-padding-block:var(--space-16);
+  mask-image:linear-gradient(transparent,#000 var(--space-8),#000 calc(100% - var(--space-8)),transparent)
 }
 .modal-footer {
   display:flex;
@@ -2475,8 +2480,7 @@ th {
   align-items:center;
   justify-content:flex-end;
   gap:var(--space-8);
-  padding:var(--space-12) var(--space-20);
-  border-top:var(--border-width-thin) solid var(--border-subtle)
+  padding:var(--space-12) var(--space-20)
 }
 .modal .field {gap:var(--space-5);margin-bottom:var(--space-14)}
 .modal .field>label,.modal .field-heading {font-size:var(--text-xs);line-height:var(--line-compact)}
@@ -2947,6 +2951,9 @@ legend {
   .modal-header {
     padding:var(--space-12) var(--space-16) 0
   }
+  .skill-detail-header,.skill-detail-reader {
+    padding-inline:var(--space-16)
+  }
   .modal-body {
     padding:var(--space-16)
   }
@@ -2988,7 +2995,7 @@ legend {
 .mantine-Checkbox-label {color:var(--text);line-height:var(--line-relaxed);padding-inline-start:var(--space-9);font-size:var(--text-sm)}
 .mantine-Checkbox-label small {margin-left:var(--space-8)}
 .mantine-Checkbox-root.check {display:block}
-.mantine-Modal-header {background:color-mix(in srgb,var(--modal-background) var(--material-modal),transparent);color:var(--text)}
+.mantine-Modal-header {color:inherit}
 .mantine-Modal-title {font-weight:var(--weight-semibold);font-size:var(--text-modalTitle)}
 .mantine-Modal-content {overflow:hidden}
 .mantine-Tooltip-tooltip {box-shadow:var(--shadow-tooltip);color:var(--canvas);font-size:var(--text-sm);line-height:var(--line-normal);padding:var(--space-7) var(--space-10);overflow-wrap:anywhere}
@@ -3038,7 +3045,6 @@ legend {
   border:var(--border-width-thin) solid var(--border);
   box-shadow:var(--shadow-modal)
 }
-.mantine-Modal-header {background:transparent}
 .mantine-Menu-dropdown,.dropdown-menu,.composer-suggestions {
   color:var(--text);
   background:color-mix(in srgb,var(--surface) var(--material-popup),transparent);

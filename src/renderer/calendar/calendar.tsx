@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Solar } from 'lunar-typescript';
 import { DateTime } from 'luxon';
 import { calendarWeek, shiftWeek, taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
-import { groupedTasks, groupedMeetings, newTaskKey, rescheduleInput, runKey, scheduleMonth } from './agenda';
+import { groupedTasks, groupedMeetings, newTaskKey, deadlineInput, runKey, scheduleMonth } from './agenda';
 import './agenda.css';
 import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
@@ -368,26 +368,29 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
   </section>;
 }
 
-type TaskReceipt = { task: Task } & ({ kind: 'delete' } | { kind: 'move'; previous: string } | { kind: 'rolled' });
+type TaskReceipt = { task: Task } & ({ kind: 'delete' } | { kind: 'deadline'; previous: Task['dueDate'] } | { kind: 'rolled' });
 
-function MoveTask({ task, onClose, onMoved }: { task: Task; onClose: () => void; onMoved: (saved: Task) => void }) {
+function receiptText({ kind, task }: TaskReceipt) {
+  if (kind === 'delete') return '已删除';
+  if (kind === 'rolled') return `已移至 ${task.date}`;
+  return task.dueDate ? `截止日期已设为 ${task.dueDate}` : '已清除截止日期';
+}
+
+function TaskDeadlineEditor({ task, onClose, onSaved }: { task: Task; onClose: () => void; onSaved: (saved: Task) => void }) {
   const { call } = useApp();
-  const tomorrow = DateTime.local().plus({ days: 1 }).toISODate()!;
-  const [target, setTarget] = useState(task.date === tomorrow ? localDate() : tomorrow);
-  return <Modal title="快速改期" onClose={onClose} submit="确认改期" confirmation onSubmit={async () => {
-    if (target === task.date) throw new InputError('请选择其他日期。');
-    if (target < localDate()) throw new InputError('待办日期不能早于今天。');
+  const [dueDate, setDueDate] = useState(task.dueDate);
+  async function save(value: Task['dueDate']) {
     try {
-      onMoved(await call('tasks.save', rescheduleInput(task, target)));
+      onSaved(await call('tasks.save', deadlineInput(task, value)));
     } catch (error) {
-      throw new InputError(error instanceof Error ? error.message : '改期失败，请重试。');
+      throw new InputError(error instanceof Error ? error.message : '修改截止日期失败，请重试。');
     }
-  }}>
-    <strong className="break">{task.title}</strong>
-    <p>{task.date} → {target || '请选择日期'}</p>
-    <Field label="移至日期" hint={task.dueDate ? `截止日期仍为 ${task.dueDate}` : undefined}>
-      <TextInput type="date" min={localDate()} required value={target} onChange={e => setTarget(e.currentTarget.value)}/>
-    </Field>
+  }
+  return <Modal title="修改截止日期" onClose={onClose} submitDisabled={dueDate === task.dueDate}
+    onSubmit={() => save(dueDate)}
+    clearAction={task.dueDate ? { ariaLabel: '清除截止日期', onClear: () => save(null) } : undefined}>
+    <TextInput type="date" aria-label="截止日期" aria-description={task.title} data-autofocus
+      value={dueDate ?? ''} onChange={e => setDueDate(e.currentTarget.value || null)} />
   </Modal>;
 }
 
@@ -400,17 +403,17 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   const { state, call, askTask, openDay } = useApp();
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<Task | null>(null);
-  const [moving, setMoving] = useState<Task | null>(null);
+  const [deadlineTask, setDeadlineTask] = useState<Task | null>(null);
   const [receipt, setReceipt] = useState<TaskReceipt | null>(null);
   const [undoError, setUndoError] = useState('');
   function notify(next: TaskReceipt | null) { setReceipt(next); setUndoError(''); }
-  async function undo(change: TaskReceipt) {
+  async function undo(change: Exclude<TaskReceipt, { kind: 'rolled' }>) {
     const { task } = change;
     try {
-      const restored = change.kind === 'move' ? await call('tasks.save', rescheduleInput(task, change.previous))
+      const restored = change.kind === 'deadline' ? await call('tasks.save', deadlineInput(task, change.previous))
         : await call('tasks.restore', { id: task.id, expectedVersion: task.version });
       notify(null);
-      if (taskCalendarDate(restored) !== date) openDay?.(taskCalendarDate(restored), task.id);
+      if (change.kind === 'delete' && taskCalendarDate(restored) !== date) openDay?.(taskCalendarDate(restored), task.id);
     } catch (error) {
       const current = state.tasks.find(t => t.id === task.id);
       setUndoError((error as {code?:string}).code === 'CONFLICT'
@@ -660,7 +663,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
             {askTask && <Hint label="交给 AI"><ActionIcon type="button" size="var(--size-taskAction)" className="task-quick-action" aria-label={`交给 AI ${t.title}`} disabled={busy || !!project?.archived} onClick={() => act(t, askTask)}>
               <Icon name="sparkles" size="taskAction" />
             </ActionIcon></Hint>}
-            {!t.completed && <Hint label="快速改期"><ActionIcon type="button" size="var(--size-taskAction)" className="task-quick-action" aria-label={`快速改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setMoving(saved))}>
+            {!t.completed && <Hint label="修改截止日期"><ActionIcon type="button" size="var(--size-taskAction)" className="task-quick-action" aria-label={`修改截止日期 ${t.title}`} disabled={busy} onClick={() => act(t, setDeadlineTask)}>
               <Icon name="calendar-clock" size="taskAction" />
             </ActionIcon></Hint>}
             <Hint label="编辑与改期"><ActionIcon type="button" size="var(--size-taskAction)" className="task-edit-action" aria-label={`编辑与改期 ${t.title}`} disabled={busy} onClick={() => act(t, saved => setEditing(saved))}>
@@ -696,9 +699,9 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       </section>
     </div>
     {receipt && <div className="agenda-receipt" role="status">
-      <span title={receipt.task.title}>{receipt.kind === 'delete' ? '已删除' : `已移至 ${receipt.task.date}`} · {receipt.task.title}</span>
-      {openDay && receipt.kind !== 'delete' && <UnstyledButton type="button" onClick={() => openDay(receipt.task.date,receipt.task.id)}>查看</UnstyledButton>}
-      {receipt.kind !== 'rolled' && <UnstyledButton type="button" disabled={busy} onClick={() => void run(() => undo(receipt))}>{receipt.kind === 'delete' ? '撤销删除' : '撤销改期'}</UnstyledButton>}
+      <span title={receipt.task.title}>{receiptText(receipt)} · {receipt.task.title}</span>
+      {openDay && receipt.kind === 'rolled' && <UnstyledButton type="button" onClick={() => openDay(receipt.task.date,receipt.task.id)}>查看</UnstyledButton>}
+      {receipt.kind !== 'rolled' && <UnstyledButton type="button" disabled={busy} onClick={() => void run(() => undo(receipt))}>{receipt.kind === 'delete' ? '撤销删除' : '撤销修改'}</UnstyledButton>}
       <ActionIcon type="button" aria-label="关闭事项提示" onClick={() => notify(null)}><Icon name="x" size="sm"/></ActionIcon>
     </div>}
     {undoError && <p className="error agenda-error" role="alert">{undoError}</p>}
@@ -711,7 +714,8 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       }}><Icon name="plus" size="md" />新增待办</UnstyledButton></Hint>
     </div>
     {editing && <TaskEditor task={editing} date={date} onClose={() => setEditing(null)} />}
-    {moving && <MoveTask task={moving} onMoved={task => notify({kind:'move', task, previous:moving.date})} onClose={() => setMoving(null)} />}
+    {deadlineTask && <TaskDeadlineEditor task={deadlineTask} onClose={() => setDeadlineTask(null)}
+      onSaved={task => notify({ kind: 'deadline', task, previous: deadlineTask.dueDate })} />}
   </section>;
 }
 

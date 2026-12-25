@@ -63,7 +63,10 @@ async function main(){
    await frame(fixture.toLowerCase()+'-focus.png');observed.push({fixture,status:assistant.status,metrics,shown});checks.push(fixture+': actual localhost Responses turn, persisted metrics and focused UI values agree');
    if(fixture==='KNOWN'){
     const info=page.locator('article[data-message-id="'+assistant.id+'"]').getByRole('button',{name:'消息详情',exact:true});await info.press('Enter');await dialog.waitFor();await tooltip.waitFor({state:'detached'});assert.deepEqual(await values(dialog),shown);
-    await checkInfoColor(dialog.locator('.message-info-dialog-header'));
+    await checkInfoColor(dialog);
+    const header=dialog.locator('.message-info-dialog-header');
+    await assertBackground(header,'transparent');
+    assert.match(await header.evaluate(el=>getComputedStyle(el).backgroundImage),/^linear-gradient\(/);
     assert.deepEqual(await dialog.locator('.modal-footer button').allTextContents(),['关闭']);
     await page.waitForFunction(()=>{let e=document.querySelector('[role="dialog"]');if(!e)return false;for(;e;e=e.parentElement)if(Number(getComputedStyle(e).opacity)<1)return false;return true});await frame('known-dialog.png');await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});saved={chat,id:assistant.id,metrics,shown};checks.push('Enter detail shows same provider values as focus and Escape closes it');
    }

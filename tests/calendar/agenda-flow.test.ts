@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DayTasks } from '../../src/renderer/calendar/calendar';
-import { newTaskKey, rescheduleInput, scheduleMonth } from '../../src/renderer/calendar/agenda';
+import { newTaskKey, deadlineInput, scheduleMonth } from '../../src/renderer/calendar/agenda';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { RuntimeContext, ContextEditor, type Runtime } from '../../src/renderer/shared/ui';
 import { emptyContext, type Schedule, type ScheduleRun, type Task } from '../../src/shared/types';
@@ -25,7 +25,7 @@ describe('agenda actions',()=>{
     const row = html.slice(html.indexOf('class="task-actions"'), html.indexOf('class="task-add"'));
     expect(row).not.toContain('task-corner-actions');
     expect(row).toMatch(/task-priority-picker.*task-project-picker.*class="task-tools" data-reveal="true"/);
-    expect(row).toMatch(/交给 AI 排期确认.*快速改期 排期确认.*编辑与改期 排期确认.*删除 排期确认/);
+    expect(row).toMatch(/交给 AI 排期确认.*修改截止日期 排期确认.*编辑与改期 排期确认.*删除 排期确认/);
     const css = readFileSync(new URL('../../src/renderer/calendar/agenda.css', import.meta.url), 'utf8');
     const idle = css.split('@media (hover: hover)')[1].split('}')[0];
     expect(idle).toContain('.task-row:not(:hover, :focus-within, :has([aria-expanded="true"])) .task-actions [data-reveal]');
@@ -36,7 +36,7 @@ describe('agenda actions',()=>{
   it('shows the result and a distinct AI action beside the task, avoiding duplicate manual runs',()=>{
     const html=render([run,{...run,id:'m',triggerType:'manual',scheduledFor:null}]);
     expect(html).toContain('aria-label="交给 AI 排期确认"');
-    expect(html).toContain('aria-label="快速改期 排期确认"');
+    expect(html).toContain('aria-label="修改截止日期 排期确认"');
     expect(html.match(/aria-label="打开结果 汇总"/g)).toHaveLength(1);
     expect(render([{...run,scheduledFor:new Date('2020-05-16T10:00:00').toISOString()}])).not.toContain('打开结果 汇总');
   });
@@ -57,10 +57,19 @@ describe('agenda actions',()=>{
     expect(newTaskKey({...key,isComposing:true})).toBeUndefined();
     expect(newTaskKey({...key,repeat:true})).toBeUndefined();
   });
-  it('only changes the date, and binds undo to the saved version',()=>{
-    const moved={...task,date:'2020-05-16',version:9};
-    expect(rescheduleInput(task,moved.date)).toMatchObject({id:'t',date:moved.date,notes:task.notes,dueDate:date,priority:'P1',expectedVersion:8});
-    expect(rescheduleInput(moved,date)).toMatchObject({date,expectedVersion:9});
+  it.each([
+    [null, '2020-05-20'],
+    ['2020-05-20', '2020-05-14'],
+    ['2020-05-20', null]
+  ])('changes only the deadline from %s to %s and undoes on the saved version', (previous, next) => {
+    const original = { ...task, projectId: 'p', dueDate: previous };
+    const input = deadlineInput(original, next);
+    expect(input).toEqual({
+      id: 't', expectedVersion: 8, title: task.title, notes: task.notes, projectId: 'p', priority: 'P1',
+      date, dueDate: next, completed: false, completedDate: null
+    });
+    const saved = { ...original, dueDate: next, version: 9 };
+    expect(deadlineInput(saved, previous)).toEqual({ ...input, dueDate: previous, expectedVersion: 9 });
   });
   it('reuses the visible month until the slot passes, ignoring unrelated history outside the grid',()=>{
     const spy=vi.spyOn(dates,'calendarSchedules');

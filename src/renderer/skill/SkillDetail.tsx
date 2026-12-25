@@ -51,31 +51,33 @@ export function SkillDetail({ skill, onClose, onEdit, onUninstall }: {
     <MantineModal.Overlay />
     <MantineModal.Content classNames={{ content: 'skill-detail' }}>
       <MantineModal.Body className="skill-detail-body">
-        <div className="skill-detail-toolbar">
-          <span className="skill-detail-icon"><ComponentIcon kind="skill" /></span>
-          <div className="skill-detail-controls">
-            <Hint label={ownerEnabled ? (skill.enabled ? '停用 Skill' : '启用 Skill') : '请先启用所属插件'}>
-              <span><Switch aria-label="启用 Skill" checked={skill.enabled && ownerEnabled} disabled={busy || !ownerEnabled} size="sm" color="var(--mint)"
-                onChange={e => { const enabled = e.currentTarget.checked; void run(() => call('skills.toggle', { id: skill.id, expectedVersion: skill.version, enabled })); }} /></span>
-            </Hint>
-            <Menu opened={menuOpen} onChange={setMenuOpen} position="bottom-end" withinPortal width="var(--size-pluginListMenu)">
-              <Menu.Target><ActionIcon type="button" aria-label="Skill 更多操作" disabled={busy}><Icon name="ellipsis" size="md" /></ActionIcon></Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{owner ? owner.name : skill.installation ? '已安装目录 Skill' : '独立 Skill'} · v{skill.version}</Menu.Label>
-                <Menu.Item onClick={() => setSource(v => !v)}>{source ? '查看说明' : '查看原文'}</Menu.Item>
-                {onEdit && <Menu.Item onClick={onEdit}>编辑 Skill</Menu.Item>}
-                {onUninstall && <><Menu.Divider />
-                  <Menu.Item color="var(--danger)" leftSection={<Icon name="trash" size="sm" />} onClick={onUninstall}>卸载 Skill</Menu.Item>
-                </>}
-              </Menu.Dropdown>
-            </Menu>
-            <ActionIcon type="button" aria-label="关闭详情" onClick={close} disabled={busy} data-autofocus><Icon name="x" size="md" /></ActionIcon>
+        <header className="skill-detail-header">
+          <div className="skill-detail-toolbar">
+            <span className="skill-detail-icon"><ComponentIcon kind="skill" /></span>
+            <div className="skill-detail-controls">
+              <Hint label={ownerEnabled ? (skill.enabled ? '停用 Skill' : '启用 Skill') : '请先启用所属插件'}>
+                <span><Switch aria-label="启用 Skill" checked={skill.enabled && ownerEnabled} disabled={busy || !ownerEnabled} size="sm" color="var(--mint)"
+                  onChange={e => { const enabled = e.currentTarget.checked; void run(() => call('skills.toggle', { id: skill.id, expectedVersion: skill.version, enabled })); }} /></span>
+              </Hint>
+              <Menu opened={menuOpen} onChange={setMenuOpen} position="bottom-end" withinPortal width="var(--size-pluginListMenu)">
+                <Menu.Target><ActionIcon type="button" aria-label="Skill 更多操作" disabled={busy}><Icon name="ellipsis" size="md" /></ActionIcon></Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{owner ? owner.name : skill.installation ? '已安装目录 Skill' : '独立 Skill'} · v{skill.version}</Menu.Label>
+                  <Menu.Item onClick={() => setSource(v => !v)}>{source ? '查看说明' : '查看原文'}</Menu.Item>
+                  {onEdit && <Menu.Item onClick={onEdit}>编辑 Skill</Menu.Item>}
+                  {onUninstall && <><Menu.Divider />
+                    <Menu.Item color="var(--danger)" leftSection={<Icon name="trash" size="sm" />} onClick={onUninstall}>卸载 Skill</Menu.Item>
+                  </>}
+                </Menu.Dropdown>
+              </Menu>
+              <ActionIcon type="button" aria-label="关闭详情" onClick={close} disabled={busy} data-autofocus><Icon name="x" size="md" /></ActionIcon>
+            </div>
           </div>
-        </div>
-        <div className="skill-detail-heading">
-          <div className="skill-detail-title"><Hint label={skill.name}><MantineModal.Title tabIndex={0}>{skill.name}</MantineModal.Title></Hint><span>Skill</span></div>
-          {description && <Hint label={description} interactive><p tabIndex={0} className="skill-detail-description">{description}</p></Hint>}
-        </div>
+          <div className="skill-detail-heading">
+            <div className="skill-detail-title"><Hint label={skill.name}><MantineModal.Title tabIndex={0}>{skill.name}</MantineModal.Title></Hint><span>Skill</span></div>
+            {description && <Hint label={description} interactive><p tabIndex={0} className="skill-detail-description">{description}</p></Hint>}
+          </div>
+        </header>
         <div className="skill-detail-reader" role="region" aria-label={source ? 'Skill 原文' : 'Skill 说明'} tabIndex={0}>
           {source ? <pre className="skill-source">{skill.content}</pre> : <SkillMarkdown content={skill.content} />}
         </div>

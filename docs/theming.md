@@ -168,7 +168,7 @@ MCP 的「授权只读能力」复用确认弹窗，列出服务、能力与聊�
 
 项目对话的消息区和输入区共用 `--size-messageReadingWidth`。消息左右留白等于输入区边框宽度、`--space-12` 和 `--space-6` 之和。执行过程和当前状态共用 `--icon-md` 和 `--size-messageAction`。代码块与表头用 `--surface-subtle`，文件卡复用 `--radius-card`，名称用 `--weight-medium`，格式和大小用 `--text-xs` 与 `--muted`。
 
-对话框遮罩用 `--modal-backdrop` 和 2px 模糊。标题用 `--text-modalTitle` 与 `--weight-semibold`。正文上下两端用随内容滚动的 `--modal-background` 遮盖固定的 `--border-subtle` 阴影，滚动后才露出对应方向的提示。全局操作统一放在 [ModalFooter](../src/renderer/shared/ui.tsx)，顶线用 `--border-subtle`，按钮靠右，先次要后主要，圆角为 `--radius-md`。`submitDisabled` 同步限制按钮与表单提交，取消仍可用。
+对话框遮罩用 `--modal-backdrop` 和 2px 模糊。标题用 `--text-modalTitle` 与 `--weight-semibold`。标题区和操作区共用无分隔线的渐变背景，取所在弹窗文字色的 5% 不透明度，从顶部或底部向正文过渡到全透明。仅背景渐变，文字和控件不变。正文滚动区的上下边缘各用 `--space-8` 的渐隐遮罩，首末项留在渐隐范围内侧。全局操作统一放在 [ModalFooter](../src/renderer/shared/ui.tsx)，按钮靠右，先次要后主要，圆角为 `--radius-md`。`submitDisabled` 同步限制按钮与表单提交，取消仍可用。
 
 设置依次为「系统」「模型」「数据与连接」。默认进入「系统」，从上到下为外观、默认模型、快捷键、天气位置。默认模型集中配置新聊天与生图主备模型。模型源详情在列表右侧单独限宽，和默认模型、系统、数据表单一样最大宽 760px。模型列表下方依次为连接测试、Token 活动，近 53 周无用量时省略网格。GitHub 连接作为数据卡片组的最后一项。
 

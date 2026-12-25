@@ -1,10 +1,36 @@
 import {useLayoutEffect,useRef,useState} from 'react';
+import {Button,FocusTrap,Modal} from '@mantine/core';
 import type {ShotAction,ShotState} from '../../shared/screenshots';
 import {Icon} from '../shared/icons';
+import {ModalFooter} from '../shared/ui';
+import {WorkDayMark} from '../shared/workday-mark';
 import './ShotPanels.css';
 
 type Actions={act:(action:ShotAction)=>void;busy:boolean;message:string};
-type PanelState=Extract<ShotState,{phase:'tracking'|'preview'|'error'}>;
+type PanelState=Extract<ShotState,{phase:'tracking'|'preview'|'error'|'permission-guide'}>;
+
+function PermissionGuide({canDrag,act,message}:{canDrag:boolean}&Pick<Actions,'act'|'message'>){
+ const dragged=useRef(false);
+ return <aside className="shot-permission-guide" aria-label="录屏权限引导">
+  {canDrag&&<button type="button" className="shot-permission-app" draggable
+   aria-label="在访达中显示 WorkDay" title="拖到录屏列表，或点按在访达中显示 WorkDay"
+   onMouseDown={()=>{dragged.current=false;}}
+   onDragStart={event=>{
+    event.preventDefault();
+    dragged.current=true;
+    act({type:'drag-app'});
+   }}
+   onClick={event=>{if(!dragged.current||event.detail===0)act({type:'reveal-app'});}}>
+   <Icon name="grip-vertical" size="md"/><WorkDayMark className="shot-app-mark"/>
+  </button>}
+  <div>
+   <strong>开启录屏权限后，重启 WorkDay</strong>
+   <p role="status">{message||(canDrag?'列表里没有？拖入图标或点「＋」添加。':'列表里没有？点列表下方的「＋」添加。')}</p>
+  </div>
+  <button type="button" className="shot-permission-close" aria-label="关闭录屏权限引导" title="关闭 (Esc)"
+   onClick={()=>act({type:'cancel'})}><Icon name="x" size="md"/></button>
+ </aside>;
+}
 
 function Preview({shot,act,busy,message}:Actions & {shot:Extract<PanelState,{phase:'preview'}>}){
  const viewport=useRef<HTMLDivElement>(null);
@@ -55,6 +81,7 @@ function Preview({shot,act,busy,message}:Actions & {shot:Extract<PanelState,{pha
 }
 
 export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
+ if(shot.phase==='permission-guide')return <PermissionGuide canDrag={shot.canDrag} act={act} message={message}/>;
  if(shot.phase==='preview')return <Preview shot={shot} act={act} busy={busy} message={message}/>;
  if(shot.phase==='tracking'){
   const hint=message||shot.hint||'在选区内缓慢向下滚动';
@@ -71,17 +98,24 @@ export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
    </button>
   </section>;
  }
- return <section className="shot-panel shot-error">
-  <h2>
-   <span className="shot-symbol"><Icon name={shot.permission?'camera':'triangle-alert'} size="nav"/></span>
-   {shot.permission?'需要屏幕录制权限':'截图未完成'}
-  </h2>
-  <div role="alert"><p>{shot.message}</p>{message&&<p>{message}</p>}</div>
-  <footer>
-   <button type="button" title="取消 (Esc)" onClick={()=>act({type:'cancel'})}>取消</button>
-   {shot.permission&&<button type="button" className="primary" disabled={busy} onClick={()=>act({type:'permission'})}>
-    <Icon name="settings" size="md"/>打开系统设置
-   </button>}
-  </footer>
- </section>;
+ const close=()=>act({type:'cancel'});
+ // The transparent capture window provides room for the shadow. ShotWindow handles Esc.
+ return <Modal opened centered withOverlay={false} closeOnEscape={false} onClose={close}
+  title={shot.permission?'截图需要屏幕录制权限':'截图未完成'} size="var(--size-modal)"
+  transitionProps={{duration:0}} closeButtonProps={{'aria-label':'关闭'}}
+  classNames={{content:'modal shot-error',header:'modal-header',body:'modal-container'}}>
+  <FocusTrap.InitialFocus/>
+  <div className="modal-body">
+   <p>{shot.message}</p>
+   {shot.permission&&<p className="shot-settings-path muted">
+    系统设置<Icon name="chevron-right" size="sm"/>隐私与安全<Icon name="chevron-right" size="sm"/>录屏与系统录音
+   </p>}
+   {message&&<p role="alert" className="error">{message}</p>}
+  </div>
+  <ModalFooter onClose={close} closeLabel={shot.permission?'取消':'知道了'}>
+   {shot.permission&&<Button type="button" className="primary" disabled={busy} onClick={()=>act({type:'permission'})}>
+    打开系统设置
+   </Button>}
+  </ModalFooter>
+ </Modal>;
 }
