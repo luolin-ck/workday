@@ -1,5 +1,17 @@
 import {contextBridge,ipcRenderer,webUtils} from 'electron';
 import type {WorkDayBridge} from '../shared/api';
+// Page zoom resizes the viewport even when the native window hasn't moved.
+if(typeof process!=='undefined'&&process.platform==='darwin'){
+ let ratio=0;
+ const syncTitlebar=()=>{
+  if(ratio===window.devicePixelRatio)return;
+  ratio=window.devicePixelRatio;
+  ipcRenderer.send('workday:titlebar-scale');
+ };
+ window.addEventListener('DOMContentLoaded',syncTitlebar,{once:true});
+ window.addEventListener('resize',syncTitlebar);
+}
+
 // Capture native File objects in the isolated world. The page never receives a
 // clipboard reader or a path-based file import capability.
 let paste:{files:File[];expires:number;target:HTMLTextAreaElement}|undefined;

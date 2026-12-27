@@ -9,7 +9,7 @@ const {app, observeDockPlacement} = vi.hoisted(() => ({
  },
  observeDockPlacement: vi.fn(() => () => {})
 }));
-vi.mock('electron', () => ({app, protocol: {registerSchemesAsPrivileged: vi.fn()}, dialog: {showErrorBox: vi.fn()}}));
+vi.mock('electron', () => ({app, ipcMain: {on: vi.fn()}, protocol: {registerSchemesAsPrivileged: vi.fn()}, dialog: {showErrorBox: vi.fn()}}));
 vi.mock('../../src/main/service', () => ({AppService: class {}}));
 vi.mock('../../src/main/platform/dock-placement', () => ({observeDockPlacement}));
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.resetModules(); });

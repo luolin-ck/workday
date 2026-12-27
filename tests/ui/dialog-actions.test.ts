@@ -25,14 +25,27 @@ const shotError = (permission: boolean) => createElement(ShotPanels, {
   act: vi.fn(), busy: false, message: ''
 });
 it.each([true, false])('provides a manual alternative in the permission guide (drag enabled: %s)', canDrag => {
-  const guide = createElement(ShotPanels, { shot: { phase: 'permission-guide', canDrag }, act: vi.fn(), busy: false, message: '' });
+  const guide = createElement(ShotPanels, { shot: { phase: 'permission-guide', canDrag, step:'manual', canReset:false, canRestart:false }, act: vi.fn(), busy: false, message: '' });
   const html = renderToStaticMarkup(createElement(MantineProvider, { children: guide }));
   expect(html).toContain('重启 WorkDay');
   expect(html).toContain('「＋」');
+  expect(html).toContain('「−」');
   expect(html).toContain('关闭录屏权限引导');
   expect(html.includes('draggable="true"')).toBe(canDrag);
   expect(html.includes('在访达中显示 WorkDay')).toBe(canDrag);
   expect(html).not.toContain('打开系统设置');
+});
+
+it.each(['enable','add'] as const)('shows only the relevant screenshot instruction (%s)', step => {
+  const guide = createElement(ShotPanels, {shot:{phase:'permission-guide',canDrag:true,step,canReset:step==='enable',canRestart:true},act:vi.fn(),busy:false,message:''});
+  const html = renderToStaticMarkup(createElement(MantineProvider,{children:guide}));
+  expect(html).not.toContain('重新授权');
+  expect(html).not.toContain('⌘Q');
+  expect(html).not.toContain('「−」');
+  expect(html).toContain('重启 WorkDay');
+  expect(html).toContain(step==='enable'?'打开 WorkDay 右侧的开关':'把左侧图标拖进列表');
+  expect(html.includes('已开启，仍无法截图？')).toBe(step==='enable');
+  expect(html).toContain('shot-permission-demo');
 });
 
 it.each([
@@ -41,7 +54,7 @@ it.each([
   ['Skill', createElement(SkillDetail, { skill, onClose: vi.fn() }), ['关闭', '立即试用']],
   ['quick open', createElement(QuickOpen, { onOpen: vi.fn(), children:()=>null }), ['关闭']],
   ['capture error', createElement(ShotMenu, { onQuickOpen:vi.fn(), children:'WorkDay' }), ['知道了']],
-  ['screen permission', shotError(true), ['取消', '打开系统设置']],
+  ['screen permission', shotError(true), ['取消', '去开启']],
   ['capture window error', shotError(false), ['知道了']],
   ['message details', createElement(MessageActions, { message, model: '' }), ['关闭']],
   ['image preview', createElement(SentAttachments, { message }), ['关闭']]

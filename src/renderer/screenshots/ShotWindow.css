@@ -125,7 +125,11 @@
 }
 .shot-tools button:focus-visible {outline:var(--border-width-focus) solid var(--accent)}
 .shot-tools button:disabled {opacity:var(--opacity-disabled);cursor:default}
-.shot-tools button:hover:not(:disabled) {background-color:var(--button-hover)}
+.shot-tools button:hover:not(:disabled) {
+ /* The inline borders separate adjacent tools, even under the shared button hover. */
+ border-color:transparent;
+ background:var(--button-hover) padding-box;
+}
 .shot-tools button[aria-pressed=true],.shot-tools button[aria-pressed=true]:hover:not(:disabled) {
  color:var(--accent-text);
  background-color:var(--surface-selected);

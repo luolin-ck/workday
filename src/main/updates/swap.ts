@@ -26,6 +26,10 @@ function validLive(live: string) {
   return live === '/Applications/WorkDay.app' || live === path.join(os.homedir(), 'Applications/WorkDay.app');
 }
 
+function rollbackPath(live: string) {
+  return path.join(path.dirname(live), '.workday-rollback-' + process.getuid?.() + '.noindex');
+}
+
 // WorkDay keeps the executable name Electron, so app.isPackaged can be false in a release.
 export function installedBundle(appPath: string) {
   if (process.platform !== 'darwin' || process.env.WORKDAY_DATA_DIR || !validLive(bundle)) return;
@@ -54,7 +58,7 @@ export async function planSwap(live: string, staged: string) {
   const dir = path.dirname(staged);
   if (!validLive(live) || !updateDir.test(path.basename(dir)) ||
       staged !== path.join(parent, path.basename(dir), 'WorkDay.app')) throw Error('更新包位置不正确');
-  const rollback = path.join(parent, '.workday-rollback-' + process.getuid?.() + '.noindex');
+  const rollback = rollbackPath(live);
   const [rootId, liveId, nextId, previousId] = await Promise.all([
     identity(dir, true), identity(live), identity(staged), optionalIdentity(rollback),
   ]);
@@ -129,12 +133,18 @@ export async function confirmUpdateReady() {
   const dir = path.join(path.dirname(bundle), token);
   await identity(dir, true);
   await fs.writeFile(path.join(dir, 'ready'), 'ok', {flag:'wx', mode:0o600});
+  // The helper that launched us may belong to a version that only registered the live path.
+  await refreshInstalledRegistration(bundle);
 }
 
-async function verify(app: string) {
+async function verifyIdentifier(app: string) {
   const plist = path.join(app, 'Contents/Info.plist');
-  const {stdout} = await run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist]);
+  if (await fs.realpath(plist) !== plist || !(await fs.lstat(plist)).isFile()) throw Error('更新包标识文件无效');
+  const {stdout} = await run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist], {timeout:3000});
   if (stdout.trim() !== 'local.workday.desktop') throw Error('更新包应用标识不匹配');
+}
+async function verify(app: string) {
+  await verifyIdentifier(app);
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], {timeout:30000});
 }
 async function hasMarker(dir: string, name: string) {
@@ -154,6 +164,27 @@ async function waitForExit(parent: number, plan: SwapPlan) {
 
 async function register(live: string) {
   await run(registry, ['-f', live], {timeout:5000}).catch(() => {});
+}
+
+async function registrationIdentity(app: string) {
+  try {
+    const id = await identity(app);
+    await verifyIdentifier(app);
+    return id;
+  } catch { return null; }
+}
+
+// Refresh only our two installation paths. LaunchServices is independent of screen recording consent.
+export async function refreshInstalledRegistration(live: string) {
+  if (process.platform !== 'darwin' || process.env.WORKDAY_DATA_DIR || !validLive(live)) return;
+  const current = await registrationIdentity(live);
+  if (!current) return;
+  const rollback = rollbackPath(live);
+  const previous = await registrationIdentity(rollback);
+  if (previous && await identity(rollback).catch(() => null) === previous) {
+    await run(registry, ['-u', rollback], {timeout:5000}).catch(() => {});
+  }
+  if (await identity(live).catch(() => null) === current) await register(live);
 }
 
 async function start(plan: SwapPlan): ReturnType<SwapOperations['start']> {
@@ -193,7 +224,7 @@ function runtime(plan: SwapPlan, parent: number): SwapOperations {
     inUse: () => running(plan.live, plan.staged, plan.rollback),
     start: () => start(plan),
     async reopen() {
-      await register(plan.live);
+      await refreshInstalledRegistration(plan.live);
       await run('/usr/bin/open', [plan.live]);
     },
   };
@@ -210,8 +241,10 @@ async function helper() {
     await performSwap(plan, ops);
   } finally {
     if (await identity(plan.dir, true) === plan.rootId && !await running(plan.staged)) {
-      await run(registry, ['-u', plan.staged], {timeout:5000}).catch(() => {});
-      if (await optionalIdentity(plan.staged) === plan.nextId) await fs.rm(plan.staged, {recursive:true});
+      if (await optionalIdentity(plan.staged) === plan.nextId) {
+        await run(registry, ['-u', plan.staged], {timeout:5000}).catch(() => {});
+        if (await optionalIdentity(plan.staged) === plan.nextId) await fs.rm(plan.staged, {recursive:true});
+      }
       for (const marker of ['quit','ready']) await fs.unlink(path.join(plan.dir,marker)).catch(() => {});
       await fs.rmdir(plan.dir).catch(() => {});
     }

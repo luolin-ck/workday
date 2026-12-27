@@ -4,8 +4,11 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import {planSwap, performSwap} from '../../src/main/updates/swap';
 
+const {execFile} = vi.hoisted(() => ({execFile: vi.fn()}));
+vi.mock('node:child_process', () => ({execFile, spawn:vi.fn()}));
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map(root => fs.rm(root, {recursive: true, force: true})));
 });
@@ -34,6 +37,80 @@ async function fixture() {
   };
   return {home, dir, live, staged, plan, read, ops};
 }
+
+async function registrationFixture({platform='darwin', isolated=false, fail=false} = {}) {
+  const {live, dir, plan:{rollback}} = await fixture();
+  const commands: string[][] = [];
+  const plist = (app: string) => path.join(app,'Contents/Info.plist');
+  for (const app of [live,rollback]) {
+    await fs.mkdir(path.dirname(plist(app)), {recursive:true});
+    await fs.writeFile(plist(app), 'local.workday.desktop');
+  }
+  execFile.mockReset().mockImplementation((file, args, options, callback) => {
+    if (file === '/usr/libexec/PlistBuddy') {
+      void fs.readFile(args[2], 'utf8').then(stdout => callback(null,{stdout}), callback);
+    } else if (file.endsWith('/lsregister')) {
+      commands.push(args);
+      callback(fail ? Error('Registry unavailable') : null,{stdout:''});
+    } else callback(Error('Unexpected command'));
+  });
+  vi.stubGlobal('process', Object.create(process, {
+    platform:{value:platform}, execPath:{value:path.join(live,'Contents/MacOS/Electron')},
+    env:{value:{...process.env, WORKDAY_DATA_DIR:isolated ? dir : undefined}},
+    argv:{value:[process.execPath,'--workday-update-ready=' + path.basename(dir)]},
+  }));
+  vi.resetModules();
+  const swap = await import('../../src/main/updates/swap');
+  return {live, rollback, dir, plist, commands, swap};
+}
+
+describe('installed WorkDay registration', () => {
+  it('refreshes the running app even when started by the old update helper', async () => {
+    const {live, rollback, dir, commands, swap} = await registrationFixture();
+    await swap.confirmUpdateReady();
+    await swap.confirmUpdateReady();
+    expect(await fs.readFile(path.join(dir,'ready'),'utf8')).toBe('ok');
+    expect(commands).toEqual([['-u',rollback],['-f',live]]);
+  });
+  it('still registers the live app and confirms startup when LaunchServices fails', async () => {
+    const {live, rollback, dir, commands, swap} = await registrationFixture({fail:true});
+    await swap.confirmUpdateReady();
+    expect(await fs.readFile(path.join(dir,'ready'),'utf8')).toBe('ok');
+    expect(commands).toEqual([['-u',rollback],['-f',live]]);
+  });
+  it.each([{platform:'linux'}, {isolated:true}])('skips registration outside normal Mac installs (%o)', async options => {
+    const {live, swap} = await registrationFixture(options);
+    await swap.refreshInstalledRegistration(live);
+    expect(execFile).not.toHaveBeenCalled();
+  });
+  it('ignores non-installation paths and unrelated live apps', async () => {
+    const {live, rollback, commands, plist, swap} = await registrationFixture();
+    await swap.refreshInstalledRegistration(rollback);
+    expect(execFile).not.toHaveBeenCalled();
+    await fs.writeFile(plist(live),'other.app');
+    await swap.refreshInstalledRegistration(live);
+    expect(commands).toEqual([]);
+  });
+  it.each(['missing','unrelated','linked bundle','linked plist'])('never unregisters a %s rollback', async kind => {
+    const {live, rollback, commands, plist, swap} = await registrationFixture();
+    if (kind === 'missing') await fs.rm(rollback,{recursive:true});
+    else if (kind === 'unrelated') await fs.writeFile(plist(rollback),'other.app');
+    else {
+      const item = kind === 'linked bundle' ? rollback : plist(rollback);
+      await fs.rename(item,item + '.original');
+      await fs.symlink(item + '.original',item);
+    }
+    await swap.refreshInstalledRegistration(live);
+    expect(commands).toEqual([['-f',live]]);
+  });
+  it('leaves both paths alone if the live app is a symbolic link', async () => {
+    const {live, commands, swap} = await registrationFixture();
+    await fs.rename(live,live + '.original');
+    await fs.symlink(live + '.original',live);
+    await swap.refreshInstalledRegistration(live);
+    expect(commands).toEqual([]);
+  });
+});
 
 describe('WorkDay macOS staged swap', () => {
   it('waits for a clean exit and retains one hidden previous bundle after startup', async () => {

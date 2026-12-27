@@ -4,12 +4,27 @@ import {captureArea,fits} from './geometry';
 import {SCROLL_LIMITS} from './stitch';
 
 export class ScreenPermission extends Error {
- constructor(){super('打开 WorkDay 旁的开关，然后重启应用。');}
+ constructor(readonly granted=false){
+  super(granted?'未能读取画面，请先重试。仍无法截图时，可检查系统设置。':'macOS 需要你允许 WorkDay 读取屏幕，才能截取画面。');
+ }
 }
 export function checkPermission(afterCapture=false){
  if(process.platform!=='darwin')return;
  const status=systemPreferences.getMediaAccessStatus('screen');
- if(status==='denied'||status==='restricted'||(afterCapture&&status!=='granted'))throw new ScreenPermission();
+ if(status==='restricted')throw Error('系统限制了屏幕录制，请联系设备管理员。');
+ if(status==='denied'||(afterCapture&&status!=='granted'))throw new ScreenPermission();
+}
+function unavailable(){
+ return process.platform==='darwin'?new ScreenPermission(true):Error('系统未能读取屏幕，请重试。');
+}
+
+// On macOS the first preflight may already report "denied". Only ask in
+// response to a user action, without requesting display images or audio.
+export async function requestScreenAccess(){
+ try{
+  await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0},fetchWindowIcons:false});
+ }catch{/* macOS may keep a previous decision. Show Settings in that case. */}
+ return systemPreferences.getMediaAccessStatus('screen')==='granted';
 }
 
 // Electron images may carry a 2x representation. Keep the original pixels
@@ -27,7 +42,7 @@ export async function desktopRegion(display:Display,area:ShotRect,scroll:boolean
  const thumbnailSize={width:Math.round(width*scale),height:Math.round(height*scale)};
  let sources;
  try{sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize,fetchWindowIcons:false});}
- catch{checkPermission(true);throw Error('系统未能读取屏幕，请检查屏幕录制权限。');}
+ catch{checkPermission(true);throw unavailable();}
  checkPermission(true);
  const now=screen.getAllDisplays();
  const current=now.find(d=>d.id===display.id);
@@ -36,7 +51,7 @@ export async function desktopRegion(display:Display,area:ShotRect,scroll:boolean
    throw Error('显示器布局已变化，请重新截图。');
  const source=sources.find(s=>s.display_id===String(display.id))??
    (now.length===1&&sources.length===1&&!sources[0].display_id?sources[0]:undefined);
- if(!source||source.thumbnail.isEmpty())throw Error('没有找到所选显示器的画面，请检查屏幕录制权限。');
+ if(!source||source.thumbnail.isEmpty())throw unavailable();
  const image=pixels(source.thumbnail);
  const crop=captureArea(area,display.bounds,image.getSize());
  if(!fits(crop)||(scroll&&(crop.width*crop.height>SCROLL_LIMITS.framePixels||crop.height>SCROLL_LIMITS.frameSide)))

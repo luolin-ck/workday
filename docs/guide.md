@@ -75,7 +75,7 @@ On macOS, press **⌥A** while WorkDay is running or choose **截图** from the 
 
 For a long screenshot, select **滚动截图** on the selection toolbar before annotating. Scroll down inside the blue outline. The area around it stays dimmed and the thumbnail updates as you scroll. Select **完成** to copy the stitched image directly, or press Esc to cancel. Both modes use the same customizable screenshot shortcut.
 
-Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](screenshots.md).
+On first capture, choose **去开启** and allow screen recording in macOS. Choose **继续截图** when prompted. If recording is already enabled but capture still fails, choose **已开启，仍无法截图？** in the floating guide. Confirm **移除旧记录** to clear only WorkDay’s screen recording entry, then follow the on-screen instructions. See the [capture guide (Chinese)](screenshots.md).
 
 ## Computer Use
 

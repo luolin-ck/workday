@@ -7,10 +7,11 @@ const {_electron}=require(process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright');
 const {launchWithWeatherFixture,getMainFixturePage}=require('../fixtures/electron-fixture-launch.cjs');
 
 // No real display pixels, permission prompt, file chooser or clipboard access.
-function fixture({desktopCapturer,screen,nativeImage,systemPreferences,clipboard,dialog,app}){
+function fixture({desktopCapturer,screen,nativeImage,systemPreferences,clipboard,dialog,app,shell}){
  const log=globalThis.shotTest={reads:0,scroll:0,permissions:'granted',writes:[],saves:0};
  const mock=(obj,key,value)=>Object.defineProperty(obj,key,{value,configurable:true});
  mock(systemPreferences,'getMediaAccessStatus',()=>log.permissions);
+ mock(shell,'openExternal',async url=>{log.settings=url;});
  mock(desktopCapturer,'getSources',async()=>{
    const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
    const {width,height}=display.size;
@@ -61,6 +62,32 @@ async function assertShotIcons(panel){
    right=rect.right;
   }
  });
+}
+
+const settleHover=target=>target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+
+async function checkToolHover(button, screenshot){
+ const action=await button.getAttribute('data-action');
+ const selected=await button.getAttribute('aria-pressed')==='true';
+ // The native pointer can move back over the window after capturing a frame.
+ for(let i=0;i<3;i++){
+  await button.hover();
+  await settleHover(button);
+  if(await button.evaluate(el=>el.matches(':hover')))break;
+ }
+ const background=await button.isDisabled()?'transparent':selected?'var(--surface-selected)':
+   action==='copy'?'var(--accent-hover)':'var(--button-hover)';
+ await assertBackground(button,background);
+ const paint=await button.evaluate(el=>{
+  if(!el.matches(':hover'))throw Error(el.dataset.action+' did not receive hover');
+  const style=getComputedStyle(el);
+  return [style.backgroundClip,style.borderLeftColor,style.borderRightColor];
+ });
+ if(screenshot){
+  await settleHover(button);
+  await button.page().screenshot({path:screenshot,scale:'css',clip:await button.locator('..').boundingBox()});
+ }
+ assert.deepEqual(paint,['padding-box','rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)'],action+' hover must not paint the side gutters');
 }
 
 async function toolSpacing(shot){
@@ -169,14 +196,19 @@ async function run(){
     await assertBackground(toolbar, 'var(--surface)');
     await assertShotIcons(toolbar);
     await toolbar.screenshot({path:path.join(output,'toolbar-'+colorScheme+'.png'),scale:'css',animations:'disabled'});
+    for(const button of await toolbar.locator(':scope > button').all()){
+     const action=await button.getAttribute('data-action');
+     await checkToolHover(button,action==='rect'?path.join(output,'hover-'+colorScheme+'.png'):undefined);
+    }
+    await shot.mouse.move(30,20);
   }
-  console.log('PASS all 12 screenshot tools fit and use labelled, round WorkDay icons in light and dark themes');
+  console.log('PASS all 12 screenshot tools fit and keep clear hover gutters in light and dark themes');
   assert.equal(await shot.locator('.shot-handle').count(),8);
   assert.equal(await shot.locator('.shot-preview').count(),0);
   const draw=async(x,y,x2,y2)=>{
     await shot.mouse.move(x,y);
     // Drain the native hover update after capturing the toolbar before taking pointer capture.
-    await shot.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    await settleHover(shot);
     await shot.mouse.down();await shot.mouse.move(x2,y2,{steps:5});await shot.mouse.up();
   };
   await draw(528,400,640,452);
@@ -193,6 +225,9 @@ async function run(){
   assert.equal(await btn('箭头',shot).getAttribute('aria-pressed'),'true');
   const palette=shot.getByRole('group',{name:'标注样式'});
   await palette.waitFor();
+  await checkToolHover(btn('箭头',shot),path.join(output,'hover-selected.png'));
+  await checkToolHover(btn('撤销',shot));
+  await shot.mouse.move(30,20);
   const ink=await palette.boundingBox();
   const active=await btn('箭头',shot).boundingBox(),medium=await btn('中',shot).boundingBox();
   assert(Math.abs(active.x+active.width/2-medium.x-medium.width/2)<=1,'Stroke selector must align with the active tool');
@@ -206,6 +241,7 @@ async function run(){
   await shot.keyboard.press('Enter');
   await btn('马赛克',shot).click();await draw(122,328,305,389);
   await btn('撤销',shot).click();
+  await checkToolHover(btn('重做',shot));
   await shot.keyboard.press('Meta+Shift+z');
   await shot.keyboard.press('Meta+s');await toolbar.waitFor();
   await shot.waitForFunction(()=>!document.querySelector('button[aria-label="保存 PNG"]').disabled);
@@ -230,6 +266,8 @@ async function run(){
   console.log('Toolbar layout',JSON.stringify({compact,standard}));
   assert(standard.step>compact.step&&standard.height>compact.height&&standard.width<=644);
   await shot.getByRole('toolbar',{name:'截图工具栏'}).screenshot({path:path.join(output,'toolbar-standard.png'),scale:'css'});
+  await shot.mouse.move(30,20);
+  await checkToolHover(btn('滚动截图',shot),path.join(output,'hover-standard.png'));
   await btn('马赛克',shot).click();
   const mosaic=await btn('马赛克',shot).boundingBox(),stroke=await btn('中',shot).boundingBox();
   assert(Math.abs(mosaic.x+mosaic.width/2-stroke.x-stroke.width/2)<=1,'Mosaic controls must align without swatches');
@@ -277,7 +315,18 @@ async function run(){
   console.log('PASS Option+A, inline scroll, ignored Option+Q and double click copy');
   if(process.platform==='darwin'){
     await app.evaluate(()=>{globalThis.shotTest.permissions='denied';});
-    await open('截图');await btn('打开系统设置',shot).waitFor();await press('取消');
+    await open('截图');await btn('去开启',shot).waitFor();
+    assert.equal(await btn('重新授权',shot).count(),0);
+    await btn('去开启',shot).click();
+    const guide=shot.getByLabel('录屏权限引导',{exact:true});
+    await guide.waitFor();
+    assert.match(await guide.innerText(),/打开 WorkDay 右侧的开关/);
+    await btn('已开启，仍无法截图？',shot).click();
+    await guide.getByText(/选中 WorkDay/).waitFor();
+    assert.match(await guide.innerText(),/「−」.*「＋」/s);
+    assert.equal((await log()).settings,'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    await shot.screenshot({path:path.join(output,'permission-guide.png'),scale:'css'});
+    await press('关闭录屏权限引导');
     assert.equal((await log()).reads,finalReads);
   }
   console.log('PASS cancel stops sampling, permission denied has a settings path');

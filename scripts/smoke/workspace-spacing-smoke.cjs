@@ -257,6 +257,21 @@ async function main() {
     await size(1500, 800);
     const titlebar = page.locator('.titlebar');
     assert.ok((await titlebar.innerText()).includes('今日剩余待办 0 项，留一点时间给自己'), 'Empty day retains the title description');
+    if (process.platform === 'darwin') {
+      // DOM rectangles use CSS pixels, but the native button origin is in Mac points.
+      const width = await mainWindow.evaluate(win => win.getContentSize()[0]);
+      for (const zoom of [1.1, 0.9, 1.25, 1]) {
+        await mainWindow.evaluate((win, factor) => win.webContents.setZoomFactor(factor), zoom);
+        await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1, width / zoom);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const lights = await mainWindow.evaluate(win => win.getWindowButtonPosition());
+        const {trigger, logo, text, summary} = (await page.evaluate(measure)).titlebar;
+        for (const [label, rect] of Object.entries({trigger, logo, text, summary})) {
+          near((rect.top + rect.bottom) / 2 * zoom, lights.y + 7, label + ' and native controls at ' + zoom);
+        }
+      }
+      console.log('Title menu, logo, wordmark and summary align with macOS controls at 110%, 90%, 125% and 100%.');
+    }
     const [date, tomorrow] = await page.evaluate(() => {
       const now = new Date(), format = new Intl.DateTimeFormat('sv-SE');
       return [format.format(now), format.format(now.setDate(now.getDate()+1))];

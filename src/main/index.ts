@@ -4,6 +4,7 @@ import {confirmUpdateReady} from './updates/swap';
 import {openShortcuts} from './screenshots/global-shortcut';
 import {trustedCapture} from './screenshots/geometry';
 import {createScreenshots} from './screenshots/controller';
+import {installedScreenRepair} from './screenshots/screen-reset';
 import {ProjectBrowser} from './browser/project-browser';
 import {scheme} from './browser/resources';
 import {pruneOriginals} from './browser/attachments';
@@ -22,6 +23,8 @@ import {TaskReminders} from './calendar/task-reminders';
 import {DesktopTaskNotifications,deliverFeedback} from './calendar/task-notifications';
 import {createMenubar} from './calendar/menubar';
 import {observeDockPlacement} from './platform/dock-placement';
+// The title bar is 44 CSS pixels high. The native controls are 14 Mac points high.
+const windowButtons=(zoom:number)=>({x:12,y:Math.max(0,Math.round((44*zoom-14)/2))});
 protocol.registerSchemesAsPrivileged([{scheme,privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}]);
 app.setName('WorkDay');
 if(process.env.WORKDAY_DATA_DIR)app.setPath('userData',path.resolve(process.env.WORKDAY_DATA_DIR));
@@ -37,6 +40,10 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
  let reminderErrorReported=false;
  const checkReminders=()=>{if(quitting||!reminders)return;return reminders.check().catch(()=>{if(!reminderErrorReported){console.warn('WorkDay priority reminder receipt could not be saved.');reminderErrorReported=true;}});};
  const renderer=path.resolve(__dirname,'../renderer/index.html');const allowedUrl=pathToFileURL(renderer).href;
+ if(process.platform==='darwin')ipcMain.on('workday:titlebar-scale',event=>{
+  if(!window||window.isDestroyed()||!trustedCapture(window.webContents,event,allowedUrl))return;
+  window.setWindowButtonPosition(windowButtons(window.webContents.getZoomFactor()));
+ });
  app.on('second-instance',()=>showMain());
  app.whenReady().then(async()=>{
   let appBundle:string|undefined;
@@ -70,7 +77,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   };
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
   composer=new ComposerVault(directory);
-  registerUpdates(()=>window,allowedUrl,service,showMain);
+  const restartAfterPermission=registerUpdates(()=>window,allowedUrl,service,showMain);
   const revokeDesktop=registerDesktop(()=>window,allowedUrl,service);
   app.once('before-quit',revokeDesktop);
   ipcMain.handle('workday:composer-draft',async(event,command)=>{
@@ -102,7 +109,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     }
    }
   });
-  function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:15}}:{}),backgroundColor:nativeTheme.shouldUseDarkColors ? '#111214' : '#f3f3f0',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
+  function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:windowButtons(1)}:{}),backgroundColor:nativeTheme.shouldUseDarkColors ? '#111214' : '#f3f3f0',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
    window.on('hide',revokeDesktop);
    window.on('minimize',revokeDesktop);
    window.on('closed',revokeDesktop);
@@ -119,6 +126,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    window.webContents.on('render-process-gone',()=>browser?.clear());
    window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
   screenshots=createScreenshots({renderer,appBundle,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
+   permissionRepair:installedScreenRepair(app.getAppPath(),appBundle),restartAfterPermission,
    page:async()=>{if(!browser)throw Error('请先打开项目中的网页。');return browser.captureFullPage();}});
   const screenshot=()=>screenshots?.desktop();
   const shortcuts=await openShortcuts(path.join(directory,'shortcuts.json'),globalShortcut,screenshot,process.platform,process.env.WORKDAY_DATA_DIR);

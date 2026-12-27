@@ -1,5 +1,5 @@
 import {
- app,BrowserWindow,clipboard,ClipboardItem,dialog,globalShortcut,ipcMain,nativeImage,powerMonitor,screen,shell,
+ app,BrowserWindow,clipboard,ClipboardItem,dialog,globalShortcut,ipcMain,nativeImage,powerMonitor,screen,shell,systemPreferences,
  type Display,type NativeImage,type IpcMainInvokeEvent
 } from 'electron';
 import {pathToFileURL} from 'node:url';
@@ -7,12 +7,14 @@ import {writeFile} from 'node:fs/promises';
 import {scrollMask} from './scroll-mask';
 import type {ShotRect,ShotRequest,ShotState,ShotAction} from '../../shared/screenshots';
 import {captureArea,pngSize,fits,localSelection,toolbarBounds,trustedCapture} from './geometry';
-import {ScreenPermission,desktopRegion,pixels} from './desktop';
+import {ScreenPermission,desktopRegion,pixels,requestScreenAccess} from './desktop';
 import {SCROLL_LIMITS,ScrollStitcher} from './stitch';
 
 type Options={
  renderer:string;
  appBundle?:string;
+ permissionRepair?:{refresh():Promise<void>;reset():Promise<void>};
+ restartAfterPermission?:()=>string|undefined;
  preload:string;
  main:()=>BrowserWindow|null;
  page:()=>Promise<NativeImage>;
@@ -23,6 +25,7 @@ type Session={
  state:ShotState;
  image?:NativeImage;
  appIcon?:NativeImage;
+ failedWhileGranted?:boolean;
  timer?:NodeJS.Timeout;
  deadline?:NodeJS.Timeout;
  pressing:boolean;
@@ -83,22 +86,77 @@ export function createScreenshots(options:Options){
  }
  function fail(s:Session,error:unknown){
   if(!valid(s))return;
-  present(s,{phase:'error',message:error instanceof Error?error.message:'截图失败，请重试。',permission:error instanceof ScreenPermission});
+  const permission=error instanceof ScreenPermission;
+  s.failedWhileGranted=permission&&error.granted;
+  present(s,{phase:'error',message:error instanceof Error?error.message:'截图失败，请重试。',permission,
+   readFailed:s.failedWhileGranted});
  }
- async function openPermissionGuide(s:Session){
+ function permissionReady(s:Session){
+  clearTimeout(s.timer);
+  s.appIcon=undefined;
+  update(s,{phase:'permission-guide',step:'ready',canDrag:false,canReset:false,canRestart:false});
+ }
+ // While Settings is open, check the permission flag only. A denied grant can
+ // take effect without relaunching. Never infer success from an old grant.
+ function watchPermission(s:Session){
+  const until=Date.now()+120_000;
+  const check=()=>{
+   if(!valid(s)||s.state.phase!=='permission-guide'||s.state.step==='ready')return;
+   if(!s.pressing){
+    try{
+     if(systemPreferences.getMediaAccessStatus('screen')==='granted')return permissionReady(s);
+    }catch{return;}
+   }
+   if(Date.now()<until)s.timer=setTimeout(check,1500);
+  };
+  s.timer=setTimeout(check,1500);
+ }
+ async function repairPermission(s:Session){
+  const repair=options.permissionRepair;
+  if(s.state.phase!=='permission-guide'||!s.state.canReset||!repair)return;
+  const {response}=await dialog.showMessageBox(s.window,{
+   type:'warning',buttons:['取消','移除旧记录'],defaultId:0,cancelId:0,
+   message:'移除 WorkDay 的旧录屏记录？',
+   detail:'更新后，系统可能还记着旧版本。移除后，WorkDay 会再次请求截图。请按系统提示允许。其他应用不受影响。'
+  });
+  if(response!==1||!valid(s))return;
+  await repair.refresh();
+  if(!valid(s))return;
+  const status=systemPreferences.getMediaAccessStatus('screen');
+  if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
+  if(status==='granted'&&!s.failedWhileGranted)return permissionReady(s);
+  try{await repair.reset();}
+  catch{update(s,{...s.state,step:'manual',canReset:false});return;}
+  if(!valid(s))return;
+  update(s,{...s.state,step:'add',canReset:false});
+  return openPermissionGuide(s,true);
+ }
+ async function openPermissionGuide(s:Session,afterRemoval=false){
+  const installed=!!options.appBundle&&!!options.permissionRepair;
+  const status=systemPreferences.getMediaAccessStatus('screen');
+  if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
+  clearTimeout(s.timer);
+  const ask=installed&&(afterRemoval||!s.failedWhileGranted);
+  const ready=ask&&((status==='granted'&&!afterRemoval)||await requestScreenAccess());
+  if(!valid(s))return;
   // Prepare the native icon before the drag gesture. macOS requires a non-empty image.
-  const file=options.appBundle;
+  const file=ready?undefined:options.appBundle;
   const icon=file?await app.getFileIcon(file).catch(()=>undefined):undefined;
   if(!valid(s))return;
-  await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  if(!ready)await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   if(!valid(s))return;
   s.appIcon=icon&&!icon.isEmpty()?icon:undefined;
   const {window:win,display:{workArea:view}}=s;
-  const width=Math.min(404,view.width),height=Math.min(100,view.height);
+  const width=Math.min(448,view.width),height=Math.min(168,view.height);
   win.hide();
   win.setBounds({width,height,x:view.x+Math.floor((view.width-width)/2),y:view.y+view.height-height});
   win.setAlwaysOnTop(true,'floating');
-  update(s,{phase:'permission-guide',canDrag:!!s.appIcon});
+  if(ready)permissionReady(s);
+  else{
+   update(s,{phase:'permission-guide',step:afterRemoval?'add':'enable',
+    canDrag:!!s.appIcon,canReset:installed&&!afterRemoval,canRestart:!!options.restartAfterPermission});
+   if(ask)watchPermission(s);
+  }
   win.showInactive();
  }
  function preview(s:Session,raw:NativeImage){
@@ -270,16 +328,22 @@ export function createScreenshots(options:Options){
    if(action.type==='scroll'&&s.state.phase==='select')return startScroll(s,action.rect);
    else if(action.type==='export'&&s.state.phase==='select')await output(s,decodePng(action.png),action.target);
    else if(action.type==='finish'&&s.state.phase==='tracking')await finish(s);
+   else if(action.type==='reset-permission')return await repairPermission(s);
    else if(action.type==='permission'&&s.state.phase==='error'&&s.state.permission){
-    await openPermissionGuide(s);
-   }else if(s.state.phase==='permission-guide'&&s.appIcon&&options.appBundle){
-    if(action.type==='drag-app')s.window.webContents.startDrag({file:options.appBundle,icon:s.appIcon});
-    if(action.type==='reveal-app')shell.showItemInFolder(options.appBundle);
+    return await openPermissionGuide(s);
+   }else if(s.state.phase==='permission-guide'){
+    if(action.type==='restart-app'&&s.state.canRestart)return options.restartAfterPermission?.();
+    if(action.type==='retry-capture'&&s.state.step==='ready')return await start({kind:'region'});
+    if(s.appIcon&&options.appBundle){
+     if(action.type==='drag-app')s.window.webContents.startDrag({file:options.appBundle,icon:s.appIcon});
+     if(action.type==='reveal-app')shell.showItemInFolder(options.appBundle);
+    }
    }else if(s.image&&s.state.phase==='preview'&&(action.type==='copy'||action.type==='save')){
     await output(s,s.image,action.type);
    }
   }catch{
-   if(action.type==='permission')return '无法打开系统设置，请按上方路径手动打开。';
+   if(action.type==='permission'||action.type==='reset-permission')return '请打开系统设置 → 隐私与安全 → 录屏与系统录音。';
+   if(action.type==='restart-app')return '请退出 WorkDay 后重新打开。';
    if(s.state.phase==='permission-guide')return '请点列表下方的「＋」添加 WorkDay。';
    return '操作失败，请重试或更换保存位置。';
   }

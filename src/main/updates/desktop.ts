@@ -57,6 +57,8 @@ export function registerUpdates(main: () => BrowserWindow | null, url: string, s
     last = Date.now();
     return client.check();
   };
+  // An install queued behind a background check has no download state or service lock yet.
+  let install: ReturnType<UpdateClient['install']> | undefined;
   ipcMain.handle('workday:update', (event, command) => {
     const window = main();
     if (!window || window.isDestroyed() || !trustedCapture(window.webContents,event,url))
@@ -65,7 +67,7 @@ export function registerUpdates(main: () => BrowserWindow | null, url: string, s
       case 'state': return client.state;
       case 'check-on-entry': return live ? check() : client.state;
       case 'check': return check();
-      case 'install': return client.install();
+      case 'install': return install ??= client.install().finally(() => { install = undefined; });
       default: throw Error('无效的更新操作');
     }
   });
@@ -87,4 +89,19 @@ export function registerUpdates(main: () => BrowserWindow | null, url: string, s
     abort.abort();
   });
   app.once('quit', confirmUpdateExit);
+
+  if (!live) return;
+  return function restartAfterPermission() {
+    if (abort.signal.aborted) return 'WorkDay 正在退出。';
+    if (install || client.state.status === 'installing') return '正在更新，请等待更新完成。';
+    if (!service.reserveUpdate()) return '还有任务正在进行，请稍后重试。';
+    try {
+      // Relaunch the same executable without replaying a previous update's ready marker.
+      app.relaunch({args:[]});
+    } catch {
+      service.cancelUpdate();
+      return '无法重启，请退出后重新打开 WorkDay。';
+    }
+    app.quit();
+  };
 }

@@ -1,0 +1,117 @@
+.shot-permission-guide {
+ position:absolute;
+ inset:0;
+ margin:auto;
+ width:min(408px,calc(100% - var(--space-24)));
+ height:fit-content;
+ padding:var(--space-14) var(--space-16);
+ display:grid;
+ gap:var(--space-12);
+ border:var(--border-width-thin) solid var(--border);
+ border-radius:var(--radius-panel);
+ background:var(--modal-background);
+ box-shadow:var(--shadow-tooltip);
+ -webkit-app-region:drag;
+}
+.shot-permission-row,.shot-permission-actions {
+ display:flex;
+ align-items:center;
+ gap:var(--space-12);
+}
+.shot-permission-copy {flex:1;line-height:var(--line-compact)}
+.shot-permission-copy strong {font-weight:var(--weight-semibold)}
+.shot-permission-guide p,.shot-permission-help {color:var(--muted);font-size:var(--text-sm);line-height:var(--line-compact)}
+.shot-permission-copy p {margin-top:var(--space-4)}
+.shot-permission-guide [role=alert] {color:var(--danger)}
+.shot-permission-guide button {flex:none;-webkit-app-region:no-drag}
+.shot-permission-actions>:last-child {margin-left:auto}
+.shot-permission-app,.shot-permission-close,.shot-permission-help {
+ display:grid;
+ place-items:center;
+ min-height:var(--size-action);
+ padding:0;
+ border:0;
+ background:transparent;
+ color:var(--muted);
+}
+.shot-permission-close {width:var(--size-action);align-self:flex-start;border-radius:var(--radius-card)}
+.shot-permission-close:hover {color:var(--text);background:var(--button-hover)}
+.shot-permission-help {display:flex;align-items:center;color:var(--soft-text)}
+.shot-permission-help:hover {color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.shot-permission-demo {
+ position:relative;
+ flex:none;
+ width:88px;
+ height:50px;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ padding:0 9px;
+ background:var(--surface-subtle);
+ border-radius:var(--radius-card);
+ border:var(--border-width-thin) solid var(--border);
+}
+.shot-permission-app {cursor:grab}
+.shot-permission-app:active {cursor:grabbing}
+.shot-app-mark {
+ width:28px;
+ height:28px;
+ color:var(--text);
+ background:var(--surface);
+ border:var(--border-width-thin) solid var(--border);
+ border-radius:var(--radius-card);
+ box-shadow:var(--shadow-button);
+ pointer-events:none;
+}
+.shot-permission-app:hover .shot-app-mark {border-color:var(--border-hover)}
+.shot-permission-symbol {display:flex;color:var(--muted);pointer-events:none}
+.shot-demo-toggle {
+ display:block;
+ width:26px;
+ height:16px;
+ padding:2px;
+ background:var(--accent);
+ border-radius:12px;
+}
+.shot-demo-toggle::after {
+ content:'';
+ display:block;
+ width:12px;
+ height:12px;
+ background:var(--accent-ink);
+ border-radius:50%;
+ transform:translateX(10px);
+}
+.shot-demo-drop {
+ display:grid;
+ place-items:center;
+ width:27px;
+ height:27px;
+ border:1px dashed var(--border-hover);
+ border-radius:var(--radius-card);
+}
+.shot-demo-motion {position:absolute;pointer-events:none;left:50px;top:24px}
+.shot-demo-motion svg:last-child {display:block;width:14px;height:16px}
+.shot-permission-demo[data-motion=drag] .shot-demo-motion {left:9px;top:10px;opacity:0}
+.shot-demo-motion .shot-app-mark+svg {position:absolute;left:15px;top:16px}
+.shot-permission-demo[data-motion=buttons] .shot-demo-motion {display:none}
+@media (prefers-reduced-motion:no-preference) {
+ .shot-permission-demo[data-motion=toggle] .shot-demo-motion {animation:shot-point 2.8s ease-in-out 2}
+ .shot-demo-toggle {animation:shot-toggle 2.8s ease-in-out 2}
+ .shot-demo-toggle::after {animation:shot-slide 2.8s ease-in-out 2}
+ .shot-permission-demo[data-motion=drag] .shot-demo-motion {animation:shot-drag 2.8s ease-in-out 2}
+}
+@keyframes shot-point {
+ 0%,12% {transform:translate(-9px,7px)}
+ 32%,55% {transform:translate(4px,0)}
+ 40% {transform:translate(4px,0) scale(.84)}
+}
+@keyframes shot-toggle {0%,40% {background:var(--border-hover)} 50%,100% {background:var(--accent)}}
+@keyframes shot-slide {0%,40% {transform:translateX(0)} 50%,100% {transform:translateX(10px)}}
+@keyframes shot-drag {
+ 0%,8% {opacity:0}
+ 18% {opacity:1;transform:translate(0,0)}
+ 47% {opacity:1;transform:translate(19px,-7px)}
+ 70%,80% {opacity:1;transform:translate(40px,0)}
+ 90%,100% {opacity:0;transform:translate(40px,0)}
+}
