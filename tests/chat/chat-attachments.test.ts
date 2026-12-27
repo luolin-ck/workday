@@ -55,5 +55,33 @@ it('checks cancellation before disk access and while a helper child is running',
 it('uses the opened file even when the selected path is replaced',async()=>{const root=await fixture(),file=path.join(root,'file.txt');await fs.writeFile(file,'OPENED_CONTENT');const original=fs.open.bind(fs);vi.spyOn(fs,'open').mockImplementationOnce((async(...args:Parameters<typeof fs.open>)=>{const handle=await original(...args);await fs.rename(file,path.join(root,'opened.txt'));await fs.writeFile(file,'REPLACEMENT_CONTENT');return handle;}) as typeof fs.open);expect((await readChatAttachment(file)).text).toBe('OPENED_CONTENT');expect(await fs.readFile(file,'utf8')).toBe('REPLACEMENT_CONTENT');});
 function fakeChild(){const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),kill:vi.fn((_signal:string)=>{setImmediate(()=>child.emit('close',null));return true;})});return child;}
 it('kills a stuck native child at the fixed timeout and waits for child exit',async()=>{const root=await fixture(),file=path.join(root,'image.png');await fs.writeFile(file,png(1,1));const child=fakeChild();let started!:()=>void;const ready=new Promise<void>(resolve=>started=resolve);vi.mocked(spawn).mockImplementationOnce((()=>{started();return child;}) as unknown as typeof spawn);vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});const operation=readChatAttachment(file),assertion=expect(operation).rejects.toMatchObject({code:'UNAVAILABLE'});await ready;await vi.advanceTimersByTimeAsync(20000);await assertion;expect(child.kill).toHaveBeenCalledWith('SIGTERM');});
-it('bounds native output and returns only after terminating the child',async()=>{const root=await fixture(),file=path.join(root,'image.png');await fs.writeFile(file,png(1,1));const child=fakeChild();vi.mocked(spawn).mockImplementationOnce((()=>{setImmediate(()=>child.stdout.write('x'.repeat(6*1024*1024+1)));return child;}) as unknown as typeof spawn);await expect(readChatAttachment(file)).rejects.toMatchObject({code:'LIMIT'});expect(child.kill).toHaveBeenCalledWith('SIGTERM');});
+it('bounds native output and returns only after terminating the child',async()=>{
+ const root=await fixture(),file=path.join(root,'image.png');
+ await fs.writeFile(file,png(1,1));
+ const child=fakeChild(),closed=vi.fn();
+ child.once('close',closed);
+ vi.mocked(spawn).mockImplementationOnce((()=>{
+  setImmediate(()=>child.stdout.write('x'.repeat(6*1024*1024+1)));
+  return child;
+ }) as unknown as typeof spawn);
+ await expect(readChatAttachment(file)).rejects.toMatchObject({code:'LIMIT'});
+ expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+ expect(closed).toHaveBeenCalledOnce();
+ expect(spawn).toHaveBeenCalledOnce();
+});
+it('retries a reported inline image limit through the local thumbnail helper',async()=>{
+ const root=await fixture(),file=path.join(root,'image.png'),bytes=png(1,1);
+ await fs.writeFile(file,bytes);
+ const child=fakeChild();
+ vi.mocked(spawn).mockImplementationOnce((()=>{
+  setImmediate(()=>{
+   child.stdout.end(JSON.stringify({ok:false,code:'LIMIT'}));
+   child.emit('close',1);
+  });
+  return child;
+ }) as unknown as typeof spawn);
+ await expect(readChatAttachment(file)).resolves.toMatchObject({mime:'image/png',size:bytes.length});
+ expect(spawn).toHaveBeenNthCalledWith(2,expect.any(String),['--local','image',String(bytes.length),'0'],expect.any(Object));
+ expect(child.kill).not.toHaveBeenCalled();
+});
 it('cancels a running child and waits for its close event',async()=>{const root=await fixture(),file=path.join(root,'image.png');await fs.writeFile(file,png(1,1));const controller=new AbortController(),child=fakeChild();vi.mocked(spawn).mockImplementationOnce((()=>{setImmediate(()=>controller.abort());return child;}) as unknown as typeof spawn);await expect(readChatAttachment(file,controller.signal)).rejects.toMatchObject({code:'CANCELLED'});expect(child.kill).toHaveBeenCalledWith('SIGTERM');});

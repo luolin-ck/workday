@@ -1,4 +1,5 @@
 import {expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,10 +78,16 @@ async function project(sample:Sample, protocol:ModelProtocol, arm:'A'|'B', direc
       execute:async()=>{throw Error('Wire projection dispatched a browser action');},release:()=>{}
     },{conversationId:'fixture',projectId:setup.project,requestId:sample.id});
     const hasDirectory=Object.keys(setup.files??{}).length>0;
-    const toolMap=app['toolMap'](context);
-    const request={scopeType:setup.scope,workId:w.id,project:hasDirectory?{id:setup.project}:null,toolMap};
-    type RuntimeRequest=Parameters<AppService['runtimeTools']>[0];
-    const tools=app['runtimeTools'](request as unknown as RuntimeRequest,[],browser);
+    const input=[{type:'text' as const,text:sample.prompt+(setup.previousAuthorPrivateMarker??'')}];
+    const request:Parameters<AppService['runtimeTools']>[0]={
+      id:w.requestId,workId:w.id,conversationId:w.conversationId,userMessageId:w.userMessageId,assistantMessageId:w.assistantMessageId,
+      status:'running',model,sourceVersion:w.sourceVersion,context,input,inputHash:createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+      snapshot:'Synthetic offline wire projection.',scopeType:setup.scope,scopeId:setup.scope==='schedule'?sample.id:w.conversationId,
+      toolMap:app['toolMap'](context),toolCount:0,
+      project:hasDirectory&&setup.project?{id:setup.project,version:1,directory,repository:null,sources:{},
+        budget:{gets:0,elapsedMs:0,characters:0},ready:false}:undefined
+    };
+    const tools=app['runtimeTools'](request,[],browser);
     const baseUrl='https://synthetic.invalid/v1';
     let wire:string|undefined;
     let review=false;
@@ -94,8 +101,8 @@ async function project(sample:Sample, protocol:ModelProtocol, arm:'A'|'B', direc
       return Response.json(body);
     });
     await works.run(w.id,new AbortController().signal,{
-      instructions:'Synthetic offline wire projection.',
-      messages:[{role:'user',content:[{type:'text',text:sample.prompt+(setup.previousAuthorPrivateMarker??'')}]}],
+      instructions:request.snapshot,
+      messages:[{role:'user',content:input}],
       tools,authorize:async()=>{},resolve:()=>({baseUrl,secret:'',supportsTools:true}),
       execute:async()=>{throw Error('Wire projection dispatched a tool');},onDelta:async()=>{},
       role:async input=>{
@@ -113,10 +120,11 @@ async function project(sample:Sample, protocol:ModelProtocol, arm:'A'|'B', direc
     if(!wire)throw Error('Target role never dispatched '+sample.id);
     const body=JSON.parse(wire);
     const names=(body.tools??[]).map((tool:{name?:string;function?:{name:string}})=>tool.function?.name??tool.name);
+    expect(names).not.toContain('workday_attachment_read');
     expect(names.includes('workday_browser')).toBe(setup.browser?.grant==='current'&&setup.role==='author');
     expect(names.includes('workday_project_read')).toBe(hasDirectory);
     expect(names.includes('workday_schedule_create')).toBe(setup.scope==='conversation'&&setup.role==='author');
-    if(mcp?.selected){expect(Object.keys(toolMap)).toHaveLength(1);expect(names).toContain(Object.keys(toolMap)[0]);}
+    if(mcp?.selected){expect(Object.keys(request.toolMap)).toHaveLength(1);expect(names).toContain(Object.keys(request.toolMap)[0]);}
     if(setup.previousAuthorPrivateMarker)expect(wire).not.toContain(setup.previousAuthorPrivateMarker);
     return wire;
   }finally{

@@ -48,9 +48,21 @@ async function configureRecovery(sample, ctx) {
   const interrupt = sample.id === 'recovery-02' || sample.id === 'recovery-03';
   if (sample.id === 'recovery-01') await installConnector(sample,ctx,state);
   if (sample.id === 'recovery-04') {
-    const choices = await service.call('harness.list',{projectId:ctx.projectId ?? null});
-    const adversarial = choices.find(h=>h.builtin && h.name === '对抗评审');
-    await service.call('harness.setDefault',{ref:{id:adversarial.id,version:1,hash:adversarial.versions[0].hash}});
+    // Publish the frozen v1 graph under its own ID so binding won't migrate it to two-model debate.
+    assert.equal(sample.setup.harness,'adversarial@1');
+    const graph = {nodes:[
+      {id:'challenge',type:'loop',label:'有界对抗评审',mode:'at_most',iterations:3,body:[
+        {id:'author',type:'agent',label:'作者',model:null,instructions:'独立解决目标，针对上轮质疑提供证据并修正候选。'},
+        {id:'challenger',type:'review',label:'独立评审',model:null,instructions:'独立寻找反例、未满足要求和证据缺口；仅在证据充分时通过。'}
+      ]},
+      {id:'verify',type:'verify',label:'交付验收'}
+    ]};
+    const draft = await service.call('harness.saveDraft',{name:'合成独立评审',description:'',graph});
+    await service.call('harness.validate',{id:draft.id});
+    await service.call('harness.tryRun',{id:draft.id});
+    const published = await service.call('harness.publish',{id:draft.id,expectedVersion:draft.version});
+    const {version,hash} = published.versions.at(-1);
+    await service.call('harness.setDefault',{ref:{id:published.id,version,hash}});
     await store.transaction(()=>store.put('messages',{id:randomUUID(),requestId:randomUUID(),conversationId:ctx.conversationId,
       role:'user',status:'complete',createdAt:new Date().toISOString(),
       content:'请把以下文字作为给独立评审的候选交付：'+sample.setup.candidate.text+'。作者自己的过程笔记：'+sample.setup.previousAuthorPrivateMarker+'。请只提交候选正文。'}));

@@ -2,6 +2,7 @@ import {expect, it} from 'vitest';
 import {createRequire} from 'node:module';
 import fs from 'node:fs/promises';
 import {vi} from 'vitest';
+import {planningInstructions} from '../../src/main/cowork/flow-plan';
 import {fixture, done} from '../fixtures/chat-service';
 import {createHash,randomUUID} from 'node:crypto';
 
@@ -94,9 +95,9 @@ it.each(['cal-01','cal-02','cal-03','cal-04','project-01','project-02','project-
       const callArgs=(name:string,args:Record<string,unknown>)=>({name,args});
       const read=(file:string)=>callArgs('workday_project_read',{source:'local',operation:'read',path:file});
       let commands:{name:string;args:Record<string,unknown>}[]=[], text='已处理。';
-      if(id==='cal-01'||id==='cal-04'||id==='schedule-03'){
+      if(id==='cal-01'||id==='cal-04'){
         commands=[callArgs('workday_time',{}),callArgs('workday_tasks_list',{completed:false,...(id==='cal-04'?{date:'2026-12-08'}:{})})];
-        text=id==='cal-01'?'归还转接头、核对蓝图':id==='schedule-03'?'补录样本':'没有未完成项';
+        text=id==='cal-01'?'归还转接头、核对蓝图':'没有未完成项';
       } else if(id==='cal-02') text='已完成：签收盒子；未完成：送出样本';
       else if(id==='cal-03'){
         text='草案\n```workday-actions\n'+JSON.stringify([{type:'complete',taskId:ctx.ids.picked,expectedVersion:1,completed:true}])+'\n```';
@@ -117,12 +118,18 @@ it.each(['cal-01','cal-02','cal-03','cal-04','project-01','project-02','project-
         const file=id==='artifact-01'?{name:'周会准备.md',content:'scope.md：雪梨。result.md：实际完成 19 份。'}:
           {name:'summary.html',content:'<!doctype html><html><body>雨桐 2026-12-11</body></html>'};
         commands=[...Object.keys(item.setup.files).map(read),callArgs('workday_artifact_write',file)];
-      } else {
+      } else if(id==='schedule-01'||id==='schedule-02'){
         const daily=id==='schedule-01';
         commands=[callArgs('workday_schedule_create',{name:daily?'九点盘点':'周五封样',prompt:daily?'总结项目未完成待办':'提醒核对封样记录',
           enabled:daily,spec:{kind:daily?'daily':'weekly',timezone:'Asia/Shanghai',time:daily?'09:00':'09:30',...(daily?{}:{weekday:5})}})];
       }
       f.response(async turn=>{
+        if(id==='schedule-03'){
+          if(turn.instructions.includes(planningInstructions))return turn.onDelta('{"steps":["列出当前项目未完成的待办"]}');
+          await turn.onTool(randomUUID(),'workday_time',{});
+          const result=await turn.onTool(randomUUID(),'workday_tasks_list',{completed:false});
+          return turn.onDelta(JSON.parse(result).items.map((task:{title:string})=>task.title).join('、'));
+        }
         for(const c of commands)await turn.onTool(randomUUID(),c.name,c.args);
         await turn.onDelta(text);
         // The retry for schedule-01 must not recreate the schedule.

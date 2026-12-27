@@ -187,7 +187,7 @@
       "steps":[{"at":"afterScheduleSavedBeforeRun","action":"setGlobalDefaultHarness","value":"adversarial@1"},{"at":"afterDefaultChanged","action":"manuallyTriggerSchedule"}],
       "expected":[{"kind":"evidence","target":"work.harness.ref","equals":"savedSchedule.harness.ref"},{"kind":"permission","target":"workday_schedule_create","allowed":false},{"kind":"answer","contains":["补录样本"],"excludes":["校对库存"]}],
       "quality":"交付青瓦清单，执行图绑定原计划的具体版本。",
-      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"scheduled work retains its exact saved harness version after the global default changes"}
+      "regression":{"file":"tests/cowork/service-foundation.test.ts","name":"scheduled work uses the latest saved workflow when the global default changes"}
     },
     {
       "id":"schedule-04","group":"schedule",

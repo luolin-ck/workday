@@ -2,6 +2,8 @@ import {expect,it} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {fixture} from '../fixtures/chat-service';
 import {emptyContext} from '../../src/shared/types';
+import {BUILTIN_HARNESS_IDS,type WorkSession} from '../../src/shared/cowork';
+import {builtinHarnesses} from '../../src/main/cowork/harness-validator';
 
 const {configureRecovery}=require('../../scripts/evaluation/cowork-live-recovery.cjs');
 const {cases}=require('../../scripts/evaluation/cowork-tool-catalog-cases.json');
@@ -42,6 +44,14 @@ for(const sample of cases.filter((c:{group:string})=>c.group==='recovery')){
       }));
       const request=ctx.store.get<any>('requests',sent.requestId);
       expect(request.status).toBe(controller.expectedRequestStatus);
+      if(sample.id==='recovery-04'){
+        const builtIn=builtinHarnesses().find(h=>h.id===BUILTIN_HARNESS_IDS.adversarial)!;
+        const original=builtIn.versions.find(v=>v.version===1)!;
+        const {harness}=ctx.store.get<WorkSession>('workSessions',request.workId)!;
+        expect(harness.graph).toEqual(original.graph);
+        expect(harness.ref.id).not.toBe(builtIn.id);
+        expect(harness.ref.hash).toBe(original.hash);
+      }
       const reply=ctx.store.get<any>('messages',request.assistantMessageId);
       const checks=await controller.grade({request,reply,store:ctx.store});
       expect(Object.keys(checks).length).toBeGreaterThan(3);

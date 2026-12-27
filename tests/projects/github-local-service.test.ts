@@ -7,6 +7,7 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {Store,atomicWrite} from '../../src/main/storage/store';
 import {Credentials} from '../../src/main/storage/credentials';
+import {planningInstructions} from '../../src/main/cowork/flow-plan';
 import {AppService} from '../../src/main/service';
 import {emptyContext,type RepositoryRef,type Project} from '../../src/shared/types';
 const clean:(()=>Promise<unknown>)[]=[];
@@ -43,9 +44,17 @@ it('requires a complete current-request read and disallows a file proposal from 
  expect(JSON.parse(result)).toMatchObject({error:{code:'PERMISSION',message:expect.stringContaining('本轮完整读取文件')},applied:false});
  expect(f.store.list('drafts')).toEqual([]);
  let scheduledRead='',scheduledResult='';
- f.engine.reply(async turn=>{scheduledRead=await query(turn,'read','README.md');scheduledResult=await proposeFile(turn);});
- const scheduled=await (f.service as any).send({conversationId:c.id,text:'Schedule',model:f.model,context:emptyContext()},'schedule',randomUUID());
- expect((await settledRequest(f.service,scheduled.requestId)).status).toBe('failed');
+ f.engine.reply(async turn=>{
+  if(turn.instructions.includes(planningInstructions))return turn.onDelta('{"steps":["核对项目文件"]}');
+  scheduledRead=await query(turn,'read','README.md');
+  scheduledResult=await proposeFile(turn);
+ });
+ const schedule=await f.service.call('schedules.save',{name:'Review',prompt:'Review README.md',projectId:p.id,
+  model:f.model,context:emptyContext(),spec:{kind:'daily',time:'09:00',timezone:'Asia/Shanghai'}});
+ const run=await f.service.call('schedules.run',{id:schedule.id,triggerId:randomUUID()});
+ const request=f.store.list<{id:string;conversationId:string}>('requests').find(item=>item.conversationId===run.conversationId);
+ expect(request).toBeDefined();
+ expect((await settledRequest(f.service,request!.id)).status).toBe('failed');
  expect(scheduledRead).toContain(original);
  expect(JSON.parse(scheduledResult)).toMatchObject({error:{code:'PERMISSION',message:expect.stringContaining('当前请求不可提出文件修改')},applied:false});
  expect(f.store.list('drafts')).toEqual([]);

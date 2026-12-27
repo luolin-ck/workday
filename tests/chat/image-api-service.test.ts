@@ -33,14 +33,27 @@ it('emits image progress at exact offsets in the persisted transcript and replac
 it('binds the chosen harness and project to an image-only first message without a chat model',async()=>{
  const f=await setup();
  const project=await f.service.call('projects.save',{name:'Image fixture',description:'',directory:f.dir});
- const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.adversarial});
+ const definition=await f.service.call('harness.get',{projectId:project.id,id:BUILTIN_HARNESS_IDS.standard});
  const harness={id:definition.id,version:definition.versions[0].version,hash:definition.versions[0].hash};
  const owner={projectId:project.id,conversationId:null,draftKey:randomUUID()};
  const sent=await f.service.call('chat.send',{conversationId:null,text:'生成一张图片',owner,model:null,harness,context:emptyContext()});
  await done(f,sent);
  expect(f.store.get('conversations',sent.conversationId)).toMatchObject({projectId:project.id,model:null,harness});
- expect(f.store.get('messages',sent.userMessageId)).toMatchObject({conversationId:sent.conversationId});
+ expect(f.store.get('messages',sent.userMessageId)).toMatchObject({conversationId:sent.conversationId,snapshot:{projectId:project.id}});
+ expect(f.host.turns).toHaveLength(0);
  expect(f.network).toHaveBeenCalledTimes(1);
+});
+
+it('does not bypass the two-model requirement with an image-only first message',async()=>{
+ const f=await setup();
+ const definition=await f.service.call('harness.get',{id:BUILTIN_HARNESS_IDS.adversarial});
+ const harness={id:definition.id,version:definition.versions[0].version,hash:definition.versions[0].hash};
+ const owner={projectId:null,conversationId:null,draftKey:randomUUID()};
+ const before=f.store.list('conversations').length;
+ await expect(f.service.call('chat.send',{conversationId:null,text:'生成一张图片',owner,model:null,harness,context:emptyContext()}))
+  .rejects.toThrow('请先选择两个对话模型');
+ expect(f.store.list('conversations')).toHaveLength(before);
+ expect(f.network).not.toHaveBeenCalled();
 });
 async function setup(){const f=await fixture();let s=await f.service.call('sources.save',{name:'Images',baseUrl:'https://images.invalid/v1',models:[{id:'image-only',name:'Images',supportsTools:false,supportsChat:false} as any]});s=await f.service.call('sources.imageModels' as any,{id:s.id,expectedVersion:s.version,imageModelIds:['image-only']} as any) as any;await f.service.call('settings.imageGeneration' as any,{primary:{sourceId:s.id,modelId:'image-only'},fallback:null} as any);const network=vi.fn(async()=>Response.json({data:[{b64_json:syntheticSheet().toString('base64')}]}));vi.stubGlobal('fetch',network);return {...f,network,imageSource:s};}
 it('generates without a chat model or Codex and preserves the existing conversation model',async()=>{const f=await setup();const c=await f.service.call('conversations.create',{projectId:null,date:null,model:null});const sent=await f.service.call('chat.send',{conversationId:c.id,text:'生成一张图片',model:null as any,context:emptyContext()});await done(f,sent);expect(f.host.turns).toHaveLength(0);expect(f.network).toHaveBeenCalledTimes(1);expect(f.store.get<any>('conversations',c.id).model).toBeNull();const message=(await f.service.call('conversations.history',{id:c.id})).at(-1)!;expect(message.media).toHaveLength(1);const read=await f.service.call('media.read',{messageId:message.id,artifactId:message.media![0].id});expect(read.dataUrl).toContain('data:image/png');await f.service.call('sources.delete',{id:f.imageSource.id,expectedVersion:f.imageSource.version});const retry=await f.service.call('chat.retry',{conversationId:c.id,userMessageId:sent.userMessageId});await done(f,retry);expect(f.network).toHaveBeenCalledTimes(1);});
