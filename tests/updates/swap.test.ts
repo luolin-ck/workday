@@ -4,8 +4,9 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import {planSwap, performSwap} from '../../src/main/updates/swap';
 
-const {execFile} = vi.hoisted(() => ({execFile: vi.fn()}));
+const {execFile, pause} = vi.hoisted(() => ({execFile: vi.fn(), pause:vi.fn()}));
 vi.mock('node:child_process', () => ({execFile, spawn:vi.fn()}));
+vi.mock('node:timers/promises', () => ({setTimeout:pause}));
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -39,6 +40,7 @@ async function fixture() {
 }
 
 async function registrationFixture({platform='darwin', isolated=false, fail=false} = {}) {
+  pause.mockReset().mockResolvedValue(undefined);
   const {live, dir, plan:{rollback}} = await fixture();
   const commands: string[][] = [];
   const plist = (app: string) => path.join(app,'Contents/Info.plist');
@@ -65,11 +67,41 @@ async function registrationFixture({platform='darwin', isolated=false, fail=fals
 }
 
 describe('installed WorkDay registration', () => {
+  it('signals readiness first, then lets the old helper finish before removing its registration', async () => {
+    const {live, rollback, dir, commands, swap} = await registrationFixture();
+    const marker=path.join(dir,'ready');
+    const callsDuringCleanup: string[][] = [];
+    pause.mockImplementationOnce(async () => {
+      expect(await fs.readFile(marker,'utf8')).toBe('ok');
+      await swap.confirmUpdateReady();
+      callsDuringCleanup.push(...commands);
+    }).mockImplementationOnce(async () => {
+      callsDuringCleanup.push(...commands);
+      await fs.unlink(marker); // Older helpers can leave the update directory behind.
+    });
+    await swap.confirmUpdateReady();
+    expect(callsDuringCleanup).toEqual([]);
+    expect(await fs.stat(marker).catch(() => null)).toBeNull();
+    expect(pause.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(commands).toEqual([['-u',rollback],['-f',live]]);
+  });
+  it.each(['live','rollback'] as const)('ignores a replacement %s bundle while waiting for updater cleanup', async which => {
+    const {live, rollback, dir, commands, swap} = await registrationFixture();
+    pause.mockImplementationOnce(async () => {
+      const target=which==='live'?live:rollback;
+      await fs.rename(target,target+'.original');
+      await fs.cp(target+'.original',target,{recursive:true});
+      await fs.unlink(path.join(dir,'ready'));
+    });
+    await swap.confirmUpdateReady();
+    expect(commands).toEqual([]);
+  });
   it('refreshes the running app even when started by the old update helper', async () => {
     const {live, rollback, dir, commands, swap} = await registrationFixture();
     await swap.confirmUpdateReady();
     await swap.confirmUpdateReady();
     expect(await fs.readFile(path.join(dir,'ready'),'utf8')).toBe('ok');
+    expect(pause.mock.calls.reduce((total,[ms]) => total+ms,0)).toBeLessThanOrEqual(16000);
     expect(commands).toEqual([['-u',rollback],['-f',live]]);
   });
   it('still registers the live app and confirms startup when LaunchServices fails', async () => {

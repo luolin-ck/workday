@@ -131,9 +131,19 @@ export async function confirmUpdateReady() {
   if (confirmedReady || !token || !updateDir.test(token) || !validLive(bundle)) return;
   confirmedReady = true;
   const dir = path.join(path.dirname(bundle), token);
-  await identity(dir, true);
+  const rootId = await identity(dir, true);
   await fs.writeFile(path.join(dir, 'ready'), 'ok', {flag:'wx', mode:0o600});
-  // The helper that launched us may belong to a version that only registered the live path.
+  if (process.platform !== 'darwin' || process.env.WORKDAY_DATA_DIR) return;
+  // The old helper is still executing from the renamed rollback bundle. It
+  // removes "ready" at the end of cleanup, even if it cannot remove the folder.
+  const rollback = rollbackPath(bundle);
+  const [liveId, previousId] = await Promise.all([identity(bundle), optionalIdentity(rollback)]);
+  for (let i = 0; i < 60 && await optionalIdentity(dir) === rootId && await hasMarker(dir, 'ready'); i++) {
+    await delay(250);
+  }
+  // Let the helper exit before LaunchServices forgets its executable.
+  await delay(750);
+  if (await optionalIdentity(bundle) !== liveId || await optionalIdentity(rollback) !== previousId) return;
   await refreshInstalledRegistration(bundle);
 }
 
