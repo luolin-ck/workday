@@ -46,6 +46,8 @@ export async function openShortcuts(
  let readError:string|undefined;
  try{
   const saved=JSON.parse(await fs.readFile(file,'utf8'));
+  // Older local files also bound scrolling separately. Drop only that key on read.
+  if(saved && typeof saved==='object')delete saved.scroll;
   if(shortcutError(saved))readError='快捷键配置无效，已使用默认快捷键。';
   else bindings=saved;
  }catch(error){
@@ -69,7 +71,7 @@ export async function openShortcuts(
    // Keep the old key until both global registration and the disk write succeed.
    if(next.region!==bindings.region){
     pending=bind(next.region);
-    if(pending.initialStatus==='unavailable')return get('区域截图快捷键已被占用或无法注册，请换一个组合。');
+    if(pending.initialStatus==='unavailable')return get('截图快捷键已被占用或无法注册，请换一个组合。');
    }
    await atomicWrite(file,JSON.stringify(next));
    if(pending){

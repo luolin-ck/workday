@@ -51,8 +51,8 @@ function Loupe({frame,point}:{frame:Frame;point:Point}){
 }
 
 type Drag={id:number;start:Point}&({kind:'new'}|{kind:'adjust';base:ShotRect;handle:Handle}|{kind:'draw';mark:Mark});
-type Props={frame:string;scroll:boolean;message:string;busy:boolean;act:(a:ShotAction)=>void};
-export function ShotEditor({frame:src,scroll,message,busy,act}:Props){
+type Props={frame:string;message:string;busy:boolean;act:(a:ShotAction)=>void};
+export function ShotEditor({frame:src,message,busy,act}:Props){
  const [frame,setFrame]=useState<Frame>();
  const [area,setArea]=useState<ShotRect>();
  const [cursor,setCursor]=useState<Point>();
@@ -148,7 +148,6 @@ export function ShotEditor({frame:src,scroll,message,busy,act}:Props){
    if(final){
     setChanging(false);
     if(next.width<8||next.height<8){reset();setHint('拖动鼠标框选截图区域');}
-    else if(scroll)act({type:'scroll',rect:next});
    }
   }
   if(final)drag.current=null;
@@ -192,7 +191,7 @@ export function ShotEditor({frame:src,scroll,message,busy,act}:Props){
   </>}
   {loupe&&<Loupe point={cursor} frame={frame}/>}
   {(note||(!area&&!changing))&&<div className="shot-instruction" role="status">
-   {note||(scroll?'框选滚动区域，避开固定侧栏':'拖动鼠标框选截图区域')}<kbd>Esc</kbd>取消
+   {note||'拖动鼠标框选截图区域'}<kbd>Esc</kbd>取消
   </div>}
  </div>;
 }

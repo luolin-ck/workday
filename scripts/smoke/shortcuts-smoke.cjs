@@ -9,10 +9,10 @@ const { chooseTheme } = require('../fixtures/appearance-fixture.cjs');
 const root = path.resolve(__dirname, '../..');
 const executable = process.env.WORKDAY_ELECTRON_EXECUTABLE;
 const output = process.env.WORKDAY_SMOKE_OUTPUT || path.join(root, 'output/playwright/shortcuts', executable ? 'packaged' : 'source');
-const defaults = { quickOpen: 'Command+K', region: 'Alt+A', scroll: 'Alt+Q' };
-const defaultLabels = ['⌘K', '⌥A', '⌥Q'];
-const custom = { quickOpen: 'Command+Shift+P', region: 'Command+Shift+J', scroll: 'Command+Shift+Y' };
-const labels = { quickOpen: '快速打开', region: '区域截图', scroll: '滚动截图' };
+const defaults = { quickOpen: 'Command+K', region: 'Alt+A' };
+const defaultLabels = ['⌘K', '⌥A'];
+const custom = { quickOpen: 'Command+Shift+P', region: 'Command+Shift+J' };
+const labels = { quickOpen: '快速打开', region: '截图' };
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
@@ -38,6 +38,14 @@ async function main() {
   const picker = () => page.getByRole('combobox', { name: '快速搜索' });
   const read = () => page.evaluate(() => window.workday.shortcuts.get());
   const screenshot = name => page.screenshot({ path: path.join(output, name + '.png'), scale: 'css', animations: 'disabled' });
+
+  async function checkCaptureKeys(active, retired) {
+    for (const key of [active, retired]) {
+      await page.keyboard.press(key);
+      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
+      assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots.splice(0)), key === active ? ['region'] : [], key);
+    }
+  }
 
   async function start() {
     app = await launchWithWeatherFixture(_electron, {
@@ -84,7 +92,7 @@ async function main() {
       assert.deepEqual((await read()).bindings, defaults);
     }
 
-    await beginRecording('scroll');
+    await beginRecording('region');
     await page.keyboard.press('Meta+k');
     await section().getByRole('alert').filter({ hasText: /快速打开/ }).waitFor();
     assert.equal(await picker().count(), 0);
@@ -101,6 +109,10 @@ async function main() {
     await app.close();
     app = undefined;
     page = undefined;
+    // Simulate upgrading from the old three-key configuration.
+    const shortcutsFile = path.join(data, 'shortcuts.json');
+    assert.deepEqual(JSON.parse(await fs.readFile(shortcutsFile, 'utf8')), custom);
+    await fs.writeFile(shortcutsFile, JSON.stringify({ ...custom, scroll: 'Command+Shift+Y' }));
     await start();
     assert.deepEqual((await read()).bindings, custom);
     const title = page.locator('.titlebar');
@@ -126,17 +138,11 @@ async function main() {
     await picker().waitFor({ state: 'hidden' });
     await page.locator('.title-menu:focus').waitFor();
     await menu.press('Enter');
-    for (const name of [labels.region, labels.scroll]) {
-      if (name === labels.scroll) await menu.click();
-      await page.getByRole('menuitem', { name }).click();
-      await page.getByRole('menu').waitFor({ state: 'hidden' });
-      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
-    }
-    for (const key of ['j', 'y']) {
-      await page.keyboard.press('Meta+Shift+' + key);
-      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
-    }
-    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots.splice(0)), ['region', 'scroll', 'region', 'scroll']);
+    await page.getByRole('menuitem', { name: labels.region, exact: true }).click();
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
+    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots.splice(0)), ['region']);
+    await checkCaptureKeys('Meta+Shift+j', 'Meta+Shift+y');
 
     const win = await app.browserWindow(page);
     for (const density of ['紧凑', '标准']) {
@@ -170,7 +176,7 @@ async function main() {
           });
           return { rows, fits: element.scrollWidth <= element.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 };
         });
-        assert.equal(layout.rows.length, 3);
+        assert.equal(layout.rows.length, 2);
         assert.ok(layout.fits && layout.rows.every((row, i, rows) =>
           Math.abs(row.right - rows[0].right) <= 1 && Math.abs(row.height - rows[0].height) <= 1 &&
           row.right <= width && row.height > 0 && (!i || row.top >= rows[i - 1].bottom)), JSON.stringify(layout));
@@ -182,11 +188,8 @@ async function main() {
     await edit('quickOpen').getByText('⌘K', { exact: true }).waitFor();
     assert.deepEqual((await read()).bindings, defaults);
     assert.deepEqual(await section().locator('kbd').allTextContents(), defaultLabels);
-    for (const key of ['Alt+a', 'Alt+q']) {
-      await page.keyboard.press(key);
-      await page.waitForFunction(() => !document.querySelector('.titlebar button').disabled);
-    }
-    assert.deepEqual(await app.evaluate(() => globalThis.__shortcutShots), ['region', 'scroll']);
+    await checkCaptureKeys('Alt+a', 'Alt+q');
+    assert.deepEqual(JSON.parse(await fs.readFile(shortcutsFile, 'utf8')), defaults);
     await page.keyboard.press('Meta+k');
     await picker().waitFor();
     await picker().press('Escape');

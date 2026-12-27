@@ -105,7 +105,6 @@
 }
 .shot-zoom {gap:var(--space-2)}
 .shot-panel .shot-percent {min-width:4em;padding-inline:var(--space-4)}
-.shot-minus {width:var(--icon-default);height:var(--icon-default)}
 .shot-message {
  max-height:25%;
  overflow:auto;
@@ -115,16 +114,16 @@
  overflow-wrap:anywhere;
 }
 .shot-tracking {
- padding-inline:min(10px,var(--space-10));
- gap:min(6px,var(--space-6));
+ padding-inline:var(--space-10);
+ gap:var(--space-8);
  border-radius:var(--radius-card);
 }
 .shot-tracking [role=status] {
  flex:1;
  min-width:0;
- margin-left:var(--space-4);
  line-height:var(--line-tight);
 }
+.shot-tracking .shot-rule {margin-inline:0}
 .shot-tracking strong {white-space:nowrap;font-size:min(14px,var(--text-md));font-weight:var(--weight-semibold)}
 .shot-tracking small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shot-error .modal-header {-webkit-app-region:drag}

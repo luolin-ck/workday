@@ -15,23 +15,22 @@ export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:
  const {bindings,regionStatus,refresh}=useShortcuts();
  const regionKey=shortcutLabel(bindings.region);
  const lock=useRef(false);
- async function begin(kind:'region'|'scroll'){
+ async function begin(){
   if(lock.current)return;
   lock.current=true;setBusy(true);setOpened(false);
   try{
    // Let the menu unmount and the native website view become visible again.
    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
    if(!window.workday.screenshot)throw Error('此版本暂不支持截图。');
-   const result=await window.workday.screenshot({kind});
+   const result=await window.workday.screenshot({kind:'region'});
    if(result)setError(result);
   }catch(e){setError(e instanceof Error?e.message:'截图失败，请重试。');}
   finally{lock.current=false;setBusy(false);}
  }
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
-   const kind=shotShortcut(e,bindings);
-   if(!kind||document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
-   e.preventDefault();void begin(kind);
+   if(!shotShortcut(e,bindings)||document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]'))return;
+   e.preventDefault();void begin();
   };
   window.addEventListener('keydown',onKey);
   return ()=>window.removeEventListener('keydown',onKey);
@@ -47,11 +46,10 @@ export function ShotMenu({children,onQuickOpen}:{children:ReactNode;onQuickOpen:
     </UnstyledButton>
    </Menu.Target>
    <Menu.Dropdown className="shot-menu">
-    <Menu.Item aria-label="快速打开" aria-keyshortcuts={ariaShortcuts('quickOpen',bindings.quickOpen)} leftSection={<Icon name="search" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.quickOpen)}</kbd>} onClick={()=>onQuickOpen(trigger.current)}>快速打开</Menu.Item>
+    <Menu.Item aria-label="快速打开" aria-keyshortcuts={ariaShortcuts('quickOpen',bindings.quickOpen)} leftSection={<Icon name="search" size="md"/>} rightSection={<kbd>{shortcutLabel(bindings.quickOpen)}</kbd>} onClick={()=>onQuickOpen(trigger.current)}>快速打开</Menu.Item>
     <Menu.Divider/>
     {regionStatus==='unavailable'&&<Menu.Label>{regionKey} 已被占用或无法注册，可点击截图</Menu.Label>}
-    <Menu.Item aria-label="区域截图" aria-keyshortcuts={ariaShortcuts('region',bindings.region)} leftSection={<Icon name="camera" size="sm"/>} rightSection={<kbd>{regionKey}</kbd>} onClick={()=>void begin('region')}>区域截图</Menu.Item>
-    <Menu.Item aria-label="滚动截图" aria-keyshortcuts={ariaShortcuts('scroll',bindings.scroll)} leftSection={<Icon name="arrow-down" size="sm"/>} rightSection={<kbd>{shortcutLabel(bindings.scroll)}</kbd>} onClick={()=>void begin('scroll')}>滚动截图</Menu.Item>
+    <Menu.Item aria-label="截图" aria-keyshortcuts={ariaShortcuts('region',bindings.region)} leftSection={<Icon name="capture" size="md"/>} rightSection={<kbd>{regionKey}</kbd>} onClick={()=>void begin()}>截图</Menu.Item>
    </Menu.Dropdown>
   </Menu>
   <Modal opened={!!error} title="截图未完成" onClose={()=>setError('')} centered closeButtonProps={{'aria-label':'关闭'}}

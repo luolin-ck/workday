@@ -91,6 +91,61 @@ describe('manual downward scroll capture',()=>{
   expect(s.add(page(91,352,{sparse:true}))).toBe('appended');
   expect(s.finish().data.equals(page(0,443,{sparse:true}).data)).toBe(true);
  });
+ it('counts the white space around a shared text line as overlap, including a half-screen step',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(0,352,{sparse:true}));
+  expect(s.add(page(171,352,{sparse:true}))).toBe('appended');
+  expect(s.finish().data.equals(page(0,523,{sparse:true}).data)).toBe(true);
+ });
+ it('never drops a row by mistaking the next nearly identical number for the previous one',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(0,352,{sparse:true}));
+  // The only visible numbers change from 100,101,102 to 103,104,105.
+  // 102 and 103 differ on just two scanlines. No ink actually overlaps.
+  expect(s.add(page(216,352,{sparse:true}))).toBe('mismatch');
+  expect(s.add(page(150,352,{sparse:true}))).toBe('appended');
+  expect(s.finish().data.equals(page(0,502,{sparse:true}).data)).toBe(true);
+ });
+ it('rejects a common clipped digit without losing alignment on the next half-screen step',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(72,352,{sparse:true}));
+  expect(s.add(page(885,352,{sparse:true}))).toBe('mismatch');
+  for(const y of [243,410])expect(s.add(page(y,352,{sparse:true}))).toBe('appended');
+  expect(s.finish().data.equals(page(72,690,{sparse:true}).data)).toBe(true);
+ });
+ it('resolves similar triplets of scanlines using the rest of the line',()=>{
+  const s=new ScrollStitcher();
+  s.add(page(315));
+  expect(s.add(page(480))).toBe('appended');
+  expect(s.finish().data.equals(page(315,517).data)).toBe(true);
+ });
+ it('matches text when hovered rows change tint and the scroll thumb is inset from the edge',()=>{
+  function hovered(offset:number) {
+   const f=page(offset);
+   for(let y=168;y<190;y++)for(let x=0;x<f.width;x++) {
+    const i=(y*f.width+x)*4;
+    if(f.data[i]===255)f.data.fill(244,i,i+3);
+   }
+   block(f,f.width-42,80+offset/2,15,80,150);
+   return f;
+  }
+  const s=new ScrollStitcher();
+  s.add(hovered(0));
+  expect(s.add(hovered(100))).toBe('appended');
+  expect(s.add(hovered(100))).toBe('same');
+  expect(s.add(hovered(80))).toBe('mismatch');
+  expect(s.height).toBe(452);
+ });
+ it('keeps one header and one footer while their status indicators refresh',()=>{
+  const s=new ScrollStitcher(),next=page(100);
+  block(next,0,0,12,14,220);
+  block(next,0,338,4,10,220);
+  s.add(page(0));
+  expect(s.add(next)).toBe('appended');
+  const want=page(0,452);
+  block(want,0,438,4,10,220);
+  expect(s.finish().data.equals(want.data)).toBe(true);
+ });
  it('does not invent displacement from blank areas or an ambiguous repeating pattern',()=>{
   const blank=page(0);blank.data.fill(255);
   const s=new ScrollStitcher();

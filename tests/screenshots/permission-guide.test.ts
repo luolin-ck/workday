@@ -30,7 +30,7 @@ async function denied(appBundle:string|undefined){
  getFileIcon.mockResolvedValue(icon);
  shots=createScreenshots({renderer:'/fixture/index.html',preload:'/fixture/preload.js',main:()=>null,page:vi.fn(),appBundle});
  const handler=(name:string)=>handle.mock.calls.find(([key])=>key==='workday:shot:'+name)![1];
- shots.desktop('region');
+ shots.desktop();
  const win=windows[0],sender=win.webContents,event={sender,senderFrame:sender.mainFrame};
  await vi.waitFor(()=>expect(win.show).toHaveBeenCalled());
  const state=()=>handler('view')(event);
@@ -73,7 +73,7 @@ it.each(['development','empty icon','unavailable icon'])('retains the manual pat
  await act('permission');
  expect(state()).toEqual({phase:'permission-guide',canDrag:false});
  await act('drag-app');expect(win.webContents.startDrag).not.toHaveBeenCalled();
- shots.desktop('scroll');
+ shots.desktop();
  expect(win.destroy).toHaveBeenCalledOnce();expect(windows).toHaveLength(2);
 });
 

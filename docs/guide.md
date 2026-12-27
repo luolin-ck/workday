@@ -71,7 +71,9 @@ Legacy image workflows are retired. Saved tasks, past runs and image results rem
 
 ## Screenshots and scrolling capture
 
-On macOS, press **⌥A** while WorkDay is running. Drag to select an area, then move, resize or annotate it in place. Click the blue checkmark, press Return or double-click the selection to copy. Press **⌘S** to save a PNG. Pick **滚动截图** before adding annotations or use **⌥Q** in WorkDay to start scrolling capture. Scroll down slowly, then click **完成** to preview. Click **WorkDay** on the left of the title bar for Quick Open (**⌘K**), region capture and scrolling capture.
+On macOS, press **⌥A** while WorkDay is running or choose **截图** from the WorkDay title menu or menu bar icon. Drag to select an area, then move, resize or annotate it. Use the checkmark, Return or a double-click to copy, or press **⌘S** to save a PNG.
+
+For a long screenshot, select **滚动截图** on the selection toolbar before annotating. Scroll down inside the blue outline. The area around it stays dimmed and the thumbnail updates as you scroll. Select **完成** to copy the stitched image directly, or press Esc to cancel. Both modes use the same customizable screenshot shortcut.
 
 Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](screenshots.md).
 

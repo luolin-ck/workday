@@ -120,7 +120,8 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    window.loadFile(renderer);window.on('closed',()=>{browser?.dispose();browser=undefined;window=null;navigationReady=false;});}
   screenshots=createScreenshots({renderer,appBundle,preload:path.join(__dirname,'../preload/screenshots.js'),main:()=>window,
    page:async()=>{if(!browser)throw Error('请先打开项目中的网页。');return browser.captureFullPage();}});
-  const shortcuts=await openShortcuts(path.join(directory,'shortcuts.json'),globalShortcut,()=>screenshots?.desktop('region'),process.platform,process.env.WORKDAY_DATA_DIR);
+  const screenshot=()=>screenshots?.desktop();
+  const shortcuts=await openShortcuts(path.join(directory,'shortcuts.json'),globalShortcut,screenshot,process.platform,process.env.WORKDAY_DATA_DIR);
   let recording=false;
   function stopRecording(){
    if(!recording)return;
@@ -152,7 +153,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    shortcuts.dispose();
   });
   createMainWindow=createWindow;createWindow();
-if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot:kind=>screenshots?.desktop(kind),preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
+if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
   notifications=new DesktopTaskNotifications(Notification,()=>showMain());
   try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>store.list<Task>('tasks'),revision:()=>store.revision('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
   void checkReminders();

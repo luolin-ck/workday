@@ -57,7 +57,7 @@ export function ShotWindow(){
   return ()=>document.removeEventListener('keydown',key);
  },[act,phase]);
  return <WorkDayProvider appearance={resolvedTheme}>
-  {shot?.phase==='select'&&<ShotEditor frame={shot.frame} scroll={shot.scroll} message={message} busy={busy} act={act}/>}
+  {shot?.phase==='select'&&<ShotEditor frame={shot.frame} message={message} busy={busy} act={act}/>}
   {shot&&shot.phase!=='select'&&shot.phase!=='preparing'&&<ShotPanels shot={shot} act={act} busy={busy} message={message}/>}
  </WorkDayProvider>;
 }

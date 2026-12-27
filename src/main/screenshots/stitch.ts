@@ -7,20 +7,27 @@ export const SCROLL_LIMITS={
  pixels:captureLimits.pixels,height:captureLimits.height,
 } as const;
 
-// Hash each row once, discarding the least significant color bits. Do not
-// compare the narrow scroll thumb at the right edge, but preserve it in output.
+// Keep a second, coarser fingerprint of the interior for light hover tints
+// and inset scroll thumbs. Preserve the original pixels in the output.
 // A partially transparent capture isn't reliable evidence of screen content.
 function fingerprints({width,height,data}:Frame){
- const rows=new Int32Array(height);
+ const rows=new Int32Array(height),interior=new Int32Array(height);
  const edge=Math.min(24,Math.floor(width/10));
+ const inset=Math.min(48,Math.floor(width/6));
  // macOS is little-endian: BGRA occupies one 0xAARRGGBB word. Accumulate
  // alpha with AND so the hot loop needs one read per pixel and no branches.
  const aligned=data.byteOffset%4?Buffer.from(data):data;
  const pixels=new Uint32Array(aligned.buffer,aligned.byteOffset,width*height);
  let opaque=-1,offset=0;
  for(let y=0;y<height;y++){
-  let hash=0x811c9dc5|0;
+  let hash=0x811c9dc5|0,coarse=hash;
   const end=offset+width;
+  for(;offset<end-inset;offset++){
+   const pixel=pixels[offset];
+   opaque&=pixel;
+   hash=Math.imul(hash^(pixel&0xf8f8f8),0x01000193);
+   coarse=Math.imul(coarse^(pixel&0xe0e0e0),0x01000193);
+  }
   for(;offset<end-edge;offset++){
    const pixel=pixels[offset];
    opaque&=pixel;
@@ -29,34 +36,41 @@ function fingerprints({width,height,data}:Frame){
   for(;offset<end;offset++)opaque&=pixels[offset];
   if((opaque>>>24)!==255)return;
   rows[y]=hash;
+  interior[y]=coarse;
  }
- return rows;
+ return {rows,interior};
 }
 
 // Match short vertical runs instead of individual scanlines. A single row of
 // text is often shared by many labels. Cap occurrences so stripes and blank
 // pages cannot turn this into an all-pairs search.
+const anchorHeight=5;
 function anchor(rows:Int32Array,y:number){
- return Math.imul(Math.imul(rows[y],31)^rows[y+1],31)^rows[y+2];
+ let h=rows[y];
+ for(let i=1;i<anchorHeight;i++)h=Math.imul(h^rows[y+i],0x01000193);
+ return h;
 }
-function align(previous:Int32Array,current:Int32Array){
+function displacement(previous:Int32Array,current:Int32Array,overlap:number){
  const height=current.length;
  let top=0,bottom=height;
  while(top<bottom&&previous[top]===current[top])top++;
  if(top===bottom)return 'same';
  while(previous[bottom-1]===current[bottom-1])bottom--;
- const overlap=Math.max(10,Math.ceil(height*.16));
- const maxStep=bottom-top-overlap;
+ // Shared whitespace around a line may be part of the overlap. Only decide
+ // where fixed bars end once we have a proposed displacement to compare.
+ const maxStep=height-overlap;
  if(maxStep<1)return;
  const positions=new Map<number,number[]>();
- for(let y=top;y+2<bottom;y++){
+ for(let y=top;y+anchorHeight<=bottom;y++){
+  // Look for an edge in the first three rows and include two more rows
+  // to distinguish similar glyphs before assigning a vote.
   if(previous[y]===previous[y+1]&&previous[y]===previous[y+2])continue;
   const key=anchor(previous,y),bucket=positions.get(key);
   if(!bucket)positions.set(key,[y]);
   else if(bucket.length<=6)bucket.push(y);
  }
  const votes=new Float64Array(2*maxStep+1);
- for(let y=top;y+2<bottom;y++){
+ for(let y=top;y+anchorHeight<=bottom;y++){
   const key=anchor(current,y);
   if(key===anchor(previous,y))continue;
   const bucket=positions.get(key);
@@ -74,7 +88,28 @@ function align(previous:Int32Array,current:Int32Array){
  }
  // A negative winner means a reverse scroll. Ambiguous repeated lines have
  // no safe seam, even if the background of the two views is a perfect match.
- if(step<=0||best<4||runnerUp>=best*.8)return;
+ if(step<=0||best<6||runnerUp>=best*.8)return;
+ return step;
+}
+
+function align(previous:Int32Array,current:Int32Array){
+ const height=current.length,overlap=Math.max(10,Math.ceil(height*.16));
+ const step=displacement(previous,current,overlap);
+ if(step===undefined||step==='same')return step;
+ // Ignore fixed edges, including changing status text outside a stationary
+ // strip. Stop trimming at the first row that demonstrably moved.
+ let top=0,bottom=height;
+ for(let y=0;y<height-step;y++){
+  const aligned=previous[y+step]===current[y];
+  if(aligned&&previous[y]!==current[y])break;
+  if(!aligned&&previous[y]===current[y])top=y+1;
+ }
+ for(let y=height-1;y>=step;y--){
+  const aligned=previous[y]===current[y-step];
+  if(aligned&&previous[y]!==current[y])break;
+  if(!aligned&&previous[y]===current[y])bottom=y;
+ }
+ if(bottom-top-step<overlap)return;
 
  // Verify against the entire moving area. Neither stationary chrome nor
  // matching empty space can compensate for unrelated text. Cut in the middle
@@ -89,13 +124,15 @@ function align(previous:Int32Array,current:Int32Array){
   run=aligned?run+1:0;
   if(run>longest){longest=run;seam=y-Math.floor(run/2);}
  }
- if(matched<4||matched<changed*.9||longest<4)return;
+ // Even a few unmatched scanlines can be the only difference between two
+ // numbered rows. An uncertain frame must not replace the last good one.
+ if(matched<4||matched<changed*.97||longest<4)return;
  return {step,seam};
 }
 
 export class ScrollStitcher{
  private readonly pieces:Buffer[]=[];
- private last?:{width:number;rows:Int32Array};
+ private last?:{width:number;rows:Int32Array;interior:Int32Array};
  private totalHeight=0;
  private accepted=0;
  get height(){return this.totalHeight;}
@@ -107,12 +144,12 @@ export class ScrollStitcher{
   if(width>limits.frameSide||height>limits.frameSide||width*height>limits.framePixels||this.accepted>=limits.frames)return 'limit';
   if(!Buffer.isBuffer(data)||data.length!==width*height*4)return 'mismatch';
   if(this.last&&(width!==this.last.width||height!==this.last.rows.length))return 'mismatch';
-  const rows=fingerprints(frame);
-  if(!rows)return 'mismatch';
+  const marks=fingerprints(frame);
+  if(!marks)return 'mismatch';
   const first=!this.last;
   let seam=0,added=height;
   if(this.last){
-   const shift=align(this.last.rows,rows);
+   const shift=align(this.last.rows,marks.rows)??align(this.last.interior,marks.interior);
    if(!shift)return 'mismatch';
    if(shift==='same')return 'same';
    added=shift.step;seam=shift.seam;
@@ -127,10 +164,30 @@ export class ScrollStitcher{
    }
   }
   this.pieces.push(Buffer.from(data.subarray(seam*width*4)));
-  this.last={width,rows};
+  this.last={width,...marks};
   this.totalHeight+=added;
   this.accepted++;
   return first?'first':'appended';
+ }
+
+ // Read from the existing strips directly. Rebuilding a full-resolution
+ // 32 MP image for every thumbnail would block incoming scroll samples.
+ thumbnail(maxWidth:number,maxHeight:number):Frame{
+  if(!this.last)throw new Error('尚无可用的截图');
+  const w=this.last.width,h=this.height,scale=Math.min(1,maxWidth/w,maxHeight/h);
+  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+  const data=Buffer.alloc(width*height*4);
+  let index=0,base=0;
+  for(let y=0;y<height;y++){
+   const row=Math.floor((y+.5)*h/height)*w*4;
+   while(row>=base+this.pieces[index].length)base+=this.pieces[index++].length;
+   const piece=this.pieces[index];
+   for(let x=0;x<width;x++){
+    const offset=row-base+Math.floor((x+.5)*w/width)*4;
+    data.writeUInt32LE(piece.readUInt32LE(offset),(y*width+x)*4);
+   }
+  }
+  return {width,height,data};
  }
 
  finish():Frame{

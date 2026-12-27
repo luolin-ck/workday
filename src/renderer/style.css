@@ -2435,10 +2435,10 @@ th {
   min-height:0
 }
 .modal-header,.skill-detail-header,.update-heading {
-  background:linear-gradient(to bottom,color-mix(in srgb,currentColor 5%,transparent),transparent)
+  background:linear-gradient(to bottom,color-mix(in srgb,white 5%,transparent),transparent)
 }
 .modal-footer,.update-actions {
-  background:linear-gradient(to top,color-mix(in srgb,currentColor 5%,transparent),transparent)
+  background:linear-gradient(to top,color-mix(in srgb,white 5%,transparent),transparent)
 }
 .modal-header {
   display:flex;

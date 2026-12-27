@@ -1,12 +1,12 @@
 export const captureLimits={width:8192,height:30000,pixels:32000000,bytes:64*1024*1024} as const;
-export type ShotKind='region'|'scroll'|'page'|'window'|'chat';
+export type ShotKind='region'|'page'|'window'|'chat';
 export type ShotRequest={kind:Exclude<ShotKind,'chat'>}|{kind:'chat';png:Uint8Array};
 export type ShotRect={x:number;y:number;width:number;height:number};
 export type ShotState=
  | {phase:'preparing'}
- | {phase:'select';scroll:boolean;frame:string}
+ | {phase:'select';frame:string}
  | {phase:'tracking';height:number;count:number;hint:string}
- | {phase:'preview';png:string;width:number;height:number;note?:string}
+ | {phase:'preview';png:string;width:number;height:number}
  | {phase:'permission-guide';canDrag:boolean}
  | {phase:'error';message:string;permission?:boolean};
 export type ShotAction=

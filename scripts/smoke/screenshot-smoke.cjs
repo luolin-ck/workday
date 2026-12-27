@@ -1,4 +1,4 @@
-const { chooseTheme, waitForAppearance, assertBackground } = require('../fixtures/appearance-fixture.cjs');
+const { chooseTheme, writeFixtureAppearance, waitForAppearance, assertBackground } = require('../fixtures/appearance-fixture.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -34,6 +34,57 @@ function fixture({desktopCapturer,screen,nativeImage,systemPreferences,clipboard
  });
  mock(dialog,'showSaveDialog',async()=>({canceled:log.saves++===0,filePath:app.getPath('userData')+'/sample.png'}));
 }
+
+async function assertShotIcons(panel){
+ await panel.evaluate(root=>{
+  const icons=[...root.querySelectorAll('svg')];
+  if(!icons.length)throw Error('Missing screenshot controls in '+root.className);
+  for(const icon of icons){
+   const style=getComputedStyle(icon),rect=icon.getBoundingClientRect(),box=icon.getBBox();
+   const parent=icon.parentElement.getBoundingClientRect();
+   if(!icon.matches('.icon[aria-hidden="true"]')||icon.getAttribute('viewBox')!=='0 0 24 24'||
+      style.strokeLinecap!=='round'||style.strokeLinejoin!=='round'||parseFloat(style.strokeWidth)!==1.75||
+      style.stroke!==style.color||style.fill!=='none')throw Error('Inconsistent screenshot icon '+icon.outerHTML);
+   if(!rect.width||!rect.height||!(box.width||box.height)||rect.left<parent.left||rect.right>parent.right||
+      rect.top<parent.top||rect.bottom>parent.bottom)throw Error('Empty or clipped screenshot icon '+icon.outerHTML);
+  }
+  if(root.getAttribute('role')!=='toolbar')return;
+  const buttons=[...root.querySelectorAll(':scope > button')];
+  if(buttons.length!==12||icons.length!==buttons.length)throw Error('Expected 12 toolbar actions');
+  const bounds=root.getBoundingClientRect();
+  let right=bounds.left;
+  for(const button of buttons){
+   const rect=button.getBoundingClientRect();
+   if(!button.getAttribute('aria-label')?.trim()||!button.dataset.tip?.trim()||
+      button.querySelectorAll('svg').length!==1||rect.left<right||rect.right>bounds.right||
+      rect.top<bounds.top||rect.bottom>bounds.bottom)throw Error('Unlabelled or overlapping action '+button.outerHTML);
+   right=rect.right;
+  }
+ });
+}
+
+async function toolSpacing(shot){
+ const root=shot.getByRole('toolbar',{name:'截图工具栏'});
+ await assertShotIcons(root);
+ return root.evaluate(el=>{
+  const buttons=[...el.querySelectorAll(':scope > button')];
+  const boxes=buttons.map(b=>b.getBoundingClientRect());
+  const widths=boxes.filter((_,index)=>buttons[index].dataset.action!=='scroll').map(b=>b.width);
+  if(buttons.some(b=>getComputedStyle(b).backgroundClip!=='padding-box'))
+   throw Error('Adjacent tool backgrounds must leave room between controls');
+  if(Math.min(...widths)<32||Math.max(...widths)!==Math.min(...widths)||boxes.some(b=>b.height<32))
+   throw Error('Inconsistent screenshot action targets');
+  const steps=boxes.slice(1,6).map((b,i)=>b.left-boxes[i].left);
+  if(steps.some(step=>step!==steps[0]))throw Error('Inconsistent tool spacing');
+  const gaps=[...el.querySelectorAll(':scope > i')].flatMap(rule=>{
+   const r=rule.getBoundingClientRect();
+   return [r.left-rule.previousElementSibling.getBoundingClientRect().right,rule.nextElementSibling.getBoundingClientRect().left-r.right];
+  });
+  if(Math.min(...gaps)<=0||Math.max(...gaps)!==Math.min(...gaps))throw Error('Unbalanced group spacing');
+  return {step:steps[0],groupGap:gaps[0],height:el.offsetHeight,width:el.offsetWidth};
+ });
+}
+
 async function run(){
  const root=path.resolve(__dirname,'../..'),exe=process.env.WORKDAY_ELECTRON_EXECUTABLE;
  const output=path.join(root,'output/playwright/screenshots',exe?path.basename(path.resolve(exe,'../../..')):'source');
@@ -93,39 +144,62 @@ async function run(){
     return image.evaluate(async img=>{await img.decode();return {width:img.naturalWidth,height:img.naturalHeight};});
   };
   await btn('WorkDay 菜单').click();
-  await page.getByRole('menuitem',{name:'滚动截图'}).waitFor();
+  const entry=page.getByRole('menuitem',{name:'截图',exact:true});
+  await entry.waitFor();
+  assert.equal(await page.getByRole('menuitem',{name:'滚动截图'}).count(),0);
+  const menu=page.locator('.shot-menu');
+  await menu.screenshot({path:path.join(output,'menu-tools.png'),scale:'css',animations:'disabled'});
+  await assertShotIcons(menu);
   await page.screenshot({path:path.join(output,'menu.png'),scale:'css'});
   await page.keyboard.press('Escape');
   // Use only the isolated test window as an example desktop. Never read a real display.
-  await page.getByRole('menuitem',{name:'滚动截图'}).waitFor({state:'hidden'});
+  await entry.waitFor({state:'hidden'});
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const demo=await win.evaluate(async w=>(await w.webContents.capturePage()).toDataURL());
   await app.evaluate((_,demo)=>{globalThis.shotTest.sample=demo;},demo);
-  await open('区域截图');
+  await open('截图');
   assert.equal(await shot.evaluate(()=>typeof window.workday),'undefined');
   await drag();
   const toolbar=shot.getByRole('toolbar',{name:'截图工具栏'});
   await toolbar.waitFor();
+  await shot.mouse.move(30,20);
   for (const colorScheme of ['dark','light']) {
     await shot.emulateMedia({colorScheme});
     await waitForAppearance(shot, 'system', 'compact');
     await assertBackground(toolbar, 'var(--surface)');
+    await assertShotIcons(toolbar);
+    await toolbar.screenshot({path:path.join(output,'toolbar-'+colorScheme+'.png'),scale:'css',animations:'disabled'});
   }
+  console.log('PASS all 12 screenshot tools fit and use labelled, round WorkDay icons in light and dark themes');
   assert.equal(await shot.locator('.shot-handle').count(),8);
   assert.equal(await shot.locator('.shot-preview').count(),0);
   const draw=async(x,y,x2,y2)=>{
-    await shot.mouse.move(x,y);await shot.mouse.down();await shot.mouse.move(x2,y2,{steps:5});await shot.mouse.up();
+    await shot.mouse.move(x,y);
+    // Drain the native hover update after capturing the toolbar before taking pointer capture.
+    await shot.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    await shot.mouse.down();await shot.mouse.move(x2,y2,{steps:5});await shot.mouse.up();
   };
   await draw(528,400,640,452);
   await shot.waitForFunction(()=>document.querySelector('.shot-size')?.textContent==='592 × 372');
   await draw(100,120,120,165);
   assert.equal(await shot.locator('.shot-size').textContent(),'592 × 372');
   await shot.waitForFunction(()=>document.querySelector('.shot-outline')?.getBoundingClientRect().x===68);
+  const compact=await toolSpacing(shot);
   const box=await toolbar.boundingBox();
   assert.ok(box.y>497 && box.x>=0 && box.x+box.width<=662);
   await btn('矩形',shot).click();await draw(98,154,319,258);
   await btn('箭头',shot).click();await draw(430,290,323,252);
   await shot.mouse.move(30,20);
+  assert.equal(await btn('箭头',shot).getAttribute('aria-pressed'),'true');
+  const palette=shot.getByRole('group',{name:'标注样式'});
+  await palette.waitFor();
+  const ink=await palette.boundingBox();
+  const active=await btn('箭头',shot).boundingBox(),medium=await btn('中',shot).boundingBox();
+  assert(Math.abs(active.x+active.width/2-medium.x-medium.width/2)<=1,'Stroke selector must align with the active tool');
+  assert(ink.x>=box.x-1&&ink.x+ink.width<=box.x+box.width+1,'Palette stays inside toolbar width');
+  const top=Math.min(box.y,ink.y),bottom=Math.max(box.y+box.height,ink.y+ink.height);
+  await shot.screenshot({path:path.join(output,'toolbar-selected.png'),scale:'css',animations:'disabled',
+   clip:{x:box.x-6,y:top-6,width:box.width+12,height:bottom-top+12}});
   await shot.screenshot({path:path.join(output,'inline.png'),scale:'css'});
   await btn('文字',shot).click();await shot.mouse.click(350,294);
   await shot.getByRole('textbox',{name:'截图文字'}).fill('确认时间');
@@ -150,38 +224,67 @@ async function run(){
   assert.equal((await log()).reads,1);
   console.log('PASS frozen frame, resize, move, markup, undo, cancelled save and exported pixels');
   await app.evaluate(()=>{delete globalThis.shotTest.sample;});
-  await open('Alt+a');await drag(true);
+  await writeFixtureAppearance(page,'system','standard');
+  await open('Alt+a');await waitForAppearance(shot,'system','standard');await drag(true);
+  const standard=await toolSpacing(shot);
+  console.log('Toolbar layout',JSON.stringify({compact,standard}));
+  assert(standard.step>compact.step&&standard.height>compact.height&&standard.width<=644);
+  await shot.getByRole('toolbar',{name:'截图工具栏'}).screenshot({path:path.join(output,'toolbar-standard.png'),scale:'css'});
+  await btn('马赛克',shot).click();
+  const mosaic=await btn('马赛克',shot).boundingBox(),stroke=await btn('中',shot).boundingBox();
+  assert(Math.abs(mosaic.x+mosaic.width/2-stroke.x-stroke.width/2)<=1,'Mosaic controls must align without swatches');
+  await btn('马赛克',shot).click();
   await btn('滚动截图',shot).click();
   await shot.getByText(/320 px/).first().waitFor();
+  const overlay=()=>app.evaluate(({BaseWindow,ImageView})=>{
+   const w=BaseWindow.getAllWindows().find(w=>w.getTitle()==='WorkDay 滚动选区');
+   if(!w)return null;
+   return {visible:w.isVisible(),focused:w.isFocused(),thumb:w.contentView.children.find(v=>v instanceof ImageView)?.getBounds()};
+  });
+  assert(await btn('完成',shot).isDisabled(),'A single frame is not a scrolling screenshot');
+  const start=await overlay();
+  assert(start?.visible&&!start.focused&&start.thumb?.height);
+  let previewed=false;
+  shot.on('console',msg=>{if(msg.text()==='unexpected scroll preview')previewed=true;});
+  await shot.evaluate(()=>window.workdayShot.subscribe(s=>{if(s.phase==='preview')console.log('unexpected scroll preview');}));
   for(const n of [100,200,300]){
     await app.evaluate((_,n)=>{globalThis.shotTest.scroll=n;},n);
     await shot.getByText(new RegExp((320+n)+' px')).first().waitFor();
   }
-  await btn('完成',shot).click();
-  assert.deepEqual(await preview(),{width:480,height:620});
-  await shot.screenshot({path:path.join(output,'stitched.png'),scale:'css'});
-  await press('复制');
+  assert.equal((await log()).writes.length,0);
+  assert((await overlay()).thumb.height>start.thumb.height);
+  await assertShotIcons(shot.locator('.shot-tracking'));
+  await shot.screenshot({path:path.join(output,'tracking.png'),scale:'css'});
+  await press('完成');
+  assert.equal(previewed,false);
+  assert.equal(await overlay(),null);
   assert.deepEqual((await log()).writes,[{width:480,height:620}]);
-  console.log('PASS actual overlay + synthetic downward scroll, 480x620, copy only on request');
-  await open('滚动截图');await drag(true);await shot.getByText(/320 px/).first().waitFor();
+  console.log('PASS visible mask, growing thumbnail and one direct 480x620 copy on Done');
+  await open('截图');await drag(true);
+  await btn('滚动截图',shot).click();await shot.getByText(/320 px/).first().waitFor();
   await press('取消');await page.waitForTimeout(450);const count=(await log()).reads;
+  assert.equal(await overlay(),null);
   await page.waitForTimeout(600);assert.equal((await log()).reads,count);
-  await open('Alt+q');await drag();
-  await shot.getByText(/320 px/).first().waitFor();await press('取消');
+  await page.keyboard.press('Alt+q');await page.waitForTimeout(300);
+  assert.equal((await log()).reads,count);
+  assert.equal((await log()).writes.length,1);
   await open('Alt+a');await drag();await btn('复制',shot).waitFor();
   await shot.mouse.dblclick(230,210);
   for(let i=0;i<40&&!shot.isClosed();i++)await page.waitForTimeout(50);
   assert.ok(shot.isClosed());
   assert.deepEqual((await log()).writes.at(-1),{width:480,height:320});
   const finalReads=(await log()).reads;
-  console.log('PASS Option+A, inline scroll, Option+Q and double click copy');
+  console.log('PASS Option+A, inline scroll, ignored Option+Q and double click copy');
   if(process.platform==='darwin'){
     await app.evaluate(()=>{globalThis.shotTest.permissions='denied';});
-    await open('区域截图');await btn('打开系统设置',shot).waitFor();await press('取消');
+    await open('截图');await btn('打开系统设置',shot).waitFor();await press('取消');
     assert.equal((await log()).reads,finalReads);
   }
   console.log('PASS cancel stops sampling, permission denied has a settings path');
-  await open('window');const size=await preview();assert.ok(size.width>=1100&&size.height>=700);await press('取消');
+  await open('window');const size=await preview();assert.ok(size.width>=1100&&size.height>=700);
+  await assertShotIcons(shot.locator('.shot-preview'));
+  await shot.locator('.shot-preview footer').screenshot({path:path.join(output,'preview-tools.png'),scale:'css'});
+  await press('取消');
   const scope=await page.evaluate(()=>({projectId:null,conversationId:null,draftKey:crypto.randomUUID()}));
   const browser=async command=>{
    const r=await page.evaluate(([scope,c])=>window.workday.browser(scope,c),[scope,command]);

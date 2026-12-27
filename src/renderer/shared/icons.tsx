@@ -4,7 +4,26 @@ import type { ThemeTokens } from './theme';
 
 // Lucide SVG geometry and custom controls on the same 24px grid: https://github.com/lucide-icons/lucide/tree/main/icons
 // ISC / MIT notices are included in the bundled lucide-LICENSE.txt.
+// Use the same framing marks at the screenshot entry and while scrolling.
+const captureFrame = ["path",{"d":"M8 3H6a3 3 0 0 0-3 3v2m13-5h2a3 3 0 0 1 3 3v2M3 16v2a3 3 0 0 0 3 3h2m8 0h2a3 3 0 0 0 3-3v-2"}] as const;
+
 const iconNodes = {
+  "capture": [captureFrame,["circle",{"cx":12,"cy":12,"r":3.75}]],
+  "capture-scroll": [captureFrame,["path",{"d":"M12 6v12m-4.5-4.5L12 18l4.5-4.5"}]],
+  "rectangle-horizontal": [["rect",{"x":2.75,"y":5,"width":18.5,"height":14,"rx":3}]],
+  "ellipse": [["ellipse",{"cx":12,"cy":12,"rx":9.5,"ry":7.5}]],
+  "draw-arrow": [["path",{"d":"M4.5 19.5l15-15m-11 0h11v11"}]],
+  "pixelate": [
+    ["rect",{"x":3,"y":3,"width":7,"height":7,"rx":1.5}],
+    ["rect",{"x":3,"y":14,"width":7,"height":7,"rx":1.5}],
+    ["rect",{"x":14,"y":14,"width":7,"height":7,"rx":1.5}],
+    ["path",{"d":"M14.75 3.75h.5m4.5 0h.5m-5.5 5.5h.5m4.5 0h.5"}]
+  ],
+  "type": [["path",{"d":"M4 8V5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5V8M12 4v16m-4 0h8"}]],
+  "undo": [["path",{"d":"m8.5 4.5-5.5 5.5 5.5 5.5M3 10h10a8 8 0 0 1 8 8v1.5"}]],
+  "redo": [["path",{"d":"m15.5 4.5 5.5 5.5-5.5 5.5M21 10H11a8 8 0 0 0-8 8v1.5"}]],
+  "download": [["path",{"d":"M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"}]],
+  "minus": [["path",{"d":"M5 12h14"}]],
   "star": [["path",{"d":"m12 2.5 3 6.1 6.7 1-4.85 4.7L18 21l-6-3.15L6 21l1.15-6.7-4.85-4.7 6.7-1Z"}]],
   "file-diff": [["path",{"d":"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v5a1 1 0 0 0 1 1h5M8 11h5m-2.5-2.5v5M8 17h7"}]],
   "eye": [["path",{"d":"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"}],["circle",{"cx":12,"cy":12,"r":3}]],

@@ -57,7 +57,7 @@ export function ShortcutSettings() {
     await save({...bindings, [action]: binding});
   }
 
-  const warning = recordError || error || (regionStatus === 'unavailable' && '区域截图快捷键已被占用，暂时只能在 WorkDay 内使用。');
+  const warning = recordError || error || (regionStatus === 'unavailable' && '截图快捷键已被占用，暂时只能在 WorkDay 内使用。');
   return <section className="shortcut-settings" aria-label="快捷键">
     <div className="shortcut-heading">
       <h2>快捷键</h2>

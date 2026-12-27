@@ -1,7 +1,6 @@
 export const shortcutNames = {
   quickOpen: '快速打开',
-  region: '区域截图',
-  scroll: '滚动截图',
+  region: '截图',
 };
 export type ShortcutAction = keyof typeof shortcutNames;
 export type ShortcutBindings = Record<ShortcutAction, string>;
@@ -14,7 +13,6 @@ export const shortcutActions = Object.keys(shortcutNames) as ShortcutAction[];
 export const defaultShortcuts: ShortcutBindings = {
   quickOpen: 'Command+K',
   region: 'Alt+A',
-  scroll: 'Alt+Q',
 };
 
 // Only default Quick Open also accepts Ctrl+K.

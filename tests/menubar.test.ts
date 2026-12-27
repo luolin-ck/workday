@@ -63,13 +63,25 @@ vi.mock('electron',async()=>{
   isVisible(){return this.visible;}show(){this.visible=true;}hide(){this.visible=false;}focus(){}destroy(){this.destroyed=true;}
   async loadFile(){}
  }
- class Tray extends EventEmitter {destroyed=false;constructor(..._args:any[]){super();native.trays.push(this);}setToolTip(){}getBounds(){return{x:100,y:0,width:20,height:24};}destroy(){this.destroyed=true;}popUpContextMenu(){}}
- return {BrowserWindow:Window,Tray,Menu:{buildFromTemplate:vi.fn()},nativeImage:{createFromPath:()=>({setTemplateImage:vi.fn()})},screen:Object.assign(new EventEmitter(),{getCursorScreenPoint:()=>native.point,getDisplayMatching:()=>({workArea:{x:0,y:24,width:1440,height:876}})}),powerMonitor:new EventEmitter(),ipcMain:{handle:(name:string,fn:any)=>native.handlers.set(name,fn),removeHandler:(name:string)=>native.handlers.delete(name)}};
+ class Tray extends EventEmitter {destroyed=false;constructor(..._args:any[]){super();native.trays.push(this);}setToolTip(){}getBounds(){return{x:100,y:0,width:20,height:24};}destroy(){this.destroyed=true;}popUpContextMenu=vi.fn();}
+ return {BrowserWindow:Window,Tray,Menu:{buildFromTemplate:(items:unknown)=>items},nativeImage:{createFromPath:()=>({setTemplateImage:vi.fn()})},screen:Object.assign(new EventEmitter(),{getCursorScreenPoint:()=>native.point,getDisplayMatching:()=>({workArea:{x:0,y:24,width:1440,height:876}})}),powerMonitor:new EventEmitter(),ipcMain:{handle:(name:string,fn:any)=>native.handlers.set(name,fn),removeHandler:(name:string)=>native.handlers.delete(name)}};
 });
 import {createMenubar} from '../src/main/calendar/menubar';
 import {powerMonitor,screen} from 'electron';
 import {AppError} from '../src/main/validation';
 import * as dates from '../src/shared/dates';
+it('opens a single screenshot action from the macOS status item',()=>{
+ const screenshot=vi.fn();
+ const menu=createMenubar({screenshot,weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+ try{
+  const tray=native.trays.at(-1);
+  tray.emit('right-click');
+  const entries=tray.popUpContextMenu.mock.calls[0][0].filter((item:{label?:string})=>item.label?.includes('截图'));
+  expect(entries).toEqual([{label:'截图',click:expect.any(Function)}]);
+  entries[0].click();
+  expect(screenshot).toHaveBeenCalledExactlyOnceWith();
+ }finally{menu.dispose();}
+});
 it('queries weather for the selected day and validated city without blocking the agenda',async()=>{
  const city={name:'杭州',country:'中国',region:'浙江',latitude:30.25,longitude:120.17,timezone:'Asia/Shanghai'};
  const date='2026-12-09',day={date,code:2,temperatureMin:1,temperatureMax:10};

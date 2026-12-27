@@ -37,8 +37,9 @@ it('rejects accidental plain input, menu keys, malformed files and duplicate sho
   }
   expect(shortcutError({...defaultShortcuts,region:'Command+K'})).toContain('快速打开');
   expect(shortcutError({...defaultShortcuts,region:'Control+K'})).toBeTruthy();
-  expect(shortcutError({...defaultShortcuts,scroll:'Alt+A'})).toContain('区域截图');
-  for (const data of [null, {}, [], {...defaultShortcuts,scroll:1}, {...defaultShortcuts,extra:'Command+J'}]) {
+  expect(shortcutError({...defaultShortcuts,quickOpen:'Alt+A'})).toContain('「截图」');
+  expect(shortcutError({...defaultShortcuts,region:'Alt+Q'})).toBeUndefined();
+  for (const data of [null, {}, [], {...defaultShortcuts,scroll:'Alt+Q'}, {...defaultShortcuts,region:1}, {...defaultShortcuts,extra:'Command+J'}]) {
     expect(shortcutError(data)).toBeTruthy();
   }
 });

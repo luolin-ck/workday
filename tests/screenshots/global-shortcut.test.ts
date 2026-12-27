@@ -10,7 +10,7 @@ function fixture(){
  return {shortcuts,trigger};
 }
 
-describe('region screenshot accelerator',()=>{
+describe('screenshot accelerator',()=>{
  it('uses the configured key, releasing it only while recording',()=>{
   const {shortcuts,trigger}=fixture();
   const hotkey=registerRegionShortcut(shortcuts,trigger,'darwin',undefined,'Command+Shift+J');
@@ -81,14 +81,28 @@ describe('region screenshot accelerator',()=>{
 });
 
 describe('local shortcut preferences',()=>{
- const defaults={quickOpen:'Command+K',region:'Alt+A',scroll:'Alt+Q'};
- const custom={quickOpen:'Command+Shift+P',region:'Command+Shift+J',scroll:'Command+Shift+G'};
+ const defaults={quickOpen:'Command+K',region:'Alt+A'};
+ const custom={quickOpen:'Command+Shift+P',region:'Command+Shift+J'};
  async function temporaryFile(cleanup:(fn:()=>Promise<void>)=>void){
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'workday-shortcuts-'));
   cleanup(()=>fs.rm(directory,{recursive:true,force:true}));
   return path.join(directory,'shortcuts.json');
  }
- it('persists all three bindings, replacing only the region key and never registering in isolation',async({onTestFinished})=>{
+ it('reads legacy custom shortcuts, frees the retired key and only saves active bindings',async({onTestFinished})=>{
+  const file=await temporaryFile(onTestFinished);
+  const legacy={...custom,scroll:'Command+Shift+G'};
+  await fs.writeFile(file,JSON.stringify(legacy));
+  const {shortcuts,trigger}=fixture();
+  const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
+  expect(prefs.get()).toEqual({bindings:custom,regionStatus:'global'});
+  expect(shortcuts.register).toHaveBeenCalledExactlyOnceWith(custom.region,expect.any(Function));
+  expect(await prefs.save(legacy)).toMatchObject({bindings:custom,error:expect.any(String)});
+  const next={...custom,region:legacy.scroll};
+  expect(await prefs.save(next)).toEqual({bindings:next,regionStatus:'global'});
+  expect(JSON.parse(await fs.readFile(file,'utf8'))).toEqual(next);
+  prefs.dispose();
+ });
+ it('persists both bindings, replacing only the screenshot key and never registering in isolation',async({onTestFinished})=>{
   const file=await temporaryFile(onTestFinished);
   const {shortcuts,trigger}=fixture();
   const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
@@ -113,7 +127,7 @@ describe('local shortcut preferences',()=>{
   const prefs=await openShortcuts(file,shortcuts,trigger,'darwin',undefined);
   shortcuts.register.mockImplementation(key=>key!==custom.region);
   expect(await prefs.save(custom)).toMatchObject({bindings:defaults,error:expect.any(String)});
-  expect(await prefs.save({...custom,scroll:custom.quickOpen})).toMatchObject({bindings:defaults,error:expect.any(String)});
+  expect(await prefs.save({...custom,region:custom.quickOpen})).toMatchObject({bindings:defaults,error:expect.any(String)});
   expect(shortcuts.unregister).not.toHaveBeenCalled();
   await fs.mkdir(file);
   shortcuts.register.mockReturnValue(true);

@@ -41,7 +41,27 @@ async function main() {
       if (state === 'focus') await save.focus();
       if (state === 'hover') {
         await save.hover();
-        await dialog.screenshot({ path: path.join(output, name + '-submit.png'), animations: 'disabled' });
+        const file = path.join(output, name + '-submit.png');
+        await dialog.screenshot({ path: file, animations: 'disabled' });
+        // Sample empty padding past the border and 1px inset shadow, away from controls.
+        const edges = await app.evaluate(({ nativeImage }, file) => {
+          const image = nativeImage.createFromPath(file);
+          const { width, height } = image.getSize();
+          const bitmap = image.toBitmap();
+          return [8, height - 9].map(y => {
+            const offset = 4 * (y * width + Math.floor(width / 2));
+            return [...bitmap.subarray(offset, offset + 3)].reverse();
+          });
+        }, file);
+        const base = await dialog.evaluate(el => getComputedStyle(el).getPropertyValue('--modal-background').trim());
+        const highlight = base.match(/[\da-f]{2}/gi).map(hex => parseInt(hex, 16) * .95 + 255 * .05);
+        console.log(name, 'modal top and bottom RGB', edges);
+        for (const rgb of edges) {
+          assert.equal(rgb.length, 3);
+          // Allow for dithering and the small distance from the gradient's starting edge.
+          assert.ok(rgb.every((channel, i) => Math.abs(channel - highlight[i]) <= 4),
+            name + ' modal edges should fade from a 5% white highlight');
+        }
       }
       if (state === 'pressed') await page.mouse.down();
       const pseudo = { rest: ':not(:hover)', focus: ':focus', hover: ':hover', pressed: ':active' };

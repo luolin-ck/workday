@@ -65,9 +65,8 @@ it('shows shortcut settings between appearance and weather in the system panel',
   const shortcuts = system.indexOf('aria-label="快捷键"');
   expect(shortcuts).toBeGreaterThan(system.indexOf('界面密度'));
   expect(shortcuts).toBeLessThan(system.indexOf('天气位置'));
-  for (const name of ['快速打开', '区域截图', '滚动截图']) {
-    expect(system).toContain('aria-label="修改' + name + '快捷键"');
-  }
+  expect(system.match(/aria-label="修改[^"]+快捷键"/g)).toEqual(['aria-label="修改快速打开快捷键"', 'aria-label="修改截图快捷键"']);
+  expect(system).not.toMatch(/区域截图|滚动截图|⌥Q/);
   expect(system.includes('默认执行策略')).toBe(false);
 });
 

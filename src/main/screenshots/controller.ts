@@ -4,11 +4,11 @@ import {
 } from 'electron';
 import {pathToFileURL} from 'node:url';
 import {writeFile} from 'node:fs/promises';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {scrollMask} from './scroll-mask';
 import type {ShotRect,ShotRequest,ShotState,ShotAction} from '../../shared/screenshots';
-import {pngSize,fits,localSelection,toolbarBounds,trustedCapture} from './geometry';
+import {captureArea,pngSize,fits,localSelection,toolbarBounds,trustedCapture} from './geometry';
 import {ScreenPermission,desktopRegion,pixels} from './desktop';
-import {ScrollStitcher} from './stitch';
+import {SCROLL_LIMITS,ScrollStitcher} from './stitch';
 
 type Options={
  renderer:string;
@@ -28,6 +28,8 @@ type Session={
  pressing:boolean;
  sampled?:Promise<void>;
  stitching?:ScrollStitcher;
+ mask?:ReturnType<typeof scrollMask>;
+ paused?:boolean;
  area?:ShotRect;
  stopping?:boolean;
  escape?:boolean;
@@ -48,6 +50,8 @@ export function createScreenshots(options:Options){
  function stop(s:Session){
   clearTimeout(s.timer);clearTimeout(s.deadline);
   if(s.escape){globalShortcut.unregister('Escape');s.escape=false;}
+  if(s.mask&&!s.mask.window.isDestroyed())s.mask.window.destroy();
+  s.mask=undefined;
   s.stitching=undefined;
  }
  function close(s:Session){
@@ -97,7 +101,7 @@ export function createScreenshots(options:Options){
   update(s,{phase:'permission-guide',canDrag:!!s.appIcon});
   win.showInactive();
  }
- function preview(s:Session,raw:NativeImage,note?:string){
+ function preview(s:Session,raw:NativeImage){
   if(!valid(s))return;
   const image=pixels(raw);
   const size=image.getSize();
@@ -106,60 +110,84 @@ export function createScreenshots(options:Options){
   // The original stays only in the main process. Bound preview work for long images.
   const scale=Math.min(1,16384/size.height,Math.sqrt(16_000_000/(size.width*size.height)));
   const shown=scale<1?image.resize({width:Math.max(1,Math.round(size.width*scale))}):image;
-  present(s,{phase:'preview',png:shown.toDataURL(),...size,note});
+  present(s,{phase:'preview',png:shown.toDataURL(),...size});
  }
- function complete(s:Session,note?:string){
-  if(!valid(s)||!s.stitching)return;
-  const {width,height,data}=s.stitching.finish();
-  const image=nativeImage.createFromBitmap(data,{width,height});
-  preview(s,image,note??(s.stitching.count===1?'未识别到向下滚动，仅保留首屏。':undefined));
+ function tracking(s:Session,hint?:string){
+  const stitch=s.stitching!;
+  const status=hint??(stitch.count===1?'在蓝框内向下滚动':'继续滚动，完成后自动复制');
+  if(s.state.phase==='tracking'&&s.state.count===stitch.count&&s.state.hint===status)return;
+  if(s.state.phase!=='tracking'||s.state.count!==stitch.count)s.mask!.draw(stitch);
+  update(s,{phase:'tracking',height:stitch.height,count:stitch.count,hint:status});
+ }
+ function pause(s:Session,hint:string){
+  clearTimeout(s.timer);clearTimeout(s.deadline);
+  s.paused=true;
+  if(s.stitching!.count<2){fail(s,Error('未识别到向下滚动，请重新框选可滚动的内容。'));return;}
+  tracking(s,hint);
  }
  async function sample(s:Session){
   const stitch=s.stitching;
-  if(!stitch||!s.area)return;
+  if(!stitch||!s.area||s.paused)return;
+  const started=Date.now();
   try{
    const image=await desktopRegion(s.display,s.area,true);
-   if(!valid(s)||s.stitching!==stitch)return;
+   if(!valid(s)||s.stitching!==stitch||s.paused)return;
    const outcome=stitch.add({...image.getSize(),data:image.toBitmap()});
-   if(outcome==='limit'){complete(s,'已达长图上限，保留已拼接的部分。');return;}
-   if(!stitch.count)throw Error('无法识别区域内的画面，请检查权限并重新框选。');
-   const hint=outcome==='mismatch'?'未对齐，请向上回滚少许':'请缓慢向下滚动';
-   update(s,{phase:'tracking',height:stitch.height,count:stitch.count,hint});
-   if(s.stopping){
-    complete(s,outcome==='mismatch'?'末段未对齐，已保留上次成功拼接的部分。':undefined);
-   }else s.timer=setTimeout(()=>{s.sampled=sample(s);},220);
-  }catch(e){fail(s,e);}
+   if(outcome==='limit'){pause(s,'已达上限，可完成复制');return;}
+   tracking(s,outcome==='mismatch'?'未对齐，请向上回滚少许':undefined);
+   // Capture time is part of the interval. Never queue competing reads.
+   if(!s.stopping)s.timer=setTimeout(()=>{s.sampled=sample(s);},Math.max(24,150-(Date.now()-started)));
+  }catch(e){if(valid(s)&&s.stitching===stitch&&!s.paused)fail(s,e);}
  }
  async function finish(s:Session){
-  if(!s.stitching||!s.area||s.stopping)return;
+  const stitch=s.stitching;
+  if(!stitch||!s.area||s.stopping||stitch.count<2)return;
   s.stopping=true;
-  clearTimeout(s.timer);
-  // Include the final position even if Done was pressed between two samples.
+  clearTimeout(s.timer);clearTimeout(s.deadline);
+  // A read started before the click can still return an earlier position.
+  // Drain it before sampling the final position, then export exactly once.
   await s.sampled;
-  if(valid(s)&&s.stitching)await sample(s);
- }
- async function startScroll(s:Session,rect:ShotRect){
-  const win=s.window;
-  let area:ShotRect,bar:ShotRect;
+  if(!valid(s)||s.stitching!==stitch)return;
+  if(!s.paused)await sample(s);
+  if(!valid(s)||s.stitching!==stitch)return;
   try{
-   const view=win.getContentBounds();
+   const {width,height,data}=stitch.finish();
+   await output(s,nativeImage.createFromBitmap(data,{width,height}),'copy');
+  }catch{
+   s.stopping=false;
+   pause(s,'复制失败，请重试');
+  }
+ }
+ function startScroll(s:Session,rect:ShotRect){
+  const win=s.window;
+  const view=win.getContentBounds();
+  let area:ShotRect,bar:ShotRect;
+  const stitch=new ScrollStitcher();
+  try{
    area=localSelection(rect,view,true);
    bar=toolbarBounds(area,view);
+   // Seed from the exact frozen image the user selected. A quick first
+   // scroll can already be underway by the time the next frame arrives.
+   if(!s.image)return '未获得首屏，请重新截图。';
+   const crop=captureArea(area,view,s.image.getSize());
+   if(crop.width*crop.height>SCROLL_LIMITS.framePixels||crop.height>SCROLL_LIMITS.frameSide)return '截图区域过大，请重新框选较小区域。';
+   const first=s.image.crop(crop);
+   const result=stitch.add({...first.getSize(),data:first.toBitmap()});
+   if(result!=='first')return '无法读取首屏，请重新截图。';
   }catch(e){return (e as Error).message;}
-  win.hide();
   try{
-   s.area=area;s.stitching=new ScrollStitcher();
+   s.area=area;s.stitching=stitch;s.image=undefined;
+   s.mask=scrollMask(view,area,bar);
+   win.hide();
    win.setBounds(bar);
-   update(s,{phase:'tracking',height:0,count:0,hint:'正在读取首屏…'});
+   tracking(s);
    win.showInactive();
    const b=win.getBounds();
    if(!(b.x+b.width<=area.x||b.y+b.height<=area.y||b.x>=area.x+area.width||b.y>=area.y+area.height))
     throw Error('工具栏与选区重叠，请缩小选区。');
    try{s.escape=globalShortcut.register('Escape',()=>close(s));}catch{/* The toolbar still supports cancellation. */}
-   s.deadline=setTimeout(()=>{if(valid(s))void finish(s).catch(e=>fail(s,e));},90_000);
-   await sleep(140);
-   if(!valid(s))return;
-   s.sampled=sample(s);await s.sampled;
+   s.deadline=setTimeout(()=>{if(valid(s)&&!s.stopping)pause(s,'已停止采集，可完成复制');},90_000);
+   s.timer=setTimeout(()=>{s.sampled=sample(s);},80);
   }catch(e){fail(s,e);}
  }
  async function output(s:Session,image:NativeImage,target:'copy'|'save'){
@@ -190,7 +218,7 @@ export function createScreenshots(options:Options){
   try{
    if(process.platform==='darwin')win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true});
    // Freeze before the overlay becomes visible, so neither it nor later screen changes enter the crop.
-   const desktop=request.kind==='region'||request.kind==='scroll'
+   const desktop=request.kind==='region'
     ?desktopRegion(display,display.workArea,false).then(image=>({image}),error=>({error})):undefined;
    const pendingPage=request.kind==='page'?options.page().then(image=>({image}),error=>({error})):undefined;
    await win.loadFile(options.renderer);
@@ -199,7 +227,8 @@ export function createScreenshots(options:Options){
     const result=await desktop;
     if(!valid(s))return;
     if('error' in result)throw result.error;
-    update(s,{phase:'select',scroll:request.kind==='scroll',frame:result.image.toDataURL()});
+    s.image=result.image;
+    update(s,{phase:'select',frame:result.image.toDataURL()});
     win.setAlwaysOnTop(true,'screen-saver');
     win.setBounds(display.workArea);
     win.show();win.focus();
@@ -227,7 +256,7 @@ export function createScreenshots(options:Options){
  ipcMain.handle('workday:shot:start',async(event,request:ShotRequest)=>{
   const main=options.main();
   if(!main||main.isDestroyed()||!trustedCapture(main.webContents,event,url)||!request||
-    !['region','scroll','page','chat','window'].includes(request.kind))return '无法从此页面开始截图。';
+    !['region','page','chat','window'].includes(request.kind))return '无法从此页面开始截图。';
   try{await start(request);}catch{return '无法打开截图窗口，请重试。';}
  });
  ipcMain.handle('workday:shot:view',event=>authorized(event)?.state);
@@ -238,7 +267,7 @@ export function createScreenshots(options:Options){
   if(s.pressing)return;
   s.pressing=true;
   try{
-   if(action.type==='scroll'&&s.state.phase==='select')return await startScroll(s,action.rect);
+   if(action.type==='scroll'&&s.state.phase==='select')return startScroll(s,action.rect);
    else if(action.type==='export'&&s.state.phase==='select')await output(s,decodePng(action.png),action.target);
    else if(action.type==='finish'&&s.state.phase==='tracking')await finish(s);
    else if(action.type==='permission'&&s.state.phase==='error'&&s.state.permission){
@@ -259,7 +288,7 @@ export function createScreenshots(options:Options){
  powerMonitor.on('suspend',cancel);powerMonitor.on('lock-screen',cancel);
  screen.on('display-removed',cancel);screen.on('display-metrics-changed',cancel);
  return {
-  desktop(kind:'region'|'scroll'){void start({kind}).catch(()=>dialog.showErrorBox('WorkDay','无法打开截图窗口。'));},
+  desktop(){void start({kind:'region'}).catch(()=>dialog.showErrorBox('WorkDay','无法打开截图窗口。'));},
   dispose(){
    disposed=true;cancel();
    for(const channel of ['start','act','view'])ipcMain.removeHandler('workday:shot:'+channel);

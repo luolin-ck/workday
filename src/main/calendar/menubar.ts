@@ -8,7 +8,7 @@ import {DateTime} from 'luxon';
 import type {Operations} from '../../shared/api';
 import {menubarTaskSave,parseMenubarTaskUpdate} from './menubar-actions';
 
-export function createMenubar(options:{screenshot?:(kind:'region'|'scroll')=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;quit:()=>void}){
+export function createMenubar(options:{screenshot?:()=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;quit:()=>void}){
  const image=nativeImage.createFromPath(options.icon);image.setTemplateImage(true);
  const tray=new Tray(image);tray.setToolTip('WorkDay · 今天');
  let contentHeight=400;
@@ -43,8 +43,7 @@ export function createMenubar(options:{screenshot?:(kind:'region'|'scroll')=>voi
  tray.on('right-click',()=>{hide();tray.popUpContextMenu(Menu.buildFromTemplate([
   {label:'打开 WorkDay',click:options.openToday},
   {type:'separator'},
-  {label:'区域截图',click:()=>options.screenshot?.('region')},
-  {label:'滚动截图',click:()=>options.screenshot?.('scroll')},
+  {label:'截图',click:()=>options.screenshot?.()},
   {type:'separator'},
   {label:'退出 WorkDay',click:options.quit}
  ]));});

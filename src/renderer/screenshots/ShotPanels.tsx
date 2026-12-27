@@ -57,21 +57,21 @@ function Preview({shot,act,busy,message}:Actions & {shot:Extract<PanelState,{pha
   <div className="shot-viewport" ref={viewport} tabIndex={0} role="region" aria-label="查看截图">
    <img alt="截图预览" draggable={false} src={shot.png} style={{width:Math.max(1,Math.floor(shot.width*scale))}}/>
   </div>
-  {(message||shot.note)&&<p className="shot-message" role="status">{message||shot.note}</p>}
+  {message&&<p className="shot-message" role="status">{message}</p>}
   <footer>
    <div className="shot-zoom" role="group" aria-label="预览缩放">
     <button type="button" aria-pressed={mode==='all'} onClick={()=>setMode('all')}>全图</button>
     <button type="button" aria-pressed={mode==='width'} onClick={()=>setMode('width')}>适宽</button>
     <span className="shot-rule" aria-hidden="true"/>
     <button type="button" className="shot-icon" title="缩小" aria-label="缩小" disabled={scale<=.01} onClick={()=>zoom(.8)}>
-     <svg className="shot-minus" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+     <Icon name="minus"/>
     </button>
     <button type="button" title="原始尺寸" className="shot-percent" onClick={()=>setMode(1)}>{Math.round(scale*100)}%</button>
     <button type="button" className="shot-icon" title="放大" aria-label="放大" disabled={scale>=4} onClick={()=>zoom(1.25)}><Icon name="plus"/></button>
    </div>
    <span className="shot-rule" aria-hidden="true"/>
    <button type="button" title="保存 PNG (⌘S)" disabled={busy} onClick={()=>act({type:'save'})}>
-    <Icon name="arrow-down"/>保存 PNG
+    <Icon name="download" size="md"/>保存 PNG
    </button>
    <button type="button" title="复制 (⌘C)" className="primary" disabled={busy} onClick={()=>act({type:'copy'})}>
     <Icon name="copy" size="md"/>复制
@@ -85,15 +85,15 @@ export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
  if(shot.phase==='preview')return <Preview shot={shot} act={act} busy={busy} message={message}/>;
  if(shot.phase==='tracking'){
   const hint=message||shot.hint||'在选区内缓慢向下滚动';
-  return <section className="shot-panel shot-tracking">
-   <span className="shot-symbol"><Icon name="arrow-down"/></span>
+  return <section className="shot-panel shot-tracking" aria-label="滚动截图">
+   <span className="shot-symbol"><Icon name="capture-scroll"/></span>
    <div role="status">
-    <strong>{shot.height} px · {shot.count} 帧</strong>
+    <strong>滚动截图 · {shot.height} px</strong>
     <small title={hint}>{hint}</small>
    </div>
    <span className="shot-rule" aria-hidden="true"/>
    <button type="button" title="取消 (Esc)" onClick={()=>act({type:'cancel'})}>取消</button>
-   <button type="button" className="primary" onClick={()=>act({type:'finish'})} disabled={busy}>
+   <button type="button" className="primary" onClick={()=>act({type:'finish'})} disabled={busy||shot.count<2}>
     <Icon name="check" size="md"/>完成
    </button>
   </section>;

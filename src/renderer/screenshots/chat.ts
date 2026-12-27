@@ -52,7 +52,7 @@ export async function captureChat():Promise<Uint8Array>{
   const height=Math.max(Math.ceil(rect.height),content.scrollHeight)+padding*2;
   const fits=(scale:number)=>width*scale<=captureLimits.width&&height*scale<=captureLimits.height&&
     width*height*scale*scale<=captureLimits.pixels;
-  if(!fits(1))throw Error('对话长截图超出尺寸上限，请改用区域截图。');
+  if(!fits(1))throw Error('对话长截图超出尺寸上限，请从 WorkDay 菜单选择「截图」。');
   if(!content.innerText.trim()&&!content.querySelector('img'))throw Error('当前对话没有可截图的内容。');
   const pixelRatio=window.devicePixelRatio>=2&&fits(2)?2:1;
   const theme=getComputedStyle(content);
@@ -60,7 +60,7 @@ export async function captureChat():Promise<Uint8Array>{
   const requireCurrent=()=>{
     if(visibleTranscript()!==content||content.querySelector('article.message')!==first)throw Error('对话已切换，请重新截图。');
   };
-  const fail=():never=>{throw Error('对话长截图生成失败，请重试或改用区域截图。');};
+  const fail=():never=>{throw Error('对话长截图生成失败，请重试或从 WorkDay 菜单选择「截图」。');};
   const {toBlob}=await import('html-to-image').catch(fail);
   requireCurrent();
   // Clone the inner flow so the live transcript never has to scroll or resize.
@@ -70,7 +70,7 @@ export async function captureChat():Promise<Uint8Array>{
     style:{boxSizing:'border-box',padding:padding+'px',maxWidth:'none',maxHeight:'none',overflow:'hidden'},
   }).catch(fail);
   if(!png?.size)throw Error('对话长截图为空，请重试。');
-  if(png.size>captureLimits.bytes)throw Error('对话长截图超过 64 MiB，请改用区域截图。');
+  if(png.size>captureLimits.bytes)throw Error('对话长截图超过 64 MiB，请从 WorkDay 菜单选择「截图」。');
   const bytes=await png.arrayBuffer().catch(fail);
   requireCurrent();
   return new Uint8Array(bytes);
