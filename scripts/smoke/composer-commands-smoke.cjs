@@ -167,6 +167,9 @@ async function main() {
     await app.evaluate((_, directory) => { globalThis.__composerFixture.package = directory; }, pluginPath);
     const preview = await call('plugins.preview'); const plugin = await call('plugins.install', { token: preview.token });
     const packageSkill = (await call('state.get')).skills.find(item => plugin.skillIds.includes(item.id)); assert.ok(packageSkill);
+    // Fixture writes use the raw IPC bridge and bypass the UI's catalog refresh.
+    await page.reload();
+    await input().waitFor();
     const attachments = Array.from({ length: 7 }, (_, i) => path.join(data, `attachment-${i}.txt`));
     await Promise.all(attachments.map((file, i) => fs.writeFile(file, `SELECTED_ATTACHMENT_SENTINEL_${i}`)));
     async function mention(name, selectWith = 'mouse', prefix = '') {
@@ -328,7 +331,7 @@ async function main() {
     await input().focus();
     await footer.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','引用应用窗口','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();
     await input().fill('/'); await list('快捷命令').waitFor();
     await until(async()=>await list('快捷命令').getByRole('option').count()===5,'five command options rendered');
@@ -341,7 +344,7 @@ async function main() {
     await input().focus();
     await footer.getByRole('button',{name:'添加上下文',exact:true}).click();
     await page.getByRole('menuitem',{name:'上传附件',exact:true}).waitFor();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','选择对话','选择待办','Skill','插件']);
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(),['上传附件','引用应用窗口','选择对话','选择待办','Skill','插件']);
     await frame('context-menu.png');await page.keyboard.press('Escape');await page.getByRole('menu').waitFor({state:'hidden'});await input().click();
     await input().fill('/'); await list('快捷命令').waitFor();
     await until(async()=>await list('快捷命令').getByRole('option').count()===5,'five command options rendered');

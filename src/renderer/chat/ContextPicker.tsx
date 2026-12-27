@@ -15,7 +15,7 @@ export function withoutPlugin(value:ContextSelection,id:string){const owned=valu
 export type ContextPickerPanel='conversations'|'skills'|'plugins'|'tasks';
 export interface ContextPickerController {open:(panel:ContextPickerPanel,pluginId?:string)=>void;upload:()=>void}
 type HistoryChoice={from:string;to:string;pressed:boolean;disabled?:boolean;onToggle:()=>void};
-export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpload,controllerRef,scopeKey,management=false,componentActions,homeDate,history}:{history?:HistoryChoice;homeDate?:string|null;value:ContextSelection;onChange:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;owner:ContextOwner;disabled:boolean;onUpload:()=>void;controllerRef?:Ref<ContextPickerController>;scopeKey?:string;management?:boolean;componentActions?:{choose:()=>void;end:()=>void}}){
+export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpload,onReference,controllerRef,scopeKey,management=false,componentActions,homeDate,history}:{history?:HistoryChoice;homeDate?:string|null;value:ContextSelection;onChange:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;owner:ContextOwner;disabled:boolean;onUpload:()=>void;onReference?:()=>void;controllerRef?:Ref<ContextPickerController>;scopeKey?:string;management?:boolean;componentActions?:{choose:()=>void;end:()=>void}}){
  const {state,call,report,go}=useApp();const catalog=useSkillCatalog(owner.projectId);const [panel,setPanel]=useState<ContextPickerPanel|null>(null),[query,setQuery]=useState(''),[references,setReferences]=useState<ConversationReference[]>([]),[selectedPlugin,setSelectedPlugin]=useState<string|null>(null),[pluginSkill,setPluginSkill]=useState<string|null>(null),[pluginTools,setPluginTools]=useState<Record<string,string[]>>({});
  const scope=JSON.stringify([owner,scopeKey]),latest=useRef({scope,value,onChange,disabled,alive:true});latest.current={scope,value,onChange,disabled,alive:true};
  const permitted=()=>latest.current.alive&&latest.current.scope===scope&&!latest.current.disabled;
@@ -133,6 +133,7 @@ export function ContextPicker({value,onChange,onInvokeSkill,owner,disabled,onUpl
  <Menu position="top-start" withinPortal><Menu.Target><UnstyledButton type="button" className="composer-context" aria-label="添加上下文" disabled={disabled}><Icon name="plus"/></UnstyledButton></Menu.Target><Menu.Dropdown className="chat-action-menu">
  {componentActions&&<Menu.Item leftSection={<Icon name="folder" size="md"/>} onClick={()=>{if(permitted())componentActions.choose();}}>选择本地材料</Menu.Item>}
  <Menu.Item leftSection={<Icon name={contextIcons.attach} size="md"/>} onClick={()=>{if(permitted())onUpload();}}>上传附件</Menu.Item>
+ {!management&&onReference&&globalThis.window?.workday?.desktop&&<Menu.Item leftSection={<Icon name="browser-window" size="md"/>} onClick={()=>{if(permitted())onReference();}}>引用应用窗口</Menu.Item>}
  <Menu.Item leftSection={<Icon name={contextIcons.conversation} size="md"/>} onClick={()=>open('conversations')}>选择对话</Menu.Item>
  {!management&&<>
    <Menu.Item leftSection={<Icon name={contextIcons.task} size="md"/>} onClick={()=>open('tasks')}>选择待办</Menu.Item>

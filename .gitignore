@@ -20,6 +20,8 @@ test-results/
 /native/image-gif
 
 /native/calendar-events
+/native/desktop-window
+/native/cua-driver
 .hermes/
 *.sqlite
 *.sqlite-*

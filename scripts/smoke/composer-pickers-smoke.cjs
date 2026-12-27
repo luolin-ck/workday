@@ -71,6 +71,8 @@ function prepare(root) {
       const first = menu.getByRole('option', {name:'普通聊天', exact:true});
       const last = menu.getByRole('option', {name:longLabel, exact:true});
       await last.waitFor();
+      assert.equal(await menu.getByRole('option').first().innerText(), '普通聊天');
+      assert.equal(await menu.getByRole('option', {name:/查找工作流/}).count(), 0);
       assert.equal(await menu.getByRole('option', {name:/文字色卡|ComfyUI/}).count(), 0);
       const measure = () => menu.evaluate(el => {
         const options = [...el.querySelectorAll('[role=option]')];

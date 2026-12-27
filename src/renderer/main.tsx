@@ -34,6 +34,7 @@ import { readWeatherPreference, saveWeatherPreference } from './weather/weather-
 import { useMeetings } from './calendar/use-meetings';
 import { MenubarApp } from './calendar/menubar';
 import { WorkDayMark } from './shared/workday-mark';
+import { DesktopAccess } from './shared/DesktopAccess';
 import { AppUpdates } from './shared/UpdateMenu';
 import './style.css';
 const navigation = pages.filter(item => item !== '设置');
@@ -274,6 +275,7 @@ function App() {
             <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
           </ShotMenu>
           <TodaySummary />
+          <DesktopAccess />
         </header>}
       </QuickOpen>
       <nav className="navigation" aria-label="全局导航">

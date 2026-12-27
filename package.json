@@ -1,6 +1,6 @@
 {
   "name": "workday",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -10,7 +10,7 @@
   "description": "Local calendar and AI workspace",
   "main": "dist/main/index.js",
   "scripts": {
-    "build": "npm run clean && node scripts/build/build-project-files.cjs && node scripts/build/build-chat-attachments.cjs && node scripts/build/build-image-gif.cjs && tsc -p tsconfig.main.json && node scripts/build/build-platform-capabilities.cjs && vite build",
+    "build": "npm run clean && node scripts/build/build-project-files.cjs && node scripts/build/build-chat-attachments.cjs && node scripts/build/build-image-gif.cjs && node scripts/build/build-desktop-window.cjs && node scripts/build/build-cua-driver.cjs && tsc -p tsconfig.main.json && node scripts/build/build-platform-capabilities.cjs && vite build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
     "check:release-notes": "node scripts/release/check-release-notes.cjs",
     "test": "vitest run",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@trycua/cua-driver": "0.87.0",
     "ajv": "8.20.0",
     "htmlparser2": "10.0.0",
     "luxon": "3.7.2",

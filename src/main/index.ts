@@ -1,3 +1,4 @@
+import {registerDesktop} from './desktop/electron';
 import {registerUpdates} from './updates/desktop';
 import {confirmUpdateReady} from './updates/swap';
 import {openShortcuts} from './screenshots/global-shortcut';
@@ -70,6 +71,8 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
   composer=new ComposerVault(directory);
   registerUpdates(()=>window,allowedUrl,service,showMain);
+  const revokeDesktop=registerDesktop(()=>window,allowedUrl,service);
+  app.once('before-quit',revokeDesktop);
   ipcMain.handle('workday:composer-draft',async(event,command)=>{
    if(!composer||!window||window.isDestroyed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return {ok:false};
    return composer.invoke(command);
@@ -100,6 +103,11 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   });
   function createWindow(){window=new BrowserWindow({width:1500,height:980,minWidth:660,minHeight:620,title:'WorkDay',...(process.platform==='darwin'?{titleBarStyle:'hiddenInset' as const,trafficLightPosition:{x:12,y:15}}:{}),backgroundColor:nativeTheme.shouldUseDarkColors ? '#111214' : '#f3f3f0',webPreferences:{preload:path.join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());window.webContents.on('context-menu',(_event,params)=>{const current=window;if(!current||current.isDestroyed()||current.webContents.getURL()!==allowedUrl||params.mediaType!=='image'||!params.hasImageContents||!/^data:image\/(?:png|jpeg);base64,/.test(params.srcURL))return;Menu.buildFromTemplate([{label:'复制图片',click:()=>{if(!current.isDestroyed()&&current.webContents.getURL()===allowedUrl)current.webContents.copyImageAt(params.x,params.y);}}]).popup({window:current});});window.webContents.on('did-start-loading',()=>{navigationReady=false;});window.on('close',event=>{if(process.platform==='darwin'&&menubar&&!quitting){event.preventDefault();window?.hide();}});
+   window.on('hide',revokeDesktop);
+   window.on('minimize',revokeDesktop);
+   window.on('closed',revokeDesktop);
+   window.webContents.on('did-start-loading',revokeDesktop);
+   window.webContents.on('render-process-gone',revokeDesktop);
    window.on('blur',stopRecording);
    window.on('hide',stopRecording);
    window.on('closed',stopRecording);

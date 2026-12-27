@@ -843,7 +843,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
         <div className="composer-footer">
           {activeWork ? <WorkControls work={activeWork} hasText={!!input.trim()} busy={busy} onQueue={()=>submitInput()}
             onControl={action=>void run(()=>call(action,{id:activeWork.id}))}/> : <>
-            {!retired&&<ContextPicker homeDate={homeDate} management={managerChat} componentActions={componentActions} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload}
+            {!retired&&<ContextPicker homeDate={homeDate} management={managerChat} componentActions={componentActions} controllerRef={contextPickerRef} scopeKey={commandScope} value={context} onChange={chooseContext} onInvokeSkill={invokeSkill} owner={owner} disabled={busy||uploading||materialBusy||!!running} onUpload={attachments.upload} onReference={attachments.reference}
               history={shareKey&&destinationName?{
                 from:previousName,to:destinationName,pressed:shareChoice===shareKey,disabled:busy||!!conversation?.archived,
                 onToggle:()=>setShareChoice(shareChoice===shareKey?null:shareKey)
@@ -855,7 +855,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
               </div>
               <div className="composer-picker composer-harness">
                 <Icon name={harness ? 'workflow' : 'messages-square'} size="sidebar" />
-                <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled} onDiscover={!retired?()=>discovery.browse(runRequest):undefined}
+                <HarnessPicker projectId={projectId} width="content" value={harness} disabled={commandsDisabled}
                   onChange={value=>{discovery.reset();chooseHarness(value);}} />
               </div>
             </>}

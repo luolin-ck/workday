@@ -20,7 +20,7 @@ describe('paper and obsidian', () => {
   for (const id of ['mono', 'dark'] as const) {
     it('keeps ' + id + ' text and accent contrast at least 4.5:1', () => {
       const { palette } = getTheme(id);
-      for (const [ink, fill] of [['text', 'surface'], ['soft-text', 'surface'], ['muted', 'surface'], ['accent-ink', 'mint']] as const) {
+      for (const [ink, fill] of [['text', 'surface'], ['soft-text', 'surface'], ['muted', 'surface'], ['accent-ink', 'mint'], ['accent-ink', 'accent-hover']] as const) {
         const [low, high] = [luminance(palette[ink]), luminance(palette[fill])].sort((a, b) => a - b);
         expect((high + .05) / (low + .05), ink + ' / ' + fill).toBeGreaterThanOrEqual(4.5);
       }

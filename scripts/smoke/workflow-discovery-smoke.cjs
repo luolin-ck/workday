@@ -74,7 +74,8 @@ function prepare(root){
   await button('关闭结果').click();
   const s=await call('sources.save',{name:'合成模型源',baseUrl:'https://model.invalid/v1',models:[{id:'local',name:'合成模型',supportsTools:true}]});
   await call('settings.defaultModel',{model:{sourceId:s.id,modelId:'local'}});
-  const [standard]=await call('harness.list');
+  // The catalog only exposes the latest graph. Use the built-in fixtures for both revisions.
+  const [standard]=require(path.join(root,'dist/main/cowork/harness-validator.js')).builtinHarnesses();
   async function publish(name,prior){
    const d=await call('harness.saveDraft',{name,description:'合成',graph:standard.versions[prior?1:0].graph,...(prior?{id:prior.id,expectedVersion:prior.version}:{})});
    await call('harness.validate',{id:d.id});await call('harness.tryRun',{id:d.id});
@@ -97,7 +98,7 @@ function prepare(root){
   await input.click();
   const picker=page.getByRole('combobox',{name:'选择工作流'});
   assert.match(await picker.inputValue(),/标准执行/);
-  await picker.click();await page.getByRole('option',{name:'查找工作流…'}).click();
+  await submit('查找工作流');
   await button('刷新结果').click();await panel.getByText(/AI agent chat/).waitFor();
   await button('关闭结果').click();await input.click();
   await picker.click();await page.getByRole('option',{name:'普通聊天'}).click();
@@ -119,9 +120,10 @@ function prepare(root){
   await button('关闭结果').click();
   await submit('查找工作流 '+notes.id);await button('替换').click();await button('撤销加载').waitFor();
   const updated=await publish('会议纪要',notes);
+  await picker.and(page.locator('[value="会议纪要 · v2"]')).waitFor();
   await submit('合成任务');await page.getByRole('alert').filter({hasText:'测试已截获发送'}).waitFor();
   const snapshot=await log();
-  assert.deepEqual(snapshot.sent,[{text:'合成任务',harness:{id:notes.id,version:1,hash:notes.versions[0].hash}}]);
+  assert.deepEqual(snapshot.sent,[{text:'合成任务',harness:{id:notes.id,version:2,hash:updated.versions[0].hash}}]);
   await call('harness.archive',{id:notes.id,expectedVersion:updated.version,archived:true});
   await submit('合成任务');await page.getByRole('alert').filter({hasText:/版本/}).waitFor();
   assert.deepEqual((await log()).sent,snapshot.sent);

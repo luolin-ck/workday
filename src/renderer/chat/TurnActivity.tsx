@@ -37,6 +37,11 @@ function fields(value: string | undefined): Record<string, unknown> {
 }
 
 function toolAction(tool: ToolCall): [IconName, string] {
+  if (tool.name === 'workday_desktop') {
+    const labels: Record<string,string> = {observe:'读取窗口内容',screenshot:'分享窗口画面',click:'点击窗口控件',scroll:'滚动窗口'};
+    const action = fields(tool.arguments).action;
+    return ['browser-window',typeof action==='string' && Object.hasOwn(labels,action) ? labels[action] : '操作应用窗口'];
+  }
   if (tool.name === 'workday_browser') {
     const labels: Record<string, string> = {
       observe: '查看网页', screenshot: '截取页面', navigate: '打开网页', click: '点击页面控件',
@@ -64,8 +69,8 @@ function isMediaTool(tool: ToolCall) {
 const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval }: { tool: ToolCall; running: boolean; waitingApproval:boolean }) {
   const [open, setOpen] = useState(false);
   const [icon, action] = toolAction(tool);
-  const result = tool.status === 'success' && (tool.kind === 'project' || tool.name === 'workday_schedule_create') ? fields(tool.result) : {};
-  const status = result.error ? 'failed' : tool.status === 'running' && !running ? 'unknown' : tool.status;
+  const result = tool.status === 'success' && (tool.kind === 'project' || tool.name === 'workday_schedule_create' || tool.name === 'workday_desktop') ? fields(tool.result) : {};
+  const status = tool.name==='workday_desktop' && result.status==='unknown' ? 'unknown' : result.error ? 'failed' : tool.status === 'running' && !running ? 'unknown' : tool.status;
   let label = status === 'running' ? '正在' + action : status === 'success' ? '已' + action :
     status === 'failed' ? action + '失败' : status === 'unknown' ? action + ' · 结果待核实' : action + ' · 已提交';
   if(tool.name==='workday_read_link'&&status==='waiting_user')label='等待网页登录';
@@ -74,7 +79,7 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
   const web=tool.name==='workday_read_link'||tool.name==='workday_web_search'||tool.name==='workday_web_read';
   if(tool.name==='workday_web_read'&&status==='success'&&fields(tool.result).needsBrowser===true)
     label='需在浏览器中继续读取';
-  const privateRead=web||tool.name==='workday_dingtalk_read'||tool.name==='workday_attachment_read';
+  const privateRead=web||tool.name==='workday_desktop'||tool.name==='workday_dingtalk_read'||tool.name==='workday_attachment_read';
   if(privateRead&&status==='failed'){
     const receipt=fields(tool.result),reason=receipt.error as {message?:unknown}|undefined;
     if(receipt.applied===false&&typeof reason?.message==='string')label=action+'失败 · '+reason.message.slice(0,300);

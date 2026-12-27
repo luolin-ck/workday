@@ -50,12 +50,10 @@ export function UpdateMenu({ state, opened, onOpen, onAction }: {
   const canInstall = !!version && (available || failed);
   const working = busy(state);
   const progress = state.progress === undefined ? undefined : Math.min(100, Math.max(0, Math.round(state.progress)));
-  const downloadLabel = state.packageType === 'delta' ? '增量包下载中' :
-    state.packageType === 'full' ? '完整包下载中' : '正在下载更新';
   const heading = {
     idle: 'WorkDay', checking: '正在检查更新', current: '已是最新版本',
-    available: '发现新版本', downloading: progress === 100 ? '正在准备安装' : downloadLabel,
-    installing: '正在安装更新', error: version ? '更新未完成' : '检查更新失败',
+    available: '发现新版本', downloading: '正在更新',
+    installing: '正在更新', error: version ? '更新未完成' : '检查更新失败',
   }[status];
   useEffect(() => {
     if (!opened) return;
@@ -91,9 +89,9 @@ export function UpdateMenu({ state, opened, onOpen, onAction }: {
       </ActionIcon>
     </div>
     {failed && state.error && <div className="update-error">{state.error}</div>}
-    {status === 'downloading' && <progress aria-label="下载进度" value={progress} max={100} />}
+    {status === 'downloading' && <progress aria-label="更新进度" value={progress} max={100} />}
     <UpdateFooter key={available ? version : undefined} notes={available ? state.notes : undefined}>
-      {((failed && version) || working) && <span>安装后自动重启</span>}
+      {((failed && version) || working) && <span>更新后自动重启</span>}
       <Button type="button" variant="subtle" onClick={() => onOpen(false)}>{canInstall ? '稍后' : '收起'}</Button>
       {canInstall ? <Button type="button" className="primary" onClick={() => onAction('install')}>
         {failed ? '重试更新' : '更新并重启 WorkDay'}

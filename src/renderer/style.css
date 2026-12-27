@@ -39,8 +39,9 @@ button.primary {
   font-weight:var(--weight-semibold);
   box-shadow:var(--shadow-button)
 }
-button.primary:hover:not(:disabled) {
-  background:var(--accent-hover)
+button.primary:is(:hover,:active):not(:disabled) {
+  background:var(--accent-hover);
+  color:var(--accent-ink)
 }
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible {
   outline:var(--border-width-focus) solid var(--mint);
@@ -3397,8 +3398,12 @@ legend {
 
 .credential-import {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-12);padding:var(--space-12) 0;border-bottom:1px solid var(--border)}
 
-.default-models,.system-weather,.shortcut-settings {margin-top:var(--space-16);padding-top:var(--space-16);border-top:var(--border-width-thin) solid var(--border-subtle)}
-.default-models h2,.system-weather h2,.shortcut-settings h2 {font-size:var(--text-md);margin:0}
+.default-models,.system-weather,.system-computer-use,.shortcut-settings {margin-top:var(--space-16);padding-top:var(--space-16);border-top:var(--border-width-thin) solid var(--border-subtle)}
+.default-models h2,.system-weather h2,.system-computer-use h2,.shortcut-settings h2 {font-size:var(--text-md);margin:0}
+.system-computer-use {display:flex;align-items:center;justify-content:space-between;gap:var(--space-16)}
+.system-computer-use p {margin:var(--space-6) 0 0;font-size:var(--text-sm);line-height:var(--line-normal)}
+.system-computer-use label,.system-computer-use .mantine-Switch-track {cursor:pointer}
+.system-computer-use .mantine-Switch-track[data-checked] .mantine-Switch-thumb {background:var(--accent-ink);border-color:var(--accent-ink)}
 .shortcut-heading,.shortcut-row {display:flex;align-items:center;gap:var(--space-10)}
 .shortcut-heading {justify-content:space-between}
 .shortcut-heading button {font-size:var(--text-sm);padding:var(--space-4) var(--space-8);border-radius:var(--radius-control)}

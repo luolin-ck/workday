@@ -24,8 +24,8 @@ export function harnessOptions(definitions: HarnessDefinition[]) {
     }];
   });
 }
-export function HarnessPicker({ value, onChange, onDiscover, disabled, simple = true, width = 'fill', id, projectId=null }: {
-  onDiscover?:()=>void; value: HarnessRef | null; onChange: (ref: HarnessRef | null) => void; disabled?: boolean; simple?: boolean; width?: DropdownWidth; id?: string;projectId?:string|null;
+export function HarnessPicker({ value, onChange, disabled, simple = true, width = 'fill', id, projectId=null }: {
+  value: HarnessRef | null; onChange: (ref: HarnessRef | null) => void; disabled?: boolean; simple?: boolean; width?: DropdownWidth; id?: string;projectId?:string|null;
 }) {
   const { state,call,report } = useApp();const latest=useRef({call,report});latest.current={call,report};
   const [catalog,setCatalog]=useState<{scope:string|null;items:HarnessDefinition[]}>({scope:null,items:state.harnesses??[]});
@@ -41,12 +41,10 @@ export function HarnessPicker({ value, onChange, onDiscover, disabled, simple = 
     checkIconPosition="right" maxDropdownHeight="var(--size-modelMenuMaxHeight)"
     comboboxProps={{ width: 'max-content', position: 'bottom-start' }}
     onChange={next => {
-      if (next==='discover') { onDiscover?.(); return; }
       if (!next) { onChange(null); return; }
       const [id, version, hash] = JSON.parse(next) as [string, number, string]; onChange({ id, version, hash });
     }}
     data={[
-      ...(onDiscover ? [{value:'discover',label:'查找工作流…'}] : []),
       ...(simple ? [{ value: '', label: '普通聊天' }] : []),
       ...(unavailable ? [{ value: current, label: '工作流不可用', disabled: true }] : []),
       ...(available.length ? [{group:'对话工作流',items:available}] : [])

@@ -12,6 +12,15 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ desktop:typeof process!=='undefined'&&process.platform==='darwin'?{
+  reference:owner=>ipcRenderer.invoke('workday:desktop','reference',owner),
+  respond:(id,allow,crop)=>ipcRenderer.invoke('workday:desktop','respond',id,allow,crop),
+  subscribe(listener){
+   const handler=(_event:unknown,state:import('../shared/desktop').DesktopState|null)=>listener(state);
+   ipcRenderer.on('workday:desktop-state',handler);
+   return ()=>ipcRenderer.removeListener('workday:desktop-state',handler);
+  }
+ }:undefined,
  shortcuts:{
   get:()=>ipcRenderer.invoke('workday:shortcuts','get'),
   save:bindings=>ipcRenderer.invoke('workday:shortcuts','save',bindings),

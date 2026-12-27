@@ -185,6 +185,8 @@ async function main() {
           const composer = page.locator('.composer[data-collapsed=true]');
           assert.equal((await composer.boundingBox()).height, 40);
           assert.equal(await composer.locator('.composer-meta:visible,.composer-footer .composer-picker:visible,.send:visible').count(), 0);
+          // Electron can restore native hover after a screenshot or window resize.
+          await page.mouse.move(1,1);
           assert.ok(await page.locator('.task-actions [data-reveal]').evaluateAll(nodes =>
             nodes.length > 0 && nodes.every(node => getComputedStyle(node).opacity === '0')));
           if (!narrow) {

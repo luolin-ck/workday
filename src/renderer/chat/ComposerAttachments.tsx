@@ -30,10 +30,10 @@ export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,
  function begin(){const r=runtime.current;if(!r.alive||r.disabled||job.current?.revision===r.revision)return null;const current={id:Symbol(),revision:r.revision};job.current=current;setError('');setPreparing(true);r.onBusyChange(true);return {...current,owner:{...r.owner},call:r.call,report:r.report};}
  function valid(current:{revision:number}){return runtime.current.alive&&runtime.current.revision===current.revision;}
  function finish(current:{id:symbol}){if(job.current?.id===current.id){job.current=null;if(runtime.current.alive){setPreparing(false);runtime.current.onBusyChange(false);}}}
- async function upload(paste=false){
+ async function upload(source:'paste'|'window'|'file'='file'){
   const current=begin();if(!current)return;
   try{
-   const picked=paste?await window.workday.pasteAttachments(current.owner).then(result=>{if(!result.ok)throw Error(result.error.message);return result.value;}):await current.call('context.attachments.pick',{owner:current.owner});
+   const picked=source!=='file'?await (source==='window'?window.workday.desktop!.reference(current.owner):window.workday.pasteAttachments(current.owner)).then(result=>{if(!result.ok)throw Error(result.error.message);return result.value;}):await current.call('context.attachments.pick',{owner:current.owner});
    if(!valid(current)){if(picked.length)await current.call('context.attachments.remove',{owner:current.owner,tokens:picked.map(a=>a.token)});return;}
    const latest=runtime.current;
    if((latest.value.attachmentRefs?.length??0)+picked.length>CHAT_LIMITS.attachments){await current.call('context.attachments.remove',{owner:current.owner,tokens:picked.map(a=>a.token)});throw Error('每条消息最多 6 个附件，请先移除部分附件。');}
@@ -48,9 +48,9 @@ export function useComposerAttachments({owner,scope,value,onChange,onBusyChange,
   const text=pastedMessageText(event.clipboardData.getData('text/plain'),files.map(f=>f.name));
   if(text)onText(text,event.currentTarget.selectionStart,event.currentTarget.selectionEnd);
   if(runtime.current.disabled||job.current?.revision===runtime.current.revision)return;
-  void upload(true);
+  void upload('paste');
  }
- return {paste,upload:()=>void upload(),remove:(token:string)=>void remove(token),preparing,error,previews};
+ return {paste,reference:()=>void upload('window'),upload:()=>void upload(),remove:(token:string)=>void remove(token),preparing,error,previews};
 }
 function sizeLabel(size:number){return size<1024?`${size} B`:size<1024*1024?`${Math.ceil(size/1024)} KB`:`${(size/1024/1024).toFixed(1)} MB`;}
 export function ComposerAttachments({attachments,previews,preparing,disabled,onRemove}:{attachments:AttachmentRef[];previews:Record<string,string>;preparing:boolean;disabled:boolean;onRemove:(token:string)=>void}){

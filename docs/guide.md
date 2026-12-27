@@ -4,11 +4,11 @@
 
 ## Get started
 
-[Download the latest release](https://github.com/luolin-ck/workday/releases/latest). Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it and move WorkDay.app to Applications. WorkDay handles incremental updates automatically.
+[Download the latest release](https://github.com/luolin-ck/workday/releases/latest). Choose the arm64 ZIP for Apple silicon or the x64 ZIP for Intel. Unzip it and move WorkDay.app to Applications.
 
 Open **设置 → 使用指南** (Settings → Usage guide) to connect a model. Choose the [OpenAI API](#start-a-chat-or-generate-an-image-with-the-openai-api) or [Codex CLI](#use-a-local-codex-cli). Model usage may incur charges. Review [data and service boundaries](#data-and-service-boundaries) before sharing content.
 
-[Shortcuts](#everyday-shortcuts) · [Web and DingTalk](#web-research-and-dingtalk-documents) · [Plugins](#browse-the-plugin-marketplace) · [Run from source](#run-from-source) · [Checks](#checks)
+[Shortcuts](#everyday-shortcuts) · [Computer Use](#computer-use) · [Web and DingTalk](#web-research-and-dingtalk-documents) · [Plugins](#browse-the-plugin-marketplace) · [Run from source](#run-from-source) · [Checks](#checks)
 
 ## Start a chat or generate an image with the OpenAI API
 
@@ -75,6 +75,22 @@ On macOS, press **⌥A** while WorkDay is running. Drag to select an area, then 
 
 Both capture modes need screen recording permission. See the [capture guide and open-source comparison (Chinese)](screenshots.md).
 
+## Computer Use
+
+On macOS 15.2 or later, **设置 → 系统 → 允许 AI 操作应用** (Settings → System → Allow AI to operate apps) is on by default across Home and project chats. Each task still needs your permission to access a window.
+
+1. In a standard chat, select a Responses model with tool support. Try “Read this page in Preview, then check the date on the next page.”
+2. Choose one window in the macOS picker. Review the app, window and receiving model before allowing WorkDay to share information about the window’s controls. Follow macOS prompts for Accessibility or other permissions as needed.
+3. Confirm each requested action, such as scrolling, turning a page, expanding or collapsing a section. If the model needs an image, review the screenshot and optionally crop it before sharing. Keep passwords and sensitive information out of view.
+
+Access lasts up to five minutes. WorkDay sends the selected model each observation or approved screenshot on the next request only. Chat history saves the final answer and omits raw tool observations and screenshots. The model provider handles received data under its own policies. Scrolling uses a temporary window image locally to locate the scroll area.
+
+To share just one image, choose **＋ → 引用应用窗口** in the composer. The image goes with your message as a regular attachment. This grants no ongoing access and still works when the switch is off.
+
+Stop the current request to end its access. Turning off Computer Use blocks further window access in all chats. Completed actions remain in effect. The setting stays off across restarts, and turning it on again requires fresh approval. Backups exclude window permissions. Restore backups containing the opt-out with a version that supports Computer Use.
+
+Only standard chats you start interactively can use this tool. It does not support arbitrary coordinate clicks, keyboard input, sending messages or unattended actions. If an app exposes no recognizable controls, complete that step yourself.
+
 ## Web research and DingTalk documents
 
 Use a tool-capable model in ordinary chat under **Projects**, including conversations outside a project.
@@ -126,14 +142,14 @@ Compatibility varies by model provider and MCP server. The UI and calendar conve
 
 WorkDay has no cloud sync or WorkDay accounts. The marketplace lists Plugins for inspection. They require a separate local package and cannot execute arbitrary scripts. You control Git commits and pushes. Model inputs, decoded image dimensions, conversion output and full backups still have limits. The desktop app commits SQLite changes directly to disk.
 
-Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. Once you have installed 0.2.20 or later, WorkDay tries smaller incremental downloads when available and falls back to the full ZIP if needed. Builds use ad hoc signing and have no Apple Developer ID signature or notarization. See the [release workflow](../.github/workflows/release.yml).
+Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. The card shows **正在更新** (Updating) and a progress indicator when available. Builds use ad hoc signing and have no Apple Developer ID signature or notarization. See the [release workflow](../.github/workflows/release.yml).
 
 ## Development requirements
 
 - **macOS:** the current build compiles Swift helpers for file access, attachments, and image conversion. A complete Windows or Linux build is not currently supported.
 - **Xcode Command Line Tools:** `xcrun`, the macOS SDK, Swift compiler, and `codesign` must be available. Install the tools with `xcode-select --install` if needed.
 - **Node.js 22.12 or newer**, with Node.js 24 recommended, and npm.
-- Network access for the initial dependency installation. Real AI services require your own compatible endpoint and, where applicable, credentials.
+- The first dependency installation and build require network access. The [Cua Driver build script](../scripts/build/build-cua-driver.cjs) downloads the matching binary from GitHub, verifies it and reuses the local copy. Real AI services require your own compatible endpoint and, where applicable, credentials.
 
 ## Run from source
 
@@ -191,6 +207,13 @@ npm run build
 Tests use synthetic fixtures; some integration tests need local loopback listeners, and native helper tests need the macOS development tools. Test and application data, generated builds, and verification output are excluded from Git.
 
 Seven legacy platform-copy checks require an optional local third-party fixture that is excluded pending redistribution review; a clean clone explicitly skips those checks. Independent platform permission tests still run. See the [fixture coverage note](../tests/fixtures/platform-copies/README.md). See [Cowork execution paths](cowork.md) for how HTTP and local Codex calls run.
+
+After building on a Mac with Accessibility and Screen Recording permissions, run the following checks with isolated data, synthetic AppKit windows and a local simulated model. Automated selection is restricted to the test window. Set `WORKDAY_PICKER_CANCEL_SMOKE=1` to also launch and cancel the actual macOS picker process.
+
+```sh
+WORKDAY_CUA_SMOKE=1 npm test -- tests/desktop/cua-real.test.ts
+node scripts/smoke/computer-use-smoke.cjs
+```
 
 The optional desktop smoke check uses Playwright's Electron API:
 

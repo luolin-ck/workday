@@ -5,10 +5,17 @@ const {execFileSync}=require('node:child_process');
 const {buildProjectFiles}=require('../build/build-project-files.cjs');
 const {buildChatAttachments}=require('../build/build-chat-attachments.cjs');
 const {buildImageGif}=require('../build/build-image-gif.cjs');
+const {buildCuaDriver}=require('../build/build-cua-driver.cjs');
 const appId='local.workday.desktop';
 const calendarId=appId+'.calendar';
 const nativeDir='Contents/Resources/app/native';
-const helpers=['calendar-events','project-files','chat-attachments','image-gif'];
+const helpers=['calendar-events','project-files','chat-attachments','image-gif','desktop-window','cua-driver'];
+const sdkDir='Contents/Resources/app/node_modules';
+function driverLibraries(app,arch){
+ const driver=path.join(app,sdkDir,'@trycua','cua-driver-darwin-'+arch);
+ return [path.join(driver,'libcua_driver_sdk.dylib'),path.join(driver,'cua_driver_node_runtime.node'),
+  path.join(app,sdkDir,'@ubjs','node-darwin-'+arch,'uniffi-runtime-napi.darwin-'+arch+'.node')];
+}
 
 function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/security',['find-identity','-v','-p','codesigning'],{encoding:'utf8'})){
  if(!team)return null;
@@ -17,12 +24,13 @@ function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/secu
  const match=Array.from(identities).find(identity=>identity[2]===team);
  if(!match)throw Error('未找到指定团队的 Developer ID Application 签名证书，已停止打包');
  const calendar=path.join(app,nativeDir,'calendar-events');
+ const libraries=new Set(['arm64','x64'].flatMap(arch=>driverLibraries(app,arch)));
  const jit='com.apple.security.cs.allow-jit',events='com.apple.security.personal-information.calendars';
  return {
   app,platform:'darwin',type:'distribution',identity:match[1].toUpperCase(),
   preAutoEntitlements:false,preEmbedProvisioningProfile:false,
   // Resource files (including SQLite WASM) are sealed by the bundle signature.
-  ignore:[file=>file.startsWith(path.join(app,'Contents/Resources/'))&&!file.startsWith(path.join(app,nativeDir)+'/')],
+  ignore:[file=>file.startsWith(path.join(app,'Contents/Resources/'))&&!file.startsWith(path.join(app,nativeDir)+'/')&&!libraries.has(file)],
   optionsForFile(file){
    if(file===calendar)return {entitlements:[events],additionalArguments:['--identifier',calendarId]};
    if(file===app)return {entitlements:[jit,events]};
@@ -33,6 +41,7 @@ function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/secu
 
 async function signStage(destination,team,options){
  const native=path.join(destination,nativeDir);
+ const runtime=[...helpers.map(name=>path.join(native,name)),...driverLibraries(destination,process.arch)];
  const codesign=(...args)=>execFileSync('/usr/bin/codesign',args,{stdio:'inherit'});
  if(options){
   const {sign}=await import('@electron/osx-sign');
@@ -42,8 +51,12 @@ async function signStage(destination,team,options){
    codesign('--verify','--strict','-R=anchor apple generic and identifier "'+id+'" and certificate leaf[subject.OU] = "'+team+'"',file);
   }
  }else{
-  for(const helper of helpers)codesign('--force','--sign','-',path.join(native,helper));
+  for(const file of runtime)codesign('--force','--sign','-',file);
   codesign('--force','--deep','--sign','-',destination);
+ }
+ for(const file of runtime){
+  const requirement=options?['-R=anchor apple generic and certificate leaf[subject.OU] = "'+team+'"']:[];
+  codesign('--verify','--strict',...requirement,file);
  }
  codesign('--verify','--deep','--strict',destination);
 }
@@ -72,6 +85,9 @@ async function main(){
   const projectFiles=await buildProjectFiles(path.join(temporary,'project-files'));
   const chatAttachments=await buildChatAttachments(path.join(temporary,'chat-attachments'));
   const imageGif=await buildImageGif(path.join(temporary,'image-gif'));
+  const {buildDesktopWindow}=require('../build/build-desktop-window.cjs');
+  const desktopWindow=await buildDesktopWindow(path.join(temporary,'desktop-window'));
+  const cuaDriver=await buildCuaDriver();
   const sdk=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--show-sdk-path'],{encoding:'utf8'}).trim();
   const swift=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--find','swiftc'],{encoding:'utf8'}).trim();
   execFileSync(swift,['-sdk',sdk,'-target',`${process.arch==='arm64'?'arm64':'x86_64'}-apple-macosx12.0`,'-O','-module-cache-path',path.join(temporary,'modules'),path.join(root,'native/calendar-events.swift'),'-Xlinker','-sectcreate','-Xlinker','__TEXT','-Xlinker','__info_plist','-Xlinker',path.join(root,'native/calendar-events-Info.plist'),'-o',binary],{stdio:'inherit'});
@@ -85,6 +101,8 @@ async function main(){
   await fs.writeFile(path.join(resource,'package.json'),JSON.stringify({name:pkg.name,version:pkg.version,main:pkg.main,dependencies:pkg.dependencies},null,2));
   await fs.cp(path.join(root,'dist'),path.join(resource,'dist'),{recursive:true,verbatimSymlinks:true});
   await fs.mkdir(path.join(resource,'native'),{recursive:true});await fs.copyFile(binary,path.join(resource,'native/calendar-events'));await fs.copyFile(projectFiles,path.join(resource,'native/project-files'));await fs.copyFile(chatAttachments,path.join(resource,'native/chat-attachments'));await fs.copyFile(imageGif,path.join(resource,'native/image-gif'));
+  await fs.copyFile(desktopWindow,path.join(resource,'native/desktop-window'));
+  await fs.copyFile(cuaDriver,path.join(resource,'native/cua-driver'));
   const npm=process.env.npm_execpath||path.join(path.dirname(process.execPath),'../lib/node_modules/npm/bin/npm-cli.js');let output;
   try{output=execFileSync(process.execPath,[npm,'ls','--omit=dev','--all','--parseable'],{cwd:root,encoding:'utf8'});}catch(error){if(!error.stdout)throw error;output=error.stdout.toString();}
   const dirs=output.trim().split('\n').filter(p=>p.startsWith(path.join(root,'node_modules')+path.sep));

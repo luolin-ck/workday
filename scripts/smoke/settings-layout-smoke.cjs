@@ -31,6 +31,23 @@ async function main() {
     await page.getByRole('button', { name: '设置', exact: true }).click();
     assert.equal(await tab('系统').getAttribute('aria-selected'), 'true');
   };
+  const computerUse = () => page.getByRole('switch', { name: '允许 AI 操作应用', exact: true });
+  const checkComputerUse = async () => {
+    const measured = await page.locator('.system-computer-use').evaluate(section => {
+      const rect = section.getBoundingClientRect();
+      const label = section.querySelector('label').getBoundingClientRect();
+      const description = section.querySelector('p').getBoundingClientRect();
+      const track = section.querySelector('.mantine-Switch-track').getBoundingClientRect();
+      const shortcuts = section.parentElement.querySelector('.shortcut-settings h2').getBoundingClientRect();
+      return {
+        aligned: Math.abs(label.left - shortcuts.left) <= 1 && Math.abs(description.left - label.left) <= 1 &&
+          Math.abs(track.right - rect.right) <= 1,
+        fits: section.scrollWidth <= section.clientWidth + 1 && description.right < track.left &&
+          label.bottom <= description.top && rect.bottom < shortcuts.top,
+      };
+    });
+    assert.ok(measured.aligned && measured.fits, JSON.stringify(measured));
+  };
   const resetScroll = async () => page.evaluate(() => {
     for (const element of document.querySelectorAll('*')) {
       if (element.scrollTop) element.scrollTop = 0;
@@ -190,6 +207,8 @@ async function main() {
         });
         assert.ok(defaults.ordered && defaults.fits && defaults.width <= 760, JSON.stringify(defaults));
         assert.equal(defaults.columns, width <= 740 ? 1 : 2);
+        await checkComputerUse();
+        assert.equal(await computerUse().isChecked(), true);
         await tab('模型').click(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
         await checkActivityDivider();
         for (const label of ['对话','生图']) {
@@ -281,6 +300,30 @@ async function main() {
     await remove('生图',models[1]).scrollIntoViewIfNeeded();
     await page.screenshot({path:path.join(output,'models-narrow.png'),animations:'disabled'});
     record('Chat and image pickers open in the minimum window');
+
+    await tab('系统').click();
+    const chooseDensity = async name => {
+      const group = page.getByRole('group', { name: '界面密度', exact: true });
+      await group.getByRole('button', { name, exact: true }).click();
+      await group.getByRole('button', { name, exact: true, pressed: true, disabled: false }).waitFor();
+    };
+    await chooseDensity('标准');
+    await checkComputerUse();
+    await computerUse().press('Space');
+    await until(async () => !(await computerUse().isChecked()) && (await call('state.get', {})).computerUseEnabled === false,
+      'computer use disabled');
+    await page.reload();
+    await openSettings();
+    await checkComputerUse();
+    assert.equal(await computerUse().isChecked(), false);
+    await page.locator('.system-computer-use').evaluate(section=>section.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.screenshot({path:path.join(output,'computer-use-narrow.png'),animations:'disabled',scale:'css'});
+    await page.getByText('允许 AI 操作应用', { exact: true }).click();
+    await until(async () => (await computerUse().isChecked()) && (await call('state.get', {})).computerUseEnabled === true,
+      'computer use enabled');
+    await chooseDensity('紧凑');
+    await tab('模型').click();
+    record('Computer Use is on by default, survives reload while off, and aligns in both densities');
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(1440, 980));
     await page.waitForFunction(() => innerWidth === 1440); await resetScroll();

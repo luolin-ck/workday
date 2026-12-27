@@ -44,6 +44,8 @@ import {canonical,MODEL_LIMITS} from './chat/model-validation';
 import {directChatId,harnessHash,isLegacyDirectChatRef,validateHarness} from './cowork/harness-validator';
 import {businessTools} from './cowork/business-tools';
 import {bindBrowser,type BrowserHost,type BrowserTurn} from './cowork/browser-tool';
+import type {DesktopHost} from './desktop/contracts';
+import {DesktopTurn,DESKTOP_TOOL} from './cowork/desktop-tool';
 import {bindWebResearch,type WebTurn} from './cowork/web-research';
 import {BUILTIN_HARNESS_IDS,isDebateHarness} from '../shared/cowork';
 import {authorRoute,memoryInstructions,methodTranscript} from './cowork/knowledge-memory';
@@ -174,6 +176,13 @@ export class AppService {
  public descriptionMaintenance={skills:0,plugins:0,unmatched:[] as string[],creator:'not-installed'};
  public images:ImageJobs;
  public browserHost?:BrowserHost;
+ public desktopHost?:DesktopHost;
+ private desktopAccess=new AbortController();
+ revokeDesktop(){
+  this.desktopAccess.abort();
+  this.desktopAccess=new AbortController();
+  this.desktopHost?.revoke();
+ }
  private holidays:Holidays;
  private weather=new Weather();
  private meetings=new Meetings();
@@ -433,6 +442,23 @@ export class AppService {
    knowledgeRefs:selection.knowledgeRefs.filter(ref=>!once.has(ref.id))};
  }
  private pauseWhere(predicate:(s:Schedule)=>boolean,reason:string){for(const s of this.store.list<Schedule>('schedules'))if(predicate(s)&&s.enabled)this.store.put('schedules',bump(s,{enabled:false,status:'paused',pauseReason:reason}));}
+ private pendingDesktopDisables=0;
+ computerUseEnabled(){
+  if(this.pendingDesktopDisables)return false;
+  const setting=this.store.get<{enabled:boolean}>('settings','computer-use');
+  return setting===undefined||setting.enabled===true;
+ }
+ private async setComputerUse(enabled:boolean){
+  // Disable immediately, even if an earlier write still holds the database queue.
+  if(!enabled)this.pendingDesktopDisables++;
+  try{
+   if(!enabled)this.revokeDesktop();
+   return await this.change(()=>{
+    this.store.put('settings',{id:'computer-use',enabled});
+    return enabled;
+   });
+  }finally{if(!enabled)this.pendingDesktopDisables--;}
+ }
  private autoMemoryEnabled(){return this.store.get<{enabled:boolean}>('settings','knowledge-memory')?.enabled!==false;}
  // Project retired schedules as paused without rewriting the saved task or its log.
  private publicSchedule(s:Schedule):Schedule{
@@ -440,7 +466,7 @@ export class AppService {
    ?{...s,enabled:false,status:'paused',pauseReason:RETIRED_WORKFLOW_NOTICE,nextRunAt:null,nextSlot:null}:s;
   return s.harness?{...s,harness:this.harnesses.currentRef(s.harness)}:s;
  }
- private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),{tree:{articles:distillations},documents,pending}=this.knowledgeLibrary(works);return {distillations,knowledgePending:pending.size+this.failedExtractions().length,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>hidePrivateLinks(this.works.public(work))),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(documents,distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>visibleServer(m,this.credentials.configured('mcp:'+m.id))),grants:read<Grant>('grants').map(hidePrivateLinks),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)).map(hidePrivateLinks),drafts:read<Draft>('drafts').filter(d=>d.kind!=='component'||!unsafeDraft(d)).map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read<Schedule>('schedules').map(s=>this.publicSchedule(s)),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion,releaseGuide,componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
+ private safeState():AppState {const read=<T>(t:Table)=>this.store.list<T>(t);const works=read<WorkRecord>('workSessions'),{tree:{articles:distillations},documents,pending}=this.knowledgeLibrary(works);return {distillations,knowledgePending:pending.size+this.failedExtractions().length,handbook:handbookView(this.store,works),autoMemoryEnabled:this.autoMemoryEnabled(),computerUseEnabled:this.computerUseEnabled(),harnesses:this.harnesses.list(),defaultHarness:this.harnesses.defaultRef(),workSessions:works.map(work=>hidePrivateLinks(this.works.public(work))),gitAccount:this.gitAccount(),tasks:read('tasks'),projects:read('projects'),conversations:read<Conversation>('conversations').map(c=>this.publicConversation(c)),sources:read<Source>('sources').map(s=>({...publicSource(s),chatModelIds:this.chatModelIds(s),credentialConfigured:this.credentials.configured('source:'+s.id)})),knowledge:this.knowledgeDocuments(documents,distillations),skills:read<Skill>('skills').filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id)),mcpServers:read<McpServer>('mcpServers').map(m=>visibleServer(m,this.credentials.configured('mcp:'+m.id))),grants:read<Grant>('grants').map(hidePrivateLinks),plugins:read<Plugin>('plugins').filter(p=>!this.platformCopies.plugins.has(p.id)).map(hidePrivateLinks),drafts:read<Draft>('drafts').filter(d=>d.kind!=='component'||!unsafeDraft(d)).map(d=>d.status==='applied'&&this.taskUndos.has(d.id)?{...d,canUndo:true}:d),schedules:read<Schedule>('schedules').map(s=>this.publicSchedule(s)),runs:read('runs'),imageGeneration:this.imagePolicy(),defaultModel:this.store.get<{id:string;model:ModelRef|null}>('settings','default')?.model??null,dataDirectory:this.directory,appVersion,releaseGuide,componentMigration:this.store.list<any>('settings').filter(s=>s.id.startsWith('component-migration:')).at(-1)??null,pendingSkillRuns:[...this.pendingSkillRuns.values()].map(r=>r.prompt),skillInterpreters:this.store.get<{interpreters:string[]}>('settings','skill-runtime')?.interpreters??[]};}
  async call<K extends keyof Operations>(operation:K,payload:unknown):Promise<Operations[K]['output']> {
   if(operation==='state.get'||/^(?:skills|plugins|components|schedules|conversations|chat|context)\./.test(operation)&&operation!=='chat.cancel')await this.refreshPlatformCopies();requireThat(schemas[operation],'操作不在白名单');requireThat(!this.componentMigrationBusy||operation==='state.get'||operation==='components.confirm'&&this.authoring.confirming.has((payload as any)?.draftId),'组件迁移正在进行，请稍候','CONFLICT');const p:any=parse(schemas[operation],payload);if(operation.startsWith('harness.')&&operation!=='harness.discover'){this.project(p.projectId??null);await this.harnesses.refresh(this.skillScope(p.projectId??null));}if(operation==='components.confirm'&&this.authoring.confirming.has(p.draftId))return this.authoring.confirming.get(p.draftId)! as any;requireThat(!this.updating,'正在安装更新，请稍候','CONFLICT');
   // Refreshing a public catalog only writes its own cache. It must not hold the component
@@ -449,6 +475,7 @@ export class AppService {
   let result:any;this.callsInFlight++;try{
   if(operation==='grants.save'||operation.startsWith('mcp.'))requireThat(!hasPrivateMcpLink(JSON.stringify(p)),MCP_ADDRESS_NOTICE,'SECURITY');
   switch(operation){
+   case 'settings.computerUse':result=await this.setComputerUse(p.enabled);break;
    case 'settings.executionPolicies':result=executionRules(this.store);break;
    case 'settings.executionDefaults':result=this.works.defaultPolicy();break;
    case 'settings.setExecutionDefaults':result=await this.change(()=>setExecutionDefaults(this.store,p.policy));break;
@@ -1620,14 +1647,14 @@ export class AppService {
   const previousLink=previousHistoryRequest&&sameSelection&&previous?.status==='complete'?previous.responseLink:undefined;
   return {history,documentUrls,previousHistoryRequest,previousLink,failureNote:this.priorFailureNote(request,recentReplies)};
  }
- private runtimeTools(request:Request,documentUrls:readonly string[]=[],browser?:BrowserTurn,web?:WebTurn):RuntimeTool[]{
+ private runtimeTools(request:Request,documentUrls:readonly string[]=[],browser?:BrowserTurn,web?:WebTurn,desktop?:DesktopTurn):RuntimeTool[]{
   if(request.noMoreTools)return [];
   const tools:RuntimeTool[]=Object.entries(request.toolMap).map(([name,ref])=>({name,description:'Authorized MCP tool '+ref.name,parameters:ref.schema,effect:'external'}));
   const localReader=this.localAttachments.tool(request);
   if(localReader)tools.push(localReader);
   tools.push(skillReadTool());
   if(request.skill)tools.push(...this.skillToolDefinitions(request.skill).filter(def=>def.function.name==='workday_skill_run').map(def=>({...def.function,effect:def.function.name==='workday_skill_run'?'external' as const:'read' as const})));
-  if(request.scopeType==='conversation'&&!request.component){tools.push(askTool);if(browser)tools.push(browser.tool);if(browser?.link)tools.push(browser.link.tool);if(web)tools.push(...web.tools);}
+  if(request.scopeType==='conversation'&&!request.component){tools.push(askTool);if(browser)tools.push(browser.tool);if(browser?.link)tools.push(browser.link.tool);if(web)tools.push(...web.tools);if(desktop?.available)tools.push(desktop.tool);}
   if(request.component)tools.push(...componentToolDefinitions.map(def=>({...def.function,effect:def.function.name==='workday_component_read'?'read' as const:'draft' as const})));
   else {
    for(const tool of businessTools){
@@ -1727,11 +1754,11 @@ export class AppService {
   this.store.put('messages',{...row,content:result,toolCalls:row.toolCalls.map(c=>c.id===waiting.callId?{...c,status:'skipped',result}:c)});
  }
  private async resumeWork(id:string,response?:{questionId:string;answer:string}){const w=this.works.get(id),r=this.get<Request>('requests',w.requestId),c=this.get<Conversation>('conversations',w.conversationId);requireThat(!c.archived&&!c.activeRequestId&&!this.active.has(r.id)&&c.projectId===w.projectId&&this.resumeTarget(r,w),'聊天已归档、项目或最新工作已变化','CONFLICT');requireThat(!r.component&&hash(r.input)===r.inputHash,'原请求内容或管理权限不可恢复','CONFLICT');this.checkKnowledgeRefs(r.context,r.scopeType);this.projectGuard(r,false);await this.refreshSkills(c.projectId);this.selection(r.context,c.projectId);this.pluginSelection(r.context);this.checkToolGrants(r.context,r.scopeType,r.scopeId);for(const route of Object.values(w.runtime.routes)){const role=this.resolveModel({sourceId:route.sourceId,modelId:route.modelId}),source=role.source;requireThat(source.configVersion===route.sourceVersion&&(source.protocol??'responses')===route.protocol,'角色模型源已变化，请新建工作','ROUTE_CHANGED');}await this.works.prepareResume(id,()=>{const current=this.get<Conversation>('conversations',c.id);requireThat(!current.archived&&!current.activeRequestId&&current.version===c.version&&current.projectId===w.projectId&&this.resumeTarget(r,w),'聊天已归档或已有运行中的工作','CONFLICT');if(response&&response.answer!==retryLink)this.skipWaitingLink(w);r.status='running';delete r.error;delete r.pendingTool;this.store.put('requests',r);const m=this.get<Message>('messages',r.assistantMessageId);this.store.put('messages',{...m,status:'running',error:undefined});this.store.put('conversations',bump(current,{activeRequestId:r.id,waitingRequestId:undefined}));},response);const controller=new AbortController();this.active.set(r.id,controller);this.emit({type:'chatStarted',conversationId:c.id,requestId:r.id,userMessageId:r.userMessageId,resumed:true});this.startGeneration(r,controller);return this.works.public(this.works.get(id));}
- private async callAgentTool(request:Request,id:string,name:string,args:Record<string,unknown>,signal:AbortSignal,documentUrls:readonly string[],browser?:BrowserTurn,readSkill?:((args:Record<string,unknown>)=>Promise<string>),page?:AgentLoopOptions['pageToolResult'],recipient:ModelRef=request.model,web?:WebTurn){
+ private async callAgentTool(request:Request,id:string,name:string,args:Record<string,unknown>,signal:AbortSignal,documentUrls:readonly string[],browser?:BrowserTurn,readSkill?:((args:Record<string,unknown>)=>Promise<string>),page?:AgentLoopOptions['pageToolResult'],recipient:ModelRef=request.model,web?:WebTurn,desktop?:DesktopTurn){
   await this.authorizeTurn(request,signal);requireThat(!request.noMoreTools,'此轮不允许再次调用工具','PERMISSION');
-  const descriptor=this.runtimeTools(request,documentUrls,browser,web).find(t=>t.name===name);requireThat(descriptor,'当前上下文未授权此工具','PERMISSION');
+  const descriptor=this.runtimeTools(request,documentUrls,browser,web,desktop).find(t=>t.name===name);requireThat(descriptor,'当前上下文未授权此工具','PERMISSION');
   const browserAction=browser?.link?.tool.name===name?browser.link:browser?.tool.name===name?browser:undefined;
-  const management=name==='workday_component_read'||name==='workday_component_propose',skill=name==='workday_skill_read'||name==='workday_skill_run',project=name==='workday_project'||name==='workday_project_read',media=name==='workday_media_generate',business=name==='workday_attachment_read'||web?.handles(name)||!!browserAction||businessTools.some(t=>t.name===name),ref=request.toolMap[name];
+  const management=name==='workday_component_read'||name==='workday_component_propose',skill=name==='workday_skill_read'||name==='workday_skill_run',project=name==='workday_project'||name==='workday_project_read',media=name==='workday_media_generate',business=name===DESKTOP_TOOL||name==='workday_attachment_read'||web?.handles(name)||!!browserAction||businessTools.some(t=>t.name===name),ref=request.toolMap[name];
   if(name==='workday_project_read')requireThat(args.operation!=='propose','评审工具只能读取项目','PERMISSION');if(ref)this.checkRequestToolOwner(ref);const encoded=JSON.stringify(args);requireThat(encoded.length<=200000,'工具参数超出限制','LIMIT');
   if(name==='workday_component_propose')assertProposal(args);
   const call:ToolCall={id,name,arguments:encoded,...(media?{kind:'media' as const}:management?{kind:'component' as const}:skill?{kind:'skill' as const}:project?{kind:'project' as const}:business?{kind:'workday' as const}:{mcpId:ref!.mcpId}),capabilityName:ref?.name??name,status:'running'};
@@ -1750,7 +1777,15 @@ export class AppService {
   this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:{...call}});
   let result:string;
   try{
-   if(name==='workday_attachment_read')result=JSON.stringify(await this.localAttachments.read(request,args,signal));
+   if(name===DESKTOP_TOOL&&desktop){
+    try{result=await desktop.execute(id,signal,this.get<Source>('sources',recipient.sourceId).name+' · '+recipient.modelId);}
+    catch(error){
+     if(!(error instanceof AppError)||error.code!=='DESKTOP_UNKNOWN')throw error;
+     result=JSON.stringify({status:'unknown',message:error.message});
+     call.status='unknown';
+    }
+   }
+   else if(name==='workday_attachment_read')result=JSON.stringify(await this.localAttachments.read(request,args,signal));
    else if(web?.handles(name))result=JSON.stringify(await web.execute(name,args,signal));
    else result=browserAction?await browserAction.execute(id,args,signal,this.get<Source>('sources',recipient.sourceId).name+' · '+recipient.modelId):business?JSON.stringify(await this.businessTool(request,name,args,signal,documentUrls)):media?await this.mediaTool(request,id,args,signal):project?await this.projectTool(request,args,signal):management?await this.componentTool(request,name,args,signal):skill?(name==='workday_skill_read'&&readSkill?await readSkill(args):await this.skillTool(request,name,args,signal)):await this.authorizedTool(ref!.mcpId,request.scopeType,request.scopeId,ref!.name,args,signal,()=>this.checkRequestToolOwner(ref!),!!page);}
   catch(error){if(error instanceof WorkInputRequired){delete request.pendingTool;call.status='waiting_user';call.result='网页需要登录，尚未共享正文';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}if(!signal.aborted&&error instanceof AppError&&(['INVALID','PERMISSION','SCOPE','SECURITY','LIMIT','NOT_FOUND'].includes(error.code)||(name==='workday_dingtalk_read'||web?.handles(name))&&error.code==='REMOTE'||(name==='workday_harness_write'||name==='workday_schedule_create')&&error.code==='CONFLICT')){result=JSON.stringify({error:{code:error.code,message:error.message},applied:false});call.status='failed';}else {delete request.pendingTool;call.status=descriptor.effect==='read'?'failed':'unknown';call.result=error instanceof AppError?error.message:'工具未完成，结果需核对';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}}
@@ -1803,6 +1838,12 @@ export class AppService {
    },message,login,settledLinks,web?.browserLinks)
    :undefined;
   if(request.imageJobId){browser?.release();await this.generateImage(request,controller,meter);return;}
+  // No grant is inherited by a workflow, queued message, retry or resumed checkpoint.
+  const desktop=this.desktopHost&&this.computerUseEnabled()&&request.scopeType==='conversation'&&
+    !request.component&&!request.regenerateFrom&&!request.queuedFrom&&!request.noMoreTools&&
+    resumed?.epoch===1&&!cp&&resumed.harness.ref.id===directChatId&&
+    Object.values(resumed.runtime.routes).every(route=>route.protocol==='responses')
+   ?new DesktopTurn(this.desktopHost,scope,this.desktopAccess.signal,()=>this.computerUseEnabled()):undefined;
   const stream=resumeReply(this.get<Message>('messages',request.assistantMessageId),request.continuationPrefix);
   this.replyStreams.set(request.assistantMessageId,stream);
   let nextCheckpoint=0;
@@ -1826,12 +1867,12 @@ export class AppService {
     (ref.id===directChatId||(ref.id===BUILTIN_HARNESS_IDS.standard&&ref.version===1));
    const {history,documentUrls,previousHistoryRequest,previousLink,failureNote}=this.chatContext(request,continuous);
    const execute=(id:string,name:string,args:Record<string,unknown>,toolSignal:AbortSignal,read?:((args:Record<string,unknown>)=>Promise<string>),page?:AgentLoopOptions['pageToolResult'],recipient:ModelRef=request.model)=>{
-    const pending=this.callAgentTool(request,id,name,args,toolSignal,documentUrls,browser,read,page,recipient,web);
+    const pending=this.callAgentTool(request,id,name,args,toolSignal,documentUrls,browser,read,page,recipient,web,desktop);
     let flights=this.toolFlights.get(request.id);if(!flights){flights=new Set();this.toolFlights.set(request.id,flights);}
     flights.add(pending);void pending.finally(()=>flights!.delete(pending)).catch(()=>undefined);return pending;
    };
    let pendingUsage=false,discoveryCalls=0;
-   const result=await this.works.run(request.workId!,signal,{instructions:this.modelSnapshot(request),messages:history,tools:this.runtimeTools(request,documentUrls,browser,web),
+   const result=await this.works.run(request.workId!,signal,{instructions:this.modelSnapshot(request),messages:history,tools:this.runtimeTools(request,documentUrls,browser,web,desktop),
     checkpointMetrics:()=>{
      if(!pendingUsage)return;
      const message=this.get<Message>('messages',request.assistantMessageId);
@@ -1840,20 +1881,33 @@ export class AppService {
     },
     runModel:async input=>{
      const roundIndex=meter.beginRound();
-     const projected=browser?.modelInput(input)??input;
+     const projected=desktop?.started?desktop.modelInput(input):browser?.modelInput(input)??input;
      try{
       const work=this.works.get(request.workId!),policy=this.works.policy(work.id,input.route);
       const modelInput={...projected,instructions:input.instructions+'\n\n'+this.toolsCatalog(input.tools,input.route,policy.compactCatalog)};
       const metadata=policy.feedback?this.resolveModel(input.route).item.resources:undefined;
       const feedback=policy.feedback||policy.discovery?prepareResourceRound(modelInput,metadata,meter.resourceRounds,work.usage,discoveryCalls):undefined;
       if(feedback){if(policy.feedback)modelInput.instructions+='\n'+feedback.line;meter.trackResource(feedback.round);pendingUsage=true;}
-      const result=continuous&&!request.historyTransfer&&!request.regenerateFrom&&input.route.protocol==='responses'
+      const result=!desktop?.started&&continuous&&!request.historyTransfer&&!request.regenerateFrom&&input.route.protocol==='responses'
        ?await this.responseChains.run(request,previousLink,modelInput,this.runChat)
        :await this.runChat(modelInput);
       if(feedback)meter.settleResource(feedback.round,result.usage,metadata?.rates);
       if(result.usage){meter.observe(result.usage,roundIndex);pendingUsage=true;}
-      meter.completeRound(input.route.sourceId,roundIndex);return result;
+      meter.completeRound(input.route.sourceId,roundIndex);
+      if(!desktop)return result;
+      projected.signal.throwIfAborted();
+      const safe=desktop.accept(result,input.tools);
+      if(desktop.started){
+       request.handbookCaptureAllowed=false;
+       delete request.responseLink;
+      }
+      return safe;
      }catch(error){
+      if(desktop?.started){
+       signal.throwIfAborted();
+       if(!desktop.available&&projected.signal.aborted)throw new AppError('PERMISSION','本轮窗口操作已停止。');
+       throw new AppError('REMOTE','模型未能处理本轮窗口信息。请检查模型是否支持当前输入，并核实已执行的操作。');
+      }
       if(projected!==input&&error instanceof AppError&&!(error instanceof ModelStreamInterrupted)&&['REMOTE','MODEL_CAPABILITY'].includes(error.code)){
        throw new AppError(error.code,error.message+'。此轮包含浏览器截图，若模型不支持图片，请改用页面文字或切换支持图片的模型。');
       }
@@ -1893,6 +1947,9 @@ export class AppService {
        const offered=await hooks.prepare(state);
        discoveryCalls=state.receipts.filter(r=>r.name===discoveryTool.name&&r.status==='complete').length;
        let prepared=discovery&&offered.tools.some(t=>t.name===discoveryTool.name)?{instructions:offered.instructions+'\n'+discovery.index,tools:discovery.prepare(offered.tools,state)}:offered;
+       // Window data may not be forwarded to a search, external service or memory tool.
+       if(desktop?.started)return {...prepared,tools:prepared.tools.filter(t=>t.name===DESKTOP_TOOL&&desktop.available),allowWorkingMemory:false};
+       if(desktop&&!desktop.available)prepared={...prepared,tools:prepared.tools.filter(t=>t.name!==DESKTOP_TOOL)};
        // Keep pending tool definitions stable. Execution checks takeover before any page access.
        const reader=browser&&('linkTool' in browser?browser:browser.link);
        if(reader){
@@ -1995,7 +2052,7 @@ export class AppService {
     if(c.activeRequestId===request.id)this.store.put('conversations',bump(c,{activeRequestId:null}));
    });}catch{this.emit({type:'chatFailed',conversationId:request.conversationId,requestId:request.id,message:'保存失败，请重启后检查'});return;}
    this.emit({type:cancelled?'chatCancelled':'chatFailed',conversationId:request.conversationId,requestId:request.id,message});
-  }finally{browser?.release();this.replyStreams.delete(request.assistantMessageId);await Promise.allSettled([...(this.toolFlights.get(request.id)??[])]);this.toolFlights.delete(request.id);this.active.delete(request.id);}
+  }finally{desktop?.release();browser?.release();this.replyStreams.delete(request.assistantMessageId);await Promise.allSettled([...(this.toolFlights.get(request.id)??[])]);this.toolFlights.delete(request.id);this.active.delete(request.id);}
  }
 
  private async generateImage(request:Request,controller:AbortController,meter:MessageMeter){
@@ -2364,6 +2421,7 @@ export class AppService {
   }
  }
  async backup(){await this.store.settled();await this.refreshPlatformCopies();const rows=this.store.exportRows();
+  const desktopDisabled=!this.computerUseEnabled();
   this.checkMcpBackup(rows);
   for(const c of rows.conversations){
    // Exported chats are existing history on the receiving installation.
@@ -2376,8 +2434,10 @@ export class AppService {
   for(const row of rows.messages)if(row.metrics)delete row.metrics.resourceRounds;
   for(const source of rows.sources)for(const model of source.models)delete model.resources;
   filterHandbookBackup(this.store,rows);rows.skills=rows.skills.filter(s=>!legacyComponentKind(s.id)&&!this.platformCopies.skills.has(s.id));rows.plugins=rows.plugins.filter(p=>!this.platformCopies.plugins.has(p.id));rows.settings=rows.settings.filter(row=>row.id==='knowledge-memory'&&row.enabled===false||row.id==='default'||row.id==='image-generation'||row.id==='default-harness');rows.grants=[];rows.requests=[];filterLegacyChatBackup(rows);rows.drafts=rows.drafts.map(d=>d.kind==='component'?Object.fromEntries(Object.entries({...d,status:'unavailable',error:'备份提案仅供查看，请重新生成'}).filter(([key])=>key!=='receipt')):d.kind==='file'?{...d,binding:null,status:'unavailable',error:'备份草案仅供查看，请在当前项目重新生成'}:d);rows.sources=rows.sources.map(s=>({...publicSource(s),enabled:false,credentialConfigured:false,testedAt:null,testStatus:null}));rows.mcpServers=rows.mcpServers.map(s=>({...s,...(s.ownerPluginId?{command:s.command.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'),args:s.args.map((a:string)=>a.replaceAll(path.join(this.directory,'plugins',s.ownerPluginId),'${PLUGIN_ROOT}'))}:{}),enabled:false,credentialConfigured:false,tools:[],resources:[],prompts:[],discoveredAt:null}));rows.schedules=rows.schedules.map(s=>({...s,context:this.publicContext(this.savedContext(s.context)),enabled:false,status:'paused',pauseReason:'恢复后需要重新绑定',nextRunAt:null,nextSlot:null}));rows.conversations=rows.conversations.map(({queuedMessages,waitingRequestId,...c})=>({...c,...(componentMode(c)?{componentMode:componentMode(c)}:{}),context:this.publicContext(this.savedContext(c.context)),activeRequestId:null}));for(const row of [...rows.conversations,...rows.schedules])if(row.context?.skillRef&&!rows.skills.some(s=>s.id===row.context.skillRef.id))row.context={...row.context,skillRef:null};rows.messages=rows.messages.map(m=>this.backupMessage(m));rows.runs=rows.runs.map(r=>r.status==='running'?{...r,status:'interrupted',endedAt:now(),error:'备份时运行未完成'}:r);const packages:Record<string,PackageTree>={},skillFiles:Record<string,PackageTree>={};for(const plugin of rows.plugins){try{packages[plugin.id]=await readTree(path.join(this.directory,'plugins',plugin.id));assertPackageAddresses(packages[plugin.id]);}catch(error){if(error instanceof AppError&&error.code==='SECURITY')throw error;throw new AppError('BACKUP','插件文件不完整，无法创建一致备份');}}for(const skill of rows.skills)if(skill.installation&&!skill.ownerPluginId)skillFiles[skill.id]=await readTree(path.join(this.directory,skill.installation.root));componentFileBudget([...Object.values(packages),...Object.values(skillFiles)]);const images=await backupImages(rows.messages,this.images);rows.workSessions=rows.workSessions.map((w:WorkRecord)=>{const safe=this.works.public(w,false);return {...safe,status:['completed','failed','stopped','budget_exhausted'].includes(safe.status)?safe.status:'stopped',stopReason:safe.status==='completed'?safe.stopReason:'备份工作仅供查看，请发送新消息开始新工作'};});const artifacts:Record<string,unknown>={};let artifactBytes=0;for(const w of rows.workSessions){const exported=[];for(const a of w.artifacts){const entry=await this.works.artifacts.export(w.id,a);artifactBytes+=entry.artifact.bytes;requireThat(artifactBytes<=WORK_ARTIFACT_BACKUP_BYTES,'工作产物备份超过64MiB','LIMIT');artifacts[a.id]=entry;exported.push(entry.artifact);}w.artifacts=exported;}
+  // Carry only the opt-out. Window identities and grants never cross profiles.
+  if(desktopDisabled)rows.settings.push({id:'computer-use',enabled:false});
   // A standalone project edition survives even when its source articles are no longer exported.
-  const version=rows.knowledge.some(doc=>doc.projectSummary)?9:rows.knowledgeArticles.length?8:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6;
+  const version=desktopDisabled?10:rows.knowledge.some(doc=>doc.projectSummary)?9:rows.knowledgeArticles.length?8:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6;
   if(version<8)Reflect.deleteProperty(rows,'knowledgeArticles');
   const value={format:'WorkDay',version,rows,packages,skillFiles,images,artifacts};const backup={...value,sha256:hash(value)};requireThat(Buffer.byteLength(JSON.stringify(backup,null,2))<=BACKUP_BYTES,'备份超过384MiB，请减少历史材料后重试','LIMIT');return backup;}
  private checkMcpBackup(rows:ReturnType<Store['exportRows']>){
@@ -2388,7 +2448,7 @@ export class AppService {
    '备份包含可能携带凭据的 MCP 地址，已阻止导出或恢复。原始记录未修改。','SECURITY');
  }
  private async validateBackup(backup:any){
-  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7,8,9].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
+  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7,8,9,10].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
   requireThat(hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})})===backup.sha256,'备份校验和不一致');
   requireThat(backup.rows&&backup.packages&&typeof backup.packages==='object'&&!Array.isArray(backup.packages),'备份缺少数据');
   if(backup.version<8)backup.rows.knowledgeArticles??=[];
@@ -2404,6 +2464,7 @@ export class AppService {
    if(table==='grants'||table==='requests'){requireThat(!backup.rows[table].length,'恢复不接受授权或进行中的请求');continue;}
    backup.rows[table]=backup.rows[table].map((row:any)=>{const normalized=parse(backupSchemas[table],row) as any;requireThat(table!=='skills'||!legacyComponentKind(normalized.id),'备份不能定义内置管理 Skill');requireThat(!seen.has(normalized.id),'备份记录 ID 重复');seen.add(normalized.id);return normalized;});
   }
+  if(backup.version<10)requireThat(!backup.rows.settings.some((row:{id:string})=>row.id==='computer-use'),'备份版本不支持应用操作偏好');
   if(backup.version<9)requireThat(!backup.rows.knowledge.some((doc:Knowledge)=>doc.projectSummary),'备份版本不支持项目总结');
   validateHandbookRefs(backup.rows);
   const has=(table:Table,id:string)=>backup.rows[table].some((r:any)=>r.id===id);

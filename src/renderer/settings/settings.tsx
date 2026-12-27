@@ -1,5 +1,5 @@
 import { themeConfig } from '../shared/theme';
-import { ActionIcon, Button, Group, NativeSelect, SegmentedControl, Tabs, TextInput, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Button, Group, NativeSelect, SegmentedControl, Switch, Tabs, TextInput, UnstyledButton } from '@mantine/core';
 import { Icon } from '../shared/icons';
 import { useContext, useEffect, useState } from 'react';
 import { UpdateAvailableContext } from '../shared/UpdateMenu';
@@ -314,6 +314,22 @@ function AppearanceSettings({ appearance, disabled, onChange }: { appearance: Ap
     </div>
   </div>;
 }
+
+function ComputerUseSettings() {
+  const { state, call } = useApp();
+  const { busy, run } = useAction();
+  const enabled = state.computerUseEnabled ?? true;
+  return <section className="system-computer-use" aria-busy={busy}>
+    <div>
+      <h2><label htmlFor="computer-use">允许 AI 操作应用</label></h2>
+      <p className="muted" id="computer-use-hint">每次任务由你选择并授权窗口。关闭后，所有对话都会停止操作应用。</p>
+    </div>
+    <Switch id="computer-use" aria-describedby="computer-use-hint" size="sm" color="var(--accent)"
+      checked={enabled} disabled={busy}
+      onChange={() => void run(() => call('settings.computerUse', { enabled: !enabled }))} />
+  </section>;
+}
+
 function CredentialImport() {
  const {call,state,report}=useApp();
  const [pending,setPending]=useState(0);
@@ -408,6 +424,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
           </div>
           <ImageGenerationSettings />
         </section>
+        <ComputerUseSettings />
         <ShortcutSettings />
         <section className="system-weather">
           <h2>天气位置</h2>

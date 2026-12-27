@@ -44,7 +44,7 @@ async function main() {
             ? {currentVersion:'0.2.0',status:'error',error:'未连接到网络'}
             : {currentVersion:'0.2.0',status:'current'};
         } else if (action === 'install') {
-          fixture.state = {...fixture.state, status:'downloading', progress:43};
+          fixture.state = {...fixture.state, status:'downloading', packageType:'delta', progress:43};
         } else if (action !== 'state') throw Error('Unsupported fixture command');
         return fixture.state;
       });
@@ -189,14 +189,25 @@ async function main() {
     await card.getByText('43%').waitFor();
     assert.equal(await card.getByRole('progressbar').getAttribute('value'),'43');
     assert.equal(await button('更新并重启 WorkDay').count(),0);
+    const updating = async () => {
+      assert.equal(await card.locator('[role="status"] strong').innerText(), '正在更新');
+      assert.doesNotMatch(await card.innerText(), /增量|完整包|下载|准备安装/);
+    };
+    await updating();
     await snapshot('downloading');
+    for (const progress of [0, 100]) {
+      await push({...available, status:'downloading', packageType:'full', progress});
+      await card.getByText(progress + '%', {exact:true}).waitFor();
+      await updating();
+    }
     await push({...available,status:'error',error:'下载中断，请重试。'});
     await card.getByText('下载中断，请重试。').waitFor();
     await snapshot('retry');
     await button('重试更新').click();
     await card.getByRole('progressbar').waitFor();
     await push({...available,status:'installing'});
-    await card.getByText('正在安装更新').waitFor();
+    await card.getByRole('progressbar').waitFor({state:'hidden'});
+    await updating();
     assert.equal(await composer.inputValue(),'测试草稿');
     await button('收起').click();
     await hidden();

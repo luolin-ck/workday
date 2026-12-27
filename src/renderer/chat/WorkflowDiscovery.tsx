@@ -137,6 +137,5 @@ export function useWorkflowDiscovery(options:Options){
     </section>;
   }
   return {intent,reset,panel,beforeSend,routeHash:pin?.entry.routeHash,open:enabled&&!!(results||pin),
-    browse:(run:Run)=>run(check=>discover({kind:'find',terms:[]},check)),
     submit:(run:Run)=>{if(intent)run(check=>discover(intent,check,true));}};
 }

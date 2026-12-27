@@ -29,6 +29,43 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     await settings();
   };
+  // Palette values alone cannot detect a component hover rule overriding the label.
+  const checkSubmit = async name => {
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
+    await page.getByRole('button', { name: '添加模型源', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '添加模型源', exact: true });
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await save.waitFor();
+    await page.mouse.move(1, 1);
+    for (const state of ['rest', 'focus', 'hover', 'pressed']) {
+      if (state === 'focus') await save.focus();
+      if (state === 'hover') {
+        await save.hover();
+        await dialog.screenshot({ path: path.join(output, name + '-submit.png'), animations: 'disabled' });
+      }
+      if (state === 'pressed') await page.mouse.down();
+      const pseudo = { rest: ':not(:hover)', focus: ':focus', hover: ':hover', pressed: ':active' };
+      assert.ok(await save.evaluate((el, selector) => el.matches(selector), pseudo[state]), name + '/' + state);
+      const colors = await save.evaluate(el => {
+        const label = el.querySelector('.mantine-Button-label');
+        return [getComputedStyle(label).color, getComputedStyle(el).backgroundColor];
+      });
+      const [low, high] = colors.map(css => {
+        const [r, g, b] = css.match(/\d+/g).map(n => Number(n) / 255)
+          .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      }).sort((a, b) => a - b);
+      const ratio = (high + .05) / (low + .05);
+      console.log(name, state, ...colors, ratio.toFixed(2));
+      assert.ok(ratio >= 4.5, 'Submit label contrast below 4.5 in ' + name + '/' + state);
+    }
+    // Release outside the form without saving a model source.
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: '系统', exact: true }).click();
+  };
   const current = () => page.evaluate(() => new Promise((resolve, reject) => {
     const open = indexedDB.open('workday-appearance', 1);
     open.onerror = () => reject(open.error);
@@ -71,6 +108,7 @@ async function main() {
     await verify('mono', 'compact');
     assert.equal(await page.evaluate(() => localStorage.getItem('workday.appearance')), null);
     assert.equal(await page.evaluate(() => localStorage.getItem('fixture.unrelated')), 'preserve');
+    await checkSubmit('mono');
     const panel = page.locator('.appearance-settings');
     assert.equal(await panel.locator('select, details, input').count(), 0);
     const themes = panel.getByRole('group', { name: '主题', exact: true });
@@ -94,6 +132,7 @@ async function main() {
     await page.getByRole('tooltip', { name: '深色', exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await verify('dark', 'compact');
+    await checkSubmit('dark');
     await page.emulateMedia({ colorScheme: 'light' });
     await verify('dark', 'compact');
     await densities.getByRole('button', { name: '标准' }).click();
@@ -107,6 +146,7 @@ async function main() {
       assert.equal(await page.locator('html').getAttribute('data-mantine-color-scheme'), colorScheme);
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
       await panel.screenshot({ path: path.join(output, colorScheme + '-660.png'), animations: 'disabled' });
+      await checkSubmit('system-' + colorScheme);
     }
     await app.close();
     app = null;

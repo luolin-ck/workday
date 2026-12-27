@@ -13,14 +13,14 @@ import { localDate, RuntimeContext, type Runtime, type SettingsTarget } from '..
 vi.mock('../../src/renderer/shared/source-usage', () => ({ useSourceUsage: vi.fn() }));
 const emptyUsage = { usage: [], loading: false, error: null, refresh: vi.fn() };
 
-function settings(initialTab?: SettingsTarget) {
+function settings(initialTab?: SettingsTarget, computerUseEnabled?: boolean) {
   vi.mocked(useSourceUsage).mockReturnValue(emptyUsage);
   const source = {
     id: 'test', name: '测试源', enabled: true, baseUrl: 'https://fixture.invalid/v1',
     models: [{ id: 'one', name: '示例', supportsTools: false }], imageModelIds: ['one']
   };
   const runtime = {
-    state: { sources: [source], defaultModel: null, appVersion: 'test', gitAccount: null },
+    state: { sources: [source], defaultModel: null, computerUseEnabled, appVersion: 'test', gitAccount: null },
     call: vi.fn(), report: vi.fn()
   } as unknown as Runtime;
   const page = createElement(Settings, {
@@ -45,6 +45,17 @@ it('opens links in data after the backup cards', () => {
 
 it('opens weather in system', () => {
   expect(settings('weather').includes('天气位置')).toBe(true);
+});
+
+it('shows one app-wide computer-use switch reflecting the saved setting in System only', () => {
+  const system = settings('system');
+  expect(system.match(/允许 AI 操作应用/g)).toHaveLength(1);
+  expect(system).toContain('选择并授权窗口');
+  expect(system).toMatch(/<input[^>]+role="switch"[^>]+ checked=""/);
+  const disabled = settings('system', false).match(/<input[^>]+role="switch"[^>]*>/)?.[0];
+  expect(disabled).toBeDefined();
+  expect(disabled).not.toContain(' checked=');
+  for (const tab of ['models', 'links'] as const) expect(settings(tab)).not.toContain('允许 AI 操作应用');
 });
 
 it('shows shortcut settings between appearance and weather in the system panel', () => {
