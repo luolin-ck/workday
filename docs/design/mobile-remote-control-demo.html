@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>WorkDay 移动端交互演示</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #182a33;
+        --dim: #536773;
+        --fine: #667985;
+        --bg: #fff;
+        --tint: #eff6f4;
+        --line: #dbe5e6;
+        --green: #006750;
+        --deep: #073f38;
+        --rail: #f6f9f9;
+        --warn: #9c5019;
+        --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 85px;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          16px/1.86 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        overflow-wrap: anywhere;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      a {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #40a78b;
+        outline-offset: 3px;
+      }
+      .trial {
+        font: 600 12px/1.5 var(--mono);
+        letter-spacing: 0.09em;
+        color: var(--green);
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.36;
+        margin: 0;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      h1 {
+        margin: 12px 0 19px;
+        font-size: clamp(30px, 3.45vw, 48px);
+        font-weight: 750;
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-size: clamp(23px, 2.1vw, 31px);
+        margin: 8px 0 23px;
+      }
+      h3 {
+        font-size: 20px;
+        margin: 33px 0 14px;
+      }
+      .trial {
+        letter-spacing: 0.04em;
+      }
+      .demo {
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--rail);
+        padding: 18px 22px 23px;
+      }
+      .choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0 0 20px;
+      }
+      .choices button {
+        padding: 5px 14px;
+        font-weight: 540;
+        background: #fff;
+        border: 1px solid #c9d9d9;
+        border-radius: 20px;
+        font-size: 14px;
+        color: #405763;
+      }
+      .choices button[aria-pressed="true"] {
+        background: var(--deep);
+        border-color: var(--deep);
+        color: white;
+      }
+      .cases {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 30px;
+        align-items: center;
+      }
+      .screen {
+        border: 1px solid #d6e4e3;
+        background: white;
+        border-radius: 14px;
+        padding: 17px 18px 16px;
+        line-height: 1.5;
+      }
+      .sline {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+      }
+      .sline strong {
+        font-size: 15px;
+      }
+      .sline span {
+        font-size: 12px;
+        color: var(--green);
+      }
+      .sline span:before {
+        display: inline-block;
+        content: "";
+        width: 7px;
+        height: 7px;
+        background: currentColor;
+        border-radius: 50%;
+        margin-right: 6px;
+      }
+      .screen h4 {
+        font-size: 17px;
+        margin: 16px 0 6px;
+        padding-top: 15px;
+        border-top: 1px solid #e5ebeb;
+      }
+      .screen p {
+        font-size: 13px;
+        margin: 6px 0 16px;
+        color: var(--dim);
+      }
+      .screen .sample {
+        display: block;
+        border-radius: 6px;
+        background: #e4f1ed;
+        color: var(--green);
+        font-size: 14px;
+        text-align: center;
+        padding: 8px 10px;
+        font-weight: 610;
+      }
+      .demo[data-mode="away"] .sample {
+        color: #6a777e;
+        background: #f0f2f3;
+      }
+      .demo[data-mode="away"] .sline span {
+        color: var(--warn);
+      }
+      .how h4 {
+        font-size: 18px;
+        margin: 6px 0 0;
+      }
+      .how p {
+        font-size: 15px;
+        color: var(--dim);
+        margin: 5px 0 0;
+      }
+      .demo + ul {
+        display: none;
+      }
+      .walk {
+        margin: 24px 0 26px;
+        background: #f0f7f5;
+        border: 1px solid #cbe2dc;
+        border-radius: 12px;
+        padding: 18px 22px 20px;
+      }
+      .walk .sline span {
+        font: 12px var(--mono);
+      }
+      .walk .sline span:before {
+        display: none;
+      }
+      .both {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        margin: 15px 0 18px;
+        padding: 14px 0;
+        border-block: 1px solid #cbe2dc;
+      }
+      .both > div:first-child {
+        border-right: 1px solid #cbe2dc;
+        padding-right: 20px;
+      }
+      .both > div + div {
+        padding-left: 20px;
+      }
+      .both small {
+        color: var(--green);
+        font-size: 13px;
+      }
+      .both h4 {
+        font-size: 18px;
+        margin: 6px 0;
+      }
+      .both p {
+        font-size: 14px;
+        color: var(--dim);
+        margin: 0;
+        line-height: 1.7;
+        min-height: 3.4em;
+      }
+      .walk button {
+        border: none;
+        font-size: 14px;
+        font-weight: 560;
+        background: transparent;
+        color: var(--green);
+        padding: 6px 0;
+      }
+      .walk #nextRun {
+        background: var(--deep);
+        padding: 8px 16px;
+        color: #fff;
+        border-radius: 7px;
+      }
+      .walk #nextRun:hover {
+        background: var(--green);
+      }
+      @media (max-width: 640px) {
+        .walk {
+          padding: 14px;
+        }
+        .both {
+          display: block;
+          padding: 10px 0 12px;
+        }
+        .both > div:first-child {
+          padding: 0 0 10px;
+          border-right: none;
+          border-bottom: 1px solid #cbe2dc;
+        }
+        .both > div + div {
+          padding: 10px 0 0;
+        }
+        .both h4 {
+          font-size: 16px;
+          margin: 2px 0 4px;
+        }
+        .both p {
+          min-height: 0;
+        }
+        .walk button {
+          font-size: 13px;
+        }
+        .walk #nextRun {
+          padding: 7px 11px;
+        }
+      }
+      .switch-example {
+        margin: 20px 0 28px;
+        border-radius: 12px;
+        border: 1px solid #d8e4e3;
+        background: #f3f8f7;
+        padding: 17px 21px;
+        color: #253636;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      .linecut,
+      .mockbar,
+      .runline,
+      .phoneCut {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .linecut,
+      .runline {
+        justify-content: space-between;
+      }
+      .switch-example [hidden] {
+        display: none !important;
+      }
+      .switch-example button {
+        font-size: 13px;
+        background: none;
+        border: 0;
+        padding: 4px 0;
+        color: var(--green);
+        font-weight: 570;
+      }
+      .mac-mock {
+        margin: 12px 0 15px;
+        background: white;
+        border: 1px solid #d8dcd8;
+        border-radius: 11px;
+        overflow: hidden;
+      }
+      .mockbar {
+        height: 44px;
+        background: #f0efec;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      .mockbar i {
+        height: 10px;
+        width: 10px;
+        border-radius: 50%;
+        background: #eb7568;
+        box-shadow:
+          17px 0 #e9bd5a,
+          34px 0 #70bf83;
+        margin-right: 37px;
+      }
+      .today-mock,
+      #accessMeta,
+      .runline small,
+      #tryAgain span {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      #macOff,
+      #offLabel {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      #macOff {
+        padding: 5px 9px;
+        color: #a43c33;
+        background: #fff7f4;
+        border: 1px solid #ebcdc5;
+        font-weight: 620;
+      }
+      #macOff:hover {
+        background: #fae1de;
+      }
+      #offLabel {
+        color: var(--dim);
+      }
+      .padcut {
+        padding: 17px 22px 10px;
+      }
+      .padcut .linecut {
+        padding-bottom: 11px;
+      }
+      .runline {
+        border-top: 1px solid #e7ebea;
+        padding: 10px 0;
+      }
+      .runline b {
+        font-size: 13px;
+        font-weight: 550;
+        color: var(--green);
+      }
+      .runline small {
+        margin-left: 13px;
+      }
+      .runline b.paused {
+        color: var(--warn);
+      }
+      .phoneCut {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .phoneCut strong {
+        color: var(--deep);
+        flex: none;
+      }
+      #tryAgain {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      #probeCut {
+        background: #fff;
+        border: 1px solid #bbd4cd;
+        border-radius: 6px;
+        padding: 5px 10px;
+      }
+      #probeCut:hover {
+        background: #e6f0ed;
+      }
+      @media (max-width: 660px) {
+        .switch-example {
+          padding: 12px;
+        }
+        .mockbar {
+          padding: 0 8px;
+          gap: 3px;
+        }
+        .mockbar i,
+        .today-mock {
+          display: none;
+        }
+        .runline small {
+          display: block;
+          margin: 2px 0 0;
+        }
+        .padcut {
+          padding: 14px 12px 4px;
+        }
+        .phoneCut {
+          display: block;
+        }
+        .phoneCut strong {
+          display: block;
+          margin-bottom: 4px;
+        }
+        #macOff,
+        #offLabel {
+          font-size: 12px;
+        }
+        #macOff {
+          padding: 5px 6px;
+        }
+      }
+      main {
+        width: min(90%, 820px);
+        margin: 48px auto 85px;
+      }
+      h1 {
+        font-size: clamp(26px, 4.5vw, 40px);
+      }
+      h2 {
+        font-size: clamp(19px, 3vw, 23px);
+        margin: 0 0 10px;
+      }
+      section {
+        border-top: 1px solid var(--line);
+        margin-top: 32px;
+        padding-top: 28px;
+      }
+      p {
+        color: var(--dim);
+        margin: 8px 0 16px;
+      }
+      .demo[hidden] + ul {
+        display: block;
+      }
+      @media (max-width: 640px) {
+        main {
+          margin-top: 24px;
+        }
+        body {
+          font-size: 15px;
+        }
+        .demo {
+          padding: 14px;
+        }
+        .choices {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          margin-bottom: 14px;
+        }
+        .choices button {
+          font-size: 13px;
+          padding: 7px 4px;
+        }
+        .cases {
+          grid-template-columns: 1fr;
+          gap: 14px;
+        }
+        .how h4 {
+          font-size: 17px;
+        }
+        .how p {
+          font-size: 14px;
+        }
+        .screen {
+          padding: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="trial">WorkDay　/　设计演示</span>
+      <h1>用手机接着做电脑上的任务</h1>
+      <p>三组独立的模拟场景，可离线体验。操作不会发送消息，也不会连接电脑或调用模型。</p>
+      <noscript>
+        请在浏览器中启用 JavaScript 后体验交互。完整方案见同目录的 mobile-remote-control-plan.md。
+      </noscript>
+      <section>
+        <h2>01　电脑随时收回控制权</h2>
+        <p>点击标题栏右侧的按钮，再试试用同一账号重连。这里模拟手机任务已成功暂停的结果。</p>
+        <div class="switch-example" hidden>
+          <div class="linecut">
+            <span class="trial">交互演示 · 模拟数据</span>
+            <button type="button" id="resetCut">重置演示</button>
+          </div>
+          <div class="mac-mock">
+            <div class="mockbar">
+              <i aria-hidden="true"></i>
+              <strong>WorkDay</strong>
+              <span class="today-mock">今天还剩 2 项待办</span>
+              <button type="button" id="macOff">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <rect x="4" y="1" width="8" height="14" rx="1.8" />
+                  <path d="M7 12.5h2M1.5 1.5l13 13" />
+                </svg>
+                停止手机控制
+              </button>
+              <strong id="offLabel" hidden>手机控制已关闭</strong>
+            </div>
+            <div aria-live="polite" class="padcut">
+              <div class="linecut">
+                <strong id="accessStatus">1 台手机已连接</strong>
+                <span id="accessMeta">办公室 Mac</span>
+              </div>
+              <div class="runline">
+                <span>
+                  整理晨会提纲
+                  <small>来自手机</small>
+                </span>
+                <b id="remoteRun">运行中</b>
+              </div>
+              <div class="runline">
+                <span>
+                  汇总项目进度
+                  <small>来自电脑</small>
+                </span>
+                <b>运行中</b>
+              </div>
+            </div>
+          </div>
+          <div class="phoneCut" aria-live="polite">
+            <strong id="mobileAccess">手机端 · 已连接</strong>
+            <span id="actionResult">点击上方「停止手机控制」，观察两项任务的变化。</span>
+          </div>
+          <div id="tryAgain" hidden>
+            <button id="probeCut" type="button">模拟手机尝试重连</button>
+            <span>只能在 Mac 设置里重新允许</span>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>02　手机派活，电脑执行</h2>
+        <p>从首次确认走到停止任务。演示中的授权包含指定对话的正文和锁屏期间的文字续聊。</p>
+        <div class="walk" hidden>
+          <div class="sline">
+            <b class="trial">试走一遍 · 模拟数据</b>
+            <span id="stepcount">1 / 7</span>
+          </div>
+          <div class="both" aria-live="polite">
+            <div>
+              <small>手机 · 5G</small>
+              <h4 id="mobileTitle"></h4>
+              <p id="mobileDesc"></p>
+            </div>
+            <div>
+              <small>办公室 Mac · Wi-Fi</small>
+              <h4 id="macTitle"></h4>
+              <p id="macDesc"></p>
+            </div>
+          </div>
+          <div class="sline">
+            <button id="resetRun" type="button">从头演示</button>
+            <button id="nextRun" type="button"></button>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>03　网络或授权发生变化</h2>
+        <p>选择一种状态，查看手机上可以继续做什么。</p>
+        <div class="demo" data-mode="on" hidden>
+          <div class="choices" role="group" aria-label="模拟四种连接状态">
+            <button aria-pressed="true">手机用 5G</button>
+            <button aria-pressed="false">网络切换中</button>
+            <button aria-pressed="false">Mac 休眠</button>
+            <button aria-pressed="false">已撤销授权</button>
+          </div>
+          <div class="cases" aria-live="polite">
+            <div class="screen">
+              <div class="sline">
+                <strong>WorkDay</strong>
+                <span id="network"></span>
+              </div>
+              <h4 id="subject"></h4>
+              <p id="status"></p>
+              <span class="sample" id="allowed"></span>
+            </div>
+            <div class="how">
+              <span class="trial">手机状态示意 · 模拟数据</span>
+              <h4 id="effect"></h4>
+              <p id="reason"></p>
+            </div>
+          </div>
+        </div>
+
+        <ul>
+          <li>
+            <strong>手机用 5G</strong>
+            　Mac 确认在线后才开放控制。手机切到后台，已开始的工作由 Mac 继续。
+          </li>
+          <li>
+            <strong>网络切换中</strong>
+            　指令已经发出却没收到回执，显示「结果待确认」。重连后按原编号查结果，避免重复派活。
+          </li>
+          <li>
+            <strong>Mac 休眠或失联</strong>
+            　显示「电脑离线」和最后同步时间。允许写草稿，停止和发送均不可用。无法判断原因时只显示离线。
+          </li>
+          <li>
+            <strong>授权已撤销</strong>
+            　当前连接立即拒绝新操作。手机收到撤销结果后清除对应缓存，重新连接需在 Mac
+            再次确认。离线设备已下载的内容无法保证立即清除。
+          </li>
+        </ul>
+      </section>
+    </main>
+    <script>
+      const one = (s) => document.querySelector(s);
+      const demo = one(".demo"),
+        desc = [...document.querySelectorAll(".demo+ul li")];
+      const cases = [
+        [
+          "Mac 在线",
+          "整理明天的晨会提纲",
+          "Mac 已接收 · 正在归纳 3 个风险",
+          "可停止当前任务",
+          "手机离开 Wi-Fi 也能发任务",
+        ],
+        [
+          "正在重连",
+          "整理明天的晨会提纲",
+          "指令已发出 · 等待 Mac 确认",
+          "结果待确认",
+          "先查这条任务有没有收到",
+        ],
+        [
+          "电脑离线",
+          "上次同步的任务摘要",
+          "最后同步于 09:41 · 当前状态未知",
+          "可保存草稿",
+          "待电脑回来，由你确认发送",
+        ],
+        [
+          "已解绑",
+          "此设备已失去访问权",
+          "已收到撤销通知 · 本机缓存已清理",
+          "需要重新配对",
+          "旧的连接凭据立即失效",
+        ],
+      ];
+      const controls = [...demo.querySelectorAll("button")];
+      function update(i) {
+        demo.dataset.mode = i === 0 ? "on" : "away";
+        controls.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+        const info = cases[i].concat(desc[i].textContent.split("　").slice(1).join("　"));
+        ["network", "subject", "status", "allowed", "effect", "reason"].forEach(
+          (key, n) => (one("#" + key).textContent = info[n]),
+        );
+      }
+      controls.forEach((b, i) => b.addEventListener("click", () => update(i)));
+      update(0);
+      demo.hidden = false;
+      const steps = [
+        [
+          "已登录同一个账号",
+          "找到「办公室 Mac」，等待电脑首次确认。",
+          "允许这台手机连接？",
+          "核对设备，在「新品发布」项目允许共享正文、派活、锁屏续聊和停止。",
+          "在 Mac 上允许",
+        ],
+        [
+          "办公室 Mac 已连接",
+          "已选中「新品发布」对话，接下来可以派活。",
+          "已授权此设备",
+          "已共享三个风险点，原有的私人记录留在电脑上。",
+          "发送晨会提纲任务",
+        ],
+        [
+          "Mac 已接收",
+          "把刚才讨论的三个风险整理成晨会提纲。",
+          "正在归纳三个风险",
+          "电脑开始调用已选模型。即使手机切到后台，任务也继续。",
+          "查看 AI 追问",
+        ],
+        [
+          "等你回答",
+          "AI 问「按负责人还是按时间排列？」",
+          "等待回复",
+          "电脑和手机显示同一个问题。任意一端先答，另一端同步。",
+          "回复「按负责人」",
+        ],
+        [
+          "提纲已完成",
+          "已按负责人列出三条风险。你可以在这条对话里继续追问。",
+          "同一条对话已更新",
+          "回复已保存。接着聊时仅带上允许共享的文字。",
+          "追问「精简第二条」",
+        ],
+        [
+          "正在精简第二条",
+          "当前工作正在运行。点击停止只会结束这一轮。",
+          "正在生成新回复",
+          "上一轮晨会提纲仍会保留。",
+          "停止当前任务",
+        ],
+        [
+          "已停止",
+          "收到电脑确认。这一轮已结束，之前的提纲仍可查看。",
+          "已停止",
+          "两端显示同一结果。已经完成的外部操作无法撤回。",
+          "重新演示",
+        ],
+      ];
+      let phase = 0;
+      function showStep(n) {
+        phase = n % steps.length;
+        one("#stepcount").textContent = phase + 1 + " / " + steps.length;
+        ["mobileTitle", "mobileDesc", "macTitle", "macDesc", "nextRun"].forEach(
+          (k, i) => (one("#" + k).textContent = steps[phase][i]),
+        );
+      }
+      one("#nextRun").addEventListener("click", () => showStep(phase + 1));
+      one("#resetRun").addEventListener("click", () => showStep(0));
+      showStep(0);
+      one(".walk").hidden = false;
+      const panel = one(".switch-example");
+      function setRemote(allowed) {
+        one("#macOff").hidden = !allowed;
+        one("#offLabel").hidden = allowed;
+        one("#accessStatus").textContent = allowed ? "1 台手机已连接" : "已拒绝所有手机访问";
+        one("#remoteRun").classList.toggle("paused", !allowed);
+        one("#remoteRun").textContent = allowed ? "运行中" : "已暂停";
+        one("#mobileAccess").textContent = allowed ? "手机端 · 已连接" : "手机端 · 已断开";
+        one("#actionResult").textContent = allowed
+          ? "点击上方「停止手机控制」，观察两项任务的变化。"
+          : "电脑已关闭手机控制，不能继续派活或查看新进度。";
+        one("#tryAgain").hidden = allowed;
+      }
+      one("#macOff").onclick = () => {
+        setRemote(false);
+        one("#probeCut").focus({ preventScroll: true });
+      };
+      one("#probeCut").onclick = () => {
+        one("#actionResult").textContent = "重连被拒绝。同一账号也不能重新开启这台电脑的手机控制。";
+      };
+      one("#resetCut").onclick = () => setRemote(true);
+      panel.hidden = false;
+    </script>
+  </body>
+</html>

@@ -66,6 +66,7 @@ npm run smoke
 - `release/`：应用包与回滚归档；调整源码目录不会自动更新正式应用。
 - `test-data/`：本地隔离验证数据；`test-results/`：验证日志；`output/playwright/`：界面截图和烟测结果。
 - `docs/`：维护中的工程说明；`docs/iterations/`：按实际时间记录的迭代历史，旧记录中的路径保留历史含义。
+- [移动端跨网络控制方案](design/mobile-remote-control-plan.md)与[离线交互演示](design/mobile-remote-control-demo.html)记录同账号连接、对话同步和 Mac 一键收回控制的设计，功能尚未实现。
 
 目录归类不改变运行期用户数据位置，也不移动或清理个人文件、安装组件和凭证。新增文件按实际职责放入现有模块；多模块共用代码才进入公共目录，避免重新堆回根目录。
 
