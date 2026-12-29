@@ -46,23 +46,32 @@ function decode(){
     if(endpoint)recognizer.reset(stream);
   }
 }
-process.stdin.on('data',(data:Buffer)=>{
-  const bytes=spare.length?Buffer.concat([spare,data]):data;
-  const size=bytes.length-(bytes.length%2);
-  spare=Buffer.from(bytes.subarray(size));
-  for(let i=0;i<size;i+=3200){
-    const samples=new Float32Array(Math.min(3200,size-i)/2);
-    for(let j=0;j<samples.length;j++)samples[j]=bytes.readInt16LE(i+j*2)/32768;
-    samplesSeen+=samples.length;
-    pass.append(samples);
-    stream.acceptWaveform({samples,sampleRate:16000});
-    decode();
+async function consume(){
+  for await(const data of process.stdin){
+    const bytes=spare.length?Buffer.concat([spare,data]):data;
+    if(bytes!==data){spare.fill(0);data.fill(0)}
+    const size=bytes.length-(bytes.length%2);
+    spare=Buffer.from(bytes.subarray(size));
+    try{
+      for(let i=0;i<size;i+=3200){
+        await pass.waitForCapacity();
+        const samples=new Float32Array(Math.min(3200,size-i)/2);
+        for(let j=0;j<samples.length;j++)samples[j]=bytes.readInt16LE(i+j*2)/32768;
+        bytes.fill(0,i,i+samples.length*2);
+        samplesSeen+=samples.length;
+        pass.append(samples);
+        try{stream.acceptWaveform({samples,sampleRate:16000})}
+        finally{samples.fill(0)}
+        decode();
+      }
+    }finally{bytes.fill(0)}
   }
-});
-process.stdin.on('end',()=>{
+  spare.fill(0);
+  await pass.waitForCapacity();
   stream.acceptWaveform({samples:new Float32Array(12800),sampleRate:16000});
   stream.inputFinished();
   decode();
   report(true);
-});
+}
 process.stdout.write('ready\n');
+void consume();

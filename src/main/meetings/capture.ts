@@ -7,6 +7,7 @@ import {refineUtterance,speechText} from './refinement';
 
 export interface CaptureEvents {
   ready(device:string):void;
+  buffering?(waiting:boolean):void;
   level(n:number):void;
   partial(text:string):void;
   speech(part:Speech):void;
@@ -22,6 +23,8 @@ const failures:Record<string,string>={
 };
 const workerError='本机语音处理意外停止，请检查会议转写包。';
 const startupError='语音模型启动失败，请检查会议转写包或可用内存。';
+const bytesPerMs=32; // 16 kHz mono, signed 16-bit
+const maxPendingBytes=60000*bytesPerMs;
 
 export function launcher(nativeDir:string,root:string):Launch{
   return kind=>{
@@ -65,11 +68,11 @@ function engines(launch:Launch,signal:AbortSignal,onError:(message:string)=>void
   signal.addEventListener('abort',dispose,{once:true});
   return {
     ready:ready.finally(()=>clearTimeout(timeout)),
-    feed(bytes:Buffer){
-      for(const child of processes){
-        if(child.stdin.writableLength+bytes.length>320000){onError(failures.overrun);return}
-        child.stdin.write(bytes);
-      }
+    async feed(bytes:Buffer){
+      // Neither pipe may retain the buffer when the caller wipes it.
+      await Promise.all(processes.map(child=>new Promise<void>((resolve,reject)=>{
+        child.stdin.write(bytes,error=>error?reject(error):resolve());
+      })));
     },
     async drain(){
       draining=true;
@@ -96,7 +99,19 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
   const stop=new AbortController();
   const signal=stop.signal;
   let workers:ReturnType<typeof engines>|undefined,input:Child|undefined,stopped=false;
-  let timer:NodeJS.Timeout|undefined,levelAt=0,bytesSeen=0,ready=false;
+  let timer:NodeJS.Timeout|undefined,levelAt=0,ready=false;
+  let transcribing:Promise<void>|undefined,loaded=false,buffering=false;
+  // Own the pipe chunks until both engines have accepted them, including the
+  // in-flight head. Never persist audio, overwrite the beginning or skip ahead.
+  const pending:Buffer[]=[];
+  let pendingBytes=0,sentBytes=0;
+  let wake:(()=>void)|undefined;
+  function clearAudio(){
+    for(const bytes of pending)bytes.fill(0);
+    pending.length=pendingBytes=0;
+    wake?.();
+  }
+  signal.addEventListener('abort',clearAudio,{once:true});
   let offset=0;
   let interim='',displayed='';
   const frames:number[]=[];
@@ -120,8 +135,24 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
       const kill=setTimeout(()=>mic.kill('SIGKILL'),200);
       mic.once('close',()=>clearTimeout(kill));
     }
-    try{if(graceful)await workers?.drain()}
+    wake?.();
+    let deadline:NodeJS.Timeout|undefined;
+    try{
+      if(graceful&&ready&&transcribing){
+        // A short meeting can end before the model is loaded. Stop input now,
+        // then process the captured prefix before sending EOF to either worker.
+        const interrupted=new Promise<never>((_,reject)=>{
+          signal.addEventListener('abort',()=>reject(new Error(workerError)),{once:true});
+        });
+        deadline=setTimeout(()=>stop.abort(),60000);
+        await Promise.race([transcribing,interrupted]);
+        signal.throwIfAborted();
+        clearTimeout(deadline);
+        await workers?.drain();
+      }
+    }
     finally{
+      clearTimeout(deadline);
       stop.abort();
       if(graceful)flush(true);
       frames.length=waiting.length=0;
@@ -132,13 +163,19 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
     void close(false);
     events.error(message);
   }
-  async function prepare(){
+  async function transcribe(){
     await options.verify(signal);
     signal.throwIfAborted();
-    workers=engines(options.launch,signal,fail,(kind,line)=>{
+    workers=engines(options.launch,signal,message=>{
+      // A normal microphone close during finish is expected. A failed decoder
+      // must still release queued samples and wake the pending finish.
+      if(stopped)stop.abort();
+      else fail(message);
+    },(kind,line)=>{
       if(kind==='speaker'){
         const batch:number[]=JSON.parse(line);
         frames.push(...batch);
+        wake?.();
       }else{
         const data:{final:boolean;result:Utterance;endMs:number;refined?:string;next?:string}=JSON.parse(line);
         if(data.final){
@@ -151,7 +188,30 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
       flush();
     });
     await workers.ready;
-    if(stopped)return;
+    loaded=true;
+    while(!signal.aborted){
+      if(!pending.length){
+        if(stopped)break;
+        if(buffering){buffering=false;events.buffering?.(false)}
+      }
+      // Bound the lead over speaker timestamps while catching up. A burst of
+      // buffered input is not a live device overrun.
+      const leadMs=sentBytes/bytesPerMs-(offset+frames.length)*10;
+      if(!pending.length||!ready||leadMs>=10000){
+        await new Promise<void>(resolve=>{wake=resolve});
+        wake=undefined;
+        continue;
+      }
+      const bytes=pending[0];
+      await workers.feed(bytes);
+      bytes.fill(0);
+      if(signal.aborted)break;
+      sentBytes+=bytes.length;
+      pendingBytes-=bytes.length;
+      pending.shift();
+    }
+  }
+  async function prepare(){
     if(!await options.permission()){fail(permissionHint);return}
     if(stopped)return;
     const mic=input=options.launch('input');
@@ -169,15 +229,22 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
       if(msg.type==='ready'&&!ready){
         ready=true;
         events.ready(msg.device);
+        if(!loaded&&!stopped){buffering=true;events.buffering?.(true)}
+        wake?.();
       }
     });
     mic.stdout.on('data',(bytes:Buffer)=>{
-      if(stopped)return;
-      clearTimeout(timer);
-      timer=setTimeout(expired,5000);
-      bytesSeen+=bytes.length;
-      if(bytesSeen/32-(offset+frames.length)*10>15000){fail(failures.overrun);return}
-      workers!.feed(bytes);
+      if(stopped){bytes.fill(0);return}
+      if(ready){
+        clearTimeout(timer);
+        timer=setTimeout(expired,5000);
+      }
+      if(pendingBytes+bytes.length>maxPendingBytes){
+        bytes.fill(0);fail(failures.overrun);return;
+      }
+      pending.push(bytes);
+      pendingBytes+=bytes.length;
+      wake?.();
       if(ready&&Date.now()-levelAt>=200){
         let peak=0;
         for(let i=0;i+1<bytes.length;i+=2)peak=Math.max(peak,Math.abs(bytes.readInt16LE(i)));
@@ -185,7 +252,9 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
         levelAt=Date.now();
       }
     });
+    transcribing=transcribe();
+    void transcribing.catch(()=>fail(loaded?workerError:startupError));
   }
-  void prepare().catch(()=>fail(startupError));
+  void prepare().catch(()=>fail(failures.unavailable));
   return {stop:close};
 }

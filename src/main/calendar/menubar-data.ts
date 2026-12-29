@@ -9,7 +9,7 @@ export function todayTasks(tasks:Task[],date:string):MenubarTaskResult {
 export function menubarCalendar(tasks:()=>Task[],query:(input:MeetingsQuery)=>Promise<MeetingsResult>){
  async function readMonth(range:ReturnType<typeof meetingRange>){
   const {status,message,meetings}=await query({...range,requestAccess:false});
-  return {status,message,byDate:calendarMeetings(status==='ready'?meetings:[],range.startDate,range.endDate,range.timezone)};
+  return {status,message,byDate:calendarMeetings(meetings,range.startDate,range.endDate,range.timezone)};
  }
  let cached:{key:string;expires:number;result:ReturnType<typeof readMonth>}|undefined;
  function month(range:ReturnType<typeof meetingRange>){

@@ -40,7 +40,7 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
 
   // Only a record-button action starts capture. Installing the pack or
   // returning to the calendar never replays an earlier request.
-  const record = useCallback(async (meeting: Meeting | null) => {
+  const record = useCallback(async (meeting: Meeting) => {
     if (starting.current || latest.current.active || latest.current.pack.status !== 'installed') return;
     starting.current = true;
     try {
@@ -67,7 +67,7 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
       if (!mounted || latest.current.active) return;
       setHistory(false);
       if (latest.current.pack.status === 'installed') return record(meeting);
-      setSetup({ meeting, date: meeting?.startDate ?? localDate(meeting ? new Date(meeting.start) : new Date()) });
+      setSetup({ meeting, date: meeting.startDate ?? localDate(new Date(meeting.start)) });
     });
     return () => { mounted = false; unsubscribe(); stopActivity?.(); off(); };
   }, [command, receive, record]);

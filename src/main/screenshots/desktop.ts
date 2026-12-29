@@ -4,18 +4,19 @@ import {captureArea,fits} from './geometry';
 import {SCROLL_LIMITS} from './stitch';
 
 export class ScreenPermission extends Error {
- constructor(readonly granted=false){
-  super(granted?'未能读取画面，请先重试。仍无法截图时，可检查系统设置。':'macOS 需要你允许 WorkDay 读取屏幕，才能截取画面。');
+ constructor(readonly reason:'denied'|'requested'|'unavailable'){
+  super(reason==='unavailable'?'未能读取画面，请先重试。仍无法截图时，可检查系统设置。':'macOS 需要你允许 WorkDay 读取屏幕，才能截取画面。');
  }
 }
 export function checkPermission(afterCapture=false){
  if(process.platform!=='darwin')return;
  const status=systemPreferences.getMediaAccessStatus('screen');
  if(status==='restricted')throw Error('系统限制了屏幕录制，请联系设备管理员。');
- if(status==='denied'||(afterCapture&&status!=='granted'))throw new ScreenPermission();
+ if(afterCapture&&status!=='granted')throw new ScreenPermission('requested');
+ if(status==='denied')throw new ScreenPermission('denied');
 }
 function unavailable(){
- return process.platform==='darwin'?new ScreenPermission(true):Error('系统未能读取屏幕，请重试。');
+ return process.platform==='darwin'?new ScreenPermission('unavailable'):Error('系统未能读取屏幕，请重试。');
 }
 
 // On macOS the first preflight may already report "denied". Only ask in

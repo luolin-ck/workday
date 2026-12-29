@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import {emptyContext,type Schedule,type ScheduleRun,type Message} from '../../src/shared/types';
 import {fixture} from '../fixtures/chat-service';
+import {settledRequest} from '../fixtures/request-completion';
 import {AppError} from '../../src/main/validation';
 
 async function setup(){
@@ -30,8 +31,15 @@ it.each(['success','failed'] as const)('commits each due slot and terminal resul
   if(response&&run?.status==='running')gaps.push('chat finished but execution still running');
  });
  await f.service.tick(false,f.s.nextRunAt!);
- await vi.waitFor(()=>expect(f.store.list<ScheduleRun>('runs')[0]?.status).toBe(status));
+ // A terminal chat event must already have a committed schedule result,
+ // regardless of how long the local planner and author fixtures took.
+ const response=f.store.list<Message>('messages').find(m=>m.role==='assistant')!;
+ const request=await settledRequest(f.service,response.requestId);
+ expect(request.status).toBe(status==='success'?'complete':'failed');
+ expect(f.store.list<ScheduleRun>('runs')[0]?.status).toBe(status);
  off();
+ const [work]=await f.service.call('work.list',{conversationId:response.conversationId});
+ expect(work.events.some(event=>event.nodeId==='plan'&&event.type==='node_completed')).toBe(true);
  expect(gaps).toEqual([]);
  expect(f.store.get('schedules',f.s.id)).toMatchObject({enabled:false,status:status==='success'?'completed':'paused'});
  expect(f.execute).toHaveBeenCalledOnce();

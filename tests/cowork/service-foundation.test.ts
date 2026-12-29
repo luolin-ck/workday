@@ -12,6 +12,7 @@ import {emptyContext,type ModelRef} from '../../src/shared/types';
 import {BUILTIN_HARNESS_IDS,type HarnessAgentNode,type HarnessBinding,type HarnessDefinition,type HarnessGraph} from '../../src/shared/cowork';
 import type {WorkRecord} from '../../src/main/cowork/work-coordinator';
 import {readTree,treeHash} from '../../src/main/plugin/components';
+import {builtinHarnesses} from '../../src/main/cowork/harness-validator';
 
 const processGuard=vi.hoisted(()=>({enabled:false,calls:[] as string[]}));
 vi.mock('node:child_process',async importOriginal=>{
@@ -210,7 +211,45 @@ it('maps old iteration conversation and schedule references for new work without
  expect(backup.rows.schedules.find(s=>s.id===schedule.id)?.harness).toEqual(frozen.ref);
 });
 
-it('uses standard v2 end to end, with scoped knowledge, visible progress, private planning turns and a restorable checklist',async()=>{
+it('routes a project chat with a saved v2 default directly, retaining tool evidence on retry and planning the next complex request',async()=>{
+ noProcesses();
+ const f=await fixture(),{model}=await configured(f);
+ const standard=builtinHarnesses()[0],v2=standard.versions[1];
+ const project={...entity(),name:'Fixture',description:'',directory:null,repository:null,archived:false};
+ await f.store.transaction(()=>{
+  f.store.put('projects',project);
+  f.store.put('settings',{id:'default-harness',ref:{id:standard.id,version:2,hash:v2.hash}});
+ });
+ const {id:conversationId}=await f.service.call('conversations.create',{projectId:project.id,date:null,model});
+ const bodies:any[]=[],turns=[
+  call('tasks','workday_tasks_list',{}),{content:'没有待办。'},{content:'当前没有待办。'},
+  {content:'{"steps":["检查事项","整理摘要"]}'},{content:'{"status":"completed","result":"没有待办"}'},{content:'摘要已整理。'}
+ ];
+ vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:any)=>{
+  bodies.push(JSON.parse(init.body));return chatReply(turns.shift());
+ }));
+ const check=async(requestId:string)=>{
+  const result=await settled(f,requestId);
+  expect(result.status,result.error).toBe('complete');
+  return (await f.service.call('work.list',{conversationId})).at(-1)!;
+ };
+ const sent=await f.service.call('chat.send',{conversationId,text:'我有哪些待办？',model,context:emptyContext()});
+ const direct=await check(sent.requestId);
+ expect(direct.harness.ref).toEqual(publishedRef(standard));
+ expect(direct.plan).toBeUndefined();
+ expect(direct.events.filter(e=>e.type==='node_started').map(e=>e.nodeId)).toEqual(['author','verify']);
+ expect(bodies).toHaveLength(2);
+ const retry=await f.service.call('chat.retry',{conversationId,userMessageId:sent.userMessageId});
+ expect((await check(retry.requestId)).plan).toBeUndefined();
+ expect(bodies).toHaveLength(3);
+ expect(bodies[2].tools??[]).toHaveLength(0);
+ expect(bodies[2].messages.some((m:any)=>m.role==='tool'&&m.tool_call_id==='tasks')).toBe(true);
+ const complex=await f.service.call('chat.send',{conversationId,text:'先检查事项，再整理摘要',model,context:emptyContext()});
+ expect((await check(complex.requestId)).plan?.map(item=>item.status)).toEqual(['completed','completed']);
+ expect(bodies).toHaveLength(6);
+});
+
+it('uses standard execution per turn with scoped knowledge, private planning and a direct follow-up',async()=>{
  noProcesses();
  const f=await fixture(),{model,conversation}=await configured(f);
  const h=(await f.service.call('harness.list',{}))[0],v=h.versions.at(-1)!;
@@ -220,7 +259,6 @@ it('uses standard v2 end to end, with scoped knowledge, visible progress, privat
   call('read-knowledge','workday_knowledge',{operation:'list'}),
   {content:'{"status":"completed","result":"当前项目没有已保存的经验"}'},
   {content:'没有找到可以引用的项目经验。'},
-  {content:'{"steps":["回答追问"]}'},
   {content:'你可以先记录一条经验。'}
  ];
  vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:any)=>{
@@ -243,8 +281,16 @@ it('uses standard v2 end to end, with scoped knowledge, visible progress, privat
  expect(bodies[1].tools.map((t:any)=>t.function.name)).not.toContain('workday_plan_update');
  expect(JSON.stringify(bodies[3].messages)).toContain('当前项目没有已保存的经验');
  expect((await f.service.call('work.list',{conversationId:conversation.id}))[0].plan?.map(s=>s.status)).toEqual(['completed','completed']);
- await send('那我应该怎么做？');
+ expect((await send('那我应该怎么做？')).content).toBe('你可以先记录一条经验。');
+ expect(bodies).toHaveLength(5);
+ expect(bodies[4].tools.map((t:any)=>t.function.name)).toContain('workday_knowledge');
+ expect(bodies[4].tools.map((t:any)=>t.function.name)).not.toContain('workday_plan_update');
+ const followup=(await f.service.call('work.list',{conversationId:conversation.id})).at(-1)!;
+ expect(followup.harness.ref).toEqual(harness);
+ expect(followup.plan).toBeUndefined();
+ expect(followup.events.some(e=>e.nodeId==='plan')).toBe(false);
  expect(JSON.stringify(bodies[4].messages)).toContain(message.content);
+ expect(JSON.stringify(bodies[4].messages)).not.toMatch(/WorkDay 当前步骤|当前项目没有已保存的经验/);
  expect(bodies[4].messages.some((m:any)=>m.role==='assistant'&&m.content?.includes('查找经验'))).toBe(false);
  const backup=await f.service.backup();await (f.service as any).validateBackup(backup);
  expect(backup.rows.workSessions[0].plan).toHaveLength(2);
@@ -264,7 +310,7 @@ it('keeps the current plan item while awaiting input and regenerates only delive
  vi.stubGlobal('fetch',mockModel(async(_url:unknown,init:any)=>{
   bodies.push(JSON.parse(init.body));return chatReply(turns.shift());
  }));
- const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'总结所选季度',model,context:emptyContext(),harness});
+ const sent=await f.service.call('chat.send',{conversationId:conversation.id,text:'先确认季度，再总结所选季度',model,context:emptyContext(),harness});
  const latest=async()=>(await f.service.call('work.list',{conversationId:conversation.id})).at(-1)!;
  await vi.waitFor(async()=>expect((await latest())?.status).toBe('waiting_user'));
  const waiting=await latest();expect(waiting.plan?.map(s=>s.status)).toEqual(['running','pending']);

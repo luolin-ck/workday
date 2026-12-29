@@ -10,7 +10,7 @@ export interface MeetingPack {
 
 export interface MeetingHeader {
   id: string;
-  meetingId: string | null;
+  meetingId: string | null; // Older transcripts may predate a calendar association.
   title: string;
   startedAt: string; // ISO, independent of the scheduled time
   endedAt: string | null;
@@ -59,7 +59,7 @@ export interface MeetingState {
 
 export type MeetingCommand =
   | {type:'state' | 'install' | 'cancelInstall' | 'remove'}
-  | {type:'start'|'show'; meeting: Meeting | null}
+  | {type:'start'|'show'; meeting: Meeting}
   | {type:'pause' | 'resume' | 'finish' | 'cancelStart'; id:string}
   | {type:'open'; id:string|null}
   | {type:'note'; id:string; text:string}
@@ -75,5 +75,5 @@ export interface MeetingBridge {
   onActivity?(listener:(revision:number,active:MeetingActive)=>void):()=>void;
   command(command:MeetingCommand): Promise<Result<MeetingState>>;
   subscribe(listener:(state:MeetingState)=>void):()=>void;
-  onOpen(listener:(meeting:Meeting|null)=>void):()=>void;
+  onOpen(listener:(meeting:Meeting)=>void):()=>void;
 }

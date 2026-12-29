@@ -12,13 +12,13 @@ afterEach(async()=>{for(const fn of cleanup.splice(0))await fn();});
 const plan='{"steps":["整理数据","交付报告"]}';
 const otherSource='a8f8c232-a7bb-416b-acc9-66848b0b3f03';
 const evidence='{"status":"completed","result":"共有 3 个样本"}';
-async function fixture(otherAuthor=false,adversarial=false){
+async function fixture(otherAuthor=false,adversarial=false,adaptiveGoal?:string){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'wd-plan-')),store=await Store.open(path.join(dir,'test.sqlite'));
  cleanup.push(async()=>{store.close();await fs.rm(dir,{recursive:true,force:true});});
- const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[adversarial?1:0],v=standard.versions[1];
- const goal='整理样本并汇报',model={sourceId:'source',modelId:'model'};
- const author=v.graph.nodes[1];
- if(otherAuthor&&author.type==='agent')author.model={sourceId:otherSource,modelId:'model'};
+ const service=new WorkCoordinator(store,dir,()=>{}),standard=builtinHarnesses()[adversarial?1:0],v=adaptiveGoal?standard.versions.at(-1)!:standard.versions[1];
+ const goal=adaptiveGoal??'整理样本并汇报',model={sourceId:'source',modelId:'model'};
+ const author=v.graph.nodes.find(node=>node.type==='agent');
+ if(otherAuthor&&author?.type==='agent')author.model={sourceId:otherSource,modelId:'model'};
  const {id}=await store.transaction(()=>service.create({conversationId:'c',requestId:'r',userMessageId:'u',assistantMessageId:'a',goal,model,projectId:null,sourceVersion:1,
   harness:{ref:{id:standard.id,version:v.version,hash:harnessHash(v.graph)},graph:v.graph,name:standard.name}},()=>({configVersion:1})));
  const work=()=>service.get(id),statuses=()=>work().plan?.map(s=>s.status);
@@ -35,6 +35,27 @@ async function fixture(otherAuthor=false,adversarial=false){
  }
  return {service,id,work,statuses,host,execute,stream,calls,progress,run};
 }
+it.each([false,true])('retries only the rejected author without redoing the decision or completed steps (planned=%s)',async planned=>{
+ const f=await fixture(false,false,planned?'先列计划再汇报':'解释一下这个词');
+ f.host.verify=async()=>['缺少依据'];
+ const out=await f.run(...(planned?[plan,evidence]:[]),'初稿');
+ expect(out.work.status).toBe('waiting_user');
+ await f.service.prepareResume(f.id);
+ f.host.verify=async()=>[];
+ expect((await f.run('修正')).work.status).toBe('completed');
+ expect(f.calls.at(-1)?.instructions).toContain('缺少依据');
+ expect(f.calls).toHaveLength(planned?4:2);
+ expect(f.work().events.filter(e=>e.nodeId==='decision')).toHaveLength(1);
+ expect(f.statuses()).toEqual(planned?['completed','completed']:undefined);
+});
+it('replans invalid structured output without rerouting or falling back to direct execution',async()=>{
+ const f=await fixture(false,false,'先列计划再汇报');
+ await expect(f.run('bad plan')).rejects.toMatchObject({code:'HARNESS_PLAN'});
+ await f.service.prepareResume(f.id);
+ await f.run(plan,evidence,'结果');
+ expect(f.work().events.filter(e=>e.nodeId==='decision')).toHaveLength(1);
+ expect(f.statuses()).toEqual(['completed','completed']);
+});
 it('holds unapproved answers, reuses completed writes during repair, and resumes with the latest rejected draft',async()=>{
  const f=await fixture(false,true),reviews:string[]=[],attempts:string[]=[];
  f.host.tools.push({name:'save',effect:'external',parameters:{type:'object',properties:{}},description:'fixture'});

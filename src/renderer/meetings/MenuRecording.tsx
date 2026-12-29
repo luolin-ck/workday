@@ -53,18 +53,18 @@ export function useMenuRecording() {
 
 export type MenuRecording = ReturnType<typeof useMenuRecording>;
 
-export function MenuRecordButton({ recording, meeting }: { recording?: MenuRecording; meeting?: ScheduledMeeting }) {
-  const label = meeting ? '录制 ' + meeting.title : '录制临时会议';
+export function MenuRecordButton({ recording, meeting }: { recording?: MenuRecording; meeting: ScheduledMeeting }) {
+  const label = '录制 ' + meeting.title;
   const hint = recording?.active ? '已有会议在录制' : [
-    meeting ? '录制' : label, recording?.pack?.status === 'installed' ? '只保存文字' : packGuide(recording?.pack ?? initialState.pack).hint
+    '录制', recording?.pack?.status === 'installed' ? '只保存文字' : packGuide(recording?.pack ?? initialState.pack).hint
   ].join(' · ');
   return <Hint label={hint}>
-    <UnstyledButton type="button" aria-label={label} className="meeting-control" data-record-meeting={meeting?.id}
+    <UnstyledButton type="button" aria-label={label} className="meeting-control" data-record-meeting={meeting.id}
       disabled={Boolean(recording?.active || recording?.busy)}
-      onClick={() => void recording?.send({ type: 'show', meeting: meeting ? {
+      onClick={() => void recording?.send({ type: 'show', meeting: {
         ...meeting, startDate: meeting.allDay ? meeting.start.slice(0,10) : null,
         endDate: meeting.allDay ? meeting.end.slice(0,10) : null
-      } : null })}>
+      } })}>
       <Icon name="record" size="taskAction" />
     </UnstyledButton>
   </Hint>;

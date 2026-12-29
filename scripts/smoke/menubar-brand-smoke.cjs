@@ -61,7 +61,7 @@ async function main(){
   }
   assert.notEqual(marks.find(m=>m.label==='light titlebar').color,marks.find(m=>m.label==='dark titlebar').color);
   assert.notEqual(marks.find(m=>m.label==='light menubar').color,marks.find(m=>m.label==='dark menubar').color);
-  await show();await popup.getByRole('button',{name:'添加今日事项…',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).waitFor();
+  await show();await popup.getByRole('button',{name:'新增待办',exact:true}).click();await popup.getByRole('textbox',{name:'事项标题',exact:true}).waitFor();
   assert.equal(await popup.getByRole('textbox',{name:'事项标题',exact:true}).evaluate(el=>el===document.activeElement),true);checks.push('footer add row still expands and focuses quick entry');
   await popup.getByRole('button',{name:'打开 WorkDay',exact:true}).click();
   assert.equal(await popupWindow.evaluate(w=>w.isVisible()),false);assert.equal(await mainWindow.evaluate(w=>w.isVisible()),true);checks.push('transparent brand retains accessible open action and restores main');

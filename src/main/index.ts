@@ -34,11 +34,27 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
  let composer:ComposerVault|undefined;
  let window:BrowserWindow|null=null,service:AppService|undefined,timer:NodeJS.Timeout|undefined;
  let reminders:TaskReminders|undefined,notifications:DesktopTaskNotifications|undefined;
- let menubar:ReturnType<typeof createMenubar>|undefined,navigationReady=false,pendingToday=false;
+ let menubar:ReturnType<typeof createMenubar>|undefined,navigationReady=false;
+ type HomeDestination='today'|{meetingDate:string};
+ let pendingHome:HomeDestination|undefined;
  let meetings:Awaited<ReturnType<typeof registerMeetings>>|undefined;
  let screenshots:ReturnType<typeof createScreenshots>|undefined;
  let createMainWindow:()=>void=()=>{};
- const showMain=(today=false)=>{if(quitting)return;if(!window)createMainWindow();if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();if(today)pendingToday=true;if(pendingToday&&navigationReady){pendingToday=false;window.webContents.send('workday:navigate-today');}};
+ function sendHomeNavigation(){
+  if(!pendingHome||!navigationReady||!window||window.isDestroyed()||window.webContents.getURL()!==allowedUrl)return;
+  if(pendingHome==='today')window.webContents.send('workday:navigate-today');
+  else window.webContents.send('workday:new-meeting',pendingHome.meetingDate);
+  pendingHome=undefined;
+ }
+ const showMain=(destination?:HomeDestination)=>{
+  if(quitting)return;
+  if(!window)createMainWindow();
+  if(!window)return;
+  if(window.isMinimized())window.restore();
+  window.show();window.focus();
+  if(destination)pendingHome=destination;
+  sendHomeNavigation();
+ };
  let reminderErrorReported=false;
  const checkReminders=()=>{if(quitting||!reminders)return;return reminders.check().catch(()=>{if(!reminderErrorReported){console.warn('WorkDay priority reminder receipt could not be saved.');reminderErrorReported=true;}});};
  const renderer=path.resolve(__dirname,'../renderer/index.html');const allowedUrl=pathToFileURL(renderer).href;
@@ -68,9 +84,9 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    async openSkill(){const r=await dialog.showOpenDialog({title:'选择 SKILL.md',properties:['openFile'],filters:[{name:'Skill',extensions:['md']}]});return r.canceled?null:r.filePaths[0];},
    async openComponentMigration(){const r=await dialog.showOpenDialog({title:'选择组件迁移清单',properties:['openFile'],filters:[{name:'WorkDay 组件迁移',extensions:['json']}]});return r.canceled?null:r.filePaths[0]??null;},
    async openPlugin(){const r=await dialog.showOpenDialog({title:'选择插件目录',properties:['openDirectory']});return r.canceled?null:r.filePaths[0];},
-   async saveBackup(){const r=await dialog.showSaveDialog({title:'保存不含凭证及授权的备份',defaultPath:'WorkDay-backup.json',filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePath??null;},
+   async saveBackup(){const r=await dialog.showSaveDialog({title:'保存备份',defaultPath:'WorkDay-backup.json',filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePath??null;},
    async openHandbookEvaluation(){const r=await dialog.showOpenDialog({title:'选择冻结版本、盲评和解盲材料',properties:['openFile'],filters:[{name:'工作手册评测材料',extensions:['json']}]});return r.canceled?null:r.filePaths[0];},
-   async openBackup(){const r=await dialog.showOpenDialog({title:'验证备份，创建安全副本',properties:['openFile'],filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePaths[0];},
+   async openBackup(){const r=await dialog.showOpenDialog({title:'选择备份',properties:['openFile'],filters:[{name:'WorkDay backup',extensions:['json']}]});return r.canceled?null:r.filePaths[0];},
    async openExternal(url){await shell.openExternal(url);},
    async openDirectory(directory){
     try{if(await shell.openPath(directory))throw new Error('openPath failed');}
@@ -98,13 +114,19 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   powerMonitor.on('lock-screen',()=>browser?.suspend());
   ipcMain.handle('workday:call',async(event,operation,payload)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');requireThat(typeof operation==='string'&&OPERATIONS.includes(operation as any),'操作不在白名单');const value=await service!.call(operation as keyof Operations,payload);return {ok:true,value};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'操作失败，请检查输入、连接或磁盘空间'}};}});
   ipcMain.handle('workday:paste',async(event,owner,files)=>{try{requireThat(window&&event.sender===window.webContents&&event.senderFrame===window.webContents.mainFrame&&event.senderFrame.url===allowedUrl,'调用来源无效','ORIGIN');return {ok:true,value:await service!.pasteAttachments(owner,files)};}catch(error){return {ok:false,error:{code:error instanceof AppError?error.code:'FAILED',message:error instanceof AppError?error.message:'无法准备附件，请重新粘贴'}};}});
-  ipcMain.on('workday:navigation-ready',event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;navigationReady=true;void confirmUpdateReady().catch(()=>console.warn('无法确认更新就绪'));if(pendingToday){pendingToday=false;window.webContents.send('workday:navigate-today');}});
+  ipcMain.on('workday:navigation-ready',event=>{
+   if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==allowedUrl)return;
+   navigationReady=true;
+   void confirmUpdateReady().catch(()=>console.warn('无法确认更新就绪'));
+   sendHomeNavigation();
+  });
   ipcMain.handle('workday:feedback',(event,input)=>deliverFeedback(window?.webContents,event,allowedUrl,input,notifications));
   let tasksRevision=store.revision('tasks');
   service.subscribe(event=>{
    if(window&&!window.isDestroyed())window.webContents.send('workday:event',event);
    if(event.type==='stateChanged'){
     browser?.validate();
+    if(event.meetings)menubar?.invalidate();
     if(tasksRevision!==store.revision('tasks')){
      tasksRevision=store.revision('tasks');
      menubar?.invalidateTasks();
@@ -166,7 +188,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    shortcuts.dispose();
   });
   createMainWindow=createWindow;createWindow();
-if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain(true),quit:()=>app.quit()});
+if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain('today'),openMeetingEditor:date=>showMain({meetingDate:date}),quit:()=>app.quit()});
   notifications=new DesktopTaskNotifications(Notification,()=>showMain());
   try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>store.list<Task>('tasks'),revision:()=>store.revision('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
   void checkReminders();

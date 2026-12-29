@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { WorkPlan, replyStatus } from '../../src/renderer/chat/TurnActivity';
 import { HarnessGraph } from '../../src/renderer/harness/HarnessGraph';
+import { HarnessPage } from '../../src/renderer/harness/HarnessPage';
 import { currentSelection, harnessOptions } from '../../src/renderer/harness/HarnessPicker';
+import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
 import { BUILTIN_HARNESS_IDS, type HarnessDefinition, type HarnessGraph as Graph, type WorkSession } from '../../src/shared/cowork';
 import type { Message } from '../../src/shared/types';
 
@@ -12,6 +14,13 @@ const graph: Graph = { nodes: [
   { id: 'agent', type: 'agent', label: '作者', instructions: '', model: null },
   { id: 'verify', type: 'verify', label: '交付验收' }
 ] };
+const standardGraph: Graph = { nodes: [
+  { id: 'decision', type: 'decision', label: '任务判断' },
+  graph.nodes[0],
+  { id: 'author', type: 'agent', label: '作者', instructions: '', model: null },
+  graph.nodes[2]
+] };
+const standardRef = { id: BUILTIN_HARNESS_IDS.standard, version: 3, hash: 'c'.repeat(64) };
 const work: WorkSession = {
   id: 'work', conversationId: 'chat', requestId: 'request', userMessageId: 'user', assistantMessageId: 'assistant',
   goal: '整理周报', revision: 1, epoch: 1, status: 'running', createdAt: '', updatedAt: '',
@@ -24,10 +33,39 @@ const work: WorkSession = {
     { id: '3', title: '整理周报', status: 'pending' }
   ]
 };
+const oldRef = { ...standardRef, version: 1, hash: 'a'.repeat(64) };
+const standard: HarnessDefinition = {
+  id: standardRef.id, version: standardRef.version, name: '标准执行', description: '', builtin: true, archived: false,
+  createdAt: '', updatedAt: '', draft: null, versions: [
+    { ...oldRef, graph: { nodes: graph.nodes.slice(1) }, publishedAt: '' },
+    { ...work.harness.ref, graph, publishedAt: '' },
+    { ...standardRef, graph: standardGraph, publishedAt: '' }
+  ]
+};
 const reply: Message = { id: 'assistant', conversationId: 'chat', requestId: 'request', role: 'assistant', status: 'running', content: '', createdAt: '' };
 const render = (overrides: Partial<WorkSession> = {}) => renderToStaticMarkup(createElement(WorkPlan, { work: { ...work, ...overrides } }));
 
 const graphIcons = (html: string) => [...html.matchAll(/lucide-([\w-]+)/g)].map(match => match[1]);
+
+it('groups optional planning under the decision and explains when the agent acts directly', () => {
+  const state: Partial<Runtime['state']> = { projects: [], harnesses: [standard] };
+  const value = { state } as Runtime;
+  const html = renderToStaticMarkup(createElement(RuntimeContext.Provider, { value }, createElement(HarnessPage, { projectId: null })));
+  expect(html).toMatch(/任务判断.*简单任务.*直接执行.*<ol[^>]*aria-label="按需规划".*流程规划.*复杂任务.*拆解.*<\/ol>.*作者.*交付验收/);
+  expect(html.match(/data-node-id="plan"/g)).toHaveLength(1);
+  const details = html.slice(html.indexOf('aria-label="节点详情"'));
+  expect(details).toMatch(/任务判断.*直接执行.*定时任务.*规划/);
+  expect(details).not.toContain('角色模型');
+});
+
+it('keeps planning progress out of direct replies and shows it only on the planning path', () => {
+  const direct = { ...work, harness: { ...work.harness, ref: standardRef, graph: standardGraph }, currentNodeId: 'author', plan: undefined };
+  expect(render(direct)).toBe('');
+  expect(replyStatus(reply, { ...direct, currentNodeId: 'decision' })?.label).toBe('正在等待回复');
+  expect(replyStatus(reply, direct)?.label).toBe('正在等待回复');
+  expect(replyStatus({ ...reply, content: '你好' }, direct)?.label).toBe('正在回复');
+  expect(replyStatus(reply, { ...direct, currentNodeId: 'plan' })?.label).toBe('正在规划步骤');
+});
 
 it('shows a distinct planning node and the planning phase before a list exists', () => {
   const html = renderToStaticMarkup(createElement(HarnessGraph, { graph, currentNodeId: 'plan' }));
@@ -39,17 +77,11 @@ it('shows a distinct planning node and the planning phase before a list exists',
   expect(replyStatus(reply, work)?.label).toBe('正在执行第 2 步');
 });
 
-it('keeps ordinary chat separate from planned execution and offers only the latest publication even with an older selection', () => {
-  const current = work.harness.ref, old = { ...current, version: 1, hash: 'a'.repeat(64) };
-  const standard: HarnessDefinition = {
-    id: current.id, version: 2, createdAt: '', updatedAt: '', name: '标准执行', description: '', builtin: true, archived: false, draft: null,
-    versions: [{ ...old, graph: { nodes: graph.nodes.slice(1) }, publishedAt: '' }, { ...current, graph, publishedAt: '' }]
-  };
-  const labels = () => harnessOptions([standard]).map(item => item.label);
-  expect(labels()).toEqual(['标准执行 · v2']);
-  expect(currentSelection([standard],current)).toEqual(current);
-  expect(currentSelection([standard],old)).toEqual(current);
-  const unknown = {...old,hash:'0'.repeat(64)};
+it('keeps ordinary chat separate from standard execution and offers only the latest publication even with an older selection', () => {
+  expect(harnessOptions([standard]).map(item => item.label)).toEqual(['标准执行 · v3']);
+  expect(currentSelection([standard],null)).toBeNull();
+  for (const ref of [oldRef, work.harness.ref, standardRef]) expect(currentSelection([standard],ref)).toEqual(standardRef);
+  const unknown = {...oldRef,hash:'0'.repeat(64)};
   expect(currentSelection([standard],unknown,unknown)).toEqual(unknown);
   expect(standard.versions[0].version).toBe(1);
   expect(harnessOptions([{ ...standard, id: 'custom', builtin: false }])).toHaveLength(1);

@@ -13,6 +13,7 @@ const actions: Record<string, [IconName, string]> = {
   workday_web_search: ['globe', '搜索网页'],
   workday_web_read: ['globe', '读取公开网页'],
   workday_tasks_list: ['calendar-clock', '查询待办'],
+  workday_meeting_create: ['presentation', '创建会议'],
   workday_schedule_create: ['calendar-clock', '创建定时任务'],
   workday_dingtalk_read: ['folder', '读取钉钉文档'],
   workday_attachment_read: ['folder', '读取本地附件'],
@@ -69,7 +70,7 @@ function isMediaTool(tool: ToolCall) {
 const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval }: { tool: ToolCall; running: boolean; waitingApproval:boolean }) {
   const [open, setOpen] = useState(false);
   const [icon, action] = toolAction(tool);
-  const result = tool.status === 'success' && (tool.kind === 'project' || tool.name === 'workday_schedule_create' || tool.name === 'workday_desktop') ? fields(tool.result) : {};
+  const result = tool.status === 'success' && (tool.kind === 'project' || tool.name === 'workday_schedule_create' || tool.name === 'workday_meeting_create' || tool.name === 'workday_desktop') ? fields(tool.result) : {};
   const status = tool.name==='workday_desktop' && result.status==='unknown' ? 'unknown' : result.error ? 'failed' : tool.status === 'running' && !running ? 'unknown' : tool.status;
   let label = status === 'running' ? '正在' + action : status === 'success' ? '已' + action :
     status === 'failed' ? action + '失败' : status === 'unknown' ? action + ' · 结果待核实' : action + ' · 已提交';
@@ -88,6 +89,8 @@ const ToolActivity = memo(function ToolActivity({ tool, running, waitingApproval
   if (status === 'running' && isMediaTool(tool) && tool.result?.trim()) label = tool.result.trim().split('\n').at(-1)!;
   if (tool.name === 'workday_schedule_create' && status === 'success' && typeof result.name === 'string')
     label = (result.enabled === false ? '已保存定时任务（已暂停）' : label) + ' · ' + result.name;
+  if (tool.name === 'workday_meeting_create' && status === 'success' && typeof result.title === 'string')
+    label += ' · ' + result.title;
   return <details className="turn-activity tool-result" data-status={status} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{status === 'running' ? <ActivityPulse /> : <Icon name={icon} size="md" />}<span aria-live={status === 'running' ? 'polite' : undefined}>{label}</span><Icon name="chevron-right" size="xs" className="activity-chevron" /></summary>
     {open && <div className="activity-detail">

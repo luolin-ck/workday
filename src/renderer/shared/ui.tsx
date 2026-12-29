@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, cloneElement, isValidElement, use
 import { reportFailure, type Call } from './feedback';
 export { InputError } from './feedback';
 export type { Call } from './feedback';
-import type { AppState, ModelRef, ContextSelection, Task } from '../../shared/types';
+import type { AppState, LocalMeeting, ModelRef, ContextSelection, Task } from '../../shared/types';
 import type { BrowserTarget } from '../../shared/browser';
 import { EmptyArt, type EmptyArtKind } from './art';
 import { RepositorySnapshot } from '../settings/git-links';
@@ -22,6 +22,7 @@ export type Runtime = {
   openChat: (id: string, projectId?: string | null, messageId?: string) => void;
   browseProject: (id: string | null) => void;
   openDay?: (date: string, taskId?: string) => void;
+  openMeetingEditor?: (date: string, meeting?: LocalMeeting) => void;
   askTask?: (task: Task) => void;
 };
 export const RuntimeContext = createContext<Runtime | null>(null);

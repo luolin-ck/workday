@@ -37,7 +37,7 @@ const bridge:WorkDayBridge={
    return ()=>ipcRenderer.removeListener('workday:meeting-state',callback);
   },
   onOpen(listener){
-   const callback=(_event:unknown,meeting:import('../shared/types').Meeting|null)=>listener(meeting);
+   const callback=(_event:unknown,meeting:import('../shared/types').Meeting)=>listener(meeting);
    ipcRenderer.on('workday:meeting-open',callback);
    ipcRenderer.send('workday:meeting-ready');
    return ()=>ipcRenderer.removeListener('workday:meeting-open',callback);
@@ -81,6 +81,7 @@ const bridge:WorkDayBridge={
  onBrowser(listener){const callback=(_event:unknown,state:import('../shared/browser').BrowserState)=>listener(state);ipcRenderer.on('workday:browser-state',callback);return ()=>ipcRenderer.removeListener('workday:browser-state',callback);},
  notify:input=>ipcRenderer.invoke('workday:feedback',input),
  onNavigateToday(listener){const callback=()=>listener();ipcRenderer.on('workday:navigate-today',callback);ipcRenderer.send('workday:navigation-ready');return ()=>ipcRenderer.removeListener('workday:navigate-today',callback);},
+ onNewMeeting(listener){const callback=(_event:unknown,date:string)=>listener(date);ipcRenderer.on('workday:new-meeting',callback);return ()=>ipcRenderer.removeListener('workday:new-meeting',callback);},
  async pasteAttachments(owner){
   const current=paste;paste=undefined;
   if(!current||current.expires<Date.now()||current.target!==document.activeElement)return denied();

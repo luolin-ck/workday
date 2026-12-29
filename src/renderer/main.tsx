@@ -2,7 +2,7 @@ import { Button, UnstyledButton } from '@mantine/core';
 import '@mantine/core/styles.css';
 import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { useWindowAppearance, WorkDayProvider } from './shared/component-theme';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {ShotMenu} from './screenshots/ShotMenu';
 import {ShotWindow} from './screenshots/ShotWindow';
@@ -12,11 +12,12 @@ import type { QuickResult } from './shared/quick-results';
 import { pages, pageLinks } from './shared/navigation';
 import { requestCompose } from './shared/compose-intent';
 import { batchRefresh, mergeTasks } from './shared/task-sync';
-import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/types';
+import type { AppState, Knowledge, LocalMeeting, Task, WeatherPreference } from '../shared/types';
 import { RuntimeContext, Hint, localDate, type Page, type SettingsTarget } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
 import { Calendar, DayTasks, TodaySummary } from './calendar/calendar';
 import { MeetingProvider, MeetingTitlebar } from './meetings/MeetingProvider';
+import { MeetingEditor } from './meetings/MeetingEditor';
 import { HolidayGreeting } from './calendar/HolidayGreeting';
 import { Chat } from './chat/chat';
 import { Projects } from './projects/projects';
@@ -67,10 +68,21 @@ function App() {
     if (weekView) setCalendarMonth(new Date(selectedDate + 'T12:00:00'));
     setMonthExpanded(!monthExpanded);
   }
-  useEffect(() => window.workday?.onNavigateToday?.(() => {
-    const today = localDate();
-    go('Home'); setSelectedDate(today); setCalendarMonth(new Date(`${today}T12:00:00`));
-  }), []);
+  const [meetingEditor, setMeetingEditor] = useState<{date:string; meeting?:LocalMeeting} | null>(null);
+  function openMeetingEditor(date:string, meeting?:LocalMeeting) {
+    setMeetingEditor(current => current ?? {date, meeting});
+  }
+  const newMeetingFromMenu = useEffectEvent((date:string) => {
+    if (meetingEditor) return;
+    openDay(date);
+    openMeetingEditor(date);
+  });
+  useEffect(() => {
+    // Register both destinations before onNavigateToday signals that this window is ready.
+    const offMeeting = window.workday?.onNewMeeting?.(newMeetingFromMenu);
+    const offToday = window.workday?.onNavigateToday?.(() => openDay(localDate()));
+    return () => { offMeeting?.(); offToday?.(); };
+  }, []);
   const [newChatProjectId, setNewChatProjectId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -167,6 +179,7 @@ function App() {
     }
     void refresh().catch(e => setStartError(e.message));
     return window.workday.subscribe(event => {
+      if(event.type==='stateChanged'&&event.meetings){void meetings.refresh();return;}
       if(event.type==='stateChanged'&&event.tasks){updateTasks(event.tasks);return;}
       if (event.type === 'stateChanged')
         void refresh().catch(() => report('界面刷新失败，请稍后重试。'));
@@ -268,7 +281,7 @@ function App() {
       </UnstyledButton>
     </Hint>;
   }
-  return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
+  return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, openMeetingEditor, askTask }}>
     <MeetingProvider page={page} date={selectedDate}><ShortcutProvider><div className={navCollapsed ? 'app-shell nav-collapsed' : 'app-shell'}>
       <AppUpdates currentVersion={state.appVersion} inSettings={page === '设置'}>
       <QuickOpen onOpen={quickOpen}>{show =>
@@ -327,7 +340,9 @@ function App() {
       </AppUpdates>
       {appearanceReady && !guideOpen && !setup && <HolidayGreeting />}
       {guideOpen && <UsageGuide onClose={() => setGuideOpen(false)} onStart={startGuide} />}
-    </div></ShortcutProvider></MeetingProvider>
+    </div></ShortcutProvider>
+      {meetingEditor && <MeetingEditor date={meetingEditor.date} meeting={meetingEditor.meeting} onClose={() => setMeetingEditor(null)} />}
+    </MeetingProvider>
   </RuntimeContext.Provider></WorkDayProvider>;
 }
 createRoot(document.getElementById('root')!).render(window.workdayShot ? <ShotWindow/> : window.workdayMenubar ? <MenubarApp /> : <App />);

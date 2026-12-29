@@ -15,6 +15,7 @@ const bridge:MenubarBridge={
  getHolidays:year=>ipcRenderer.invoke('workday:menubar:holidays',year),
  getWeather:(date,location)=>ipcRenderer.invoke('workday:menubar:weather',date,location),
  openToday:()=>ipcRenderer.invoke('workday:menubar:open'),
+ openMeetingEditor:date=>ipcRenderer.invoke('workday:menubar:new-meeting',date),
  hide:()=>ipcRenderer.invoke('workday:menubar:hide'),
  setHeight:height=>ipcRenderer.invoke('workday:menubar:height',height),
  addTask:(title,date)=>date===undefined?ipcRenderer.invoke('workday:menubar:add-task',title):ipcRenderer.invoke('workday:menubar:add-task',title,date),

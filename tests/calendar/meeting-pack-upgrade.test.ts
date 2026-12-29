@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MeetingModels } from '../../src/main/meetings/pack';
+
+vi.mock(import('node:fs'), async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, createReadStream: vi.fn(actual.createReadStream) };
+});
 
 const oldWeight = 'Nemotron3Diarizer_fast.mlmodelc/weights/weight.bin';
 const files = ['tokens.txt', 'extra.onnx', 'Nemotron3Diarizer_fast32.mlmodelc/weights/weight.bin']
@@ -31,6 +37,35 @@ async function legacy() {
 }
 
 describe('single meeting pack upgrade', () => {
+  it('streams every installed file in large blocks and rejects a same-size change on the next check', async () => {
+    const { models } = await legacy();
+    await models.install();
+    const read = vi.mocked(createReadStream).mockClear();
+    const { signal } = new AbortController();
+    await models.verify(signal);
+    expect(read.mock.calls).toEqual(files.map(file => [
+      path.join(models.root, file.name), expect.objectContaining({ signal, highWaterMark: 1024 * 1024 })
+    ]));
+    const last = files.at(-1)!;
+    await fs.writeFile(path.join(models.root, last.name), Buffer.alloc(last.size));
+    await expect(models.verify()).rejects.toThrow('校验失败');
+    expect(models.state.status).toBe('failed');
+  });
+
+  it('cancels a pending check before opening the first model and allows a fresh check', async () => {
+    const { models } = await legacy();
+    await models.install();
+    const read = vi.mocked(createReadStream).mockClear();
+    const cancel = new AbortController();
+    const pending = models.verify(cancel.signal);
+    cancel.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(read).not.toHaveBeenCalled();
+    expect(models.state.status).toBe('installed');
+    await models.verify();
+    expect(read).toHaveBeenCalledTimes(files.length);
+  });
+
   it('waits for an explicit update, reuses valid bytes and swaps only after the probe', async () => {
     const { models, fetch, probe, weight } = await legacy();
     expect(models.state).toMatchObject({ status: 'outdated', version: '2' });

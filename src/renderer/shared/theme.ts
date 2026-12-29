@@ -318,6 +318,7 @@ export const themeDefaults = {
     "menubarBrand": "20px",
     "menubarTime": "52px",
     "menubarOpen": "36px",
+    "menubarRowPadding": "6px",
     "projectSidebar": "240px",
     "projectSidebarNarrow": "200px",
     "projectSidebarCompact": "176px",

@@ -23,10 +23,22 @@ describe('selected day categories', () => {
     expect(html).toContain('aria-label="录制 · 需安装会议转写包"');
     expect(html).not.toContain('录制前需安装会议转写包');
   });
-  it('allows temporary meetings and history even without calendar access', () => {
+  it('offers meeting creation and history but never standalone recording without calendar access', () => {
     const html = render([], { ...ready, status: 'denied', meetings: [] });
-    expect(html).toContain('aria-label="录制临时会议"');
+    expect(html).not.toContain('录制临时会议');
+    expect(html).not.toContain('lucide-record');
+    expect(html).toContain('aria-label="新增会议"');
     expect(html).toContain('aria-label="会议记录"');
+  });
+  it('keeps local meetings editable and recordable when calendar access is denied', () => {
+    const entry = { ...ready.meetings[0], id:'local:abc' };
+    const html = render([], { ...ready, status:'denied', meetings:[entry], localMeetings:{
+      [entry.id]: { id:'abc', title:entry.title, start:entry.start, end:entry.end, location:'', attendees:'', notes:'', version:1, createdAt:'', updatedAt:'' }
+    } });
+    expect(headings(html)).toEqual(['会议1','事项0']);
+    expect(html).toContain('aria-label="编辑会议 合成会议"');
+    expect(html).toContain('data-meeting-record="local:abc"');
+    expect(render([])).not.toContain('编辑会议 合成会议');
   });
   it('keeps a playable feature banner without weather and exposes the selected day to screen readers', () => {
     const html = render([]);
@@ -51,7 +63,7 @@ describe('selected day categories', () => {
   it('hides the meetings category when the day has no meetings', () => {
     const html = render([], { ...ready, meetings: [] });
     expect(headings(html)).toEqual(['事项0']);
-    expect(html).not.toContain('aria-label="钉钉会议"');
+    expect(html).not.toContain('aria-label="会议"');
     expect(html).toMatch(/<div class="day-empty"[^>]*aria-label="暂无待办"[^>]*><svg[^>]+data-empty-art="tasks"/);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('>暂无待办<');
@@ -71,13 +83,13 @@ describe('selected day categories', () => {
   it('hides meetings for the selected day even if another day has meetings', () => {
     const html = render([task('open')], { ...ready, meetings: ready.meetings.map(meeting => ({ ...meeting, start: '2027-05-16T09:00:00+08:00', end: '2027-05-16T10:00:00+08:00' })) });
     expect(headings(html)).toEqual(['事项1']);
-    expect(html).not.toContain('aria-label="钉钉会议"');
+    expect(html).not.toContain('aria-label="会议"');
   });
   it.each(['notDetermined', 'denied', 'error', 'unsupported'] as const)('hides the meetings category when calendar status is %s', status => {
     const html = render([task('open')], { ...ready, status, meetings: [], message: '合成日历状态' });
     expect(headings(html)).toEqual(['事项1']);
     expect(html).not.toContain('合成日历状态');
-    expect(html).not.toContain('aria-label="钉钉会议"');
+    expect(html).not.toContain('aria-label="会议"');
   });
   it('does not display stale meeting counts while loading', () => {
     const html = render([], ready, true);

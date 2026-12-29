@@ -1,4 +1,4 @@
-// Only the package download and audio source are fakes. No real permission prompt,
+// Calendar, package download and audio source use fixtures. No real permission prompt,
 // model, microphone, or production database is used in this window test.
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -34,10 +34,12 @@ async function main(){
   const data=await fs.mkdtemp(path.join(root,'test-data/meeting-recording-'));
   const env={...process.env,WORKDAY_DATA_DIR:data,WORKDAY_CODEX_CLI:'/nonexistent/workday-meetings'};
   delete env.ELECTRON_RUN_AS_NODE;
-  const inject='('+fixture.toString()+')(require,'+JSON.stringify(path.join(root,'dist/main/meetings'))+')';
+  const executable=process.env.WORKDAY_ELECTRON_EXECUTABLE;
+  const appRoot=executable?path.resolve(path.dirname(executable),'../Resources/app'):root;
+  const inject='('+fixture.toString()+')(require,'+JSON.stringify(path.join(appRoot,'dist/main/meetings'))+')';
   const meeting={id:'fixture-day',title:'项目周会',start:new Date().toISOString(),
     end:new Date(Date.now()+3600000).toISOString(),allDay:false,startDate:null,endDate:null};
-  const app=await launchWithWeatherFixture(_electron,{executablePath:require('electron'),args:[root],env},
+  const app=await launchWithWeatherFixture(_electron,{executablePath:executable||require('electron'),args:executable?[]:[root],env},
     {mockHolidays:true,meetings:{status:'ready',meetings:[meeting]}},inject);
   const page=await getMainFixturePage(app);
   const win=await app.browserWindow(page);
@@ -56,7 +58,9 @@ async function main(){
     const menu=cmd=>popup.evaluate(c=>window.workdayMenubar.meetings.command(c),cmd);
     assert.equal((await menu({type:'install'})).ok,false);
     assert.equal((await menu({type:'start',meeting:null})).ok,false);
-    assert.equal((await menu({type:'show',meeting:null})).ok,true);
+    assert.equal((await menu({type:'show',meeting:null})).ok,false);
+    assert.equal(await button('录制临时会议').count(),0);
+    assert.equal((await menu({type:'show',meeting})).ok,true);
     await button('前往设置').click();
     await button('下载并安装').waitFor();
     await shot('settings');
@@ -64,15 +68,35 @@ async function main(){
     await button('移除',page.locator('.system-meeting-pack')).waitFor();
     assert.equal((await state()).active,null);
     await button('返回原会议').click();
-    await button('录制临时会议').waitFor();
+    await button('新增会议').waitFor();
+    const command=cmd=>page.evaluate(c=>window.workday.meetings.command(c),cmd);
+    for (const invalid of [null,{...meeting,id:'removed'},{...meeting,id:'local:missing'}])
+      assert.equal((await command({type:'start',meeting:invalid})).ok,false);
+    await button('新增会议').click();
+    assert.ok(await button('发起会议').isDisabled());
+    await page.getByLabel('会议主题',{exact:true}).fill('设计周会');
+    await page.getByLabel('参会人',{exact:true}).fill('小陈、小林');
+    await page.getByLabel('会议地点',{exact:true}).fill('四楼会议室');
+    await shot('create');
+    await button('发起会议').click();
+    const row=page.locator('.day-meetings .meeting-row').filter({hasText:'设计周会'});
+    const localRecord=row.locator('[data-meeting-record]');
+    await localRecord.waitFor();
+    const localId=await localRecord.getAttribute('data-meeting-record');
+    assert.match(localId,/^local:/);
+    assert.equal((await state()).active,null);
     assert.equal(await app.evaluate(()=>globalThis.__recording.started),0);
-    await button('录制临时会议').click();
-    const row=page.locator('.day-meetings .meeting-row').filter({hasText:'临时会议'});
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('.day-meetings [data-meeting-record]').count(),2);
+    await shot('created');
+    await localRecord.click();
     await button('暂停',row).or(button('开始录制')).first().waitFor();
     assert.equal(await button('开始录制').count(),0,'Record should start directly without a second click');
     await button('暂停',row).waitFor();
     const active=(await state()).active;
-    assert.equal(active.meetingId,null);
+    assert.equal(active.meetingId,localId);
+    assert.equal(active.title,'设计周会');
+    assert.equal(await button('编辑会议 设计周会').count(),0);
     assert.equal(await app.evaluate(()=>globalThis.__recording.started),1);
     assert.equal(active.device,'模拟麦克风');
     const projection=(await menu({type:'state'})).value;
@@ -125,7 +149,7 @@ async function main(){
     await button('删除').click();
     await page.locator('.transcript').waitFor({state:'hidden'});
     assert.deepEqual((await state()).records,[]);
-    assert.equal((await menu({type:'show',meeting:null})).ok,true);
+    assert.equal((await menu({type:'show',meeting})).ok,true);
     await button('写手记').click();
     await page.getByRole('textbox',{name:'手记',exact:true}).fill('本地手记');
     await button('保存').click();
@@ -142,12 +166,37 @@ async function main(){
     assert.equal((await state()).active.meetingId,meeting.id);
     assert.equal(await app.evaluate(()=>globalThis.__recording.started),4);
     assert.equal(await page.getByRole('dialog').count(),0);
-    assert.ok(await button('录制临时会议').isDisabled());
+    assert.ok(await localRecord.isDisabled());
     await button('结束',calendarRow).click();
     await scheduled.waitFor();
     assert.equal((await state()).active,null);
+    await button('编辑会议 设计周会').click();
+    assert.equal(await page.getByLabel('参会人',{exact:true}).inputValue(),'小陈、小林');
+    await page.getByLabel('会议主题',{exact:true}).fill('每周设计评审与需求同步');
+    await page.getByLabel('开始时间',{exact:true}).fill('14:30');
+    await shot('edit-narrow');
+    await button('保存').click();
+    await button('编辑会议 每周设计评审与需求同步').click();
+    await button('删除会议').click();
+    await button('删除').click();
+    await page.locator('[data-meeting-record^="local:"]').waitFor({state:'detached'});
+    await app.evaluate(()=>{globalThis.__meetingsFixture.status='denied'});
+    await button('新增会议').click();
+    await page.getByText('预约会议',{exact:true}).click();
+    await page.getByLabel('会议主题',{exact:true}).fill('本地评审');
+    await page.getByLabel('开始时间',{exact:true}).fill('09:30');
+    await page.getByLabel('时长（分钟）',{exact:true}).fill('45');
+    await shot('schedule-narrow');
+    await button('预约会议').click();
+    const booked=button('编辑会议 本地评审');
+    await booked.waitFor();
+    assert.ok((await booked.innerText()).includes('09:30–10:15'));
+    assert.equal(await scheduled.count(),0);
+    await shot('local-only');
+    assert.equal((await state()).active,null);
+    assert.equal(await app.evaluate(()=>globalThis.__recording.started),4);
     assert.deepEqual(errors,[]);
-    console.log('PASS one-click temporary, menu and scheduled recording, double click, setup, menu isolation, pause, resume, transcript, minutes, source link, split, merge, delete and private notes');
+    console.log('PASS immediate and scheduled creation, edit, delete, denied calendar, meeting-only recording, forged and stale targets, double click, setup, menu isolation, pause, resume, transcript, minutes, split, merge, delete and private notes');
   }catch(e){await shot('failure');throw e}
   finally{await app.close()}
 }

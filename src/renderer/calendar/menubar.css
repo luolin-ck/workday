@@ -3,18 +3,19 @@
 .menubar-agenda {min-width:0;min-height:0;display:flex;flex-direction:column}
 /* Only scroll the outer pane if the display cannot fit both sections at their minimum. */
 .menubar-content {min-height:0;flex:1;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain}
-.menubar-header {flex:none;padding-block-start:calc(var(--space-14) - var(--space-8))}
+.menubar-header {flex:none;padding-block-start:calc(var(--space-14) - var(--size-menubarRowPadding))}
 .menubar-calendar-pane {min-width:0;overflow:auto;overscroll-behavior:contain;border-left:var(--border-width-thin) solid var(--border-subtle)}
 .menubar-month {padding:var(--space-14) var(--space-12) var(--space-12)}
 /* Rows share an icon column and leave the native scrollbar's hit area at the pane edge. */
 .menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting,.menubar-quickadd-line,.menubar-shell .menubar-add {
   padding-inline:var(--space-8) max(16px,var(--space-20))
 }
-.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting {padding-block:var(--space-8)}
+/* Leave room for two wrapped tasks above the persistent entry row. */
+.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting {padding-block:var(--size-menubarRowPadding)}
 .menubar-brand-line,.menubar-section-heading {display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);overflow:hidden;scrollbar-width:thin;scrollbar-gutter:stable}
-.menubar-shell .menubar-brand,.menubar-section-heading h2,.menubar-meeting,.menubar-task,.menubar-shell .menubar-add {display:grid;grid-template-columns:var(--size-action) minmax(0,1fr);column-gap:var(--space-8)}
+.menubar-shell .menubar-brand,.menubar-section-heading h2,.menubar-meeting,.menubar-task {display:grid;grid-template-columns:var(--size-action) minmax(0,1fr);column-gap:var(--space-8)}
 .menubar-shell .menubar-brand,.menubar-section-heading h2 {align-items:center;min-height:var(--size-actionSmall)}
-.menubar-brand-mark,.menubar-section-heading h2>.icon,.menubar-add>.icon {justify-self:center}
+.menubar-brand-mark,.menubar-section-heading h2>.icon {justify-self:center}
 .menubar-brand-line {color:var(--muted);font-size:var(--text-xs)}
 .menubar-shell .menubar-brand {
   flex:none;min-height:var(--size-action);font-weight:var(--weight-medium);font-size:var(--text-sm);
@@ -52,7 +53,7 @@
 .menubar-date[data-marked]::after {content:"";position:absolute;bottom:var(--space-1);width:var(--space-3);height:var(--space-3);border-radius:50%;background:currentColor}
 .menubar-section {
   flex:1 1 0;display:flex;flex-direction:column;
-  min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--space-8) + 2 * (var(--size-action) + 2 * var(--space-8)));
+  min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--size-menubarRowPadding) + 2 * (var(--size-action) + 2 * var(--size-menubarRowPadding)));
   border-top:var(--border-width-thin) solid var(--border-subtle)
 }
 .menubar-section-heading {flex:none;font-size:var(--text-xs);color:var(--muted)}
@@ -125,16 +126,22 @@ time.menubar-time {font-family:'Avenir Next Condensed',var(--font-body);font-siz
 .menubar-error {display:flex;align-items:center;gap:var(--space-10);padding:var(--space-12) var(--space-18);border-bottom:var(--border-width-thin) solid var(--border-subtle);color:var(--danger)}
 .menubar-error p {min-width:0;flex:1;font-size:var(--text-sm);line-height:var(--line-compact)}
 .menubar-shell .menubar-error button {flex:none;padding:var(--space-4) var(--space-8);font-size:var(--text-xs);border-radius:var(--radius-sm);background:transparent}
-.menubar-footer {display:flex;align-items:center;flex:none;border-top:var(--border-width-thin) solid var(--border-subtle)}
-.menubar-footer>.meeting-control {margin-inline-end:max(16px,var(--space-20))}
-.menubar-shell .menubar-add {width:100%;min-height:var(--size-action);align-items:center;text-align:left;padding-block:var(--space-4);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);box-shadow:none}
+.menubar-footer {display:flex;align-items:center;flex:none;font-size:var(--text-md);font-weight:var(--weight-medium);border-top:var(--border-width-thin) solid var(--border-subtle)}
+.menubar-footer>.menubar-quickadd {flex:1;min-width:0}
+.menubar-footer>:first-child {margin-inline-end:auto}
+.menubar-shell .menubar-add,.menubar-quickadd-line {
+  display:flex;align-items:center;gap:var(--space-8);color:var(--muted);
+  min-height:calc(var(--size-menubarOpen) + 2 * var(--space-6))
+}
+.menubar-footer .menubar-quickadd-line {padding-inline-end:var(--space-4)}
+.menubar-quickadd-line>.icon,.menubar-add>.icon {flex:none;width:var(--size-action)}
+.menubar-footer time {white-space:nowrap;font-size:var(--text-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
+.menubar-shell .menubar-add {flex:none;white-space:nowrap;padding-block:0;border:0;border-radius:var(--radius-md);background:transparent;box-shadow:none}
 .menubar-add:focus-visible {outline-offset:calc(-1 * var(--border-width-focus))}
-.menubar-shell .menubar-add:hover,.menubar-shell .menubar-quickadd button:hover {background:var(--button-hover)}
-.menubar-quickadd {width:100%;padding-block:var(--space-6)}
-.menubar-quickadd-line {display:flex;align-items:center;gap:var(--space-8);min-height:var(--size-menubarOpen);color:var(--muted)}
-.menubar-quickadd-line>.icon {flex:none;width:var(--size-action)}
-.menubar-quickadd-line time {white-space:nowrap;font-size:var(--text-xs)}
-.menubar-shell .menubar-quickadd input {min-width:0;flex:1;padding:var(--space-8) 0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--text-sm);color:var(--text);outline:none}
+.menubar-shell .menubar-add:hover:not(:disabled) {background:var(--day-card-hover)}
+.menubar-shell .menubar-quickadd button:hover:not(:disabled) {background:var(--button-hover)}
+.menubar-shell .menubar-quickadd input {min-width:0;flex:1;padding:var(--space-8) 0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--text);outline:none}
+.menubar-quickadd input::placeholder {color:var(--muted)}
 .menubar-shell .menubar-quickadd button {display:flex;align-items:center;justify-content:center;flex:none;padding:var(--space-6);border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;color:var(--accent-text)}
 .menubar-save-error {padding:0 var(--space-16) var(--space-6) calc(var(--size-action) + 2 * var(--space-8));font-size:var(--text-xs);line-height:var(--line-compact);color:var(--danger);overflow-wrap:anywhere}
 .menubar-quickadd button[aria-label="正在保存事项"] .icon {animation:menubar-spin var(--motion-chatDots) linear infinite}
@@ -146,5 +153,6 @@ time.menubar-time {font-family:'Avenir Next Condensed',var(--font-body);font-siz
 .menubar-task[aria-busy="true"] .menubar-task-state .icon {animation:menubar-spin var(--motion-chatDots) linear infinite}
 @media (prefers-reduced-motion:reduce) {.menubar-task[aria-busy="true"] .icon {animation:none}}
 @media (max-height:230px) {
-  .menubar-brand-line,.menubar-section-heading,.menubar-quickadd {padding-block:var(--space-3)}
+  .menubar-brand-line,.menubar-section-heading {padding-block:var(--space-3)}
+  .menubar-shell .menubar-add,.menubar-quickadd-line {min-height:calc(var(--size-menubarOpen) + 2 * var(--space-3))}
 }

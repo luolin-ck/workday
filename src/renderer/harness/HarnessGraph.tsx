@@ -1,9 +1,9 @@
 import type { HarnessGraph as Graph, HarnessNode } from '../../shared/cowork';
 import { Icon, type IconName } from '../shared/icons';
 
-export const nodeTypeLabel = { debate: '对抗', plan: '规划', agent: 'Agent', review: 'Review', loop: 'Loop', verify: '验收' };
+export const nodeTypeLabel = { decision: '判断', debate: '对抗', plan: '规划', agent: 'Agent', review: 'Review', loop: 'Loop', verify: '验收' };
 const nodeIcon: Record<HarnessNode['type'], IconName> = {
-  debate: 'message-round', plan: 'list-checks', agent: 'sparkle', review: 'search', loop: 'refresh-cw', verify: 'circle-check'
+  decision: 'workflow', debate: 'message-round', plan: 'list-checks', agent: 'sparkle', review: 'search', loop: 'refresh-cw', verify: 'circle-check'
 };
 
 export function evidenceLoop(graph?: Graph) {
@@ -14,13 +14,17 @@ export function evidenceLoop(graph?: Graph) {
   if (author.type === 'agent' && reviewer.type === 'review' && reviewer.rubric === 'evidence') return loop;
 }
 
-/** Edges come only from the ordered saved nodes and explicit Loop body. */
+/** Nest the optional plan under its decision so the main path goes straight to the author. */
 export function HarnessGraph({ graph, selectedId, onSelect, currentNodeId, iteration, compact = false }: {
   graph: Graph; selectedId?: string | null; onSelect?: (id: string) => void; currentNodeId?: string; iteration?: number; compact?: boolean;
 }) {
   const review = evidenceLoop(graph);
   const debate = graph.nodes[0]?.type === 'debate';
-  const hints: Partial<Record<HarnessNode['type'], string>> | undefined = debate ? {
+  const optionalPlan = graph.nodes[0]?.type === 'decision' && graph.nodes[1]?.type === 'plan' ? graph.nodes[1] : undefined;
+  const hints: Partial<Record<HarnessNode['type'], string>> | undefined = optionalPlan ? {
+    decision: '简单任务由 Agent 直接执行', plan: '复杂任务或要求拆解时先列清单',
+    agent: '直接处理或按清单逐项执行', verify: '检查答复和所需文件'
+  } : debate ? {
     debate: '首轮并行作答，次轮互评修订', agent: '模型 A 核对分歧，整合结果', verify: '检查答复和所需文件'
   } : review && {
     plan: '把要求拆成待办清单', loop: `最多 ${review.iterations} 轮，通过即结束`,
@@ -34,8 +38,11 @@ export function HarnessGraph({ graph, selectedId, onSelect, currentNodeId, itera
         aria-label={hints ? undefined : `${nodeTypeLabel[item.type]} 节点 ${item.label}`} aria-pressed={onSelect ? selectedId === item.id : undefined}
         aria-current={currentNodeId === item.id ? 'step' : undefined} onClick={() => onSelect?.(item.id)}>
         <Icon name={nodeIcon[item.type]} size="md" /><span><strong>{item.label}</strong><small>{hint}</small></span>
-        {currentNodeId === item.id && <span className="tag">{iteration && (!debate || item.type === 'debate') ? `第 ${iteration} 轮` : '当前'}</span>}
+        {currentNodeId === item.id && <span className="tag">{iteration && !optionalPlan && (!debate || item.type === 'debate') ? `第 ${iteration} 轮` : '当前'}</span>}
       </button>
+      {item.type === 'decision' && optionalPlan && <ol className="harness-loop-body" aria-label="按需规划">
+        {node(optionalPlan)}
+      </ol>}
       {item.type === 'loop' && <ol className="harness-loop-body" aria-label={`${item.label}循环体`}>
         {item.body.map(node)}
         {item === review && <li role="presentation" className="harness-feedback"><Icon name={nodeIcon.loop} size="sm" />发现问题时附上证据，退回作者修改</li>}
@@ -44,6 +51,6 @@ export function HarnessGraph({ graph, selectedId, onSelect, currentNodeId, itera
   }
   return <div className={`harness-graph ${compact ? 'compact' : ''}`} aria-label="对话流程节点图">
     <div className="harness-input"><Icon name="square-pen" size="md" />工作输入</div>
-    <ol className="harness-sequence">{graph.nodes.map(node)}</ol>
+    <ol className="harness-sequence">{graph.nodes.map(item => item === optionalPlan ? null : node(item))}</ol>
   </div>;
 }

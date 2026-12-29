@@ -32,9 +32,13 @@ async function failed(appBundle:string|undefined,reset?:()=>Promise<void>,status
  getFileIcon.mockResolvedValue(icon);
  shots=createScreenshots({renderer:'/fixture/index.html',preload:'/fixture/preload.js',main:()=>null,page:vi.fn(),appBundle,
   permissionRepair:reset?{refresh,reset}:undefined,restartAfterPermission:appBundle&&reset?restart:undefined});
+ return openCapture();
+}
+
+async function openCapture(){
  const handler=(name:string)=>handle.mock.calls.find(([key])=>key==='workday:shot:'+name)![1];
  shots.desktop();
- const win=windows[0],sender=win.webContents,event={sender,senderFrame:sender.mainFrame};
+ const win=windows.at(-1),sender=win.webContents,event={sender,senderFrame:sender.mainFrame};
  await vi.waitFor(()=>expect(win.show).toHaveBeenCalled());
  const state=()=>handler('view')(event);
  expect(state().phase).toBe('error');
@@ -103,18 +107,104 @@ it('keeps the dialog usable on failure and never reopens a cancelled window',asy
  expect(win.showInactive).not.toHaveBeenCalled();
 });
 
+it('cleans a denied WorkDay entry on the trusted click before requesting access, only once per launch',async()=>{
+ const reset=vi.fn();
+ const {win,act,state}=await failed(bundle,reset);
+ expect(state().message).toContain('清理');
+ await act('permission',{...win.webContents.mainFrame});
+ expect(refresh).not.toHaveBeenCalled();
+ expect(reset).not.toHaveBeenCalled();
+ await Promise.all([act('permission'),act('permission')]);
+ expect(refresh).toHaveBeenCalledBefore(reset);
+ expect(reset).toHaveBeenCalledBefore(sources);
+ expect(sources).toHaveBeenCalledBefore(openExternal);
+ expect(confirm).not.toHaveBeenCalled();
+ expect(state()).toMatchObject({step:'enable',canReset:false,canDrag:true});
+ await act('reset-permission');
+ expect(confirm).not.toHaveBeenCalled();
+ const next=await openCapture();
+ expect(next.state().message).not.toContain('清理');
+ await next.act('permission');
+ expect(openExternal).toHaveBeenCalledTimes(2);
+ expect(reset).toHaveBeenCalledOnce();
+});
+
+it.each(['refresh','no entry'])('continues normally when automatic cleanup cannot run (%s)',async reason=>{
+ const reset=vi.fn();
+ if(reason==='refresh')refresh.mockRejectedValueOnce(Error('unavailable'));
+ else reset.mockRejectedValueOnce(Error('no entry'));
+ const {act,state}=await failed(bundle,reset);
+ expect(await act('permission')).toBeUndefined();
+ expect(refresh).toHaveBeenCalledOnce();
+ expect(reset).toHaveBeenCalledTimes(reason==='refresh'?0:1);
+ expect(sources).toHaveBeenCalledOnce();
+ expect(openExternal).toHaveBeenCalledOnce();
+ expect(state()).toMatchObject({step:'enable',canReset:true});
+});
+
+it.each(['granted','restricted','cancel'])('rechecks access and window before automatic removal (%s)',async outcome=>{
+ const reset=vi.fn();
+ const {act,state}=await failed(bundle,reset);
+ refresh.mockImplementationOnce(async()=>{
+  if(outcome==='cancel')await act('cancel');
+  else permission.mockReturnValue(outcome);
+ });
+ const result=await act('permission');
+ expect(refresh).toHaveBeenCalledOnce();
+ expect(reset).not.toHaveBeenCalled();
+ expect(sources).not.toHaveBeenCalled();
+ expect(openExternal).not.toHaveBeenCalled();
+ if(outcome==='granted')expect(state().step).toBe('ready');
+ if(outcome==='restricted')expect(result).toContain('限制');
+});
+
+it('does not request permission after the user cancels during automatic removal',async()=>{
+ const reset=vi.fn();
+ const {act}=await failed(bundle,reset);
+ reset.mockImplementationOnce(()=>act('cancel'));
+ await act('permission');
+ expect(reset).toHaveBeenCalledOnce();
+ expect(sources).not.toHaveBeenCalled();
+ expect(openExternal).not.toHaveBeenCalled();
+});
+
+it('does not erase a fresh decision made during the first capture attempt',async()=>{
+ const reset=vi.fn();
+ sources.mockImplementationOnce(async()=>{permission.mockReturnValue('denied');return [];});
+ const {act,state}=await failed(bundle,reset,'not-determined');
+ expect(state().message).not.toContain('清理');
+ await act('permission');
+ const next=await openCapture();
+ await next.act('permission');
+ expect(reset).not.toHaveBeenCalled();
+ expect(refresh).not.toHaveBeenCalled();
+});
+
+it('does not repeat automatic removal after Settings fails to open',async()=>{
+ const reset=vi.fn();
+ const {act}=await failed(bundle,reset);
+ openExternal.mockRejectedValueOnce(Error('unavailable'));
+ expect(await act('permission')).toContain('系统设置');
+ await act('permission');
+ expect(reset).toHaveBeenCalledOnce();
+ expect(openExternal).toHaveBeenCalledTimes(2);
+});
+
 async function guided(reset:()=>Promise<void>){
  const session=await failed(bundle,reset);
+ // Exercise the manual fallback when the system has no decision at click time.
+ permission.mockReturnValueOnce('not-determined');
  await session.act('permission');
  return session;
 }
 
-it('opens settings in one step, only offering a repair in the guide',async()=>{
+it.each(['not-determined','unknown'])('skips automatic repair for %s and still offers manual repair',async status=>{
  const reset=vi.fn();
  const {win,act,state}=await failed(bundle,reset);
  expect(state()).toMatchObject({phase:'error',permission:true});
  expect(state().canReset).toBeFalsy();
  await act('reset-permission');
+ permission.mockReturnValueOnce(status);
  await act('permission');
  expect(state()).toMatchObject({phase:'permission-guide',step:'enable',canReset:true,canRestart:true});
  await act('reset-permission',{...win.webContents.mainFrame});
@@ -271,7 +361,8 @@ it('requests the system prompt only after a click and skips Settings when permis
  expect(state()).toMatchObject({phase:'permission-guide',step:'ready',canReset:false,canDrag:false});
  await act('reset-permission');
  expect(confirm).not.toHaveBeenCalled();
- expect(reset).not.toHaveBeenCalled();
+ expect(reset).toHaveBeenCalledOnce();
+ expect(reset).toHaveBeenCalledBefore(sources);
  await act('retry-capture');
  expect(win.destroy).toHaveBeenCalledOnce();
  expect(windows).toHaveLength(2);

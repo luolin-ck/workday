@@ -19,9 +19,10 @@ export const BUILTIN_HARNESS_IDS={
 export interface HarnessAgentNode {id:string;type:'agent'|'review';label:string;instructions:string;model:ModelRef|null;rubric?:'evidence'}
 export interface HarnessLoopNode {id:string;type:'loop';label:string;mode:'exact'|'at_most';iterations:number;body:HarnessAgentNode[]}
 export interface HarnessVerifyNode {id:string;type:'verify';label:string}
+export interface HarnessDecisionNode {id:string;type:'decision';label:string}
 export interface HarnessPlanNode {id:string;type:'plan';label:string}
 export interface HarnessDebateNode {id:'debate';type:'debate';label:string;iterations:2}
-export type HarnessNode = HarnessDebateNode | HarnessPlanNode | HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
+export type HarnessNode = HarnessDebateNode | HarnessDecisionNode | HarnessPlanNode | HarnessAgentNode | HarnessLoopNode | HarnessVerifyNode;
 export interface HarnessGraph {nodes:HarnessNode[];budget?:WorkBudget}
 export interface HarnessRef {id:string;version:number;hash:string}
 export function isDebateHarness(ref?:HarnessRef|null):boolean {

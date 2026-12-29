@@ -72,8 +72,8 @@ function prepare(root){
   await checkVersion('当前文件版本');
   await page.screenshot({path:path.join(output,'project-harness.png')});result.checks.push('Project Harness auto discovery, source and static read-only viewer');
   await openGlobalFlows();
-  await checkVersion('已发布 v2');
-  await detail.getByRole('button',{name:'规划 节点 流程规划',exact:true}).waitFor();
+  await checkVersion('已发布 v3');
+  await detail.getByRole('button',{name:/^任务判断/}).waitFor();
   await openProjectDraft();
   await app.evaluate((_,scope)=>{globalThis.__registrySmoke.slowScope=scope;},project.id);
   await openConversationFlows(page);
@@ -89,10 +89,10 @@ function prepare(root){
   await page.screenshot({path:path.join(output,'single-version.png')});
   await checkVersion('已发布 v1');
   graph.nodes.find(node=>node.type==='agent').label='更新后的作者';custom=await publish({id:custom.id,expectedVersion:custom.version,name:custom.name,description:custom.description,graph});
-  await page.getByRole('button',{name:'Agent 节点 更新后的作者',exact:true}).waitFor();
+  await page.getByRole('button',{name:/^更新后的作者/}).waitFor();
   await checkVersion('已发布 v2');
   assert.equal(await detail.getByText('已发布 v1',{exact:true}).count(),0);
-  assert.equal(await detail.getByRole('button',{name:'Agent 节点 作者',exact:true}).count(),0);
+  assert.equal(await detail.getByRole('button',{name:/^作者/}).count(),0);
   await page.screenshot({path:path.join(output,'latest-version.png')});
   result.checks.push('Built-in and custom workflows show only the latest published graph and a static title label');
 

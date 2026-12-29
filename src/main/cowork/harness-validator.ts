@@ -18,8 +18,10 @@ export function validateHarness(graph:HarnessGraph):HarnessValidation{
  for(const [i,node] of nodes.entries()){
   if(node.type==='agent'||node.type==='review'){agent(node);continue;}
   identity(node);
-  if(node.type==='plan'){
-   if(i!==0)issues.push({nodeId:node.id,message:'流程规划只能放在工作输入后，且只能有一个'});
+  if(node.type==='decision'){
+   if(i!==0||nodes[1]?.type!=='plan')issues.push({nodeId:node.id,message:'任务判断只能放在开头，后面必须紧接流程规划'});
+  }else if(node.type==='plan'){
+   if(i!==(nodes[0].type==='decision'?1:0))issues.push({nodeId:node.id,message:'流程规划只能放在工作输入或任务判断后，且只能有一个'});
   }else if(node.type==='loop'){
    for(const child of node.body)agent(child);
    if(!node.body.some(child=>child.type==='agent'))issues.push({nodeId:node.id,message:'循环体至少包含一个作者节点'});
@@ -105,7 +107,9 @@ export function builtinHarnesses():HarnessDefinition[]{
   if(item.id===BUILTIN_HARNESS_IDS.standard){
    const graph:HarnessGraph={nodes:[{type:'plan',id:'plan',label:'流程规划'},...structuredClone(item.graph.nodes)]};
    versions.push({version:2,hash:harnessHash(graph),graph,publishedAt:'2026-12-16T00:00:00.000Z'});
-   item.description='根据目标列出待办，逐项执行并验收交付。';
+   const adaptive:HarnessGraph={nodes:[{type:'decision',id:'decision',label:'任务判断'},...structuredClone(graph.nodes)]};
+   versions.push({version:3,hash:harnessHash(adaptive),graph:adaptive,publishedAt:'2026-12-29T00:00:00.000Z'});
+   item.description='简单请求直接执行，多步任务先规划再逐项完成。';
   }else if(item.id===BUILTIN_HARNESS_IDS.adversarial){
    versions.push({version:2,hash:adversarialV2Hash,graph:structuredClone(adversarialV2),publishedAt:'2026-12-16T00:00:00.000Z'});
    versions.push({version:3,hash:adversarialV3Hash,graph:structuredClone(adversarialV3),publishedAt:'2026-12-16T12:00:00.000Z'});

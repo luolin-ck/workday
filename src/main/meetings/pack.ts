@@ -86,12 +86,18 @@ export class MeetingModels {
     for(const f of files)await this.checkFile(dir,f,full,signal);
   }
   private async checkFile(dir:string,f:ModelFile,full:boolean,signal?:AbortSignal){
+    signal?.throwIfAborted();
     const p=path.join(dir,f.name);
     const stat=await fs.lstat(p);
     requireThat(stat.isFile() && stat.size===f.size && await fs.realpath(p)===path.join(await fs.realpath(dir),f.name),'语音文件不完整。');
     if(!full)return;
+    signal?.throwIfAborted();
     const hash=createHash('sha256');
-    for await(const chunk of createReadStream(p,{signal}))hash.update(chunk);
+    // Larger reads reduce filesystem round trips while still hashing every byte.
+    for await(const chunk of createReadStream(p,{signal,highWaterMark:1024*1024})){
+      signal?.throwIfAborted();
+      hash.update(chunk);
+    }
     requireThat(hash.digest('hex')===f.sha,'语音文件校验失败。');
   }
   async verify(signal?:AbortSignal){

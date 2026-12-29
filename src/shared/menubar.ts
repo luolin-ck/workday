@@ -20,6 +20,7 @@ export interface MenubarBridge {
  getHolidays(year:number):Promise<Result<HolidayMark[]>>;
  getWeather(date:string,location:WeatherLocation|null):Promise<Result<WeatherResult>>;
  openToday():Promise<Result<true>>;
+ openMeetingEditor(date:string):Promise<Result<true>>;
  hide():Promise<Result<true>>;
  setHeight(height:number):Promise<Result<true>>;
  addTask(title:string,date?:string):Promise<Result<MenubarLocal>>;

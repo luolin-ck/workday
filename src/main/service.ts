@@ -96,6 +96,8 @@ import {handbookTables,filterHandbookBackup,validateHandbookRefs} from './storag
 import {Holidays} from './calendar/holidays';
 import {Weather} from './calendar/weather';
 import {Meetings} from './calendar/meetings';
+import {calendarEntry,localMeetingInput,withLocalMeetings} from './calendar/local-meetings';
+import type {LocalMeeting,Meeting} from '../shared/types';
 import {GitHub} from './projects/github';
 import {GitCheckout} from './projects/git-checkout';
 import {prepareProjectFile,applyProjectFile,type FileEvidence,type PreparedProjectFile} from './projects/project-files';
@@ -112,6 +114,7 @@ interface Request {
  queuedFrom?:string;historyTransfer?:HistoryTransfer;previousSourceId?:string;handbookCaptureAllowed?:boolean;regenerateFrom?:string;skillTask?:SkillTaskBinding;workId?:string;artifactWorkId?:string;continuationPrefix?:string;replacesMessageId?:string;component?:AuthoringBinding;componentDraftId?:string;imageJobId?:string;mediaJobId?:string;mediaPromptHash?:string;imageSources?:string[];id:string;conversationId:string;userMessageId:string;assistantMessageId:string;status:'waiting_user'|'running'|'complete'|'failed'|'cancelled';model:ModelRef;sourceVersion:number;context:ContextSelection;input:ModelInputPart[];inputHash:string;threadId?:string;turnId?:string;resumeThread?:string;noMoreTools?:boolean;snapshot:string;scopeType:'conversation'|'schedule';scopeId:string;toolMap:Record<string,{mcpId:string;name:string;configVersion:number;schema:Record<string,unknown>;ownerPluginId?:string|null;ownerVersion?:number}>;toolCount:number;pendingTool?:string;error?:string;skill?:SkillBinding;skillOwnerVersion?:number;skillCharacters?:number;skillRuns?:number;project?:RequestProject;proposedFile?:PreparedProjectFile}
 export interface NativeDialogs {openHandbookEvaluation?():Promise<string|null>;openComponentMaterial?(kind:ComponentKind):Promise<string|null>;openFile?(file:string):Promise<void>;desktopDirectory?():string;openAttachments?():Promise<string[]>;openComponentMigration?():Promise<string|null>;openProject():Promise<string|null>;openText():Promise<string|null>;openSkill():Promise<string|null>;openPlugin():Promise<string|null>;saveBackup():Promise<string|null>;openBackup():Promise<string|null>;openExternal(url:string):Promise<void>;openDirectory(directory:string):Promise<void>}
 const now=()=>new Date().toISOString();
+const chatWrites=new Set(businessTools.filter(tool=>tool.effect==='external').map(tool=>tool.name));
 const fresh=(id:string=randomUUID()):Entity=>({id,version:1,createdAt:now(),updatedAt:now()});
 function newConversation(projectId:string|null,date:string|null,model:ModelRef|null,title?:string,id?:string):Conversation{
  return {...fresh(id),engine:'workday',title:title?.trim()||'新聊天',projectId,model,context:{...emptyContext(),date},activeRequestId:null,archived:false};
@@ -217,6 +220,54 @@ export class AppService {
  private updating=false;
  private restoring=0;
  meetingBusy?:()=>boolean;
+ recordingMeetingId?:()=>string|null|undefined;
+ async resolveRecordingMeeting(target:Meeting):Promise<Meeting>{
+  let found:Meeting|undefined;
+  if(target.id.startsWith('local:')){
+   await this.store.settled();
+   const row=this.store.get<LocalMeeting>('localMeetings',target.id.slice(6));
+   if(row)found=calendarEntry(row);
+  }else{
+   const day=DateTime.fromISO(target.start).startOf('day');
+   requireThat(day.isValid,'会议时间无效。');
+   const result=await this.meetings.query({startDate:day.toISODate(),endDate:day.plus({days:1}).toISODate()!,timezone:day.zoneName,requestAccess:false});
+   if(result.status==='ready')found=result.meetings.find(item=>item.id===target.id&&item.start===target.start);
+  }
+  requireThat(found&&found.start===target.start&&found.end===target.end,'会议已变更或不可用，请刷新日历后重试。','CONFLICT');
+  requireThat(this.canRecord(),'请等待更新或恢复完成。');
+  return found;
+ }
+ private editableMeeting(input:{id?:string;expectedVersion?:number}){
+  const old=this.edited<LocalMeeting>('localMeetings',input);
+  requireThat(!old||this.recordingMeetingId?.()!==calendarEntry(old).id,'请先结束这场会议的录制。');
+  return old;
+ }
+ private saveLocalMeeting(input:Operations['meetings.save']['input'],chat?:{request:Request;signal:AbortSignal;epoch:number}){
+  return this.change(()=>{
+   const {title,start,end,location='',attendees='',notes=''}=input;
+   const fields={title,start,end,location,attendees,notes};
+   let chatCreation:LocalMeeting['chatCreation'];
+   if(chat){
+    const {request,signal,epoch}=chat;
+    signal.throwIfAborted();
+    this.projectGuard(request);
+    const work=this.works.get(request.workId!);
+    requireThat(!input.id&&request.scopeType==='conversation'&&!request.component&&work.status==='running'&&work.epoch===epoch&&
+     this.get<Conversation>('conversations',request.conversationId).projectId===work.projectId,'工作状态已变化','CONFLICT');
+    const messageId=request.userMessageId;
+    const key=hash([title,Date.parse(start),Date.parse(end)]);
+    chatCreation={messageId,key};
+    const previous=this.store.list<LocalMeeting>('localMeetings').filter(m=>m.chatCreation?.messageId===messageId);
+    const saved=previous.find(m=>m.chatCreation?.key===key);
+    if(saved)return saved;
+    requireThat(!request.regenerateFrom||!previous.length,'本轮已创建会议，请发送新消息安排其他会议。','CONFLICT');
+   }
+   const old=this.editableMeeting(input);
+   const meeting=old?bump(old,fields):{...fresh(),...fields,...(chatCreation?{chatCreation}:{})};
+   this.store.put('localMeetings',meeting);
+   return meeting;
+  },()=>({type:'stateChanged',meetings:true}));
+ }
  canRecord(){return !this.restoring&&!this.updating&&!this.disposed}
  async meetingMinutes(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal){
   const check=()=>{
@@ -563,7 +614,13 @@ export class AppService {
    case 'git.import':result=await this.secretChange(()=>this.importGit(p.token));break;
    case 'git.openSettings':await this.dialogs.openExternal('https://github.com/settings/personal-access-tokens/new');result=true;break;
    case 'state.get': await this.harnesses.refresh();result=this.safeState();break;
-   case 'meetings.query':result=await this.meetings.query(p);break;
+   case 'meetings.query':result=withLocalMeetings(await this.meetings.query(p),this.store.list<LocalMeeting>('localMeetings'));break;
+   case 'meetings.save':result=await this.saveLocalMeeting(p);break;
+   case 'meetings.delete':result=await this.change(()=>{
+    const old=this.editableMeeting(p)!;
+    this.store.remove('localMeetings',old.id);
+    return true;
+   },()=>({type:'stateChanged',meetings:true}));break;
    case 'credentials.status':result=this.credentials.migrationStatus();break;
    case 'credentials.importLegacy':result=await this.credentials.importLegacy();this.emit({type:'stateChanged'});break;
    case 'weather.search':result=await this.weather.search(p.query);break;
@@ -780,8 +837,8 @@ export class AppService {
    }
    case 'data.openDirectory':await this.dialogs.openDirectory(this.directory);result=true;break;
    case 'data.backup':{const file=await this.dialogs.saveBackup();if(!file){result=null;break;}const backup=await this.backup();await atomicWrite(file,JSON.stringify(backup,null,2));result={path:file};break;}
-   case 'data.validate':{const file=await this.dialogs.openBackup();if(!file){result=null;break;}const stat=await fs.stat(file);requireThat(stat.isFile()&&stat.size<=BACKUP_BYTES,'备份超过384MiB');const bytes=await fs.readFile(file);requireThat(bytes.length<=BACKUP_BYTES,'备份超过384MiB');const backup=JSON.parse(strictUtf8Large(bytes));await this.validateBackup(backup);const token=randomUUID();this.backups.set(token,backup);result={token,summary:`${backup.rows.tasks.length} 项待办，${backup.rows.conversations.length} 个聊天；创建安全副本，源暂停、授权清空、计划暂停。`};break;}
-   case 'data.restoreCopy':{const backup=this.backups.get(p.token);requireThat(backup,'预览已失效');await this.validateBackup(backup);const dir=path.join(this.directory,'restored',randomUUID());const archived=await preserveLegacyKnowledge(dir,backup.version,backup.rows);const store=await Store.open(path.join(dir,'workday.sqlite'));try{await store.transaction(()=>{for(const table of TABLES)for(const row of backup.rows[table]??[])store.put(table,parse(backupSchemas[table],table==='mcpServers'&&row.ownerPluginId?{...row,command:row.command.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)),args:row.args.map((a:string)=>a.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)))}:row));if(backup.version<6)retireLegacyKnowledge(store);});}finally{store.close();}for(const [pluginId,tree] of Object.entries(backup.packages) as [string,any][])if(backup.version===1){for(const [ref,content] of Object.entries(tree) as [string,string][])await atomicWrite(path.join(dir,'plugins',pluginId,ref),content);}else await writeTree(path.join(dir,'plugins',pluginId),tree);for(const [sid,tree] of Object.entries(backup.skillFiles??{}) as [string,PackageTree][])await writeTree(path.join(dir,'skills',sid),tree);if(backup.version>=3)await restoreImages(dir,backup.images);if(backup.version>=4){const artifacts=new ArtifactService(dir);for(const w of backup.rows.workSessions)for(const a of w.artifacts)await artifacts.import(w.id,a,backup.artifacts[a.id].base64);}this.backups.delete(p.token);result={path:dir,summary:'副本已创建；用 WORKDAY_DATA_DIR 指向该目录启动，原数据保留。'+(archived?' 旧知识资料副本：'+archived:'')};break;}
+   case 'data.validate':{const file=await this.dialogs.openBackup();if(!file){result=null;break;}const stat=await fs.stat(file);requireThat(stat.isFile()&&stat.size<=BACKUP_BYTES,'备份超过384MiB');const bytes=await fs.readFile(file);requireThat(bytes.length<=BACKUP_BYTES,'备份超过384MiB');const backup=JSON.parse(strictUtf8Large(bytes));await this.validateBackup(backup);const token=randomUUID();this.backups.set(token,backup);result={token,summary:`${backup.rows.tasks.length} 项待办，${backup.rows.localMeetings.length} 场本地会议，${backup.rows.conversations.length} 个对话`};break;}
+   case 'data.restoreCopy':{const backup=this.backups.get(p.token);requireThat(backup,'预览已失效');await this.validateBackup(backup);const dir=path.join(this.directory,'restored',randomUUID());const archived=await preserveLegacyKnowledge(dir,backup.version,backup.rows);const store=await Store.open(path.join(dir,'workday.sqlite'));try{await store.transaction(()=>{for(const table of TABLES)for(const row of backup.rows[table]??[])store.put(table,parse(backupSchemas[table],table==='mcpServers'&&row.ownerPluginId?{...row,command:row.command.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)),args:row.args.map((a:string)=>a.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)))}:row));if(backup.version<6)retireLegacyKnowledge(store);});}finally{store.close();}for(const [pluginId,tree] of Object.entries(backup.packages) as [string,any][])if(backup.version===1){for(const [ref,content] of Object.entries(tree) as [string,string][])await atomicWrite(path.join(dir,'plugins',pluginId,ref),content);}else await writeTree(path.join(dir,'plugins',pluginId),tree);for(const [sid,tree] of Object.entries(backup.skillFiles??{}) as [string,PackageTree][])await writeTree(path.join(dir,'skills',sid),tree);if(backup.version>=3)await restoreImages(dir,backup.images);if(backup.version>=4){const artifacts=new ArtifactService(dir);for(const w of backup.rows.workSessions)for(const a of w.artifacts)await artifacts.import(w.id,a,backup.artifacts[a.id].base64);}this.backups.delete(p.token);result={path:dir,summary:'副本已创建。使用时，请将 WORKDAY_DATA_DIR 设为下方路径。'+(archived?' 旧知识资料副本：'+archived:'')};break;}
   }
   if(operation.startsWith('work.')||operation.startsWith('grants.'))return hidePrivateLinks(result);
   return result;}finally{this.callsInFlight--;if(operation==='data.restoreCopy')this.restoring--;}
@@ -1693,7 +1750,7 @@ export class AppService {
     }
     if(tool.name==='workday_dingtalk_read'){
      if(documentUrls.length)tools.push({...tool,description:tool.description+' User-provided document URLs for this request: '+documentUrls.join(', ')});
-    }else if(request.scopeType==='conversation'||(tool.name!=='workday_harness_write'&&tool.name!=='workday_schedule_create')){
+    }else if(request.scopeType==='conversation'||!chatWrites.has(tool.name)){
      tools.push(tool);
     }
    }
@@ -1722,6 +1779,11 @@ export class AppService {
    return this.change(()=>{signal.throwIfAborted();this.projectGuard(request);const current=this.works.get(w.id);requireThat(current.status==='running'&&current.epoch===w.epoch&&this.get<Conversation>('conversations',request.conversationId).projectId===scope,'工作状态已变化','CONFLICT');this.selection(request.context,scope);this.pluginSelection(request.context);this.checkToolGrants(request.context,request.scopeType,request.scopeId);return writeHarness(this.harnesses,args,root);});
   }
   if(name==='workday_time')return {date:DateTime.local().toISODate(),time:DateTime.local().toISO(),timezone:DateTime.local().zoneName};
+  if(name==='workday_meeting_create'){
+   requireThat(!request.component&&request.scopeType==='conversation','仅普通交互对话可以创建会议','PERMISSION');
+   const {id,title,start,end}=await this.saveLocalMeeting(parse(localMeetingInput,args),{request,signal,epoch:w.epoch});
+   return {id,title,start,end};
+  }
   if(name==='workday_schedule_create'){
    requireThat(!request.component&&request.scopeType==='conversation','仅普通交互对话可以创建定时任务','PERMISSION');
    const p=parse(z.object({name:z.string().trim().min(1).max(100),prompt:z.string().trim().min(1).max(30000),spec:z.record(z.unknown()),enabled:z.boolean().optional()}).strict(),args);
@@ -1766,7 +1828,7 @@ export class AppService {
    const limit=Math.min((p.limit??50),100);
    return {items:found.slice(offset,offset+limit).map(k=>({id:k.id,name:k.name,version:k.version,category:k.category??null,...(k.projectSummary?{createdAt:k.createdAt,corrected:!!k.projectSummary.corrected}:{}),characters:contentOf(k).length})),nextCursor:offset+limit<found.length?offset+limit:null};
   }
-  if(name==='workday_plan_update'){requireThat(!w.opponent&&w.harness.graph.nodes[0]?.type!=='plan','计划由流程自动维护','PERMISSION');const p=parse(z.object({steps:z.array(z.object({id:z.string().min(1).max(80),title:z.string().min(1).max(300),status:z.enum(['pending','running','completed'])}).strict()).max(20)}).strict(),args);requireThat(new Set(p.steps.map(s=>s.id)).size===p.steps.length,'步骤 ID 重复');await this.works.update(w.id,v=>{v.plan=p.steps;});return {steps:p.steps};}
+  if(name==='workday_plan_update'){requireThat(!w.opponent&&!w.harness.graph.nodes.some(node=>node.type==='plan'),'计划由流程自动维护','PERMISSION');const p=parse(z.object({steps:z.array(z.object({id:z.string().min(1).max(80),title:z.string().min(1).max(300),status:z.enum(['pending','running','completed'])}).strict()).max(20)}).strict(),args);requireThat(new Set(p.steps.map(s=>s.id)).size===p.steps.length,'步骤 ID 重复');await this.works.update(w.id,v=>{v.plan=p.steps;});return {steps:p.steps};}
   if(name==='workday_artifact_write'){const p=parse(z.object({name:z.string().min(1).max(160),content:z.string().max(190000)}).strict(),args);return {artifact:await this.works.write(w.id,p)};}
   const p=parse(z.object({artifactId:z.string().uuid()}).strict(),args);if(name==='workday_artifact_validate')return {artifact:await this.works.validate(w.id,p.artifactId)};if(name==='workday_artifact_read')return this.works.artifacts.read(w.id,this.works.artifact(w.id,p.artifactId));throw new AppError('PERMISSION','工具未授权');
  }
@@ -1814,7 +1876,7 @@ export class AppService {
    else if(name==='workday_attachment_read')result=JSON.stringify(await this.localAttachments.read(request,args,signal));
    else if(web?.handles(name))result=JSON.stringify(await web.execute(name,args,signal));
    else result=browserAction?await browserAction.execute(id,args,signal,this.get<Source>('sources',recipient.sourceId).name+' · '+recipient.modelId):business?JSON.stringify(await this.businessTool(request,name,args,signal,documentUrls)):media?await this.mediaTool(request,id,args,signal):project?await this.projectTool(request,args,signal):management?await this.componentTool(request,name,args,signal):skill?(name==='workday_skill_read'&&readSkill?await readSkill(args):await this.skillTool(request,name,args,signal)):await this.authorizedTool(ref!.mcpId,request.scopeType,request.scopeId,ref!.name,args,signal,()=>this.checkRequestToolOwner(ref!),!!page);}
-  catch(error){if(error instanceof WorkInputRequired){delete request.pendingTool;call.status='waiting_user';call.result='网页需要登录，尚未共享正文';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}if(!signal.aborted&&error instanceof AppError&&(['INVALID','PERMISSION','SCOPE','SECURITY','LIMIT','NOT_FOUND'].includes(error.code)||(name==='workday_dingtalk_read'||web?.handles(name))&&error.code==='REMOTE'||(name==='workday_harness_write'||name==='workday_schedule_create')&&error.code==='CONFLICT')){result=JSON.stringify({error:{code:error.code,message:error.message},applied:false});call.status='failed';}else {delete request.pendingTool;call.status=descriptor.effect==='read'?'failed':'unknown';call.result=error instanceof AppError?error.message:'工具未完成，结果需核对';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}}
+  catch(error){if(error instanceof WorkInputRequired){delete request.pendingTool;call.status='waiting_user';call.result='网页需要登录，尚未共享正文';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}if(!signal.aborted&&error instanceof AppError&&(['INVALID','PERMISSION','SCOPE','SECURITY','LIMIT','NOT_FOUND'].includes(error.code)||(name==='workday_dingtalk_read'||web?.handles(name))&&error.code==='REMOTE'||chatWrites.has(name)&&error.code==='CONFLICT')){result=JSON.stringify({error:{code:error.code,message:error.message},applied:false});call.status='failed';}else {delete request.pendingTool;call.status=descriptor.effect==='read'?'failed':'unknown';call.result=error instanceof AppError?error.message:'工具未完成，结果需核对';await this.change(()=>{this.store.put('requests',request);saveResult();});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});throw error;}}
   if(page&&call.status==='running')result=await page(result,{id,name,arguments:encoded},descriptor,signal);
   requireThat(result.length<=200000,'工具返回内容过长','LIMIT');call.result=result;if(call.status==='running')call.status=media&&JSON.parse(result).status!=='complete'?(JSON.parse(result).status==='unknown'?'unknown':'failed'):name==='workday_skill_run'&&JSON.parse(result).exitCode!==0?'failed':'success';request.toolCount++;delete request.pendingTool;
   await this.change(()=>{saveResult();this.store.put('requests',request);});this.emit({type:'chatTool',conversationId:request.conversationId,requestId:request.id,tool:call});return result;
@@ -1952,8 +2014,11 @@ export class AppService {
      const tools=[...(discovery?.nativeTools??input.tools),...(pages?[pages.tool]:[])];
      // A planner's cached response is a private checklist, never the previous answer.
      // Seed every new plan with the same authorized visible transcript as the user.
-     const planning=work.harness.graph.nodes[0].type==='plan'&&work.harness.graph.nodes[0].id===input.nodeId;
-     const hooks=await this.skillSessions.role(request.skillTask,{...input,tools,requestId:request.id,boundHistory:continuous,previousHistoryRequest:planning||work.opponent?null:previousHistoryRequest,roleIdentity:policyRoleIdentity([work.harness.ref,planning?'plan':input.review?'review':'author','knowledge-opt-in-v2'],policy),regenerateFrom:planning?undefined:request.regenerateFrom,append:input.review?input.context:[{role:'user',content:request.input},...input.context],user:{original:{role:'user',content:request.input},continuation:{role:'user',content:[{type:'text',text:this.get<Message>('messages',request.userMessageId).content}]}},scan:scope=>request.component||scope==='builtin'?this.skillRegistry.scan(undefined,request.component):this.refreshSkills(c.projectId),signal,observed:async()=>{await this.store.transaction(()=>{const source=this.get<Source>('sources',input.route.sourceId);requireThat(source.configVersion===input.route.sourceVersion,'源配置已变化','CONFLICT');const model=source.models.find(m=>m.id===input.route.modelId)!;requireThat(toolsAllowed(model,source.configVersion),'模型已停用工具','PERMISSION');if(model.toolObservation?.status==='supported'&&model.toolObservation.sourceVersion===source.configVersion)return;model.toolObservation={status:'supported',sourceVersion:source.configVersion,checkedAt:now()};this.store.put('sources',source);});}});
+     const planning=work.harness.graph.nodes.some(node=>node.type==='plan'&&node.id===input.nodeId);
+     // On a branch change, rebuild from the visible chat instead of replaying
+     // private step prompts and receipts into a direct answer.
+     const authorRole=work.runtime.graph?.decision==='direct'?'direct-author':'author';
+     const hooks=await this.skillSessions.role(request.skillTask,{...input,tools,requestId:request.id,boundHistory:continuous,previousHistoryRequest:planning||work.opponent?null:previousHistoryRequest,roleIdentity:policyRoleIdentity([work.harness.ref,planning?'plan':input.review?'review':authorRole,'knowledge-opt-in-v2'],policy),regenerateFrom:planning?undefined:request.regenerateFrom,append:input.review?input.context:[{role:'user',content:request.input},...input.context],user:{original:{role:'user',content:request.input},continuation:{role:'user',content:[{type:'text',text:this.get<Message>('messages',request.userMessageId).content}]}},scan:scope=>request.component||scope==='builtin'?this.skillRegistry.scan(undefined,request.component):this.refreshSkills(c.projectId),signal,observed:async()=>{await this.store.transaction(()=>{const source=this.get<Source>('sources',input.route.sourceId);requireThat(source.configVersion===input.route.sourceVersion,'源配置已变化','CONFLICT');const model=source.models.find(m=>m.id===input.route.modelId)!;requireThat(toolsAllowed(model,source.configVersion),'模型已停用工具','PERMISSION');if(model.toolObservation?.status==='supported'&&model.toolObservation.sourceVersion===source.configVersion)return;model.toolObservation={status:'supported',sourceVersion:source.configVersion,checkedAt:now()};this.store.put('sources',source);});}});
      const authorizePage=async(origin:string,originalArgs:Record<string,unknown>,toolSignal:AbortSignal)=>{
         await this.authorizeTurn(request,toolSignal);
         await hooks.authorizeTool({id:'read-page',name:origin,arguments:JSON.stringify(originalArgs)},originalArgs);
@@ -2463,7 +2528,8 @@ export class AppService {
   // Carry only the opt-out. Window identities and grants never cross profiles.
   if(desktopDisabled)rows.settings.push({id:'computer-use',enabled:false});
   // A standalone project edition survives even when its source articles are no longer exported.
-  const version=desktopDisabled?10:rows.knowledge.some(doc=>doc.projectSummary)?9:rows.knowledgeArticles.length?8:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6;
+  const version=rows.localMeetings.length?11:desktopDisabled?10:rows.knowledge.some(doc=>doc.projectSummary)?9:rows.knowledgeArticles.length?8:rows.conversations.some(c=>c.restoredDrafts?.length)?7:6;
+  if(version<11)Reflect.deleteProperty(rows,'localMeetings');
   if(version<8)Reflect.deleteProperty(rows,'knowledgeArticles');
   const value={format:'WorkDay',version,rows,packages,skillFiles,images,artifacts};const backup={...value,sha256:hash(value)};requireThat(Buffer.byteLength(JSON.stringify(backup,null,2))<=BACKUP_BYTES,'备份超过384MiB，请减少历史材料后重试','LIMIT');return backup;}
  private checkMcpBackup(rows:ReturnType<Store['exportRows']>){
@@ -2474,9 +2540,13 @@ export class AppService {
    '备份包含可能携带凭据的 MCP 地址，已阻止导出或恢复。原始记录未修改。','SECURITY');
  }
  private async validateBackup(backup:any){
-  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7,8,9,10].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
+  requireThat(backup?.format==='WorkDay'&&[1,2,3,4,5,6,7,8,9,10,11].includes(backup.version)&&typeof backup.sha256==='string','备份格式不兼容');
   requireThat(hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})})===backup.sha256,'备份校验和不一致');
   requireThat(backup.rows&&backup.packages&&typeof backup.packages==='object'&&!Array.isArray(backup.packages),'备份缺少数据');
+  if(backup.version<11){
+   backup.rows.localMeetings??=[];
+   requireThat(Array.isArray(backup.rows.localMeetings)&&!backup.rows.localMeetings.length,'备份版本不支持本地会议');
+  }
   if(backup.version<8)backup.rows.knowledgeArticles??=[];
   if(backup.version<6)backup.rows.distillations??=[];
   if(backup.version<4){backup.rows.harnesses??=[];backup.rows.workSessions??=[];}

@@ -49,8 +49,8 @@ async function main() {
     assert.equal(state.ok, true); assert.equal(state.value.dataDirectory, data);
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '数据与连接', exact: true }).click();
-    const card = page.locator('.data-settings article').filter({ has: page.getByRole('heading', { name: '本地业务数据', exact: true }) });
-    const open = card.getByRole('button', { name: '打开', exact: true });
+    const card = page.locator('.data-settings article').filter({ has: page.getByRole('heading', { name: '本地数据', exact: true }) });
+    const open = card.getByRole('button', { name: '打开文件夹', exact: true });
     await open.waitFor(); assert.equal(await card.count(), 1);
     assert.ok((await card.innerText()).includes(data));
     const feedback = () => app.evaluate(() => globalThis.__feedbackNotifications.calls);

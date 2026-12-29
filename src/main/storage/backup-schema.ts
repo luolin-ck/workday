@@ -1,3 +1,4 @@
+import {storedMeeting} from '../calendar/local-meetings';
 import {modelResourcesSchema} from '../cowork/resource-feedback';
 import {z} from 'zod';
 import {handbookSchemas} from './handbook-backup';
@@ -26,7 +27,7 @@ const messageParts=z.array(z.discriminatedUnion('type',[
 const tool=z.object({name:text(300).min(1),description:text(3000).optional(),inputSchema:z.record(z.unknown())});
 const fingerprints=z.array(z.string().regex(/^[0-9a-f]{64}$/)).min(1);
 export const backupSchemas:Record<string,z.ZodTypeAny>={
- ...handbookSchemas,
+ ...handbookSchemas,localMeetings:storedMeeting,
  harnesses:harnessBackupSchema,workSessions:workBackupSchema,
  tasks:z.object({...base,priority:taskPriority.default('P2'),title:text(300).min(1),notes:text(),date,dueDate:date.nullable().default(null),projectId,completed:z.boolean(),completedDate:date.nullable().optional(),deletedAt:stamp.nullable(),dayOrder:z.object({date,position:z.number().int().min(0).max(9999)}).strict().optional()}).strict().refine(task=>!task.completed||task.completedDate!==null,'已完成事项须有完成日期').transform(task=>({...task,completedDate:task.completed?task.completedDate??task.date:null})),
  projects:z.object({...base,name:text(100).min(1),description:text(),directory:projectDirectory.nullable().default(null),repository:repositoryRef.nullable().default(null),archived:z.boolean()}).strict(),

@@ -5,6 +5,7 @@ import {boundedString,MODEL_LIMITS} from '../chat/model-validation';
 import {parseReview,restoreReview,reviewInstructions} from './evidence-review';
 import {harnessHash,validateHarness} from './harness-validator';
 import {checkStepResult,parsePlan,planningInstructions,stepInstructions,validSavedPlan} from './flow-plan';
+import {needsPlanning} from './planning-decision';
 
 function candidateValid(candidate:WorkCandidate){requireThat(candidate&&/^[a-f0-9]{64}$/.test(candidate.hash)&&Array.isArray(candidate.artifacts)&&candidate.artifacts.length<=100,'作者候选结构无效','HARNESS_CANDIDATE');boundedString(candidate.text,MODEL_LIMITS.textBytes,'作者候选超过上限');for(const ref of candidate.artifacts)requireThat(typeof ref.id==='string'&&ref.id.length>0&&ref.id.length<=200&&/^[a-f0-9]{64}$/.test(ref.sha256),'作者产物引用无效','HARNESS_CANDIDATE');}
 
@@ -34,7 +35,13 @@ function checkDebateState(state:HarnessCheckpoint){
   plan.every((s,i)=>s.title===expected[i].title&&s.status===expected[i].status),'双模型计划进度与执行位置不一致','HARNESS_INVALID');
 }
 
-/** Serial structured graph. Each saved node and loop iteration performs real work. */
+// A checklist belongs to the first author (possibly inside a loop), even
+// when a decision precedes the planner. Retries must return to that author.
+export function executionIndex(nodes:HarnessNode[]){
+ return nodes.findIndex(node=>node.type==='agent'||node.type==='loop');
+}
+
+/** The only conditional edge skips the planner, never the author or verification. */
 export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunResult>{
  const binding=structuredClone(options.binding),validation=validateHarness(binding.graph);requireThat(validation.valid,'工作图无效：'+validation.issues.map(issue=>issue.message).join('；'),'HARNESS_INVALID');requireThat(binding.ref.hash===harnessHash(binding.graph),'固定工作图哈希不匹配','HARNESS_INVALID');
  const state:HarnessCheckpoint=options.checkpoint?structuredClone(options.checkpoint):{index:0,completed:false};const nodes=binding.graph.nodes;
@@ -58,7 +65,11 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  const persist=async(event?:HarnessRuntimeEvent)=>{await options.persist(structuredClone(state),event);};
  const event=(type:HarnessRuntimeEvent['type'],nodeId:string,iteration:number,message:string):HarnessRuntimeEvent=>({type,nodeId,iteration,message});
  const runId=(id:string,iteration:number)=>`${binding.ref.id}:${binding.ref.version}:${id}:${iteration}`;
- const planned=nodes[0].type==='plan'&&state.index>0;
+ const firstAuthor=executionIndex(nodes);
+ const decided=nodes[0].type==='decision'&&state.index>0;
+ const direct=state.decision==='direct'&&!options.scheduled&&state.index>=firstAuthor;
+ requireThat(decided?state.decision==='plan'||direct:state.decision===undefined,'任务判断与执行位置不一致','HARNESS_INVALID');
+ const planned=nodes[firstAuthor-1]?.type==='plan'&&state.index>=firstAuthor&&state.decision!=='direct';
  if(!debate)requireThat(planned?validSavedPlan(state.plan,state.completed):state.plan===undefined,'计划进度与执行位置不一致','HARNESS_INVALID');
  const runSteps=async(node:HarnessAgentNode)=>{
   const plan=state.plan!;
@@ -88,7 +99,7 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
   const boundNode=structuredClone(node);
   if(node.type==='review')boundNode.instructions+='\n'+reviewInstructions(node);
   await persist(event('node_started',node.id,iteration,debate?'模型 A 正在汇总两份修订稿':node.type==='review'?'独立评审开始':'作者执行开始'));await authorize();
-  if(!debate&&state.plan&&!state.candidate&&state.index===1&&iteration===1&&(!state.loop||state.loop.index===0))return runSteps(boundNode);
+  if(!debate&&state.plan&&!state.candidate&&state.index===firstAuthor&&iteration===1&&(!state.loop||state.loop.index===0))return runSteps(boundNode);
   const result=await options.runAgent({node:boundNode,nodeRunId:runId(node.id,iteration),iteration,goal:options.goal,...(state.debate?{debate:structuredClone(state.debate)}:{}),...(state.candidate?{candidate:structuredClone(state.candidate)}:{}),...(node.type==='agent'&&state.review?{review:structuredClone(state.review)}:{})});
   await authorize();candidateValid(result);
   if(node.type==='review')state.review=parseReview(result.text,state.candidate!,node.rubric);else{state.candidate=structuredClone(result);delete state.review;}
@@ -121,6 +132,14 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  await authorize();if(state.completed){requireThat(state.index===nodes.length,'完成检查点位置无效','HARNESS_INVALID');return {status:'completed',checkpoint:state};}requireThat(state.index<nodes.length,'工作图检查点未经过验收','HARNESS_INVALID');
  while(state.index<nodes.length){
   const node=nodes[state.index];
+  if(node.type==='decision'){
+   await authorize();
+   const plan=options.scheduled||needsPlanning(options.goal);
+   state.decision=plan?'plan':'direct';
+   state.index=plan?state.index+1:firstAuthor;
+   await persist(event('node_completed',node.id,1,plan?'先规划再执行':'直接执行'));
+   continue;
+  }
   if(node.type==='debate'){
    requireThat(options.runDebate,'双模型对抗不可用','HARNESS_INVALID');
    await authorize();

@@ -520,28 +520,15 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
       </div></Tabs.Panel>
       <Tabs.Panel value="data"><div className="data-settings">
       <article className="entry-card">
-        <h2>
-          本地业务数据
-        </h2>
-        <p className="break muted">
-          {state.dataDirectory}
-        </p>
-        <p>
-          版本
-          {state.appVersion}
-          · 数据保存在本机。
-        </p>
+        <h2>本地数据</h2>
+        <p className="break muted">{state.dataDirectory}</p>
         <Button type="button" disabled={busy} onClick={() => void run(() => call('data.openDirectory', {}))}>
-          打开
+          打开文件夹
         </Button>
       </article>
       <article className="entry-card">
-        <h2>
-          创建非敏感备份
-        </h2>
-        <p>
-          导出已提交的业务数据和组件配置。凭证与授权不会导出。
-        </p>
+        <h2>备份</h2>
+        <p>包含已保存的数据和配置，不含凭证和授权。</p>
         <Button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
           const backup = await call('data.backup', {});
           if (backup)
@@ -551,18 +538,14 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
         </Button>
       </article>
       <article className="entry-card">
-        <h2>
-          验证并恢复到副本
-        </h2>
-        <p>
-          先选择并验证备份，再创建独立副本。原数据保留，副本需重新配置凭证、授权与启用计划。
-        </p>
+        <h2>恢复</h2>
+        <p>恢复为独立副本，不覆盖当前数据。</p>
         <Button type="button" disabled={busy} onClick={() => void run(async () => {
           const result = await call('data.validate', {});
           if (result)
             setRestore(result);
         })}>
-          选择并验证备份
+          选择备份
         </Button>
         {restored&&<div className="backup-result" role="status">
           <p className="break">{restored.summary}</p>
@@ -577,7 +560,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
     {edit && <SourceEditor source={edit === true ? undefined : edit} cli={cli}
       onSaved={sourceId => setSelection({sourceId})} onClose={() => setEdit(null)} />}
 
-    {restore && <Modal title="备份验证通过" onClose={() => setRestore(null)} submit="恢复到新副本" onSubmit={async () => {
+    {restore && <Modal title="备份已验证" onClose={() => setRestore(null)} submit="恢复为副本" onSubmit={async () => {
       const result = await call('data.restoreCopy', { token: restore.token });
       setRestored(result);
       report('恢复副本已创建。');
@@ -586,7 +569,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
         {restore.summary}
       </p>
       <p className="notice">
-        仅创建副本，原业务数据保留。模型与 MCP 凭证需重新配置。
+        副本需重新配置凭证和授权。模型源、MCP 和定时任务需手动启用。
       </p>
     </Modal>}
   </section>;

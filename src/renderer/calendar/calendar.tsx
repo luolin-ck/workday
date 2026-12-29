@@ -8,7 +8,7 @@ import { DateTime } from 'luxon';
 import { calendarWeek, shiftWeek, taskCalendarDate, dayTasks, type CalendarSchedule } from '../../shared/dates';
 import { groupedTasks, groupedMeetings, newTaskKey, deadlineInput, runKey, scheduleMonth } from './agenda';
 import './agenda.css';
-import type { HolidayMark, HolidayResult, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
+import type { HolidayMark, HolidayResult, LocalMeeting, Meeting, MeetingsResult, Task, TaskPriority, WeatherPreference } from '../../shared/types';
 import { Confirm, InputError, Hint, Field, localDate, Modal, ProjectPicker, useAction, useApp } from '../shared/ui';
 import { AgendaBanner } from './AgendaBanner';
 import { useLocalDay } from './use-local-day';
@@ -364,7 +364,7 @@ export function Calendar({ date, onDate, month:controlledMonth, onMonth, meeting
         <Hint label="未完成且已超过截止日期，包含在待办总数中"><span tabIndex={0} className="overdue-legend">
           <Icon name="triangle-alert" size="sm" className="icon-inline" />逾期
         </span></Hint>
-        {meetings?.status==='ready'&&<span><Icon name="presentation" size="sm" className="icon-inline" />会议</span>}
+        {(meetings?.status==='ready'||!!meetings?.meetings.length)&&<span><Icon name="presentation" size="sm" className="icon-inline" />会议</span>}
       </div>
     </>}
   </section>;
@@ -402,7 +402,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
   meetings?:MeetingsResult|null;
   meetingsLoading?:boolean;
 }) {
-  const { state, call, askTask, openDay } = useApp();
+  const { state, call, askTask, openDay, openMeetingEditor } = useApp();
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<Task | null>(null);
   const [deadlineTask, setDeadlineTask] = useState<Task | null>(null);
@@ -580,7 +580,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
         const bounds = event.currentTarget.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) { dragPointer.current = null; setInsertion(null); }
       }} onDrop={clearDrag}>
-      <DayMeetings date={date} result={meetings} loading={meetingsLoading} />
+      <DayMeetings date={date} result={meetings} loading={meetingsLoading} onEdit={meeting => openMeetingEditor?.(date,meeting)} />
       <DaySchedules date={date} />
       <section className="day-group day-items" aria-label="事项">
         <DayGroupHeading icon="square" title="事项" count={visible.length} />
@@ -714,7 +714,7 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
         newInput.current?.focus();
         if (list.current) list.current.scrollTop = list.current.scrollHeight;
       }}><Icon name="plus" size="md" />新增待办</UnstyledButton></Hint>
-    </div><MeetingShortcuts /></div>
+    </div><MeetingShortcuts onAdd={() => openMeetingEditor?.(date)} /></div>
     {editing && <TaskEditor task={editing} date={date} onClose={() => setEditing(null)} />}
     {deadlineTask && <TaskDeadlineEditor task={deadlineTask} onClose={() => setDeadlineTask(null)}
       onSaved={task => notify({ kind: 'deadline', task, previous: deadlineTask.dueDate })} />}
@@ -725,17 +725,20 @@ function DayGroupHeading({icon,title,count}:{icon:'presentation'|'square'|'alarm
   return <h3 className="day-group-heading"><Icon name={icon} size="md" /><span>{title}</span>{count!==undefined&&<span className="day-group-count">{count}</span>}</h3>;
 }
 
-function DayMeetings({date,result,loading}:{date:string;result?:MeetingsResult|null;loading?:boolean}) {
+function DayMeetings({date,result,loading,onEdit}:{date:string;result?:MeetingsResult|null;loading?:boolean;onEdit:(meeting:LocalMeeting)=>void}) {
   const { state: { active } } = useRecording();
-  const entries=!loading && result?.status === 'ready' ? groupedMeetings(result)?.get(date)??[] : [];
+  const entries=!loading ? groupedMeetings(result)?.get(date)??[] : [];
   const current=entries.find(meeting => meeting.id===active?.meetingId);
   const pinned=active && !current;
   if(!entries.length && !pinned)return null;
-  return <section className="day-group day-meetings" aria-label="钉钉会议">
+  return <section className="day-group day-meetings" aria-label="会议">
     <DayGroupHeading icon="presentation" title="会议" count={entries.length + (pinned ? 1 : 0)} />
     {pinned && <MeetingRow meeting={null} active={active} />}
-    {entries.map(meeting => <MeetingRow key={`${meeting.id}/${meeting.start}`} meeting={meeting}
-      time={meetingTime(meeting,result!.timezone)} active={meeting===current ? active : null} />)}
+    {entries.map(meeting => {
+      const local=result?.localMeetings?.[meeting.id];
+      return <MeetingRow key={`${meeting.id}/${meeting.start}`} meeting={meeting} onEdit={local ? () => onEdit(local) : undefined}
+        time={meetingTime(meeting,result!.timezone)} active={meeting===current ? active : null} />;
+    })}
   </section>;
 }
 

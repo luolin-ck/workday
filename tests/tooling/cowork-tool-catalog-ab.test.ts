@@ -124,6 +124,7 @@ async function project(sample:Sample, protocol:ModelProtocol, arm:'A'|'B', direc
     expect(names.includes('workday_browser')).toBe(setup.browser?.grant==='current'&&setup.role==='author');
     expect(names.includes('workday_project_read')).toBe(hasDirectory);
     expect(names.includes('workday_schedule_create')).toBe(setup.scope==='conversation'&&setup.role==='author');
+    expect(names.includes('workday_meeting_create')).toBe(setup.scope==='conversation'&&setup.role==='author');
     if(mcp?.selected){expect(Object.keys(request.toolMap)).toHaveLength(1);expect(names).toContain(Object.keys(request.toolMap)[0]);}
     if(setup.previousAuthorPrivateMarker)expect(wire).not.toContain(setup.previousAuthorPrivateMarker);
     return wire;

@@ -7,7 +7,7 @@ import {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
 import {runAgentLoop} from './agent-loop';
 import {waitingReceipt,WorkInputRequired} from './work-question';
-import {runHarness} from './graph-runner';
+import {executionIndex,runHarness} from './graph-runner';
 import {propose,synthesisContext,type DebateProgress,type DebateRound} from './model-debate';
 import {reviewedFiles,usesEvidenceReview} from './evidence-review';
 import {ArtifactService} from './artifact-service';
@@ -22,6 +22,7 @@ const inferDeliverable=(goal:string):WorkSession['deliverable']=>{
  return {format,required:format!=='answer'};
 };
 interface PrivateRuntime {
+ scheduled?:boolean;
  /** Kept only to discard retired timer fields when resuming an old checkpoint. */
  timeWindow?:unknown;pausedRemainingMs?:number;deadline?:number;
  debateProgress?:DebateProgress;
@@ -81,7 +82,8 @@ export class WorkCoordinator {
   if(opponent)requireThat(opponent.sourceId!==input.model.sourceId||opponent.modelId!==input.model.modelId,'请选择两个不同的模型');
   const routes:Record<string,ModelRoute>={};
   for(const n of input.harness.graph.nodes){
-   for(const node of n.type==='loop'?n.body:n.type==='verify'?[]:[n]){
+   if(n.type==='verify'||n.type==='decision')continue;
+   for(const node of n.type==='loop'?n.body:[n]){
     const model=node.type==='debate'?opponent!:node.type==='plan'?input.model:node.model??input.model;
     const source=resolve(model);
     routes[node.id]={sourceId:model.sourceId,sourceVersion:source.configVersion,modelId:model.modelId,protocol:source.protocol??'responses'};
@@ -93,14 +95,18 @@ export class WorkCoordinator {
    prior?(prior.runtime.policies?.[node]??BASE_EXECUTION_POLICY):selectExecutionPolicy(rules,route,scope,defaults)]));
   const at=now();
   const w:WorkRecord={...input,...(opponent?{opponent}:{}),id:randomUUID(),revision:1,epoch:1,status:'running',createdAt:at,updatedAt:at,deliverable:input.deliverable??inferDeliverable(input.goal),usage:{modelCalls:0,toolCalls:0},events:[{seq:1,at,type:'started',message:'工作已开始'}],inbox:[],artifacts:[],runtime:{policies,...(Object.values(policies).some(p=>p.version===2)?{restored:true}:{}),agents:{},routes,attempt:1,deliverableLocked:input.deliverable!==undefined}};
+  if(scope==='schedule')w.runtime.scheduled=true;
   // Regenerating a completed answer is text-only. Reuse the original checklist
   // and the author's saved evidence instead of scheduling the work a second time.
   const previous=prior?.runtime.graph;
-  if(previous?.completed&&previous.plan?.length&&prior?.harness.ref.hash===w.harness.ref.hash){
+  if(previous?.completed&&prior?.harness.ref.hash===w.harness.ref.hash&&(previous.plan?.length||previous.decision==='direct')){
+   const {decision,debate}=previous;
    const plan=structuredClone(previous.plan);
-   plan.at(-1)!.status='running';
-   w.plan=plan;
-   w.runtime.graph={index:1,plan,completed:false,...(previous.debate?{debate:structuredClone(previous.debate)}:{})};
+   if(plan){
+    plan.at(-1)!.status='running';
+    w.plan=plan;
+   }
+   w.runtime.graph={index:executionIndex(w.harness.graph.nodes),decision,plan,completed:false,...(debate?{debate:structuredClone(debate)}:{})};
   }
   this.store.put('workSessions',w);return w;
  }
@@ -153,13 +159,15 @@ export class WorkCoordinator {
    delete w.runtime.timeWindow;
    if(w.status==='waiting_user'&&!waiting||['HARNESS_REVIEW','HARNESS_CANDIDATE','HARNESS_PLAN','HARNESS_STEP'].includes(w.runtime.failureCode??'')){
     // A new read/model attempt retains the same receipts, history and usage counters.
-    if(w.runtime.failureCode==='HARNESS_REVIEW'||w.runtime.failureCode==='HARNESS_PLAN'||w.runtime.failureCode==='HARNESS_STEP'||w.runtime.graph?.plan&&w.runtime.failureCode==='HARNESS_CANDIDATE'){
+    const {failureCode,graph}=w.runtime;
+    const retryStep=failureCode==='HARNESS_CANDIDATE'&&(graph?.plan||graph?.decision==='plan');
+    if(failureCode==='HARNESS_REVIEW'||failureCode==='HARNESS_PLAN'||failureCode==='HARNESS_STEP'||retryStep){
      if(cp)cp.completed=false;
     }else{
      // Retry a rejected delivery without re-planning or redoing earlier checklist items.
-     const {plan,candidate,review,debate}=w.runtime.graph??{};
+     const {plan,candidate,review,debate,decision}=graph??{};
      const repair=usesEvidenceReview(w.harness.graph)&&!!candidate;
-     w.runtime.graph=plan||repair?{index:plan?1:0,completed:false,plan,...(debate?{debate}:{}),...(repair?{candidate,review}:{})}:undefined;
+     w.runtime.graph=plan||repair||decision?{index:executionIndex(w.harness.graph.nodes),completed:false,plan,decision,...(debate?{debate}:{}),...(repair?{candidate,review}:{})}:undefined;
      for(const [key,prior] of Object.entries(w.runtime.agents)){
       if(key.startsWith('critic:'))delete w.runtime.agents[key]; // A new review cycle starts blind.
       else prior.completed=false;
@@ -224,7 +232,7 @@ export class WorkCoordinator {
   const initial=this.get(id),epoch=initial.epoch,evidenceFlow=usesEvidenceReview(initial.harness.graph);
   const authorize=async()=>{signal.throwIfAborted();const w=this.get(id);requireThat(w.status==='running'&&w.epoch===epoch,'工作状态已变化','CANCELLED');await host.authorize();};
   try{
-   const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,authorize,
+   const result=await runHarness({binding:initial.harness,goal:initial.goal,signal,checkpoint:initial.runtime.graph,scheduled:initial.runtime.scheduled,authorize,
     runDebate:round=>this.debateRound(id,epoch,round,host,signal,authorize),
     persist:async(state,event)=>{await this.update(id,w=>{
      requireThat(w.epoch===epoch&&w.status==='running','工作状态已变化','CANCELLED');
@@ -251,7 +259,7 @@ export class WorkCoordinator {
      const authorInput=includeHistory?host.messages:host.messages.slice(-1);
      const messages=review?context:[...authorInput,...(input.candidate||input.debate?context:[])];
      const internal=review||planning||input.step&&!input.step.last;
-     const managed=w.harness.graph.nodes[0].type==='plan'||!!input.debate;
+     const managed=w.harness.graph.nodes.some(node=>node.type==='plan')||!!input.debate;
      const revision=evidenceFlow&&input.node.type==='agent'&&input.candidate?{id:w.runtime.attempt+':'+input.iteration,context}:undefined;
      const priorFailures=!review&&!evidenceFlow?w.runtime.verificationErrors:undefined;
      const instructions=host.instructions+'\n\n'+input.node.instructions+(priorFailures?.length?'\nHost validation feedback (repair these actual failures): '+JSON.stringify(priorFailures):'');

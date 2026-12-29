@@ -4,6 +4,9 @@ import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {MeetingCommand} from '../../src/shared/meeting-records';
+import type {Meeting} from '../../src/shared/types';
+import {meetingCommand} from '../../src/main/meetings/commands';
+import {MeetingDatabase} from '../../src/main/meetings/database';
 import type {CaptureEvents} from '../../src/main/meetings/capture';
 import {MeetingController} from '../../src/main/meetings/controller';
 import {MeetingModels} from '../../src/main/meetings/pack';
@@ -102,21 +105,87 @@ describe('meeting time alignment',()=>{
   expect(alignSpeech(words,Array(80).fill(-1),0,800)[0].uncertain).toBe(true);
  });
 });
+const meeting:Meeting={id:'review',title:'项目评审',start:new Date(995000).toISOString(),end:new Date(1010000).toISOString(),allDay:false,startDate:null,endDate:null};
 async function fixture(){
  const {dir,models}=await setup();
  let feed!:CaptureEvents, time=1000000;
  const stop=vi.fn(async()=>{});
  const start=vi.fn((e:CaptureEvents)=>{feed=e;return {stop}});
  const writer=vi.fn(async()=>[] as never[]);
- const controller=await MeetingController.open(dir,models,start,writer,()=>{},()=>time);
+ const resolveMeeting=vi.fn(async(candidate:Meeting)=>candidate);
+ const controller=await MeetingController.open(dir,models,start,writer,()=>{},resolveMeeting,()=>time);
  cleanup.push(()=>controller.dispose());
  const run=(cmd:MeetingCommand)=>controller.command(cmd);
- return {dir,models,controller,run,start,writer,stop,feed:()=>feed,tick:(ms:number)=>time+=ms};
+ return {dir,models,controller,run,start,writer,resolveMeeting,stop,feed:()=>feed,tick:(ms:number)=>time+=ms};
 }
 describe('private meeting lifecycle',()=>{
+ it('shows the live timer and volume while catching up, then clears the temporary hint',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  const source=f.feed();
+  source.ready('麦克风');source.buffering?.(true);
+  f.tick(3100);source.level(.5);
+  expect(f.controller.state().active).toMatchObject({status:'recording',durationMs:3100,level:.5,message:'转写准备中'});
+  source.buffering?.(false);
+  expect(f.controller.state().active?.message).toBeUndefined();
+  await f.run({type:'pause',id});await f.run({type:'resume',id});
+  f.feed().ready('麦克风');f.feed().buffering?.(true);
+  source.buffering?.(false);
+  expect(f.controller.state().active?.message).toBe('转写准备中');
+  await f.run({type:'pause',id});
+  const record=(await f.run({type:'open',id})).detail!;
+  expect(record.turns.at(-1)?.text).toContain('未转写');
+ });
+ it.each(['start','show'])('rejects %s without a selected meeting',type=>{
+  expect(meetingCommand.safeParse({type,meeting:null}).success).toBe(false);
+  expect(meetingCommand.safeParse({type,meeting:{...meeting,id:' '}}).success).toBe(false);
+  expect(meetingCommand.safeParse({type,meeting}).success).toBe(true);
+ });
+ it('requires an existing meeting before opening the microphone and uses the calendar title',async()=>{
+  const f=await fixture();await f.models.install();
+  f.resolveMeeting.mockRejectedValueOnce(new Error('会议已删除')).mockResolvedValueOnce(meeting);
+  await expect(f.run({type:'start',meeting})).rejects.toThrow('会议已删除');
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.controller.state()).toMatchObject({active:null,records:[]});
+  const state=await f.run({type:'start',meeting:{...meeting,title:'旧标题'}});
+  expect(state.active).toMatchObject({meetingId:meeting.id,title:meeting.title});
+  expect(f.start).toHaveBeenCalledTimes(1);
+ });
+ it('blocks duplicate starts during calendar lookup and drops stale replies after suspend',async()=>{
+  const f=await fixture();await f.models.install();
+  let release!:(m:Meeting)=>void;
+  f.resolveMeeting.mockImplementationOnce(()=>new Promise<Meeting>(r=>{release=r}));
+  const request=f.run({type:'start',meeting});
+  expect(f.controller.busy).toBe(true);
+  expect(f.controller.recordingMeetingId).toBe(meeting.id);
+  await expect(f.run({type:'start',meeting})).rejects.toThrow(/已有/);
+  expect(f.start).not.toHaveBeenCalled();
+  f.controller.interrupt('休眠');
+  expect(f.controller.recordingMeetingId).toBeUndefined();
+  release(meeting);
+  await expect(request).rejects.toThrow();
+  expect(f.controller.busy).toBe(false);
+  expect(f.start).not.toHaveBeenCalled();
+  expect((await f.run({type:'start',meeting})).active?.meetingId).toBe(meeting.id);
+ });
+ it('keeps old unlinked transcripts readable and never resumes them',async()=>{
+  const {dir,models}=await setup();
+  const db=await MeetingDatabase.open(dir);
+  const id=crypto.randomUUID();
+  const turn={id:crypto.randomUUID(),kind:'note' as const,text:'会后补记',startMs:0,endMs:0,speaker:''};
+  db.save({id,meetingId:null,title:'临时会议',version:1,startedAt:meeting.start,endedAt:meeting.end,durationMs:0,
+    turns:[turn],minutes:[],minutesStale:false,names:{}},[turn]);
+  db.close();
+  const start=vi.fn(()=>({stop:async()=>{}}));
+  const controller=await MeetingController.open(dir,models,start,async()=>[],()=>{},async m=>m);
+  cleanup.push(()=>controller.dispose());
+  expect((await controller.command({type:'open',id})).detail).toMatchObject({meetingId:null,turns:[turn]});
+  await expect(controller.command({type:'resume',id})).rejects.toThrow();
+  expect(start).not.toHaveBeenCalled();
+ });
  it('does not resend old transcript text for level or draft changes',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  const {id}=(await f.run({type:'start',meeting})).active!;
   f.feed().ready('测试麦克风');f.tick(1000);
   f.feed().speech({startMs:0,endMs:500,speaker:'发言人 1',text:'完整记录'});
   await f.run({type:'open',id});
@@ -128,13 +197,13 @@ describe('private meeting lifecycle',()=>{
  });
  it('recovers committed words after an abrupt exit, without resuming input',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  const {id}=(await f.run({type:'start',meeting})).active!;
   f.feed().ready('外接');f.tick(2500);
   f.feed().speech({startMs:0,endMs:2000,speaker:'发言人 1',text:'已提交'});
   const other=await mkdtemp(path.join(tmpdir(),'workday-voice-snapshot-'));
   cleanup.push(()=>rm(other,{force:true,recursive:true}));
   await writeFile(path.join(other,'records.sqlite'),await readFile(path.join(f.dir,'records.sqlite')));
-  const next=await MeetingController.open(other,f.models,f.start,f.writer,()=>{});
+  const next=await MeetingController.open(other,f.models,f.start,f.writer,()=>{},f.resolveMeeting);
   cleanup.push(()=>next.dispose());
   const d=await next.command({type:'open',id});
   expect(d.detail?.turns.map(t=>t.kind)).toEqual(['speech','gap']);
@@ -143,7 +212,7 @@ describe('private meeting lifecycle',()=>{
  });
  it('marks uncertain tails and never sends unfinished fragments as settled points',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  const {id}=(await f.run({type:'start',meeting})).active!;
   f.feed().ready('麦克风');f.tick(3500);f.feed().partial('临时识别');
   await f.run({type:'pause',id});f.tick(2000);
   await f.run({type:'finish',id});
@@ -155,7 +224,7 @@ describe('private meeting lifecycle',()=>{
  });
  it('offers a private note after permission denial and never asks for input again',async()=>{
   const f=await fixture();await f.models.install();
-  await f.run({type:'start',meeting:null});f.feed().error('麦克风权限被拒绝');
+  await f.run({type:'start',meeting});f.feed().error('麦克风权限被拒绝');
   const after=await f.run({type:'saveNote',text:'线下补记'});
   expect(after.active).toBeNull();expect(after.detail?.turns[0]).toMatchObject({kind:'note',text:'线下补记'});
   expect(after.detail?.minutes).toEqual([]);
@@ -163,18 +232,17 @@ describe('private meeting lifecycle',()=>{
  });
  it('keeps recording at the scheduled end and only notifies once the time is up',async()=>{
   const f=await fixture();await f.models.install();
-  const meeting={id:'a',title:'示例',start:new Date(995000).toISOString(),end:new Date(1010000).toISOString(),allDay:false,startDate:null,endDate:null};
   await f.run({type:'start',meeting});f.feed().ready('麦克风');
   f.tick(12000);f.feed().level(0.8);
   expect(f.controller.state().active).toMatchObject({status:'recording',message:expect.stringContaining('日程')});
  });
  it('rejects unsupported payloads, absent pack and a delayed permission response after cancellation',async()=>{
   const f=await fixture();
-  await expect(f.run({type:'start',meeting:null})).rejects.toThrow();
+  await expect(f.run({type:'start',meeting})).rejects.toThrow();
   await expect(f.run({type:'install',url:'http://example.org'} as MeetingCommand)).rejects.toThrow();
   expect(f.start).not.toHaveBeenCalled();
   await f.models.install();
-  const id=(await f.run({type:'start',meeting:null})).active!.id;
+  const id=(await f.run({type:'start',meeting})).active!.id;
   const feed=f.feed();
   await f.run({type:'cancelStart',id});
   feed.ready('内置');feed.partial('迟到');
@@ -183,11 +251,13 @@ describe('private meeting lifecycle',()=>{
  });
  it('stops at pause, ignores old input, keeps elapsed time and history across uninstall, edits and deletion',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}= (await f.run({type:'start',meeting:null})).active!;
+  const {id}= (await f.run({type:'start',meeting})).active!;
   const old=f.feed();old.ready('外接');f.tick(1000);
+  expect(f.controller.recordingMeetingId).toBe(meeting.id);
   old.speech({startMs:0,endMs:800,speaker:'发言人 1',text:'先试用'});
-  await expect(f.run({type:'start',meeting:null})).rejects.toThrow();
+  await expect(f.run({type:'start',meeting})).rejects.toThrow();
   await f.run({type:'pause',id});f.tick(5000);
+  expect(f.controller.recordingMeetingId).toBe(meeting.id);
   await expect(f.run({type:'remove'})).rejects.toThrow();
   old.partial('不该出现');
   await f.run({type:'resume',id});
@@ -197,6 +267,7 @@ describe('private meeting lifecycle',()=>{
   await f.run({type:'finish',id});
   await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
   const d=(await f.run({type:'open',id})).detail!;
+  expect(f.controller.recordingMeetingId).toBeUndefined();
   expect(d.durationMs).toBe(2500);expect(d.turns.map(t=>t.kind)).toEqual(['speech','gap','speech']);
   expect(d.turns[2].startMs).toBe(6000);
   expect(d.turns[2].speaker).toBe('发言人 2');
@@ -211,7 +282,7 @@ describe('private meeting lifecycle',()=>{
  });
  it('keeps local citations through split, merge, edits and reopening; leaves unrelated minutes intact',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  const {id}=(await f.run({type:'start',meeting})).active!;
   f.feed().ready('外接');f.tick(2500);
   f.feed().speech({startMs:0,endMs:800,speaker:'发言人 1',text:'先试用再说'});
   f.feed().speech({startMs:900,endMs:1700,speaker:'发言人 2',text:'下周复查'});
@@ -231,7 +302,7 @@ describe('private meeting lifecycle',()=>{
  });
  it('prevents a late summary from reviving a deleted record',async()=>{
   const f=await fixture();await f.models.install();
-  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  const {id}=(await f.run({type:'start',meeting})).active!;
   f.feed().ready('麦克风');f.tick(2000);
   f.feed().speech({startMs:0,endMs:700,speaker:'发言人 1',text:'周一讨论'});
   f.feed().error('输入设备已改变');

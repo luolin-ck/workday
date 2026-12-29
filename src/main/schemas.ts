@@ -1,3 +1,4 @@
+import {saveMeetingInput} from './calendar/local-meetings';
 import {articleContent} from './knowledge/articles';
 import {modelResourcesSchema} from './cowork/resource-feedback';
 import {harnessGraphSchema,harnessRefSchema,modelProtocolSchema} from './cowork/cowork-schemas';
@@ -48,6 +49,7 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'components.confirm':object({draftId:id,expectedVersion:z.number().int().positive()}),'components.discard':object({draftId:id,expectedVersion:z.number().int().positive()}),
  'components.readDraftFile':object({draftId:id,path:text(1000).min(1),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(12000).optional()}),
  'credentials.status':object({}), 'credentials.importLegacy':object({}),
+ 'meetings.save':saveMeetingInput,'meetings.delete':expected,
  'meetings.query':object({startDate:date,endDate:date,timezone:z.string().max(100).refine(v=>/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(v)&&DateTime.now().setZone(v).isValid),requestAccess:z.boolean().optional()}).refine(v=>{const days=DateTime.fromISO(v.endDate,{zone:'UTC'}).diff(DateTime.fromISO(v.startDate,{zone:'UTC'}),'days').days;return days>0&&days<=42;},'查询范围须为 1 至 42 天'),
  'state.get':object({}), 'tasks.save':object({...edit,priority:taskPriority.optional(),title:text(300).min(1),notes:text(),date,dueDate:date.nullable().optional(),projectId,completed:z.boolean(),completedDate:date.nullable().optional()}).refine(task=>!task.completed||task.completedDate!==null,'已完成事项须有完成日期'),
  'weather.search':object({query:z.string().max(80).refine(v=>v.trim().length>=2&&!/[\u0000-\u001f\u007f]/.test(v)).transform(v=>v.trim())}),'weather.query':object({date,location:weatherLocation.nullable(),refresh:z.boolean().optional()}),

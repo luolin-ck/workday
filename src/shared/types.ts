@@ -9,7 +9,10 @@ export interface HolidayYear {year:number;sourceUrl:string;sourceTitle:string;qu
 export interface HolidayResult {year:number;data:HolidayYear|null;status:'cached'|'updated'|'not-found'|'error';message:string|null}
 export interface MeetingsQuery {startDate:string;endDate:string;timezone:string;requestAccess?:boolean}
 export interface Meeting {id:string;title:string;start:string;end:string;allDay:boolean;startDate:string|null;endDate:string|null}
-export interface MeetingsResult {startDate:string;endDate:string;timezone:string;status:'ready'|'notDetermined'|'denied'|'restricted'|'notFound'|'ambiguous'|'unsupported'|'error';meetings:Meeting[];message:string|null}
+export interface LocalMeetingInput {title:string;start:string;end:string;attendees?:string;location?:string;notes?:string}
+export interface LocalMeeting extends Entity, Required<LocalMeetingInput> {chatCreation?:{messageId:string;key:string}}
+// Status describes the read-only external calendar. Local entries remain available independently.
+export interface MeetingsResult {localMeetings?:Record<string,LocalMeeting>;startDate:string;endDate:string;timezone:string;status:'ready'|'notDetermined'|'denied'|'restricted'|'notFound'|'ambiguous'|'unsupported'|'error';meetings:Meeting[];message:string|null}
 export type ModelRef = {sourceId:Id; modelId:string};
 export type VersionRef = {id:Id;version:number};
 export interface PluginRef extends VersionRef {skillId:string|null;mcpRefs:{id:Id;configVersion:number;capabilityNames:string[]}[]}
@@ -83,4 +86,4 @@ export interface ToolCall {id:string;name:string;arguments:string;kind?:'project
 export const nativeToolHistory=(message:Pick<Message,'role'|'toolCalls'>)=>message.toolCalls?.some(t=>t.kind!=='project'||!!t.mcpId||t.name!=='workday-project')||message.role==='tool'&&!message.toolCalls?.length;
 export interface AppState {distillations?:import('./handbook').KnowledgeArticle[];knowledgePending?:number;handbook?:import('./handbook').HandbookView;autoMemoryEnabled?:boolean;computerUseEnabled?:boolean;harnesses?:HarnessDefinition[];defaultHarness?:HarnessRef|null;workSessions?:WorkSession[];gitAccount:GitAccount|null;tasks:Task[];projects:Project[];conversations:Conversation[];sources:Source[];knowledge:Knowledge[];skills:Skill[];mcpServers:McpServer[];grants:Grant[];plugins:Plugin[];drafts:Draft[];schedules:Schedule[];runs:ScheduleRun[];defaultModel:ModelRef|null;imageGeneration:ImageGenerationPolicy;dataDirectory:string;appVersion:string;releaseGuide?:'models';componentMigration?:{recoveryId:string}|null;pendingSkillRuns?:SkillRunPrompt[];skillInterpreters?:string[]}
 export type Result<T>={ok:true;value:T}|{ok:false;error:{code:string;message:string}};
-export type AppEvent={type:'stateChanged';tasks?:Task[]}|{type:'chatStarted'|'chatReplan'|'chatDelta'|'chatActivity'|'chatTool'|'chatWaiting'|'chatDone'|'chatFailed'|'chatCancelled';conversationId:Id;requestId:Id;userMessageId?:Id;resumed?:boolean;continuationPrefix?:string;text?:string;textOffset?:number;message?:string;tool?:ToolCall;activity?:ModelActivity};
+export type AppEvent={type:'stateChanged';tasks?:Task[];meetings?:boolean}|{type:'chatStarted'|'chatReplan'|'chatDelta'|'chatActivity'|'chatTool'|'chatWaiting'|'chatDone'|'chatFailed'|'chatCancelled';conversationId:Id;requestId:Id;userMessageId?:Id;resumed?:boolean;continuationPrefix?:string;text?:string;textOffset?:number;message?:string;tool?:ToolCall;activity?:ModelActivity};

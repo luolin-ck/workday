@@ -31,7 +31,7 @@ export function groupedTasks(tasks: Task[]) {
 // The grid and selected-day panel consume the same immutable IPC snapshots.
 const meetingCache = new WeakMap<MeetingsResult, ReturnType<typeof calendarMeetings>>();
 export function groupedMeetings(result?: MeetingsResult | null) {
-  if (!result || result.status !== 'ready') return;
+  if (!result || result.status !== 'ready' && !result.meetings.length) return;
   const cached = meetingCache.get(result);
   if (cached) return cached;
   const days = calendarMeetings(result.meetings, result.startDate, result.endDate, result.timezone);

@@ -2,6 +2,23 @@ import {describe,expect,it,vi} from 'vitest';
 import {SentencePass,reconcileTerms} from '../../src/main/meetings/second-pass';
 const utterance=(text:string)=>({text,tokens:[text],timestamps:[0],start_time:0});
 describe('offline sentence queue',()=>{
+  it('holds back replay during a slow correction and wipes the decoded sentence before allowing more input',async()=>{
+    const release:((v:string)=>void)[]=[];
+    const decode=vi.fn((_pcm:Float32Array)=>new Promise<string>(resolve=>release.push(resolve)));
+    const pass=new SentencePass(decode,vi.fn());
+    for(const i of [1,2]){
+      pass.append(new Float32Array([i/10]));
+      pass.report(utterance('测试'),true,i*500);
+    }
+    const writable=vi.fn();
+    const waiting=pass.waitForCapacity().then(writable);
+    await Promise.resolve();expect(writable).not.toHaveBeenCalled();
+    release.shift()!('第一句');
+    await waiting;
+    expect(decode.mock.calls[0][0][0]).toBe(0);
+    expect(writable).toHaveBeenCalledOnce();
+    release.shift()!('第二句');
+  });
   it('uses both passes and nearby text to resolve a one-letter technical abbreviation conflict',()=>{
     expect(reconcileTerms('接口通过 API调用记得检查 MCP服务','接口通过ATI调用，记得检查MCT服务。'))
       .toBe('接口通过API调用，记得检查MCP服务。');

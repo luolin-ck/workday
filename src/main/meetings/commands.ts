@@ -1,8 +1,9 @@
 import {z} from 'zod';
 import {id,model,text,versionRef} from '../validation';
 
-const meeting=z.object({id:text(4096).min(1),title:text(2048),start:text(80),end:text(80),
-  allDay:z.boolean(),startDate:text(10).nullable(),endDate:text(10).nullable()}).strict().nullable();
+const meeting=z.object({id:text(4096).trim().min(1),title:text(2048),start:text(80),end:text(80),
+  allDay:z.boolean(),startDate:text(10).nullable(),endDate:text(10).nullable()}).strict()
+  .refine(m=>Date.parse(m.start)<Date.parse(m.end));
 const name=z.string().trim().min(1).max(120);
 const content=z.string().trim().min(1).max(10000);
 export const meetingCommand=z.union([

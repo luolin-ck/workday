@@ -40,7 +40,7 @@ export async function registerMeetings(service:AppService,main:()=>BrowserWindow
     await models.init();
     controller=await MeetingController.open(directory,models,events=>startCapture({
       verify:signal=>models.verify(signal),permission,launch:launcher(native,models.root)
-    },events),service.meetingMinutes.bind(service),broadcast);
+    },events),service.meetingMinutes.bind(service),broadcast,meeting=>service.resolveRecordingMeeting(meeting));
     controller.activity=(revision,active)=>{
       contents()?.send('workday:meeting-activity',revision,active);
       menubar()?.meetingState(menuState({revision,active,pack:models.state,detail:null,records:[]}));
@@ -49,7 +49,8 @@ export async function registerMeetings(service:AppService,main:()=>BrowserWindow
     console.warn('WorkDay meeting storage is unavailable. Existing records have been preserved.');
   }
   service.meetingBusy=()=>Boolean(controller?.busy);
-  let pending:Meeting|null|undefined;
+  service.recordingMeetingId=()=>controller?.recordingMeetingId;
+  let pending:Meeting|undefined;
   ipcMain.on('workday:meeting-ready',event=>{
     if(!trustedCapture(contents(),event,url)||pending===undefined)return;
     event.sender.send('workday:meeting-open',pending);

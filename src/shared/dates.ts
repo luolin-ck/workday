@@ -118,6 +118,22 @@ export function calendarSchedules(schedules:Schedule[],runs:ScheduleRun[],firstD
  return result;
 }
 
+export function meetingDefaults(date:string, now:DateTime=DateTime.local()) {
+ const immediate=now.toISODate()===date;
+ return {immediate,date,time:immediate?now.toFormat('HH:mm'):'09:00'};
+}
+
+// Reject skipped wall times instead of silently moving the appointment by an hour.
+export function meetingStart(date:string,time:string,zone:string,previous?:string) {
+ const value=DateTime.fromISO(date+'T'+time,{zone});
+ if(!value.isValid||value.toISODate()!==date||value.toFormat('HH:mm')!==time)return null;
+ const prior=previous?DateTime.fromISO(previous).toMillis():NaN;
+ return (value.getPossibleOffsets().find(option=>option.toMillis()===prior)??value).toISO();
+}
+export function meetingEnd(start:string,minutes:number,zone:string) {
+ return DateTime.fromISO(start,{zone}).plus({minutes}).toISO();
+}
+
 export function meetingRange(month:string,timezone:string) {
  const first=DateTime.fromISO(month,{zone:timezone}).startOf('month');
  const start=first.minus({days:first.weekday%7});

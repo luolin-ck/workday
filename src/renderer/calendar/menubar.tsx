@@ -27,6 +27,7 @@ type ViewProps = {
   onSelect: (date: string | null) => void;
   onRetry: () => void;
   onOpen: () => void;
+  onNewMeeting: (date:string) => void;
   onAdd: MenubarBridge['addTask'];
   onUpdate: MenubarBridge['updateTask'];
 };
@@ -40,7 +41,7 @@ function MeetingTime({value, timeZone, end = false}: {value: string; timeZone: s
   </time>;
 }
 
-function QuickAdd({onAdd,selectedDate,today,recording}: Pick<ViewProps,'onAdd'|'selectedDate'|'recording'> & {today:string}) {
+function QuickAdd({onAdd,onNewMeeting,selectedDate,today}: Pick<ViewProps,'onAdd'|'onNewMeeting'|'selectedDate'> & {today:string}) {
   const [expanded,setExpanded]=useState(false),[title,setTitle]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState('');
   const input=useRef<HTMLInputElement>(null),pending=useRef(false),composing=useRef(false);
   useLayoutEffect(()=>{if(expanded&&!document.hidden)input.current?.focus();},[expanded]);
@@ -55,12 +56,14 @@ function QuickAdd({onAdd,selectedDate,today,recording}: Pick<ViewProps,'onAdd'|'
     }catch{setError('无法保存事项，请重试');}
     finally{pending.current=false;setSaving(false);if(!document.hidden)requestAnimationFrame(()=>input.current?.focus());}
   }
+  const dateHint=selectedDate===today?undefined:'menubar-add-date';
+  const plus=<Icon name="plus" size="md" />;
+  const taskLabel='新增待办';
   return <footer className="menubar-footer">
     {expanded ? <form className="menubar-quickadd" onSubmit={event=>{event.preventDefault();void save();}}>
       <div className="menubar-quickadd-line">
-        <Icon name="plus" size="sm" />
-        {selectedDate!==today&&<time dateTime={selectedDate}>{selectedDate.slice(5)}</time>}
-        <input ref={input} aria-label="事项标题" placeholder={selectedDate===today?'添加今天的事项':'添加所选日期的事项'} value={title} maxLength={300} disabled={saving} aria-invalid={!!error} aria-describedby={error?'menubar-save-error':undefined}
+        {plus}
+        <input ref={input} aria-label="事项标题" placeholder={taskLabel} value={title} maxLength={300} disabled={saving} aria-invalid={!!error} aria-describedby={error?'menubar-save-error':dateHint}
           onChange={event=>{setTitle(event.target.value);setError('');}}
           onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}
           onKeyDown={event=>{
@@ -71,10 +74,15 @@ function QuickAdd({onAdd,selectedDate,today,recording}: Pick<ViewProps,'onAdd'|'
         <button type="submit" aria-label={saving?'正在保存事项':'保存事项'} title="保存事项" disabled={saving||!title.trim()}><Icon name={saving?'loader-circle':'arrow-up'} size="sm" /></button>
       </div>
       {error&&<p id="menubar-save-error" className="menubar-save-error" role="alert">{error}</p>}
-    </form> : <button type="button" className="menubar-add" aria-expanded={false} onClick={()=>setExpanded(true)}>
-      <Icon name="plus" size="md" />{selectedDate===today?'添加今日事项…':'添加所选日期的事项…'}
+    </form> : <button type="button" className="menubar-add" aria-expanded={false}
+      aria-describedby={dateHint} onClick={()=>setExpanded(true)}>
+      {plus}{taskLabel}
     </button>}
-    {!expanded && !recording?.active && <MenuRecordButton recording={recording} />}
+    {dateHint&&<time id={dateHint} dateTime={selectedDate}>{selectedDate.slice(5)}</time>}
+    <button type="button" className="menubar-add menubar-new-meeting" aria-label="新增会议" aria-describedby={dateHint} aria-haspopup="dialog"
+      onClick={()=>onNewMeeting(selectedDate)}>
+      {plus}新增会议
+    </button>
   </footer>;
 }
 
@@ -205,7 +213,7 @@ function AgendaList({className,label,children}:{className:string;label:string;ch
   return <ul ref={list} className={className} aria-label={label} tabIndex={0} onScroll={measure} data-fade={fade}>{children}</ul>;
 }
 
-export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, recording, onSelect, onRetry, onOpen, onAdd, onUpdate }: ViewProps) {
+export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, recording, onSelect, onRetry, onOpen, onNewMeeting, onAdd, onUpdate }: ViewProps) {
   const panel=useRef<HTMLDivElement>(null);
   const activeDate=useRef(selectedDate);
   useLayoutEffect(()=>{
@@ -276,7 +284,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
       {snapshot && <>
         {loading&&meetings?.status==='pending'&&<div className="menubar-loading" role="status"><Icon name="loader-circle" size="md" /><span>正在读取会议…</span></div>}
         {!error&&meetings?.status==='error'&&<div className="menubar-error" role="alert"><p>{meetings.message||'会议读取失败'}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
-        {meetings?.status==='ready'&&meetings.items.length>0&&<section className="menubar-section" aria-labelledby="menubar-meetings-title">
+        {meetings&&meetings.items.length>0&&<section className="menubar-section" aria-labelledby="menubar-meetings-title">
           <div className="menubar-section-heading"><h2 id="menubar-meetings-title"><Icon name="calendar-clock" size="md" />会议</h2><span>{`${meetings.items.length} 场会议`}</span></div>
           <AgendaList className="menubar-meetings" label="会议列表">
             {meetings.items.map(meeting => {
@@ -311,7 +319,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         </section>}
       </>}
     </main>
-    <QuickAdd recording={recording} onAdd={onAdd} selectedDate={selectedDate} today={today}/>
+    <QuickAdd onNewMeeting={onNewMeeting} onAdd={onAdd} selectedDate={selectedDate} today={today}/>
     </div>
     <aside className="menubar-calendar-pane">
       <MonthCalendar selectedDate={selectedDate} today={today} onSelect={onSelect} holidayMarks={holidayMarks} markerDates={snapshot?.markerDates}/>
@@ -455,6 +463,10 @@ export function MenubarApp() {
     try { const result = await window.workdayMenubar!.openToday(); if (!result.ok) setError(result.error.message); }
     catch { setError('暂时无法打开 WorkDay，请重试'); }
   }
+  async function openMeetingEditor(date:string) {
+    try { const result=await window.workdayMenubar!.openMeetingEditor(date); if(!result.ok)setError(result.error.message); }
+    catch { setError('无法打开新增会议，请重试'); }
+  }
   async function addTask(title:string) {
     const result=selection===null?await window.workdayMenubar!.addTask(title):await window.workdayMenubar!.addTask(title,selection);
     if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
@@ -465,5 +477,5 @@ export function MenubarApp() {
     if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
     return result;
   }
-  return <WorkDayProvider appearance={resolvedTheme}><MenubarView recording={recording} snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
+  return <WorkDayProvider appearance={resolvedTheme}><MenubarView recording={recording} snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onNewMeeting={openMeetingEditor} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
 }

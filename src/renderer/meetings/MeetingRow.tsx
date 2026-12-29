@@ -14,7 +14,7 @@ function Control({ label, icon, onClick, disabled }: { label: string; icon: Icon
   </Hint>;
 }
 
-function RecordButton({ meeting }: { meeting: Meeting | null }) {
+function RecordButton({ meeting }: { meeting: Meeting }) {
   const { state: { pack, active }, request, settings, focus, focused } = useRecording();
   const [opened, setOpened] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -25,7 +25,7 @@ function RecordButton({ meeting }: { meeting: Meeting | null }) {
     : installing ? '查看安装进度' : '录制 · ' + guide.hint;
 
   useEffect(() => {
-    if (!focus || focus.meeting?.id !== meeting?.id || focus.meeting?.start !== meeting?.start) return;
+    if (!focus || focus.meeting.id !== meeting.id || focus.meeting.start !== meeting.start) return;
     button.current?.scrollIntoView({ block: 'nearest' });
     button.current?.focus({ preventScroll: true });
     focused();
@@ -38,8 +38,8 @@ function RecordButton({ meeting }: { meeting: Meeting | null }) {
     trapFocus returnFocus closeOnEscape closeOnClickOutside>
     <Hint label={hint}>
       <Popover.Target>
-        <UnstyledButton type="button" ref={button} className="meeting-control" data-meeting-record={meeting?.id}
-          aria-label={meeting ? hint : '录制临时会议'} disabled={Boolean(active)} onClick={() => {
+        <UnstyledButton type="button" ref={button} className="meeting-control" data-meeting-record={meeting.id}
+          aria-label={hint} disabled={Boolean(active)} onClick={() => {
             if (ready) request(meeting);
             else if (installing) settings(meeting);
             else setOpened(value => !value);
@@ -59,12 +59,16 @@ function RecordButton({ meeting }: { meeting: Meeting | null }) {
   </Popover>;
 }
 
-export function MeetingShortcuts() {
+export function MeetingShortcuts({ onAdd }: { onAdd: () => void }) {
   const { history } = useRecording();
-  return <div className="meeting-actions">
-    <Control label="会议记录" icon="history" onClick={history} />
-    <RecordButton meeting={null} />
-  </div>;
+  return <>
+    <div className="task-add">
+      <UnstyledButton type="button" aria-label="新增会议" aria-haspopup="dialog" onClick={onAdd}>
+        <Icon name="plus" size="md" />新增会议
+      </UnstyledButton>
+    </div>
+    <div className="meeting-actions"><Control label="会议记录" icon="history" onClick={history} /></div>
+  </>;
 }
 
 function ViewText({ id }: { id: string }) {
@@ -128,7 +132,7 @@ export function MeetingTitlebar() {
   </div>;
 }
 
-export function MeetingRow({ meeting, time, active }: { meeting: Meeting | null; time?: string; active: MeetingActive | null }) {
+export function MeetingRow({ meeting, time, active, onEdit }: { meeting: Meeting | null; time?: string; active: MeetingActive | null; onEdit?: () => void }) {
   const { state: { records }, showRow } = useRecording();
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -140,16 +144,20 @@ export function MeetingRow({ meeting, time, active }: { meeting: Meeting | null;
   const last = records.find(record => record.meetingId === meeting?.id);
   const title = meeting?.title ?? active?.title;
   const label = [time, title].filter(Boolean).join(' ');
+  const content = <>
+    {time && <span className="meeting-time">{time}</span>}
+    <span className="meeting-title">{title}</span>
+  </>;
   return <div ref={row} className="meeting-row" role="group" aria-label={label}>
-    <Hint label={label}><div className="meeting-label" tabIndex={0}>
-      {time && <span className="meeting-time">{time}</span>}
-      <span className="meeting-title">{title}</span>
-    </div></Hint>
+    {onEdit && !active
+      ? <Hint label={label + ' · 编辑会议'}><UnstyledButton type="button" className="meeting-label" aria-label={'编辑会议 ' + title}
+          aria-haspopup="dialog" onClick={onEdit}>{content}</UnstyledButton></Hint>
+      : <Hint label={label}><div className="meeting-label" tabIndex={0}>{content}</div></Hint>}
     {active && <RecordingStatus active={active} />}
     {active?.message && <span className="recording-message">{active.message}</span>}
     {active ? <RecordingControls active={active} view /> : <div className="meeting-actions">
       {last && <ViewText id={last.id} />}
-      <RecordButton meeting={meeting} />
+      {meeting && <RecordButton meeting={meeting} />}
     </div>}
   </div>;
 }

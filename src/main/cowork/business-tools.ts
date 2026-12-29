@@ -4,6 +4,15 @@ const object=(properties:Record<string,unknown>={},required:string[]=[])=>({type
 export const businessTools:RuntimeTool[]=[
  ...harnessTools,
  {name:'workday_time',description:'Read the actual local date, time and timezone.',parameters:object(),effect:'read'},
+ {name:'workday_meeting_create',effect:'external',
+  description:'Add a meeting to the local WorkDay calendar only when the user explicitly requests one. Use workday_time for relative dates and local timezone. Ask for an unclear topic or start time. Default to 30 minutes if duration is unspecified. No invitations, external calendar writes or recording.',
+  parameters:object({
+   title:{type:'string',minLength:1,maxLength:200},
+   start:{type:'string',description:'ISO 8601 start with UTC offset, e.g. 2030-05-04T15:00:00+08:00'},
+   end:{type:'string',description:'ISO 8601 end with UTC offset, later than start and within 7 days'},
+   attendees:{type:'string',maxLength:500,description:'Participant names as plain text'},
+   location:{type:'string',maxLength:300},notes:{type:'string',maxLength:2000}
+  },['title','start','end'])},
  {name:'workday_schedule_create',effect:'external',
   description:'Create a WorkDay scheduled task when the user asks to run work at a future time or repeatedly. Supply a self-contained prompt for future runs. Ask for missing timing details. Use workday_time for relative dates; omit timezone to use the local timezone. once requires date, weekly requires ISO weekday (1=Monday, 7=Sunday), biweekly requires startDate, daily needs only time. Enabled by default unless the user asks for a paused task. Report success only from the saved schedule receipt.',
   parameters:object({name:{type:'string',minLength:1,maxLength:100},prompt:{type:'string',minLength:1,maxLength:30000},enabled:{type:'boolean'},

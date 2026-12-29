@@ -72,7 +72,7 @@ import {AppError} from '../src/main/validation';
 import * as dates from '../src/shared/dates';
 it('opens a single screenshot action from the macOS status item',()=>{
  const screenshot=vi.fn();
- const menu=createMenubar({screenshot,weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({screenshot,weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
  try{
   const tray=native.trays.at(-1);
   tray.emit('right-click');
@@ -88,7 +88,7 @@ it('queries weather for the selected day and validated city without blocking the
  const forecast:WeatherResult={status:'ready',location:city,day,message:null};
  let finish!:(value:WeatherResult)=>void;
  const weather=vi.fn(async(_input:unknown)=>new Promise<WeatherResult>(resolve=>{finish=resolve;}));
- const menu=createMenubar({weather,holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({weather,holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  try{
   const read=native.handlers.get('workday:menubar:weather');expect(read).toBeTypeOf('function');
@@ -116,7 +116,7 @@ it('loads official holiday marks through a year-only IPC while agenda reads stay
  ]};
  let finish!:(result:any)=>void;
  const holidays=vi.fn(async(_year:number):Promise<any>=>new Promise(resolve=>{finish=resolve;}));
- const menu=createMenubar({weather:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),holidays,addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({weather:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),holidays,addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  try{
   const read=native.handlers.get('workday:menubar:holidays');expect(read).toBeTypeOf('function');
@@ -142,7 +142,7 @@ describe('menu bar selected-day IPC',()=>{
   const groupMeetings=vi.spyOn(dates,'calendarMeetings');
   let resolve!:(value:MeetingsResult)=>void;
   const query=vi.fn(async()=>new Promise<MeetingsResult>(done=>{resolve=done;}));
-  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query,addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query,addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
   const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame},day=native.handlers.get('workday:menubar:day');
   try{
    const first=day(trusted,'2026-11-02'),second=day(trusted,'2026-11-03');expect(query).toHaveBeenCalledTimes(1);
@@ -164,7 +164,7 @@ describe('menu bar selected-day IPC',()=>{
   let stored=task(id,{date:days[0]});
   const finish:Array<()=>void>=[],query=vi.fn(async()=>{await new Promise<void>(resolve=>finish.push(resolve));return result();});
   const addTask=vi.fn(),saveTask=vi.fn(async(p:any)=>stored={...stored,...p,version:stored.version+1});
-  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query,addTask,saveTask,openToday:vi.fn(),quit:vi.fn()});
+  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query,addTask,saveTask,openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
   const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
   try{
    const day=native.handlers.get('workday:menubar:day'),add=native.handlers.get('workday:menubar:add-task'),update=native.handlers.get('workday:menubar:update-task');
@@ -182,7 +182,7 @@ describe('menu bar selected-day IPC',()=>{
   }finally{menu.dispose();}
  });
  it('resizes only its trusted panel and clamps the requested height at both edges of the display',async()=>{
-  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),quit:vi.fn()});
+  const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
   const popup=native.windows.at(-1),tray=native.trays.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
   try{
    const resize=native.handlers.get('workday:menubar:height');expect(resize).toBeTypeOf('function');
@@ -198,7 +198,7 @@ describe('menu bar selected-day IPC',()=>{
 it('only creates a task through a validated, single-flight popup title request',async()=>{
  let finish:()=>void=()=>{};
  const addTask=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask,openToday:vi.fn(),saveTask:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask,openToday:vi.fn(),openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  try{
   const handler=native.handlers.get('workday:menubar:add-task');expect(handler).toBeTypeOf('function');
@@ -217,8 +217,32 @@ it('only creates a task through a validated, single-flight popup title request',
  }finally{menu.dispose();}
  expect(native.handlers.has('workday:menubar:add-task')).toBe(false);
 });
+it('opens the main meeting editor only for a validated date from the menu bar',async()=>{
+ const openMeetingEditor=vi.fn(),query=vi.fn(async()=>result());
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',
+  tasks:()=>[],query,addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor,quit:vi.fn()});
+ const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
+ const handler=native.handlers.get('workday:menubar:new-meeting');
+ try{
+  native.trays.at(-1).emit('click');
+  expect(handler).toBeTypeOf('function');
+  for(const event of [{...trusted,sender:{}},{...trusted,senderFrame:{url:trusted.senderFrame.url}}]){
+   expect(await handler(event,'2026-11-10')).toMatchObject({ok:false,error:{code:'ORIGIN'}});
+  }
+  for(const args of [[],['2026-02-30'],[{date:'2026-11-10'}],['2026-11-10',{record:true}]]){
+   expect(await handler(trusted,...args)).toMatchObject({ok:false,error:{code:'INVALID'}});
+  }
+  expect(openMeetingEditor).not.toHaveBeenCalled();
+  expect(popup.visible).toBe(true);
+  expect(await handler(trusted,'2026-11-10')).toEqual({ok:true,value:true});
+  expect(openMeetingEditor).toHaveBeenCalledExactlyOnceWith('2026-11-10');
+  expect(popup.visible).toBe(false);
+  expect(query).not.toHaveBeenCalled();
+ }finally{menu.dispose();}
+ expect(native.handlers.has('workday:menubar:new-meeting')).toBe(false);
+});
 it('guards every actual popup IPC handler and removes handlers/listeners on disposal',async()=>{
- const query=vi.fn(async(_input:MeetingsQuery)=>result()),openToday=vi.fn();const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[task('sample')],query,addTask:async()=>{},openToday,saveTask:vi.fn(),quit:vi.fn()});
+ const query=vi.fn(async(_input:MeetingsQuery)=>result()),openToday=vi.fn();const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[task('sample')],query,addTask:async()=>{},openToday,openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  try{
   expect(popup.options.webPreferences).toEqual({preload:'/app/menubar.js',contextIsolation:true,nodeIntegration:false,sandbox:true});
@@ -236,7 +260,7 @@ it('guards every actual popup IPC handler and removes handlers/listeners on disp
  expect(native.handlers.size).toBe(0);expect(powerMonitor.listenerCount('resume')).toBe(0);expect(screen.listenerCount('display-metrics-changed')).toBe(0);expect(popup.destroyed).toBe(true);expect(native.trays.at(-1).destroyed).toBe(true);
 });
 it('does not reopen when tray click follows blur and sanitizes unexpected errors',async()=>{
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>{throw new Error('private/path/token');},openToday:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>{throw new Error('private/path/token');},openToday:vi.fn(),openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
  const popup=native.windows.at(-1),tray=native.trays.at(-1);
  try{
   tray.emit('click');expect(popup.visible).toBe(true);
@@ -247,7 +271,7 @@ it('does not reopen when tray click follows blur and sanitizes unexpected errors
  }finally{menu.dispose();native.point={x:0,y:0};}
 });
 it('opens the editable menu panel one level above normal apps and below floating input method windows',()=>{
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:vi.fn()});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:vi.fn()});
  try{
   native.trays.at(-1).emit('click');
   const popup=native.windows.at(-1);
@@ -256,13 +280,13 @@ it('opens the editable menu panel one level above normal apps and below floating
  }finally{menu.dispose();}
 });
 it('keeps the application in the Dock when enabling the menu panel across spaces',()=>{
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
  try{
   expect(native.windows.at(-1).setVisibleOnAllWorkspaces).toHaveBeenCalledExactlyOnceWith(true,{visibleOnFullScreen:true,skipTransformProcessType:true});
  }finally{menu.dispose();}
 });
 it('hides a native popup close request so the tray can open it again',()=>{
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),openMeetingEditor:vi.fn(),saveTask:vi.fn(),quit:vi.fn(),addTask:async()=>{}});
  const popup=native.windows.at(-1),tray=native.trays.at(-1),event={preventDefault:vi.fn()};
  try{tray.emit('click');popup.emit('close',event);expect(event.preventDefault).toHaveBeenCalled();expect(popup.visible).toBe(false);tray.emit('click');expect(popup.visible).toBe(true);}finally{menu.dispose();}
 });
@@ -271,7 +295,7 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
  const script=stripTypeScriptTypes(fs.readFileSync('src/preload/menubar.ts','utf8')).replace("import {contextBridge,ipcRenderer} from 'electron';","const {contextBridge,ipcRenderer}=require('electron');");
  let bridge:any,callback:any;const invoke=vi.fn(),removeListener=vi.fn();
  vm.runInNewContext(script,{require:()=>({contextBridge:{exposeInMainWorld:(name:string,value:any)=>{expect(name).toBe('workdayMenubar');bridge=value;}},ipcRenderer:{invoke,on:(_name:string,fn:any)=>{callback=fn;},removeListener}})});
- expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','meetings','openToday','setHeight','subscribe','updateTask']);
+ expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','meetings','openMeetingEditor','openToday','setHeight','subscribe','updateTask']);
  expect(Object.keys(bridge.meetings).sort()).toEqual(['command','subscribe']);
  bridge.getToday({requestAccess:true});bridge.openToday('unexpected');bridge.hide('unexpected');expect(invoke.mock.calls).toEqual([['workday:menubar:today'],['workday:menubar:open'],['workday:menubar:hide']]);
  bridge.updateTask({id:'task'},'ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:update-task',{id:'task'}]);
@@ -283,8 +307,11 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
  bridge.addTask('事项');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:add-task','事项']);
  bridge.addTask('事项','2026-11-13','ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:add-task','事项','2026-11-13']);
  const listener=vi.fn(),unsubscribe=bridge.subscribe(listener);callback({sender:'private object'},'unexpected payload');expect(listener.mock.calls).toEqual([[]]);unsubscribe();expect(removeListener).toHaveBeenCalledWith('workday:menubar:invalidate',callback);
- bridge.meetings.command({type:'show',meeting:null},'ignored');
- expect(invoke.mock.calls.at(-1)).toEqual(['workday:meeting-command',{type:'show',meeting:null}]);
+ bridge.openMeetingEditor('2026-11-10',{record:true});
+ expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:new-meeting','2026-11-10']);
+ const row=meeting('m1','2026-11-10T10:00:00Z','2026-11-10T11:00:00Z');
+ bridge.meetings.command({type:'show',meeting:row},'ignored');
+ expect(invoke.mock.calls.at(-1)).toEqual(['workday:meeting-command',{type:'show',meeting:row}]);
  const update=vi.fn(),stop=bridge.meetings.subscribe(update);
  callback({sender:'private object'},{revision:4});
  expect(update.mock.calls).toEqual([[{revision:4}]]);
@@ -296,10 +323,16 @@ it('main preload registers navigation before advertising readiness',async()=>{
  let bridge:any,callback:any;const order:string[]=[],removeListener=vi.fn();
  vm.runInNewContext(script,{window:{addEventListener(){}},require:()=>({contextBridge:{exposeInMainWorld:(_name:string,value:any)=>{bridge=value;}},ipcRenderer:{on:(name:string,fn:any)=>{order.push(name);callback=fn;},send:(name:string)=>{order.push(name);callback({sender:'not exposed'});},removeListener}})});
  const listener=vi.fn(),unsubscribe=bridge.onNavigateToday(listener);expect(order).toEqual(['workday:navigate-today','workday:navigation-ready']);expect(listener.mock.calls).toEqual([[]]);unsubscribe();expect(removeListener).toHaveBeenCalledWith('workday:navigate-today',callback);
+ const create=vi.fn(),stop=bridge.onNewMeeting(create);
+ expect(order.at(-1)).toBe('workday:new-meeting');
+ callback({sender:'private object'},'2026-11-10',{record:true});
+ expect(create).toHaveBeenCalledExactlyOnceWith('2026-11-10');
+ stop();expect(removeListener).toHaveBeenCalledWith('workday:new-meeting',callback);
  const show=vi.fn(),off=bridge.meetings.onOpen(show);
  expect(order.slice(-2)).toEqual(['workday:meeting-open','workday:meeting-ready']);
- callback({sender:'private object'},null);
- expect(show.mock.calls.at(-1)).toEqual([null]);
+ const row=meeting('m1','2026-11-10T10:00:00Z','2026-11-10T11:00:00Z');
+ callback({sender:'private object'},row);
+ expect(show.mock.calls.at(-1)).toEqual([row]);
  off();expect(removeListener).toHaveBeenCalledWith('workday:meeting-open',callback);
 });
 
@@ -321,13 +354,22 @@ const snapshot: MenubarSnapshot = { date: '2026-11-09', timezone: 'Asia/Shanghai
   {id:'m2',title:'团队同步',start:'2026-11-09T09:00:00+08:00',end:'2026-11-09T09:30:00+08:00',allDay:false},
   {id:'m3',title:'专注日',start:'2026-11-09T00:00:00+08:00',end:'2026-11-10T00:00:00+08:00',allDay:true}
 ]}};
-function render(patch: Record<string, unknown> = {}) { return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono',children:createElement(MenubarView, { snapshot, selectedDate:snapshot.date, onSelect:()=>{}, now:new Date(snapshot.now), loading:false, error:'', onRetry:()=>{}, onOpen:()=>{}, onAdd:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}),onUpdate:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}), ...patch })})); }
+function render(patch: Record<string, unknown> = {}) { return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono',children:createElement(MenubarView, { snapshot, selectedDate:snapshot.date, onSelect:()=>{}, now:new Date(snapshot.now), loading:false, error:'', onRetry:()=>{}, onOpen:()=>{}, onNewMeeting:()=>{}, onAdd:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}),onUpdate:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}), ...patch })})); }
 describe('menu bar month calendar',()=>{
-  it('keeps a visible record action on every meeting and a temporary entry with no agenda',()=>{
+  it('only offers recording on a meeting, never in the footer',()=>{
     const html=render();
     expect(html.match(/data-record-meeting="/g)).toHaveLength(3);
     expect(html).toContain('aria-label="录制 方案评审"');
-    expect(render({snapshot:null})).toContain('aria-label="录制临时会议"');
+    expect(render({snapshot:null})).not.toContain('录制临时会议');
+    expect(html).not.toContain('录制临时会议');
+    expect(render({snapshot:{...snapshot,meetings:{...snapshot.meetings,status:'denied'}}})).toContain('录制 方案评审');
+  });
+  it('offers meeting creation without any calendar or recording configuration',()=>{
+    const html=render({snapshot:null,selectedDate:'2026-11-11'});
+    const footer=html.slice(html.indexOf('<footer'),html.indexOf('</footer>'));
+    expect(footer).toContain('aria-label="新增会议"');
+    expect(footer).toContain('aria-haspopup="dialog"');
+    expect(footer).not.toContain('录制');
   });
   it.each([
     ['preparing','取消准备'],['recording','暂停'],['paused','继续'],['interrupted','检查输入']
@@ -385,7 +427,7 @@ describe('menu bar month calendar',()=>{
       expect(html).toContain('data-weather-state="'+state+'"');
       expect(html).toContain('>'+message+'<');
       expect(html).not.toContain('class="menubar-weather-temperature"');
-      expect(html.includes('添加今日事项…')).toBe(true);
+      expect(html).toContain('新增待办');
       expect(html).toContain('aria-label="下个月"');
       expect(html).toContain('方案评审');
     }
@@ -482,7 +524,8 @@ describe('menu bar month calendar',()=>{
     expect(content).toContain('display:flex');
     expect(content).toContain('flex-direction:column');
     expect(section).toContain('flex:1 1 0;');
-    expect(section).toContain('min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--space-8) + 2 * (var(--size-action) + 2 * var(--space-8)))');
+    expect(rule('.menubar-brand-line,.menubar-section-heading,.menubar-task,.menubar-meeting')).toContain('padding-block:var(--size-menubarRowPadding)');
+    expect(section).toContain('min-height:calc(var(--border-width-thin) + var(--size-actionSmall) + 2 * var(--size-menubarRowPadding) + 2 * (var(--size-action) + 2 * var(--size-menubarRowPadding)))');
     const list=rule('.menubar-meetings,.menubar-tasks');
     expect(list).toContain('overflow-y:auto');
     expect(list).toContain('scroll-padding-block:var(--space-6)');
@@ -537,11 +580,19 @@ describe('menu bar month calendar',()=>{
     const header=html.slice(html.indexOf('<header'),html.indexOf('</header>'));
     const footer=html.slice(html.indexOf('<footer'),html.indexOf('</footer>'));
     expect(header).toContain('aria-label="打开 WorkDay"');
-    expect(footer).toMatch(/<button[^>]*class="menubar-add"[^>]*>[\s\S]*添加今日事项…<\/button>/);
+    const buttons=[...footer.matchAll(/<button\b[^>]*>(.*?)<\/button>/g)].map(match=>match[1]);
+    expect(buttons.map(content=>content.replace(/<[^>]+>/g,''))).toEqual(['新增待办','新增会议']);
+    for(const content of buttons){
+      expect(content).toContain('lucide-plus');
+      expect(content).toContain('var(--icon-md)');
+    }
     expect(footer).not.toContain('打开 WorkDay');
     const selected=render({selectedDate:'2026-11-11'});
-    expect(selected).toContain('添加所选日期的事项…');
-    expect(selected).not.toContain('添加今日事项…');
+    const selectedFooter=selected.slice(selected.indexOf('<footer'),selected.indexOf('</footer>'));
+    expect(selectedFooter).toContain('新增待办');
+    expect(selectedFooter).toContain('新增会议');
+    expect(selectedFooter).toMatch(/<time [^>]*dateTime="2026-11-11"[^>]*>11-11<\/time>/i);
+    expect(selectedFooter).not.toContain('…');
   });
   it('shows meaningful counts, timed status and accessible complete titles',()=>{
     const html=render();
@@ -596,7 +647,7 @@ it('updates only today tasks through a versioned popup request',async()=>{
  const today=DateTime.local().toISODate()!,id='11111111-1111-4111-8111-111111111111';
  let stored=task(id,{date:today});
  const saveTask=vi.fn(async(p:any)=>stored={...stored,...p,version:stored.version+1});
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query:async()=>result(),addTask:async()=>{},saveTask,openToday:vi.fn(),quit:vi.fn()} as any);
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query:async()=>result(),addTask:async()=>{},saveTask,openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()} as any);
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  try{
   const handler=native.handlers.get('workday:menubar:update-task');expect(handler).toBeTypeOf('function');
@@ -614,7 +665,7 @@ it('validates narrow updates, serializes each row and keeps write success indepe
  let stored=task(id,{date:today}),finish:()=>void=()=>{};
  const saveTask=vi.fn(async(p:any)=>{await new Promise<void>(resolve=>{finish=resolve;});return stored={...stored,...p,version:stored.version+1};});
  const query=vi.fn(async()=>{throw new Error('private calendar error');});
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query,addTask:async()=>{},saveTask,openToday:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[stored],query,addTask:async()=>{},saveTask,openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame},request={id,expectedVersion:1,date:today,priority:'P1'};
  try{
   const handler=native.handlers.get('workday:menubar:update-task');
@@ -648,7 +699,7 @@ it('loads local tasks and accepts new ones before the native meeting read finish
  const date='2026-11-01',rows=[task('first')];
  let release!:(value:MeetingsResult)=>void;
  const query=vi.fn(()=>new Promise<MeetingsResult>(resolve=>{release=resolve;}));
- const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>rows,query,saveTask:vi.fn(),addTask:async title=>{rows.push(task(title));},openToday:vi.fn(),quit:vi.fn()});
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>rows,query,saveTask:vi.fn(),addTask:async title=>{rows.push(task(title));},openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
  const popup=native.windows.at(-1),trusted={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
  const day=native.handlers.get('workday:menubar:day'),pending=day(trusted,date);
  try{

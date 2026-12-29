@@ -62,15 +62,21 @@ When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Tes
 
 ## Meeting transcription and minutes
 
+Choose **新增会议** on Home or in the menu bar. Enter a title under **立即开会** to start now, or choose **预约会议** to pick a date and time. Meetings default to 30 minutes. Click a local meeting title to edit or delete it. In a chat with tool support, try “Schedule a 30-minute project review tomorrow at 3 PM.”
+
+Local meetings appear alongside events read from DingTalk. They work without calendar access. Creating a meeting leaves the microphone off, sends no invitations and makes no changes to DingTalk. Business backups include local meeting details such as participants, location and agenda. Restore them with a version that supports local meetings. When you use chat to create a meeting, your message goes to the selected model.
+
+Start a recording from a meeting row. Create a meeting first if you have no entry for it. Older standalone transcripts remain accessible under **会议记录**.
+
 This preview requires a Mac with Apple silicon and macOS 14 or later. Download **会议转写** (about 1.41 GB) under **设置 → 功能与权限 → 可选功能包**. If you have the previous pack, choose **更新**. With the original files intact, the update downloads about 1.21 GB. Removing the pack keeps existing meeting records.
 
-Live captions appear as you speak. After a pause, WorkDay checks each sentence locally and adds speaker labels. Audio stays briefly in memory during this step. Check short replies and overlapping speech for incorrect labels.
+Start speaking when you see **录制中**. While **转写准备中** is visible, WorkDay holds up to 60 seconds of incoming audio in local memory. It transcribes the opening in order once the models are ready and clears each buffer after processing. Check short replies and overlapping speech for incorrect speaker labels.
 
 1. Select a built-in or external microphone in **System Settings → Sound → Input**. Get everyone’s consent, click **录制** beside the meeting on Home, then allow microphone access when prompted. Headphones may prevent the microphone from picking up remote speakers.
-2. Click **暂停** to stop capturing audio. **继续** assigns fresh speaker numbers. Leaving a call keeps the microphone active in WorkDay. Click **结束** to stop.
+2. **暂停** turns off the microphone and clears unprocessed audio. **继续** assigns fresh speaker numbers. To keep the opening words, choose **结束**. WorkDay turns off the microphone first, then finishes the transcript. Leaving a call keeps the microphone active in WorkDay.
 3. Open **会议记录** for the transcript and local excerpts. Click a timestamp in the minutes to check the original words, especially speaker labels, amounts, dates and uncertain passages.
 
-**WorkDay stores meeting text in a local plain-text database excluded from business backups.** It saves no audio. Only after you choose **AI 整理纪要** and confirm **发送并整理** does WorkDay send the transcript and anonymous speaker numbers to the default API chat model. Notes, calendar details and the speaker name list stay local. Check the transcript for sensitive details, including spoken names, before sending it.
+**WorkDay stores transcripts, private notes and minutes in a local plain-text database excluded from business backups.** It saves no audio. Only after you choose **AI 整理纪要** and confirm **发送并整理** does WorkDay send the transcript and anonymous speaker numbers to the default API chat model. The minutes request excludes private notes, calendar details and the speaker name list. Check the transcript for sensitive details, including spoken names, before sending it.
 
 ## Follow up in the same chat
 
@@ -86,7 +92,7 @@ Open **工作流** to see the current release number and steps for each workflow
 
 Choose a workflow once in chat or in a schedule. Publishing replaces the previous release, so the next run uses the latest steps. Runs already in progress keep their original steps. If a workflow file in your project changes, select that workflow again.
 
-Ordinary chats and component management chats answer directly. Choose **标准执行** to plan and complete a task step by step. **对抗评审** requires two different models. If an older chat or schedule has only one model, select a second model for B before the next run. See the [conversation workflow guide](cowork.md).
+Ordinary chats and component management chats answer directly. With **标准执行**, the agent handles simple requests directly and makes a checklist for multi-step requests. You can also say “plan first” or “skip planning.” Scheduled runs of this workflow always start with a plan. **对抗评审** requires two different models. If an older chat or schedule has only one model, select a second model for B before the next run. See the [conversation workflow guide](cowork.md).
 
 Legacy image workflows are retired. Saved tasks, past runs and image results remain available. Choose a conversation workflow to continue a chat. To resume a schedule, select its workflow and model and enable it explicitly. Local workflow files and installed runtimes stay on disk.
 
@@ -96,7 +102,7 @@ On macOS, press **⌥A** while WorkDay is running or choose **截图** from the 
 
 For a long screenshot, select **滚动截图** on the selection toolbar before annotating. Scroll down inside the blue outline. The area around it stays dimmed and the thumbnail updates as you scroll. Select **完成** to copy the stitched image directly, or press Esc to cancel. Both modes use the same customizable screenshot shortcut.
 
-On first capture, choose **去开启** and allow screen recording in macOS. Choose **继续截图** when prompted. If recording is already enabled but capture still fails, choose **已开启，仍无法截图？** in the floating guide. Confirm **移除旧记录** to clear only WorkDay’s screen recording entry, then follow the on-screen instructions. See the [capture guide (Chinese)](screenshots.md).
+On first capture, choose **去开启** and allow screen recording in macOS. If macOS reports a denial, WorkDay first tries to clear its own screen recording entry, at most once per launch. An existing grant is left in place. Choose **继续截图** when prompted. If recording is already enabled but capture still fails, choose **已开启，仍无法截图？** in the floating guide and follow the instructions. See the [capture guide (Chinese)](screenshots.md).
 
 ## Computer Use
 

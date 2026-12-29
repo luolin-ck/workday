@@ -38,8 +38,9 @@ export function HarnessPage({ projectId: currentProjectId }: { projectId: string
   const nodes = graph?.nodes.flatMap<HarnessNode>(node => node.type === 'loop' ? [node, ...node.body] : [node]) ?? [];
   const review = evidenceLoop(graph);
   const debate = graph?.nodes[0]?.type === 'debate';
+  const conditional = graph?.nodes[0]?.type === 'decision';
   const current = nodes.find(node => node.id === nodeId) ?? review ?? nodes[0];
-  const heading = current && (review || debate ? current.label : `${nodeTypeLabel[current.type]} 详情`);
+  const heading = current && (conditional || review || debate ? current.label : `${nodeTypeLabel[current.type]} 详情`);
   const fileSource = selected?.source === 'global' || selected?.source === 'project';
   const versionLabel = !published ? '当前草稿' : fileSource ? '当前文件版本' : `已发布 v${published.version}`;
   const model = current && (current.type === 'agent' || current.type === 'review') ? current.model : null;
@@ -68,13 +69,16 @@ export function HarnessPage({ projectId: currentProjectId }: { projectId: string
           <div className="harness-canvas"><HarnessGraph graph={graph} selectedId={current?.id} onSelect={setNodeId} /></div>
           <aside className="harness-properties" aria-label="节点详情">
             {current && <><h3>{current === review ? '评审规则' : heading}</h3><dl className="harness-facts">
-              {!review && !debate && <div><dt>节点名称</dt><dd>{current.label}</dd></div>}
-              {current.type === 'debate' ? <>
+              {!conditional && !review && !debate && <div><dt>节点名称</dt><dd>{current.label}</dd></div>}
+              {current.type === 'decision' ? <>
+                <div><dt>直接执行</dt><dd>简单任务交给 Agent，跳过规划。</dd></div>
+                <div><dt>先规划</dt><dd>任务复杂或你明确要求拆解时，先列清单再逐项执行。定时任务始终先规划。</dd></div>
+              </> : current.type === 'debate' ? <>
                 <div><dt>选择模型</dt><dd>发送时，从已配置的对话模型中选出两个不同的模型。</dd></div>
                 <div><dt>第 1 轮</dt><dd>根据你的要求生成提示词，两个模型同时独立作答。</dd></div>
                 <div><dt>第 2 轮</dt><dd>双方交换初稿，检查对方的依据和遗漏，各自修订答案。</dd></div>
               </> : current.type === 'plan' ? <>
-                <div><dt>规划方式</dt><dd>根据你的要求列出待办清单。</dd></div>
+                <div><dt>规划方式</dt><dd>{conditional ? '需要拆解时列出待办清单。定时任务始终先规划。' : '根据你的要求列出待办清单。'}</dd></div>
                 <div><dt>执行方式</dt><dd>按顺序逐项执行，在对话中更新进度。最后一项通过验收后才会勾选。</dd></div>
               </> : current === review ? <>
                 <div><dt>退回修改</dt><dd>评审给出证据和建议，作者修正后再审。</dd></div>

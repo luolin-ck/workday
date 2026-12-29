@@ -12,6 +12,15 @@ async function idle(){const f=await fixture();const sent=await f.service.call('c
 const tool=(f:Awaited<ReturnType<typeof idle>>,name:string,args:Record<string,unknown>,request=f.request)=>(f.service as any).businessTool(request,name,args,new AbortController().signal);
 const save={operation:'save',name:'Managed flow',description:'Fixture flow'};
 
+it('rejects a forced checklist update even when standard execution skipped the planner',async()=>{
+ const f=await idle(),h=builtinHarnesses()[0],v=h.versions.at(-1)!;
+ const w=f.store.get<any>('workSessions',f.request.workId);
+ const harness={ref:{id:h.id,version:v.version,hash:v.hash},graph:v.graph,name:h.name};
+ await f.store.transaction(()=>f.store.put('workSessions',{...w,harness}));
+ await expect(tool(f,'workday_plan_update',{steps:[]})).rejects.toMatchObject({code:'PERMISSION'});
+ expect(f.store.get<any>('workSessions',w.id).plan).toBeUndefined();
+});
+
 for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary chat'} discovers the manager and executes durable CRUD through the actual agent tool loop`,async()=>{
  const f=await fixture(),catalog=await f.service.call('skills.catalog',{}),manager=catalog.skills.find(s=>s.name==='workday-harness');
  expect(manager).toMatchObject({tier:'L2',source:'builtin'});
@@ -34,8 +43,8 @@ for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary ch
  const h=builtinHarnesses()[0],sent=await f.service.call('chat.send',{conversationId:f.chat.id,text:'管理 Harness',model:f.model,context:emptyContext(),...(explicit?{harness:{id:h.id,version:1,hash:h.versions[0].hash}}:{})});
  await done(f,sent);off();expect(changed).toHaveBeenCalled();
  const saved=f.store.get<any>('harnesses',created.harness.id);expect(saved).toMatchObject({name:'Updated flow',archived:false,draft:null});expect(saved.versions).toHaveLength(1);expect(harnessBackupSchema.safeParse(saved).success).toBe(true);
- const work=f.store.list<any>('workSessions')[0];expect(work.harness.graph).toEqual(h.versions[explicit?1:0].graph);
- if(explicit)expect(work.harness.ref).toMatchObject({id:h.id,version:2});
+ const work=f.store.list<any>('workSessions')[0];expect(work.harness.graph).toEqual(h.versions.at(explicit?-1:0)!.graph);
+ if(explicit)expect(work.harness.ref).toMatchObject({id:h.id,version:3});
  else expect((await f.service.call('state.get',{})).conversations.find(c=>c.id===f.chat.id)?.harness).toBeUndefined();
  expect((await f.service.call('state.get',{})).defaultHarness!.id).toBe(h.id);
  const calls=f.store.list<any>('messages').flatMap(m=>m.toolCalls??[]);expect(calls.filter(c=>c.name==='workday_harness_write')).toHaveLength(5);expect(calls.every(c=>c.status==='success')).toBe(true);

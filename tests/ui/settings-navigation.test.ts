@@ -38,10 +38,15 @@ it('opens general with four task-based categories and no model or feature settin
   expect(settings()).not.toMatch(/默认模型|模型源|允许 AI 操作应用|可选功能包|会议转写/);
 });
 
-it('opens links in data after the backup cards', () => {
+it('keeps data settings brief and explains the backup and restore boundaries before GitHub', () => {
   const data = settings('links');
-  expect(data.indexOf('验证并恢复到副本')).toBeGreaterThan(0);
-  expect(data.indexOf('GitHub')).toBeGreaterThan(data.indexOf('验证并恢复到副本'));
+  expect([...data.matchAll(/<h2>([^<]+)<\/h2>/g)].map(match => match[1])).toEqual(['本地数据','备份','恢复','GitHub']);
+  expect(data).toContain('打开文件夹');
+  expect(data).toContain('创建备份');
+  expect(data).toContain('不含凭证和授权');
+  expect(data).toContain('选择备份');
+  expect(data).toContain('恢复为独立副本，不覆盖当前数据。');
+  expect(data).not.toMatch(/非敏感|数据保存在本机|业务数据|先选择并验证/);
 });
 
 it('opens weather in general', () => {

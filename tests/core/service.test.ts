@@ -35,6 +35,76 @@ it('reads meetings without persisting calendar content or emitting business-stat
   await expect(f.service.call('meetings.query',{...input,calendarName:'other'})).rejects.toThrow('参数');expect(spy).toHaveBeenCalledTimes(1);
  }finally{unsubscribe();spy.mockRestore();}
 });
+it('manages local meetings independently of calendar access and verifies the recording target',async()=>{
+ const f=await fixture(),events:AppEvent[]=[];
+ const range={startDate:'2026-10-16',endDate:'2026-10-17',timezone:'Asia/Shanghai'};
+ const spy=vi.spyOn(Meetings.prototype,'query').mockResolvedValue({...range,status:'denied',message:'无权限',meetings:[]});
+ const input={title:' 研发评审 ',start:'2026-10-15T23:50:00+08:00',end:'2026-10-16T00:20:00+08:00',location:'A3',attendees:'小陈',notes:'预算'};
+ const off=f.service.subscribe(e=>events.push(e));
+ try{
+  const row=await f.service.call('meetings.save',input);
+  expect(row).toMatchObject({version:1,title:'研发评审',attendees:'小陈'});
+  expect(events).toContainEqual({type:'stateChanged',meetings:true});
+  expect(spy).not.toHaveBeenCalled();
+  const result=await f.service.call('meetings.query',range);
+  expect(result.status).toBe('denied');
+  expect(result.meetings).toHaveLength(1);
+  const entry=result.meetings[0];
+  expect(entry).toMatchObject({id:'local:'+row.id,title:row.title,allDay:false});
+  expect(entry).not.toHaveProperty('notes');
+  expect(result.localMeetings?.[entry.id]).toEqual(row);
+  expect(await f.service.resolveRecordingMeeting({...entry,title:'伪造名称'})).toEqual(entry);
+  expect(spy).toHaveBeenCalledTimes(1);
+  const external={...entry,id:'synced',title:'钉钉同步'};
+  spy.mockResolvedValueOnce({...range,status:'ready',message:null,meetings:[external]});
+  const combined=await f.service.call('meetings.query',range);
+  expect(combined.meetings.map(item=>item.id).sort()).toEqual([entry.id,external.id]);
+  expect(Object.keys(combined.localMeetings!)).toEqual([entry.id]);
+  const edit={...input,id:row.id,expectedVersion:row.version,start:'2026-10-15T23:30:00+08:00',end:'2026-10-16T00:00:00+08:00'};
+  f.service.recordingMeetingId=()=>entry.id;
+  await expect(f.service.call('meetings.delete',{id:row.id,expectedVersion:row.version})).rejects.toThrow('先结束');
+  await expect(f.service.call('meetings.save',edit)).rejects.toThrow('先结束');
+  f.service.recordingMeetingId=undefined;
+  const changed=await f.service.call('meetings.save',edit);
+  expect((await f.service.call('meetings.query',range)).meetings).toEqual([]);
+  await expect(f.service.resolveRecordingMeeting(entry)).rejects.toThrow();
+  await expect(f.service.call('meetings.save',edit)).rejects.toThrow('已修改');
+  await f.service.call('meetings.delete',{id:row.id,expectedVersion:changed.version});
+  await expect(f.service.resolveRecordingMeeting({...entry,start:changed.start,end:changed.end})).rejects.toThrow();
+  for(const bad of [{title:'  '},{start:input.end},{start:'2026-10-15T23:00:00'},{start:'2026-02-30T09:00:00Z'},{start:'2026-10-01T01:00:00Z'},{record:true}]){
+   await expect(f.service.call('meetings.save',{...input,...bad})).rejects.toThrow('参数无效');
+  }
+ }finally{off();spy.mockRestore();}
+});
+it('only resolves real synced occurrences for recording, using the trusted title',async()=>{
+ const f=await fixture(),entry={id:'abc',title:'周会',start:'2026-10-15T01:00:00Z',end:'2026-10-15T02:00:00Z',allDay:false,startDate:null,endDate:null};
+ const spy=vi.spyOn(Meetings.prototype,'query').mockImplementation(async input=>({...input,status:'ready',message:null,meetings:[entry]}));
+ try{
+  expect(await f.service.resolveRecordingMeeting({...entry,title:'其它'})).toEqual(entry);
+  await expect(f.service.resolveRecordingMeeting({...entry,id:'forged'})).rejects.toThrow();
+  await expect(f.service.resolveRecordingMeeting({...entry,start:entry.end})).rejects.toThrow();
+  expect(spy.mock.calls.every(([input])=>input.requestAccess===false)).toBe(true);
+ }finally{spy.mockRestore();}
+});
+it('preserves local meetings in a backup copy and reads earlier backups without them',async()=>{
+ const f=await fixture(),file=path.join(f.dir,'meetings.json');
+ f.setBackup(file);
+ const old=await f.service.backup();
+ expect(old.rows).not.toHaveProperty('localMeetings');
+ const saved=await f.service.call('meetings.save',{title:'复盘',start:'2026-12-31T23:40:00Z',end:'2027-01-01T00:20:00Z'});
+ const backup=await f.service.backup();
+ expect(backup.version).toBe(11);
+ for(const item of [old,backup]){
+  await fs.writeFile(file,JSON.stringify(item));
+  const preview=await f.service.call('data.validate',{}),restored=await f.service.call('data.restoreCopy',{token:preview!.token});
+  const copy=await Store.open(path.join(restored.path,'workday.sqlite'));
+  try{expect(copy.list('localMeetings')).toEqual(item===old?[]:[saved]);}finally{copy.close();}
+ }
+ backup.rows.localMeetings[0].end=saved.start;
+ rehashBackup(backup);
+ await fs.writeFile(file,JSON.stringify(backup));
+ await expect(f.service.call('data.validate',{})).rejects.toThrow('参数无效');
+});
 it('saves anchored biweekly schedules, recovers missed slots once and restores old/new specs paused',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
  const fetch=vi.fn(()=>{throw new Error('Schedule lifecycle must not contact a model');});vi.stubGlobal('fetch',fetch);

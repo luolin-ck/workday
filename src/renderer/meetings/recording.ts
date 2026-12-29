@@ -33,12 +33,12 @@ export function elapsed(ms: number) {
   return parts.map(n => String(n).padStart(2, '0')).join(':');
 }
 
-export type MeetingOrigin = { meeting: Meeting | null; date: string };
+export type MeetingOrigin = { meeting: Meeting; date: string };
 export type RecordingContextValue = {
   state: MeetingState;
   command: (cmd: MeetingCommand) => Promise<void>;
-  request: (meeting: Meeting | null) => void;
-  settings: (meeting: Meeting | null) => void;
+  request: (meeting: Meeting) => void;
+  settings: (meeting: Meeting) => void;
   history: () => void;
   back: (() => void) | null;
   focus: MeetingOrigin | null;

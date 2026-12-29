@@ -38,10 +38,16 @@ export class SentencePass {
   private jobs:Job[]=[];
   private current='';
   private displayed='';
+  private resumeInput?:()=>void;
   constructor(private decode:(samples:Float32Array)=>Promise<string>,private send:(event:unknown)=>void){}
   append(samples:Float32Array){
     this.audio.set(samples,this.count);
     this.count+=samples.length;
+  }
+  // A single reader can run much faster than live speech during startup replay.
+  // Stop reading the pipe while a second sentence is waiting for the first.
+  async waitForCapacity(){
+    if(this.jobs.length>=2)await new Promise<void>(resolve=>{this.resumeInput=resolve});
   }
   private pending(){
     return [...this.jobs.map(j=>j.result.text),this.current].filter(Boolean).join(' ');
@@ -67,8 +73,15 @@ export class SentencePass {
       const {result,endMs,samples}=this.jobs[0];
       let refined:string;
       try{refined=reconcileTerms(result.text,await this.decode(samples))}
+      catch(error){
+        for(const job of this.jobs)job.samples.fill(0);
+        this.audio.fill(0);
+        throw error;
+      }
       finally{samples.fill(0)}
       this.jobs.shift();
+      this.resumeInput?.();
+      this.resumeInput=undefined;
       this.displayed=this.pending();
       this.send({final:true,result,refined,endMs,next:this.displayed});
     }

@@ -14,10 +14,71 @@ it('has stable, valid builtins and content-based immutable hashes',()=>{
  expect(a[1].versions[0].hash).toBe('464500aa5dcbd24bee14b78b1d3c369ea520634ee5f7e98261de39d0f6db1e34');
  expect(a[1].versions[1]).toMatchObject({version:2,graph:{nodes:[{type:'plan'},{type:'loop',mode:'at_most',iterations:2,body:[{type:'agent'},{type:'review',rubric:'evidence'}]},{type:'verify'}]}});
  expect(a[0].versions[0].hash).toBe('6a9766dcdbaf33a210fac0c08acd5170adaad9e3169d9fb30d6b926b5ef7fb88');
- expect(a[0].versions.at(-1)?.graph.nodes.map(n=>n.type)).toEqual(['plan','agent','verify']);
+ expect(a[0].versions[1].graph.nodes.map(n=>n.type)).toEqual(['plan','agent','verify']);
+ expect(a[0].versions.at(-1)?.graph.nodes.map(n=>n.type)).toEqual(['decision','plan','agent','verify']);
  for(const h of a){expect(h.id).toMatch(/^[a-f0-9-]{36}$/);for(const v of h.versions)expect(validateHarness(v.graph)).toEqual({valid:true,issues:[],hash:v.hash});}
 });
 const plan={id:'plan',type:'plan' as const,label:'流程规划'},verify={id:'verify',type:'verify' as const,label:'验收'};
+const decision={id:'decision',type:'decision' as const,label:'任务判断'};
+it('allows a decision only at the start immediately before a planner',()=>{
+ expect(validateHarness({nodes:[decision,plan,agent,verify]}).valid).toBe(true);
+ expect(validateHarness({nodes:[decision,agent,verify]}).valid).toBe(false);
+ expect(validateHarness({nodes:[agent,decision,plan,agent,verify]}).valid).toBe(false);
+ expect(validateHarness({nodes:[decision,plan,{...plan,id:'again'},agent,verify]}).valid).toBe(false);
+});
+it.each([
+ ['你好',false],['那我应该怎么做？',false],['帮我添加明天下午三点的会议',false],
+ ['最后一个参数是什么意思？',false],['What happens if I skip the last step?',false],
+ ['这个问题需要规划吗？',false],['列出我的待办',false],
+ ['只回答问题，流程规划为什么在更新后还要执行？',false],
+ ['这段代码里先后顺序和最后一个参数有什么关系？',false],
+ ['帮我总结一下这个项目的更新计划',false],
+ ['查一下最后一次发布的时间',false],['先别规划，查找资料并总结',false],
+ ['请解释一下流程规划是什么，为什么要分步骤执行？',false],
+ ['不要列计划，直接帮我查找项目经验并总结要点',false],
+ ['把这句话翻译成英文：“先检查代码，再修复并测试。”',false],
+ ['请总结以下内容：\n1. 先检查代码\n2. 再运行测试',false],
+ ['What does this error mean?',false],['Skip planning and just fix the typo',false],
+ ['请拆成待办，逐项执行并验收：检查报告',true],['先列个计划',true],
+ ['请先规划一下，再执行',true],['先拆解任务',true],['分步骤执行',true],
+ ['先列清单',true],['先检查然后修复',true],['把首页改成白色，再把侧栏改成灰色',true],
+ ['整理项目资料，写一份报告',true],['帮我调研并给出优化方案',true],
+ ['帮我把这个需求拆成几个任务',true],['按步骤执行',true],['先列待办再逐一执行',true],
+ ['调研三家公司的产品并写一份对比报告',true],['帮我把登录功能做完并补上测试',true],
+ ['先看日志，再修复问题，最后补测试',true],['请查找项目经验并总结要点',true],
+ ['推送到 git，发布并更新',true],['重构整个项目的登录模块',true],
+ ['1. 整理需求\n2. 实现功能\n3. 验收',true],
+ ['Read the report, then compare it with last week and draft a summary',true],
+ ['Please plan this task step by step',true]
+] as const)('routes standard execution without a separate model turn for %s',async(goal,planned)=>{
+ const graph=builtinHarnesses()[0].versions.at(-1)!.graph;
+ const calls:string[]=[],events:string[]=[];
+ const o=options(graph,{goal,runAgent:async input=>{
+  calls.push(input.node.type);
+  return candidate(input.node.type==='plan'?'{"steps":["核对","提交"]}':input.step&&!input.step.last?'{"status":"completed","result":"已核对"}':'已完成');
+ },persist:async(_,event)=>{if(event)events.push(event.nodeId);}});
+ const result=await runHarness(o);
+ expect(calls).toEqual(planned?['plan','agent','agent']:['agent']);
+ expect(events[0]).toBe('decision');
+ expect(events.includes('plan')).toBe(planned);
+ expect(result.checkpoint.plan?.length).toBe(planned?2:undefined);
+ expect(o.verify).toHaveBeenCalledOnce();
+});
+it('keeps the chosen route across an interruption and rejects a missing checklist on the planned path',async()=>{
+ const graph=builtinHarnesses()[0].versions.at(-1)!.graph;
+ let checkpoint:HarnessRunOptions['checkpoint'];
+ const stop=new AbortController();
+ await expect(runHarness(options(graph,{goal:'你好',signal:stop.signal,persist:async(state,event)=>{
+  if(event?.nodeId==='decision'){checkpoint=state;stop.abort();}
+ }}))).rejects.toMatchObject({name:'AbortError'});
+ expect(checkpoint).toMatchObject({decision:'direct',index:2});
+ const resume=options(graph,{goal:'先列计划',checkpoint});
+ expect((await runHarness(resume)).status).toBe('completed');
+ expect(resume.runAgent).toHaveBeenCalledOnce();
+ for(const choice of ['plan',undefined] as const){
+  await expect(runHarness(options(graph,{checkpoint:{index:2,completed:false,decision:choice}}))).rejects.toMatchObject({code:'HARNESS_INVALID'});
+ }
+});
 const critic={...review,rubric:'evidence' as const};
 const checks={
  requirements:{pass:true,evidence:'已按要求给出三组数据'},

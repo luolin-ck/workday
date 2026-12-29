@@ -12,6 +12,7 @@ import {correct} from './corrections';
 type Writer=(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal)=>Promise<MeetingMinute[]>;
 type Start=(events:CaptureEvents)=>Capture;
 type Notify=(state:MeetingState)=>void;
+type ResolveMeeting=(meeting:Meeting)=>Promise<Meeting>;
 const iso=(ms:number)=>new Date(ms).toISOString();
 function header({id,meetingId,title,startedAt,endedAt,durationMs,version}:MeetingHeader):MeetingHeader{
   return {id,meetingId,title,startedAt,endedAt,durationMs,version};
@@ -27,12 +28,14 @@ export class MeetingController {
   private detail:MeetingRecord|null=null;
   private current?:MeetingRecord;
   private active:MeetingActive|null=null;
+  private lookup?:{id:string};
   private source?:Capture;
   private epoch=0;
   private segment=0;
   private speakers=0;
   private began=0;
   private quietSince=0;
+  private buffering=false;
   private scheduledEnd=0;
   private failedStart?:MeetingRecord;
   private error?:string;
@@ -41,10 +44,10 @@ export class MeetingController {
   private summaries=new Map<string,AbortController>();
   private dirty=new Map<string,MeetingTurn>();
   private constructor(private db:MeetingDatabase,private models:MeetingModels,private start:Start,
-    private write:Writer,private notify:Notify,private now:()=>number){}
-  static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,now=Date.now){
+    private write:Writer,private notify:Notify,private resolveMeeting:ResolveMeeting,private now:()=>number){}
+  static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,resolveMeeting:ResolveMeeting,now=Date.now){
     const db=await MeetingDatabase.open(directory);
-    const controller=new MeetingController(db,models,start,write,notify,now);
+    const controller=new MeetingController(db,models,start,write,notify,resolveMeeting,now);
     try{
       controller.records=db.headers();
       for(const h of controller.records){
@@ -61,7 +64,8 @@ export class MeetingController {
     models.changed=()=>controller.publish();
     return controller;
   }
-  get busy(){return Boolean(this.active||this.summaries.size||['downloading','verifying','removing'].includes(this.models.state.status))}
+  get busy(){return Boolean(this.lookup||this.active||this.summaries.size||['downloading','verifying','removing'].includes(this.models.state.status))}
+  get recordingMeetingId(){return this.active?.meetingId??this.lookup?.id}
   private liveState(){
     const a=this.active;
     return a?{...a,durationMs:a.durationMs+(a.status==='recording'?Math.max(0,this.now()-this.began):0)}:null;
@@ -100,14 +104,13 @@ export class MeetingController {
     }
   }
   private time(){return Math.max(0,this.now()-Date.parse(this.current!.startedAt))}
-  private prepare(meeting?:Meeting|null){
+  private prepare(meeting?:Meeting){
     requireThat(this.models.state.status==='installed','请先安装会议转写包。');
     if(meeting!==undefined){
-      requireThat(!this.active,'已有一场会议正在录制。');
       this.failedStart=undefined;
-      const end=meeting&&!meeting.allDay?Date.parse(meeting.end):0;
+      const end=meeting.allDay?0:Date.parse(meeting.end);
       this.scheduledEnd=end>this.now()?end:0;
-      this.current={id:randomUUID(),title:meeting?.title||'临时会议',meetingId:meeting?.id??null,startedAt:iso(this.now()),
+      this.current={id:randomUUID(),title:meeting.title||'未命名会议',meetingId:meeting.id,startedAt:iso(this.now()),
         endedAt:null,durationMs:0,version:0,names:{},minutes:[],turns:[],minutesStale:false};
       this.segment=0;
       this.speakers=0;
@@ -117,6 +120,7 @@ export class MeetingController {
     this.error=undefined;
     const active:MeetingActive={...header(record),status:'preparing',device:'',partial:'',level:0};
     this.active=active;
+    this.buffering=false;
     const epoch=++this.epoch;
     const live=()=>this.epoch===epoch;
     const labels=new Map<string,string>();
@@ -133,12 +137,20 @@ export class MeetingController {
         if(previous?.kind==='gap')previous.endMs=offset;
         if(this.persist(previous?.kind==='gap'?[previous]:[]))this.publish();
       },
+      buffering:waiting=>{
+        if(!live()||active.status!=='recording')return;
+        this.buffering=waiting;
+        if(waiting)active.message='转写准备中';
+        else if(active.message==='转写准备中')active.message=undefined;
+        this.updateActivity();
+      },
       level:n=>{
         if(!live()||active.status!=='recording')return;
         active.level=n;
         if(n>0.02)this.quietSince=this.now();
         active.message=this.now()-this.quietSince>12000?'声音很小，请检查麦克风。':
-          this.scheduledEnd&&this.now()>=this.scheduledEnd?'日程已到结束时间，仍在录制。':undefined;
+          this.scheduledEnd&&this.now()>=this.scheduledEnd?'日程已到结束时间，仍在录制。':
+          this.buffering?'转写准备中':undefined;
         this.updateActivity();
       },
       partial:text=>{if(live()){active.partial=text;this.updateActivity()}},
@@ -190,13 +202,14 @@ export class MeetingController {
     this.keepTail();
     const active=this.active!;
     active.status=message?'interrupted':'paused';active.message=message;
-    const g=gap(this.time(),this.time(),message||'已暂停收音');
+    const g=gap(this.time(),this.time(),message||(this.buffering?'已暂停，未转写的声音已清除':'已暂停收音'));
     this.current!.turns.push(g);
     this.dirty.set(g.id,g);
     if(save)this.persist();
     this.publish();
   }
   interrupt(message:string){
+    this.lookup=undefined;
     if(this.active?.status==='preparing')this.cancel(message);
     else if(this.active?.status==='recording')this.pause(message);
   }
@@ -250,7 +263,19 @@ export class MeetingController {
       case 'install':requireThat(!this.active,'请先结束录制。');void this.models.install();break;
       case 'cancelInstall':this.models.cancel();break;
       case 'remove':requireThat(!this.active,'请先结束录制。');await this.models.remove();break;
-      case 'start':this.prepare(c.meeting);break;
+      case 'start':{
+        requireThat(!this.active&&!this.lookup,'已有一场会议正在录制。');
+        requireThat(this.models.state.status==='installed','请先安装会议转写包。');
+        // Calendar lookup can outlive a double click, a window or a sleep cycle.
+        const token={id:c.meeting.id};
+        this.lookup=token;
+        try{
+          const meeting=await this.resolveMeeting(c.meeting);
+          requireThat(this.lookup===token&&!this.closed,'录制已取消。');
+          this.prepare(meeting);
+        }finally{if(this.lookup===token)this.lookup=undefined}
+        break;
+      }
       case 'saveNote':{
         const record=this.failedStart;
         requireThat(!this.active&&record,'请重新打开会议。');
