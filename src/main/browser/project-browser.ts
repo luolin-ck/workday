@@ -431,6 +431,13 @@ export class ProjectBrowser implements BrowserHost {
   async canSearch(ctx:Parameters<NonNullable<BrowserHost['canSearch']>>[0],_query:string){
     return !ctx.signal.aborted&&this.currentRequest(ctx);
   }
+  // Identity only. A takeover, navigation or change of visible chat invalidates it.
+  pageIdentity(ctx:Parameters<NonNullable<BrowserHost['bindTab']>>[0]){
+    if(!this.currentRequest(ctx))return;
+    const t=this.activeTab(ctx.conversationId,ctx.projectId);
+    if(!t||this.visible!==t||t.error||t.busy||!t.url||t.view.webContents.isDestroyed()||t.view.webContents.isLoadingMainFrame())return;
+    return JSON.stringify([t.id,t.revision,this.layoutRevision]);
+  }
   // Capture the initiating chat, but wait for the first action before showing a
   // browser or claiming its current page. Checking a token never creates one.
   bindTab(ctx:Parameters<NonNullable<BrowserHost['bindTab']>>[0]){

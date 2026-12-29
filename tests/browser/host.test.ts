@@ -91,6 +91,25 @@ it('offers a browser immediately but only creates and reveals a tab when the mod
   host.dispose();
 });
 
+it('a question can pin the same page without persisting its grant and must observe again',async()=>{
+  const {host,scope,ctx,signal}=await activeChat();
+  const turn=bindBrowser(host,ctx)!;
+  await turn.execute('visit',{action:'navigate',url:'https://example.org'},signal);
+  const page=host.pageIdentity(ctx)!;
+  turn.release();
+  expect(page).toBeTruthy();
+  expect(host.pageIdentity(ctx)).toBe(page);
+  const resumed=bindBrowser(host,{...ctx,resumePage:page})!;
+  await expect(resumed.execute('blind',{action:'scroll',deltaY:10},signal)).rejects.toThrow(/观察/);
+  expect(JSON.parse(await resumed.execute('read',{action:'observe'},signal)).url).toBe('https://example.org/');
+  resumed.release();
+  const id=(await host.command(scope,{type:'state'})).activeId!;
+  await host.command(scope,{type:'release',id});
+  expect(host.pageIdentity(ctx)).not.toBe(page);
+  expect(bindBrowser(host,{...ctx,resumePage:page})?.tool.name).not.toBe('workday_browser');
+  host.dispose();
+});
+
 it('uses the current tab without a manual grant, and never retargets an action after switching',async()=>{
   const {host,scope,ctx,show,signal}=await activeChat();
   const id=(await host.command(scope,{type:'new'})).activeId!;

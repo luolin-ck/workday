@@ -48,6 +48,7 @@ const actionSchema = z.union([
 export type BrowserAction = z.infer<typeof actionSchema>;
 type Scope = { conversationId: string; projectId: string | null; requestId: string };
 export interface BrowserHost {
+  pageIdentity?(context:Scope):string|undefined;
   canSearch?(context:Scope & {signal:AbortSignal},query:string):Promise<boolean>;
   bindTab?(context:Scope):{previewOnly?:boolean;available():boolean;acquire(signal:AbortSignal):Promise<string>}|null;
   bindPreview?(conversationId: string, projectId: string | null): string | null;
@@ -140,28 +141,31 @@ function bindLink(host:BrowserHost, scope:Scope, message:string,retry?:LoginRetr
 }
 
 /** Bound once before a model request can run. A later share must never retarget pending actions. */
-export function bindBrowser(host: BrowserHost | undefined, {allowPage = true, ...scope}: Scope & {allowPage?:boolean}, message='',retry?:LoginRetry,settled:readonly string[] = [],browserLinks?:ReadonlySet<string>) {
+export function bindBrowser(host: BrowserHost | undefined, {allowPage = true, resumePage, ...scope}: Scope & {allowPage?:boolean;resumePage?:string}, message='',retry?:LoginRetry,settled:readonly string[] = [],browserLinks?:ReadonlySet<string>) {
   if (!host) return;
   const offline=offlineRequested(message);
-  const manual = offline ? null : host.grant(scope.conversationId, scope.projectId);
+  let needsObservation=!!resumePage;
+  const samePage=()=>!needsObservation||host.pageIdentity?.(scope)===resumePage;
+  const manual = offline||resumePage ? null : host.grant(scope.conversationId, scope.projectId);
+  if(!samePage())allowPage=false;
   const automatic = allowPage && !offline && !manual && !retry ? host.bindTab?.(scope) : undefined;
   const link = !offline && (retry||!manual) ? bindLink(host,scope,message,retry,settled,browserLinks,automatic?.available) : undefined;
   if (retry || (!automatic && link?.linkTool())) return link;
-  let grant = manual ?? (!automatic && allowPage ? host.bindPreview?.(scope.conversationId, scope.projectId) : undefined);
+  let grant = manual ?? (!automatic && allowPage && !resumePage ? host.bindPreview?.(scope.conversationId, scope.projectId) : undefined);
   if (!grant && !automatic) return link;
   const full = !!(manual || (automatic && !automatic.previewOnly));
   // This local generation is compared with a checkpoint's tool snapshot on resume.
   // Never persist the actual grant or any browser screenshot in the conversation.
   const tool: RuntimeTool = {
     name: BROWSER_TOOL,
-    description: full ? description : previewDescription,
+    description: (full ? description : previewDescription)+(resumePage?' After a clarification observe the page again before acting. Older control refs are stale.':''),
     parameters: full ? parameters : previewParameters,
     effect: 'external',
     interactiveGeneration: randomUUID(),
   };
   let screenshot: { id: string; image: string } | undefined,
     released = false;
-  const available = () => !released && (!automatic || automatic.available()) &&
+  const available = () => !released && samePage() && (!automatic || automatic.available()) &&
     (!grant || host.grant(scope.conversationId, scope.projectId, manual ? undefined : grant) === grant);
   const check = () =>
     requireThat(
@@ -174,6 +178,7 @@ export function bindBrowser(host: BrowserHost | undefined, {allowPage = true, ..
     link,
     check,
     pageAvailable: manual ? undefined : available,
+    observedPage:()=>automatic&&grant&&available()?host.pageIdentity?.(scope):undefined,
     release() {
       if (!released) {
         released = true;
@@ -186,6 +191,7 @@ export function bindBrowser(host: BrowserHost | undefined, {allowPage = true, ..
       const action = parse(actionSchema, args);
       signal.throwIfAborted();
       check();
+      requireThat(!needsObservation||action.action==='observe'||action.action==='screenshot','请先重新观察页面','PERMISSION');
       if(!grant && automatic){
         grant=await automatic.acquire(signal);
         if(released)host.release(scope.conversationId,grant);
@@ -200,6 +206,7 @@ export function bindBrowser(host: BrowserHost | undefined, {allowPage = true, ..
         throw error;
       });
       signal.throwIfAborted();
+      if(needsObservation){check();needsObservation=false;}
       const text = JSON.stringify(result);
       requireThat(
         Buffer.byteLength(text) <= MODEL_LIMITS.toolResultBytes,

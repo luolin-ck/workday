@@ -7,8 +7,34 @@ import {ModelStreamInterrupted} from '../chat/model-stream';
 import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,ToolInputMismatch,toolRegistry,validateToolBatch} from '../chat/model-validation';
 import {AppError,requireThat} from '../validation';
 import {askTool,retryLink,waitingReceipt,WorkInputRequired} from './work-question';
+import {protectedClarification} from './clarification';
 import {stepReport} from './flow-plan';
 import {editMemory,emptyMemory,invalidateMemoryEdit,memoryTool,projectMemory,recordEvidence,verifyPendingExpansions} from './working-memory';
+
+/** Only a host that knows the action was never applied may raise this. */
+export class SupersededTool extends Error {}
+const supersededResult=JSON.stringify({applied:false,error:{code:'SUPERSEDED',message:'用户已补充要求，此操作未执行。请先核对最新要求。'}});
+
+// Only the identical clarification directly following its own answer can be
+// redundant. Any intervening user input, step, observation or action resets it.
+function repeatedClarification(state:AgentCheckpoint,call:RuntimeToolCall,args:Record<string,unknown>){
+ if(call.name!==askTool.name)return false;
+ const previous=state.receipts.at(-1),last=state.nativeHistory.at(-1);
+ if(previous?.name!==askTool.name||previous.status!=='complete'||previous.callId===call.id||!last)return false;
+ if(!(last.type==='function_call_output'&&last.call_id===previous.callId||last.role==='tool'&&last.tool_call_id===previous.callId))return false;
+ // Never turn an approval, login or confirmation into an automatic answer.
+ try{
+  const answer=JSON.parse(previous.result??'')?.answer;
+  if(typeof answer!=='string'||!answer.trim()||protectedClarification([args.question,args.options,answer].join(' ')))return false;
+  // Compare the choices as displayed by askUser. Explicit defaults and
+  // surrounding whitespace do not make a new question.
+  const displayed=({question,options=[],allowText=true}:Record<string,unknown>)=>{
+   if(typeof question==='string'&&Array.isArray(options))return canonical([question.trim(),options.map(s=>s.trim()),allowText]);
+  };
+  const key=displayed(args);
+  return !!key&&displayed(JSON.parse(previous.arguments))===key;
+ }catch{return false;}
+}
 
 function operationKey(scope:string,call:RuntimeToolCall,args:Record<string,unknown>,tool:RuntimeTool){
  const {effect}=tool;
@@ -71,6 +97,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   if(!options.takeInput)return;const inputs=await options.takeInput();boundary();requireThat(inputs.length<=256,'用户补充超过上限','CONTEXT_LIMIT');const seen=new Set(state.acceptedInputIds);
   for(const entry of inputs){requireThat(typeof entry.id==='string'&&entry.id.length>0&&entry.id.length<=200,'补充消息 ID 无效');if(seen.has(entry.id))continue;requireThat(entry.message.role==='user','补充消息角色无效');state.nativeHistory.push(...toNativeMessages(options.route.protocol,[entry.message]));state.acceptedInputIds.push(entry.id);seen.add(entry.id);state.completed=false;invalidateMemoryEdit(state);}
  };
+ const hasNewInput=async()=>!!options.takeInput&&(await options.takeInput()).some(i=>!state.acceptedInputIds.includes(i.id));
  let reusedBatch=false;
  const completeBatch=async()=>{
   const calls=state.pendingCalls??[];requireThat(calls.length>0&&Array.isArray(state.pendingOutput),'待处理工具批次不完整','MODEL_PROTOCOL');requireThat(!options.prepare||state.pendingTools,'旧工具批次缺少阶段快照，请发送新请求','CONFLICT');const offered=state.pendingTools??options.tools,registry=toolRegistry(offered),args=validateToolBatch(calls,offered);
@@ -78,22 +105,44 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   ensureFreshCallIds(calls,state.nativeHistory);await checkUnknown(state.receipts);
   reusedBatch=entries.every(entry=>state.receipts.some(r=>r.key===entry.key&&r.status==='complete'));
   const results:string[]=[];
+  let superseded=false;
   for(const entry of entries){
-   await authorize();const current=await prepare(),allowed=toolRegistry(current.tools).get(entry.call.name);requireThat(allowed&&canonical(allowed)===canonical(entry.tool),'工具授权或阶段已变化','PERMISSION');await options.authorizeTool?.(entry.call,entry.args);const existing=state.receipts.find(receipt=>receipt.key===entry.key);
-   if(existing?.status==='complete'){requireThat(typeof existing.result==='string','工具回执缺少已完成结果','TOOL_OUTCOME_UNKNOWN');results.push(existing.result);continue;}
+   await authorize();
+   const existing=state.receipts.find(receipt=>receipt.key===entry.key);
+   // A local component proposal only stages a draft for explicit user review.
+   // A waiting question already has a real answer that still needs pairing.
    const waiting=existing&&waitingReceipt(state,existing)?state.awaiting:undefined;
+   const cancellable=entry.tool.name!=='workday_component_propose'&&waiting?.question.kind!=='question';
+   if(!existing&&cancellable&&(superseded||await hasNewInput())){
+    superseded=true;results.push(supersededResult);continue;
+   }
+   const current=await prepare(),allowed=toolRegistry(current.tools).get(entry.call.name);requireThat(allowed&&canonical(allowed)===canonical(entry.tool),'工具授权或阶段已变化','PERMISSION');await options.authorizeTool?.(entry.call,entry.args);
+   if(existing?.status==='complete'){requireThat(typeof existing.result==='string','工具回执缺少已完成结果','TOOL_OUTCOME_UNKNOWN');results.push(existing.result);continue;}
    if(waiting&&!waiting.answer)throw new WorkInputRequired(waiting.question,waiting.tabId);
    if(existing&&!waiting&&existing.effect!=='read')throw unknown();
    const receipt:ToolReceipt={key:entry.key,callId:entry.call.id,name:entry.call.name,arguments:entry.call.arguments,effect:entry.tool.effect,status:'executing',...(state.pendingHtmlDraft?{origin:'structured_html'}:{})};
    if(existing)state.receipts.splice(state.receipts.indexOf(existing),1,receipt);else state.receipts.push(receipt);if(!waiting)usage.toolCalls++;
    await persist();await authorize();let result:string;
-   try{result=await waitWithSignal(Promise.resolve().then(()=>{boundary();
+   try{result=await waitWithSignal(Promise.resolve().then(async()=>{
+    // Persistence and authorization both yield. Recheck at the last dispatch
+    // boundary, including when restoring the middle of a pending batch.
+    if(cancellable&&await hasNewInput())throw new SupersededTool();
+    boundary();
     if(waiting?.question.kind==='question')return JSON.stringify({answer:waiting.answer});
     if(waiting?.question.kind==='browser_login'&&waiting.answer!==retryLink)return JSON.stringify({status:'skipped',textShared:false});
     return entry.call.name===memoryTool.name&&options.workingMemory
     ?editMemory(state,options.operationScope,entry.args,current.tools,options.authorizeTool)
     :options.executeTool(entry.call,entry.args,entry.key,signal);}),signal);}
    catch(error){
+    if(error instanceof SupersededTool){
+     // Pair the provider call, but never cache a skipped operation under a
+     // successful write key. Earlier receipts and unknown writes stay intact.
+     superseded=true;
+     state.receipts.splice(state.receipts.indexOf(receipt),1);
+     if(!waiting)usage.toolCalls--;
+     delete state.awaiting;
+     results.push(supersededResult);await persist();continue;
+    }
     if(error instanceof WorkInputRequired&&calls.length===1&&((entry.call.name===askTool.name&&error.question.kind==='question')||(entry.call.name==='workday_read_link'&&error.question.kind==='browser_login'&&error.tabId))){
      receipt.status='waiting_user';state.awaiting={question:error.question,callId:entry.call.id,tabId:error.tabId};await persist();throw error;
     }
@@ -111,7 +160,11 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
    if(typeof result!=='string'||byteLength(result)>MODEL_LIMITS.toolResultBytes)result=JSON.stringify({ok:false,error:{code:'RESULT_LIMIT',message:'工具已返回，但结果超过可用大小上限'}});
    receipt.status='complete';receipt.result=result;delete state.awaiting;await persist();results.push(result);boundary();
   }
-  if(state.pendingHtmlDraft){
+  if(superseded&&state.text){state.text='';await options.onRejectedDraft?.();}
+  if(state.pendingHtmlDraft&&superseded){
+   // A structured draft has no native function call to pair.
+   delete state.pendingHtmlDraft;
+  }else if(state.pendingHtmlDraft){
    // A structured draft uses the same durable write receipt as a native tool call.
    // Only a confirmed write can end the author step. Harness verification then checks the file.
    let saved=false;
@@ -123,7 +176,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   }else{
    const start=state.nativeHistory.length;
    state.nativeHistory.push(...state.pendingOutput!,...appendToolResults(options.route.protocol,calls,results));
-   if(options.workingMemory)recordEvidence(state,options.operationScope,start,entries.map(entry=>entry.tool),results);
+   if(options.workingMemory&&!superseded)recordEvidence(state,options.operationScope,start,entries.map(entry=>entry.tool),results);
   }
   delete state.pendingCalls;delete state.pendingOutput;delete state.pendingTools;await persist();
  };
@@ -169,7 +222,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
    else{
     instructions+=' Choose a feasible alternative from the current tool list. Ignore example tool names from documents and previous stages.';
     if(sentTools.some(t=>t.name==='workday_mcp_discover'))instructions+=' Use workday_mcp_discover to find authorized capabilities if needed.';
-    if(sentTools.some(t=>t.name===askTool.name))instructions+=' Ask via workday_ask_user only when essential information is missing.';
+    if(sentTools.some(t=>t.name===askTool.name))instructions+=' Use the latest answer already supplied. Call workday_ask_user alone and only for essential unanswered questions. Never infer permission from an earlier answer.';
     if(canRecoverHtml)instructions+=' Save the requested HTML via workday_artifact_write.';
    }
   }
@@ -211,7 +264,8 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
    }),modelSignal);
    steering.signal.throwIfAborted();
    // Reject an entire proposed batch before it can enter the checkpoint or dispatch loop.
-   validateToolBatch(result.calls,sentTools);
+   const validated=validateToolBatch(result.calls,sentTools);
+   if(result.calls.length===1&&repeatedClarification(state,result.calls[0],validated[0]))throw new ToolInputMismatch();
    if(continuation){
     const text=continuation.finish(result.text);
     requireThat(text.startsWith(draft),'续写分片与最终输出不一致','MODEL_PROTOCOL');

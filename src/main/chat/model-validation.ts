@@ -25,16 +25,16 @@ export function toolRegistry(tools:RuntimeTool[]){
 }
 /** A proposal can be corrected before dispatch. Host authorization failures must not be retried. */
 export class ToolInputMismatch extends AppError {
- constructor(){super('MODEL_PROTOCOL','工具参数与本轮声明不符，本批未执行。');}
+ constructor(message='工具参数与本轮声明不符，本批未执行。'){super('MODEL_PROTOCOL',message);}
 }
 /** Validate the complete batch before returning any executable argument object. */
 export function validateToolBatch(calls:RuntimeToolCall[],tools:RuntimeTool[]):Record<string,unknown>[] {
  requireThat(Array.isArray(calls)&&calls.length<=MODEL_LIMITS.calls,'模型工具批次超过上限','LIMIT');const registry=toolRegistry(tools),ids=new Set<string>();
- return calls.map(call=>{
+ const validated=calls.map(call=>{
   requireThat(isRecord(call)&&typeof call.id==='string'&&/^[\w.:-]{1,200}$/.test(call.id)&&!ids.has(call.id),'工具调用 ID 无效或重复','MODEL_PROTOCOL');ids.add(call.id);
   requireThat(typeof call.name==='string'&&call.name.length>0&&call.name.length<=200,'模型工具名称无效','MODEL_PROTOCOL');
   const tool=registry.get(call.name);requireThat(tool,'模型请求了未注册工具，本批未执行','TOOL_NOT_OFFERED');
-  requireThat(!(tool.interactiveGeneration||tool.requiresUserInput)||calls.length===1,'交互操作需要逐步核对结果，每次只能调用一个工具','MODEL_PROTOCOL');
+  requireThat(!tool.interactiveGeneration||calls.length===1,'交互操作需要逐步核对结果，每次只能调用一个工具','MODEL_PROTOCOL');
   boundedString(call.arguments,MODEL_LIMITS.argumentBytes,'工具参数超过上限');
   let args:unknown;try{args=JSON.parse(call.arguments);}catch{throw new AppError('MODEL_PROTOCOL','模型工具参数不是完整 JSON');}
   requireThat(isRecord(args),'模型工具参数必须为对象','MODEL_PROTOCOL');checkJsonDepth(args);
@@ -47,6 +47,9 @@ export function validateToolBatch(calls:RuntimeToolCall[],tools:RuntimeTool[]):R
   }
   return args;
  });
+ // Give structural and security failures precedence over a correctable mix.
+ if(calls.length>1&&calls.some(c=>registry.get(c.name)?.requiresUserInput))throw new ToolInputMismatch('提问需要单独调用，本批未执行。');
+ return validated;
 }
 export function ensureFreshCallIds(calls:RuntimeToolCall[],history:NativeItem[]){
  const previous=new Set<string>();for(const item of history){if(item.type==='function_call'&&typeof item.call_id==='string')previous.add(item.call_id);if(item.role==='assistant'&&Array.isArray(item.tool_calls))for(const call of item.tool_calls)if(isRecord(call)&&typeof call.id==='string')previous.add(call.id);}

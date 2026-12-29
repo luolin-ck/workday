@@ -49,6 +49,8 @@ When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Tes
 ## Everyday shortcuts
 
 - While a task runs, press **Enter** to queue a follow-up. Click **引导** beside a queued message or press **⌘Enter** in the composer to steer the current task. The text stays visible in the same turn.
+- Use **引导** to change direction before the next action. Completed actions stay in effect.
+- After a failed turn in an ordinary chat or **标准执行**, send “continue” on its own to resume eligible tasks with the same model, workflow and references. WorkDay reuses completed results. Check any action with an unknown outcome first.
 - Press **⌘K** to find projects, chats, tasks, schedules and pages. Enter several keywords to narrow the list, use the arrow keys to browse across pages and press Enter to open a result. Restore archived projects and chats from **查看归档** in the project sidebar. Re-enable any schedules you need after restoring a project.
 - On Home, click **新增待办** to add tasks. In smaller windows, the calendar opens in week view. Expand it to see the full month without losing the selected date or your draft. Enter saves and keeps the field open. Esc closes it. Choose **修改截止日期**, pick a date and click **保存**. For an existing deadline, **清除** removes it immediately and closes the dialog. You can undo either change. To move the task to another day, choose **编辑与改期**.
 - Click the illustrated banner above the Home agenda to play the [offline I Ching game](iching.md). Toss three coins six times or complete the cast in one click. The banner shows your progress until you change dates or reload.
@@ -81,6 +83,8 @@ Start speaking when you see **录制中**. While **转写准备中** is visible,
 ## Follow up in the same chat
 
 New standard chats remember selected tasks, manual documents, and knowledge tree articles, even after you switch chats or reopen WorkDay. Removing a task stops future messages from using it to access DingTalk documents. Attachments apply to one message. Existing chats keep their previous behavior.
+
+Removing a reference or narrowing it to an excerpt drops previous tool results from the next request. Text already visible in chat stays in the conversation. You can paste a document link in a clarification card or say “offline only” to stop further web searches and page reads for this task.
 
 New standard chats with a Responses source use server-side continuation by default. WorkDay asks the provider to save messages and tool results under its retention policy. If the previous response expires or the provider rejects the feature or does not confirm storage, WorkDay automatically continues from local history.
 
