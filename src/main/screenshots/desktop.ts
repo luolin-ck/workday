@@ -53,7 +53,12 @@ export async function desktopRegion(display:Display,area:ShotRect,scroll:boolean
    (now.length===1&&sources.length===1&&!sources[0].display_id?sources[0]:undefined);
  if(!source||source.thumbnail.isEmpty())throw unavailable();
  const image=pixels(source.thumbnail);
- const crop=captureArea(area,display.bounds,image.getSize());
+ // Match the frozen frame's two rounded coordinate conversions. With a
+ // fractional scale a direct display-to-selection crop can differ by 1 px.
+ const work=captureArea(display.workArea,display.bounds,image.getSize());
+ const crop=captureArea(area,display.workArea,work);
+ crop.x+=work.x;
+ crop.y+=work.y;
  if(!fits(crop)||(scroll&&(crop.width*crop.height>SCROLL_LIMITS.framePixels||crop.height>SCROLL_LIMITS.frameSide)))
   throw Error('截图区域过大，请重新框选较小区域。');
  const result=image.crop(crop);

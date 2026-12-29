@@ -8,13 +8,11 @@ import { MeetingHistory, Transcript } from './Transcript';
 
 export { MeetingTitlebar } from './MeetingRow';
 
-type Request = MeetingOrigin & { needsSetup: boolean };
-
 export function MeetingProvider({ children, page, date }: { children: ReactNode; page: Page; date: string }) {
   const { go, openDay } = useApp();
   const [state, setState] = useState(initialState);
   const [history, setHistory] = useState(false);
-  const [request, setRequest] = useState<Request | null>(null);
+  const [setup, setSetup] = useState<MeetingOrigin | null>(null);
   const [origin, setOrigin] = useState<MeetingOrigin | null>(null);
   const [focus, setFocus] = useState<MeetingOrigin | null>(null);
   const [failure, setFailure] = useState('');
@@ -24,11 +22,12 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
   const { active, pack, detail } = state;
 
   const latest = useRef(initialState);
+  const starting = useRef(false);
   const receive = useCallback((next: MeetingState) => {
     if (next.revision < latest.current.revision) return;
     latest.current = next;
     setState(next);
-    if (next.active) setRequest(null);
+    if (next.active || next.pack.status === 'installed') setSetup(null);
     if (next.detail) setHistory(false);
   }, []);
   const command = useCallback(async (cmd: MeetingCommand) => {
@@ -38,6 +37,20 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     if (!result.ok) throw new InputError(result.error.message);
     receive(result.value);
   }, [receive]);
+
+  // Only a record-button action starts capture. Installing the pack or
+  // returning to the calendar never replays an earlier request.
+  const record = useCallback(async (meeting: Meeting | null) => {
+    if (starting.current || latest.current.active || latest.current.pack.status !== 'installed') return;
+    starting.current = true;
+    try {
+      await command({ type: 'start', meeting });
+    } catch (error) {
+      setFailure(error instanceof InputError ? error.message : '无法开始录制，请重试。');
+    } finally {
+      starting.current = false;
+    }
+  }, [command]);
 
   useEffect(() => {
     const bridge = window.workday.meetings;
@@ -53,11 +66,11 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
       await initialized;
       if (!mounted || latest.current.active) return;
       setHistory(false);
-      setRequest({ meeting, date: meeting?.startDate ?? localDate(meeting ? new Date(meeting.start) : new Date()),
-        needsSetup: latest.current.pack.status !== 'installed' });
+      if (latest.current.pack.status === 'installed') return record(meeting);
+      setSetup({ meeting, date: meeting?.startDate ?? localDate(meeting ? new Date(meeting.start) : new Date()) });
     });
     return () => { mounted = false; unsubscribe(); stopActivity?.(); off(); };
-  }, [command, receive]);
+  }, [command, receive, record]);
 
   useEffect(() => {
     if (!state.error) setDismissed('');
@@ -69,7 +82,7 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
   }, [focus]);
 
   function settings(source: MeetingOrigin) {
-    setRequest(null);
+    setSetup(null);
     setOrigin(source);
     go('设置', 'meetingPack');
   }
@@ -80,13 +93,11 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     openDay?.(origin.date);
   }
 
-  // An installation finishing while the prompt is open cannot turn "Settings" into "Start".
-  const ready = !request?.needsSetup && pack.status === 'installed';
   const guide = packGuide(pack);
   const error = failure || (state.error !== dismissed ? state.error : '');
   return <RecordingContext.Provider value={{
     state, command, rowVisible: page === 'Home' && rowVisible, showRow,
-    history: () => setHistory(true), request: meeting => setRequest({ meeting, date, needsSetup: pack.status !== 'installed' }),
+    history: () => setHistory(true), request: record,
     settings: meeting => settings({ meeting, date }), back: origin ? back : null,
     focus: page === 'Home' && focus?.date === date ? focus : null, focused: () => setFocus(null)
   }}>
@@ -94,23 +105,15 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     {history && !detail && <MeetingHistory onClose={() => setHistory(false)} />}
     {detail && <Transcript key={detail.id} record={detail}
       onClose={() => void command({ type: 'open', id: null }).catch(e => setFailure(e.message))} />}
-    {request && !active && <Modal confirmation title={ready ? '开始录制？' : '录制前' + guide.hint}
-      submit={ready ? '开始录制' : '前往设置'} closeLabel={ready ? '取消' : guide.dismiss}
-      onClose={() => setRequest(null)} onSubmit={async () => {
-        if (!ready) {
-          if (detail) await command({ type: 'open', id: null });
-          settings(request);
-          return;
-        }
-        await command({ type: 'start', meeting: request.meeting });
+    {setup && !active && <Modal confirmation title={'录制前' + guide.hint}
+      submit="前往设置" closeLabel={guide.dismiss}
+      onClose={() => setSetup(null)} onSubmit={async () => {
+        if (detail) await command({ type: 'open', id: null });
+        settings(setup);
       }}>
-      {ready ? <>
-        <p>{request.meeting?.title ?? '临时会议'}</p>
-        <p>使用系统当前麦克风在本机转写。戴耳机可能听不到对方。只保存文字，不能回放。</p>
-        <p className="muted">请先告知参会人并取得同意。会议软件静音或离会后，WorkDay 仍会收音。</p>
-      </> : <p>{guide.message}</p>}
+      <p>{guide.message}</p>
     </Modal>}
-    {error && !detail && !request && <Modal title={note === undefined ? '会议转写' : '写手记'}
+    {error && !detail && !setup && <Modal title={note === undefined ? '会议转写' : '写手记'}
       onClose={() => { setNote(undefined); setDismissed(state.error ?? ''); setFailure(''); }}
       onSubmit={note === undefined ? undefined : async () => { await command({ type:'saveNote', text:note }); setNote(undefined); }}
       submitDisabled={!note?.trim()}

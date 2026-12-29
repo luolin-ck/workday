@@ -76,6 +76,63 @@ it('keeps the selected first screen if the wheel moves before the first live rea
  expect(windows[0].destroy).toHaveBeenCalledOnce();
  expect(windows[0].webContents.send.mock.calls.some(([,s]:any)=>s.phase==='preview')).toBe(false);
 });
+it('automatically recovers from a transient browser repaint without flashing a warning',async()=>{
+ const {state}=await begin();
+ read.mockResolvedValueOnce(frame(310)).mockResolvedValue(frame(68));
+ await vi.advanceTimersByTimeAsync(500);
+ expect(state()).toMatchObject({phase:'tracking',height:388,count:2});
+ expect(windows[0].webContents.send.mock.calls.some(([,s]:any)=>s.hint?.includes('未对齐'))).toBe(false);
+});
+it('warns on sustained loss of overlap and clears the warning when the last position returns',async()=>{
+ const {state}=await begin(80);
+ read.mockResolvedValue(frame(390));
+ await vi.advanceTimersByTimeAsync(240);
+ expect(state().hint).not.toContain('未对齐');
+ await vi.advanceTimersByTimeAsync(650);
+ expect(state().hint).toContain('未对齐');
+ expect(state().height).toBe(400);
+ read.mockResolvedValue(frame(80));
+ await vi.advanceTimersByTimeAsync(300);
+ expect(state().hint).not.toContain('未对齐');
+ expect(state().height).toBe(400);
+});
+it('keeps tracking when Done would silently omit an unaligned last screen',async()=>{
+ const {state,act}=await begin(80);
+ read.mockResolvedValue(frame(390));
+ await act('finish');
+ expect(write).not.toHaveBeenCalled();
+ expect(state().hint).toContain('未对齐');
+ read.mockResolvedValue(frame(175));
+ await vi.advanceTimersByTimeAsync(300);
+ expect(state()).toMatchObject({height:495,count:3});
+ await act('finish');
+ expect(write).toHaveBeenCalledOnce();
+ expect(write.mock.calls[0][0][0].blobs['image/png'].size).toBe(495*480*4);
+ expect(vi.getTimerCount()).toBe(0);
+});
+it('allows explicitly copying only the stitched part if the user cannot recover the last screen',async()=>{
+ const {state,act}=await begin(80);
+ read.mockResolvedValue(frame(390));
+ await act('finish');
+ await vi.advanceTimersByTimeAsync(900);
+ expect(write).not.toHaveBeenCalled();
+ expect(state().hint).toContain('再点完成');
+ await act('finish');
+ expect(write).toHaveBeenCalledOnce();
+ expect(write.mock.calls[0][0][0].blobs['image/png'].size).toBe(400*480*4);
+ expect(vi.getTimerCount()).toBe(0);
+});
+it('forgets the partial-copy choice once scrolling resumes',async()=>{
+ const {state,act}=await begin(80);
+ read.mockResolvedValue(frame(390));
+ await act('finish');
+ read.mockResolvedValue(frame(125));
+ await vi.advanceTimersByTimeAsync(300);
+ read.mockResolvedValue(frame(450));
+ await act('finish');
+ expect(state().hint).toContain('再点完成');
+ expect(write).not.toHaveBeenCalled();
+});
 it('keeps an inactive click-through mask outside the exact selection until cancel',async()=>{
  const {state,act}=await begin();
  expect(state().phase).toBe('tracking');

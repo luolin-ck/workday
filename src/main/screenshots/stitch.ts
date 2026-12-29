@@ -38,7 +38,32 @@ function fingerprints({width,height,data}:Frame){
   rows[y]=hash;
   interior[y]=coarse;
  }
- return {rows,interior};
+ return {rows,interior,bands:edgeBands(pixels,width,height)};
+}
+
+// A hover, caret or floating control can invalidate entire scanlines. Retain
+// just the direction of strong horizontal contrast at 128 positions per row.
+// These compact signatures follow letter shapes even when their colors change.
+function edgeBands(pixels:Uint32Array,width:number,height:number){
+ const bands=Array.from({length:8},()=>new Int32Array(height));
+ const perBand=16; // Two bits per edge fill a 32-bit word.
+ const samples=bands.length*perBand,contrast=40*4;
+ const positions=Array.from({length:samples+1},(_,i)=>Math.floor(i*(width-1)/samples));
+ const light=(p:number)=>(p&255)+2*((p>>>8)&255)+((p>>>16)&255);
+ for(let y=0;y<height;y++){
+  const start=y*width;
+  let last=light(pixels[start]),i=0;
+  for(const band of bands){
+   let edges=0;
+   for(let k=0;k<perBand;k++){
+    const value=light(pixels[start+positions[++i]]),delta=value-last;
+    edges=(edges<<2)|(delta>contrast?1:delta< -contrast?2:0);
+    last=value;
+   }
+   band[y]=edges;
+  }
+ }
+ return bands;
 }
 
 // Match short vertical runs instead of individual scanlines. A single row of
@@ -92,7 +117,7 @@ function displacement(previous:Int32Array,current:Int32Array,overlap:number){
  return step;
 }
 
-function align(previous:Int32Array,current:Int32Array){
+function align(previous:Int32Array,current:Int32Array,minMatch=.97){
  const height=current.length,overlap=Math.max(10,Math.ceil(height*.16));
  const step=displacement(previous,current,overlap);
  if(step===undefined||step==='same')return step;
@@ -126,13 +151,49 @@ function align(previous:Int32Array,current:Int32Array){
  }
  // Even a few unmatched scanlines can be the only difference between two
  // numbered rows. An uncertain frame must not replace the last good one.
- if(matched<4||matched<changed*.97||longest<4)return;
+ if(matched<4||matched<changed*minMatch||longest<4)return;
  return {step,seam};
+}
+
+// Keep the strict whole-row match for sparse numbers and repeated lines.
+// A less exact match needs independent agreement across the document.
+function alignBands(previous:Int32Array[],current:Int32Array[]){
+ const seams:number[]=[];
+ let step=0;
+ for(let i=0;i<current.length;i++){
+  const match=align(previous[i],current[i],.75);
+  if(!match||match==='same')continue;
+  if(step&&step!==match.step)return;
+  step=match.step;
+  seams.push(match.seam);
+ }
+ if(step&&seams.length<3)return;
+
+ // Verify the proposed shift across all the ink, including bands that did
+ // not vote. A scrolling widget cannot speak for an unrelated document.
+ // A zero shift allows a highlight to vanish when moving to Done.
+ let ink=0,matched=0,support=0;
+ for(let i=0;i<current.length;i++){
+  const a=previous[i],b=current[i];
+  let hits=0;
+  for(let y=0;y<b.length-step;y++){
+   if(!a[y+step]&&!b[y])continue;
+   ink++;
+   if(a[y+step]===b[y])hits++;
+  }
+  if(hits>=12)support++;
+  matched+=hits;
+ }
+ const required=step ? .6 : .8;
+ if(support<3||matched<ink*required)return;
+ if(!step)return 'same';
+ seams.sort((a,b)=>a-b);
+ return {step,seam:seams[Math.floor(seams.length/2)]};
 }
 
 export class ScrollStitcher{
  private readonly pieces:Buffer[]=[];
- private last?:{width:number;rows:Int32Array;interior:Int32Array};
+ private last?:{width:number;rows:Int32Array;interior:Int32Array;bands:Int32Array[]};
  private totalHeight=0;
  private accepted=0;
  get height(){return this.totalHeight;}
@@ -149,7 +210,8 @@ export class ScrollStitcher{
   const first=!this.last;
   let seam=0,added=height;
   if(this.last){
-   const shift=align(this.last.rows,marks.rows)??align(this.last.interior,marks.interior);
+   const shift=align(this.last.rows,marks.rows)??align(this.last.interior,marks.interior)
+    ??alignBands(this.last.bands,marks.bands);
    if(!shift)return 'mismatch';
    if(shift==='same')return 'same';
    added=shift.step;seam=shift.seam;

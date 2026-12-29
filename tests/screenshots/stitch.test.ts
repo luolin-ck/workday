@@ -44,7 +44,84 @@ function page(offset:number,height=352,options:{bar?:boolean;repeat?:boolean;fai
  return frame;
 }
 
+// A document with unique lines. The browser repaints glyphs and highlights
+// whichever paragraph happens to be under the stationary pointer.
+function documentFrame(offset:number,hover=false):Frame{
+ const width=480,height=360,frame={width,height,data:Buffer.alloc(width*height*4,255)};
+ if(hover)block(frame,0,126,width,80,209);
+ for(let y=0;y<height;y++){
+  const row=y+offset;
+  if(row%24>=16)continue;
+  for(let x=12;x<width-24;x+=5){
+   let n=Math.imul((row>>1)*157+x,0x9e3779b1);
+   n=Math.imul(n^(n>>>16),0x85ebca6b);
+   if(n>>>30===0)block(frame,x,y,3,1,hover?36:30);
+  }
+ }
+ return frame;
+}
+
 describe('manual downward scroll capture',()=>{
+ it('follows the text through a browser repaint, hover and an inset floating control',()=>{
+  const s=new ScrollStitcher();
+  s.add(documentFrame(0));
+  for(const offset of [7,56,178,391,405]){
+   const f=documentFrame(offset,offset%2===1);
+   block(f,362,80+offset%40,32,70,80);
+   expect(s.add(f)).toBe('appended');
+   expect(s.height).toBe(360+offset);
+  }
+  const result=s.finish(),reference=[0,360,720].map(y=>documentFrame(y));
+  const ink=(data:Buffer,line:number)=>data.subarray(line*480*4,(line*480+330)*4).map(v=>v<128?0:255);
+  for(let y=0;y<result.height;y++){
+   const row=reference[Math.floor(y/360)];
+   expect(Buffer.compare(ink(result.data,y),ink(row.data,y%360))).toBe(0);
+  }
+ });
+ it('recognizes the same position when moving to Done removes a paragraph highlight',()=>{
+  const s=new ScrollStitcher();
+  s.add(documentFrame(0));
+  const highlighted=documentFrame(137,true);
+  block(highlighted,42,148,330,32,188);
+  expect(s.add(highlighted)).toBe('appended');
+  expect(s.add(documentFrame(137))).toBe('same');
+  expect([s.height,s.count]).toEqual([497,2]);
+ });
+ it('keeps the last good text on pointer changes, a reverse scroll or a lost overlap',()=>{
+  const s=new ScrollStitcher();
+  s.add(documentFrame(0));
+  expect(s.add(documentFrame(0,true))).toBe('same');
+  expect(s.add(documentFrame(83,true))).toBe('appended');
+  expect(s.add(documentFrame(19))).toBe('mismatch');
+  expect(s.add(documentFrame(410))).toBe('mismatch');
+  expect(s.add(documentFrame(132))).toBe('appended');
+  expect([s.height,s.count]).toEqual([492,3]);
+ });
+ it('does not report the same position when unchanged columns hide loss of overlap in the text',()=>{
+  const s=new ScrollStitcher(),a=image(288,324),b=image(288,324,400);
+  for(let y=0;y<324;y++)a.data.copy(b.data,y*288*4,y*288*4,(y*288+181)*4);
+  s.add(a);
+  expect(s.add(b)).toBe('mismatch');
+  expect(s.finish().data.equals(a.data)).toBe(true);
+ });
+ it('does not stitch a moving column when the rest of the document has no overlap',()=>{
+  const s=new ScrollStitcher(),column=image(288,324,40),b=image(288,324,400);
+  for(let y=0;y<324;y++)column.data.copy(b.data,y*288*4,y*288*4,(y*288+110)*4);
+  s.add(image(288,324));
+  expect(s.add(b)).toBe('mismatch');
+  expect(s.height).toBe(324);
+ });
+ it('ignores localized painting changes, but never extends a page from a single moving widget',()=>{
+  const s=new ScrollStitcher(),first=image(288,324),next=image(288,324,40);
+  s.add(first);
+  for(let y=100;y<109;y++)next.data[(y*288+120)*4]^=128;
+  expect(s.add(next)).toBe('appended');
+  expect(s.height).toBe(364);
+  const widget=image(288,324,91);
+  for(let y=0;y<324;y++)widget.data.copy(next.data,(y*288+70)*4,(y*288+70)*4,(y*288+116)*4);
+  expect(s.add(next)).not.toBe('appended');
+  expect(s.height).toBe(364);
+ });
  it('keeps the first header and last footer once across uneven steps, including repeated row labels',()=>{
   const s=new ScrollStitcher();
   expect([s.count,s.height]).toEqual([0,0]);

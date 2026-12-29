@@ -12,7 +12,16 @@ export const componentTheme = createTheme({
   spacing: { xs: 'var(--component-space-xs)', sm: 'var(--component-space-sm)', md: 'var(--component-space-md)', lg: 'var(--component-space-lg)', xl: 'var(--component-space-xl)' },
   defaultRadius: 'md',
   components: {
-    Button: Button.extend({ defaultProps: { size: 'sm', variant: 'default' } }),
+    Button: Button.extend({
+      defaultProps: { size: 'sm', variant: 'default' },
+      // Mantine also sets --button-hover inline. Read the palette through the root aliases.
+      vars: (_, { variant, color }) => ({
+        root: variant === 'subtle' && !color ? {
+          '--button-hover': 'var(--mantine-color-default-hover)',
+          '--button-color': 'var(--mantine-color-default-color)'
+        } : {}
+      })
+    }),
     ActionIcon: ActionIcon.extend({ defaultProps: { size: 'var(--size-action)', variant: 'subtle', color: 'var(--soft-text)' } }),
     Input: Input.extend({ defaultProps: { size: 'sm' } }),
     Checkbox: Checkbox.extend({ defaultProps: { size: 'sm', color: 'var(--accent)', iconColor: 'var(--accent-ink)' } }),

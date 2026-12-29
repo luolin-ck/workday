@@ -26,10 +26,58 @@ async function main() {
       executablePath: executable || require('electron'), args: executable ? [] : [root], env, timeout: 30000
     }, { mockHolidays: true, credentials: true });
     page = await getMainFixturePage(app);
+    const win = await app.browserWindow(page);
+    await win.evaluate(w => { w.webContents.setBackgroundThrottling(false); w.showInactive(); });
     page.on('pageerror', error => errors.push(error.message));
     await settings();
   };
   // Palette values alone cannot detect a component hover rule overriding the label.
+  const checkSubtle = async name => {
+    const button = label => page.getByRole('button', { name: label, exact: true });
+    const checkHover = async (label, expanded = false) => {
+      const control = button(label);
+      if (expanded) {
+        await control.click();
+        await page.mouse.move(1, 1);
+        assert.equal(await control.getAttribute('aria-expanded'), 'true');
+      } else {
+        await control.hover();
+      }
+      const colors = await control.evaluate(el => {
+        for (const animation of el.getAnimations()) if (animation instanceof CSSTransition) animation.finish();
+        const theme = getComputedStyle(document.documentElement);
+        // Normalize CSS colors (including color-mix) before comparing them.
+        const ctx = document.createElement('canvas').getContext('2d');
+        const color = value => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = value;
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data].join(',');
+        };
+        return {
+          hovered: el.matches(':hover'),
+          actual: [color(getComputedStyle(el).backgroundColor), color(getComputedStyle(el.querySelector('.mantine-Button-label')).color)],
+          expected: [color(theme.getPropertyValue('--button-hover')), color(theme.getPropertyValue('--text'))]
+        };
+      });
+      console.log(name, label, colors);
+      assert.equal(colors.hovered, !expanded, name + ' hover target ' + label);
+      if (label === '今天') await page.screenshot({
+        path: path.join(output, name + '-today-hover.png'), scale: 'css',
+        clip: await page.locator('.calendar .section-heading').boundingBox()
+      });
+      assert.deepEqual(colors.actual, colors.expected, name + ' ' + label + ' hover must use the active palette');
+      if (expanded) await control.click();
+    };
+    await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: 'Home', exact: true }).click();
+    await checkHover('今天');
+    if (await page.evaluate(() => innerWidth <= 970)) {
+      await checkHover('月历');
+      await checkHover('月历', true);
+    }
+    await settings();
+    await checkHover('使用指南');
+  };
   const checkSubmit = async name => {
     await page.getByRole('tab', { name: '模型', exact: true }).click();
     await page.getByRole('button', { name: '添加模型源', exact: true }).click();
@@ -63,6 +111,8 @@ async function main() {
             name + ' modal edges should fade from a 5% white highlight');
         }
       }
+      // Capturing the dialog can move the pointer off the submit button.
+      if (state === 'hover' || state === 'pressed') await save.hover();
       if (state === 'pressed') await page.mouse.down();
       const pseudo = { rest: ':not(:hover)', focus: ':focus', hover: ':hover', pressed: ':active' };
       assert.ok(await save.evaluate((el, selector) => el.matches(selector), pseudo[state]), name + '/' + state);
@@ -128,6 +178,7 @@ async function main() {
     await verify('mono', 'compact');
     assert.equal(await page.evaluate(() => localStorage.getItem('workday.appearance')), null);
     assert.equal(await page.evaluate(() => localStorage.getItem('fixture.unrelated')), 'preserve');
+    await checkSubtle('mono');
     await checkSubmit('mono');
     const panel = page.locator('.appearance-settings');
     assert.equal(await panel.locator('select, details, input').count(), 0);
@@ -152,6 +203,7 @@ async function main() {
     await page.getByRole('tooltip', { name: '深色', exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await verify('dark', 'compact');
+    await checkSubtle('dark');
     await checkSubmit('dark');
     await page.emulateMedia({ colorScheme: 'light' });
     await verify('dark', 'compact');
@@ -166,6 +218,7 @@ async function main() {
       assert.equal(await page.locator('html').getAttribute('data-mantine-color-scheme'), colorScheme);
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
       await panel.screenshot({ path: path.join(output, colorScheme + '-660.png'), animations: 'disabled' });
+      await checkSubtle('system-' + colorScheme);
       await checkSubmit('system-' + colorScheme);
     }
     await app.close();

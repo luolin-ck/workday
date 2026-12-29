@@ -34,6 +34,8 @@ type Session={
  mask?:ReturnType<typeof scrollMask>;
  paused?:boolean;
  area?:ShotRect;
+ mismatchSince?:number;
+ partialOffered?:boolean;
  stopping?:boolean;
  escape?:boolean;
 };
@@ -183,6 +185,9 @@ export function createScreenshots(options:Options){
   if(s.stitching!.count<2){fail(s,Error('未识别到向下滚动，请重新框选可滚动的内容。'));return;}
   tracking(s,hint);
  }
+ function nextSample(s:Session,delay:number){
+  s.timer=setTimeout(()=>{s.sampled=sample(s);},delay);
+ }
  async function sample(s:Session){
   const stitch=s.stitching;
   if(!stitch||!s.area||s.paused)return;
@@ -192,22 +197,41 @@ export function createScreenshots(options:Options){
    if(!valid(s)||s.stitching!==stitch||s.paused)return;
    const outcome=stitch.add({...image.getSize(),data:image.toBitmap()});
    if(outcome==='limit'){pause(s,'已达上限，可完成复制');return;}
-   tracking(s,outcome==='mismatch'?'未对齐，请向上回滚少许':undefined);
+   // A repaint during momentum scrolling can fail for a single frame.
+   // Retry against the last good image before asking the user to back up.
+   if(outcome==='mismatch'){
+    s.mismatchSince??=Date.now();
+    if(!s.stopping&&!s.partialOffered&&Date.now()-s.mismatchSince>=450)tracking(s,'未对齐，请向上回滚少许');
+   }else{
+    s.mismatchSince=undefined;
+    s.partialOffered=false;
+    tracking(s);
+   }
    // Capture time is part of the interval. Never queue competing reads.
-   if(!s.stopping)s.timer=setTimeout(()=>{s.sampled=sample(s);},Math.max(24,150-(Date.now()-started)));
+   const interval=outcome==='same'?150:100;
+   if(!s.stopping)nextSample(s,Math.max(24,interval-(Date.now()-started)));
   }catch(e){if(valid(s)&&s.stitching===stitch&&!s.paused)fail(s,e);}
  }
  async function finish(s:Session){
   const stitch=s.stitching;
   if(!stitch||!s.area||s.stopping||stitch.count<2)return;
   s.stopping=true;
-  clearTimeout(s.timer);clearTimeout(s.deadline);
+  clearTimeout(s.timer);
   // A read started before the click can still return an earlier position.
   // Drain it before sampling the final position, then export exactly once.
   await s.sampled;
   if(!valid(s)||s.stitching!==stitch)return;
   if(!s.paused)await sample(s);
   if(!valid(s)||s.stitching!==stitch)return;
+  if(!s.paused&&s.mismatchSince!==undefined&&!s.partialOffered){
+   // Keep the accumulated image and original deadline while the user recovers.
+   s.stopping=false;
+   s.partialOffered=true;
+   tracking(s,'未对齐，再点完成复制前段');
+   nextSample(s,100);
+   return;
+  }
+  clearTimeout(s.deadline);
   try{
    const {width,height,data}=stitch.finish();
    await output(s,nativeImage.createFromBitmap(data,{width,height}),'copy');
@@ -244,8 +268,10 @@ export function createScreenshots(options:Options){
    if(!(b.x+b.width<=area.x||b.y+b.height<=area.y||b.x>=area.x+area.width||b.y>=area.y+area.height))
     throw Error('工具栏与选区重叠，请缩小选区。');
    try{s.escape=globalShortcut.register('Escape',()=>close(s));}catch{/* The toolbar still supports cancellation. */}
-   s.deadline=setTimeout(()=>{if(valid(s)&&!s.stopping)pause(s,'已停止采集，可完成复制');},90_000);
-   s.timer=setTimeout(()=>{s.sampled=sample(s);},80);
+   s.deadline=setTimeout(()=>{
+    if(valid(s))pause(s,s.mismatchSince===undefined?'已停止采集，可完成复制':'已停止，可复制已拼部分');
+   },90_000);
+   nextSample(s,80);
   }catch(e){fail(s,e);}
  }
  async function output(s:Session,image:NativeImage,target:'copy'|'save'){
