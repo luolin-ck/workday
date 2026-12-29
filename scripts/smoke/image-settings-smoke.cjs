@@ -93,13 +93,14 @@ async function main() {
     ];
     const source = await call('sources.save', { name: '示例模型源', baseUrl: 'https://image-settings.invalid/v1', models });
     await openSettings();
-    assert.equal(await tab('系统').getAttribute('aria-selected'), 'true');
+    assert.equal(await tab('通用').getAttribute('aria-selected'), 'true');
     assert.equal(await tab('生图').count(), 0);
-    await page.locator('.default-models').getByRole('heading', { name: '默认生图模型', exact: true }).waitFor();
     await tab('模型').click();
+    await page.locator('.default-models').getByRole('heading', { name: '默认生图模型', exact: true }).waitFor();
+    await page.locator('.source-select').filter({ hasText: source.name }).click();
     assert.equal(await page.locator('.default-models').count(), 0);
     assert.equal(await page.getByRole('combobox', { name: '添加生图模型', exact: true }).count(), 1, 'Source must have one add-image-model dropdown');
-    record('Image defaults belong to System and source model selection stays on Models');
+    record('Image defaults and source model selection share the Models tab with separate controls');
     if (process.env.WORKDAY_IMAGE_SETTINGS_RED) { result = { passed: true, checks, errors, layouts }; return; }
     await call('sources.save', { id: source.id, expectedVersion: source.version, name: source.name, baseUrl: source.baseUrl,
       models: models.map(model => model.id === 'demo-image-studio' || model.id === 'demo-image-fast' ? { ...model, supportsChat: false } : model) });
@@ -149,7 +150,7 @@ async function main() {
     assert.equal(cardStyle.matching, true, 'Image models share ordinary model card styling');
     record('Select immediately persists, excludes duplicates, counts all selected models and removes/re-adds cards; image designation keeps chat capability');
 
-    await tab('系统').click();
+    await page.getByRole('button', { name: '默认模型', exact: true }).click();
     const primary = () => page.getByRole('combobox', { name: '默认生图模型', exact: true });
     const fallback = () => page.getByRole('combobox', { name: '备选生图模型', exact: true });
     const primaryRef = { sourceId: source.id, modelId: 'demo-image-studio' };
@@ -179,9 +180,11 @@ async function main() {
       for (const width of [1400, 660]) {
         await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.fromId(globalThis.__imageSettingsFixture.windowId).setSize(width, 960), width);
         await page.waitForFunction(width => innerWidth === width, width);
-        await tab('模型').click(); await page.locator('.source-image-models').scrollIntoViewIfNeeded(); await geometry(theme + '-source-' + width);
+        await tab('模型').click();
+        await page.locator('.source-select').filter({ hasText: source.name }).click();
+        await page.locator('.source-image-models').scrollIntoViewIfNeeded(); await geometry(theme + '-source-' + width);
         await screenshot(theme + '-source-' + width + '.png');
-        await tab('系统').click();
+        await page.getByRole('button', { name: '默认模型', exact: true }).click();
         await primary().scrollIntoViewIfNeeded(); await geometry(theme + '-image-' + width);
         await screenshot(theme + '-image-' + width + '.png');
       }
@@ -189,7 +192,7 @@ async function main() {
     record('Source cards and image preferences render without overflow in all three appearance modes at desktop and narrow widths');
     assert.deepEqual(await app.evaluate(() => globalThis.__imageSettingsFixture.external), []);
     await app.close(); app = null;
-    await launch(); await openSettings();
+    await launch(); await openSettings(); await tab('模型').click();
     assert.deepEqual((await currentSource()).imageModelIds, ['demo-image-studio', 'demo-image-fast']);
     assert.equal(await storedDropdownValue(primary()), value(primaryRef));
     assert.equal(await storedDropdownValue(fallback()), value(fallbackRef));

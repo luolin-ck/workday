@@ -98,7 +98,7 @@ async function main(){
     for(const dark of [false,true]){
       if(dark){
         await nav('设置').click();
-        await page.getByRole('tab',{name:'系统',exact:true}).click();
+        await page.getByRole('tab',{name:'通用',exact:true}).click();
         await button('标准').click();
         await chooseTheme(page, 'dark');
         await mainWindow.evaluate(win=>win.setContentSize(660,620));

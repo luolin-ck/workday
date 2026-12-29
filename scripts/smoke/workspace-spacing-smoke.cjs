@@ -346,14 +346,14 @@ async function main() {
     assert.equal(await dialog.getByLabel('API Key',{exact:true}).getAttribute('type'),'password');
     await frame('settings-official-form');
     await dialog.getByRole('button',{name:'取消',exact:true}).click();
-    await tab('系统').click(); await capture('settings-appearance');
+    await tab('通用').click(); await capture('settings-appearance');
     await nav('收起侧栏');
     assert.ok((await capture('settings-icons')).titlebar.collapsed);
     await page.locator('.settings-nav').hover();
     await page.getByRole('tooltip', { name:'设置', exact:true }).waitFor();
     await nav('展开侧栏');
     assert.equal((await capture('settings-expanded')).titlebar.collapsed, false);
-    await page.getByRole('tab', { name:'系统', selected:true }).waitFor();
+    await page.getByRole('tab', { name:'通用', selected:true }).waitFor();
 
     await nav('Home');
     for (const [w,h] of [[1500,800],[1100,800],[660,620]]) {
@@ -414,11 +414,11 @@ async function main() {
     assert.equal(await draft.inputValue(),'待整理的本地草稿');
     check('Project sidebar responds to pointer, keyboard and reset; narrow history scrolls independently and the conversation draft survives navigation.');
 
-    await nav('设置'); await tab('系统').click();
+    await nav('设置'); await tab('通用').click();
     await chooseTheme(page, 'system');
     await nav('Home'); await capture('system-home');
     await nav('项目'); await capture('system-projects');
-    await nav('设置'); await tab('系统').click();
+    await nav('设置'); await tab('通用').click();
     await chooseTheme(page, 'dark');
     await size(660,620); await button('标准').scrollIntoViewIfNeeded(); await capture('dark-settings-660');
     await size(1500,800); await nav('Home');

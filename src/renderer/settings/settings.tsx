@@ -9,6 +9,7 @@ import { isOfficialOpenAI, OPENAI_API_KEYS_URL, OPENAI_BASE_URL, OPENAI_DEFAULT_
 import { InputError, Dropdown, Empty, Field, Hint, Modal, ModelPicker, modelValue, parseModel, stamp, useAction, useApp, type SettingsTarget } from '../shared/ui';
 import { themes, type Appearance, type AppearancePatch } from '../shared/appearance';
 import { WeatherSettings } from '../weather/weather';
+import { MeetingPackage } from '../meetings/MeetingPackage';
 import { ShortcutSettings } from './ShortcutSettings';
 import { CodexCliControls, useCodexCli } from './CodexCliControls';
 import { GitLinks } from './git-links';
@@ -347,6 +348,29 @@ function CredentialImport() {
  </section>;
 }
 
+const targetTabs = {
+  system: 'system', weather: 'system', models: 'models', defaults: 'models',
+  features: 'features', meetingPack: 'features', links: 'data'
+} as const satisfies Record<SettingsTarget, string>;
+type ModelSelection = 'defaults' | { sourceId?: string };
+
+function DefaultModels() {
+  const { state, call } = useApp();
+  const { busy, run } = useAction();
+  return <section className="default-models">
+    <h2>默认模型</h2>
+    <div className="default-model">
+      <Field label="新聊天默认模型">
+        <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
+          await call('settings.defaultModel', { model });
+        })} />
+      </Field>
+      <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
+    </div>
+    <ImageGenerationSettings />
+  </section>;
+}
+
 export function Settings({ appearance, appearanceDisabled, onAppearanceChange, weatherPreference, onWeatherChange, initialTab = 'system',
   onOpenGuide, setup, onGuideNext, onGuideClose }: {
   appearance: Appearance;
@@ -362,17 +386,22 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
 }) {
   const { state, call, report } = useApp();
   const updateAvailable = useContext(UpdateAvailableContext);
-  const requestedTab = initialTab === 'weather' ? 'system' : initialTab === 'links' ? 'data' : initialTab;
-  const [tab, setTab] = useState<'models' | 'system' | 'data'>(requestedTab);
-  useEffect(() => setTab(requestedTab), [requestedTab]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState(targetTabs[initialTab]);
+  const [selection, setSelection] = useState<ModelSelection>(initialTab === 'models' ? {} : 'defaults');
+  const showDefaults = selection === 'defaults';
+  useEffect(() => {
+    setTab(targetTabs[initialTab]);
+    if (initialTab === 'defaults') setSelection('defaults');
+    if (initialTab === 'models') setSelection({});
+  }, [initialTab]);
   const [edit, setEdit] = useState<Source | true | null>(null);
   const cli = useCodexCli();
   useEffect(() => {
     if (!setup) return;
-    setTab(setup.step === 'default' ? 'system' : 'models');
+    setTab('models');
+    if (setup.step === 'default') setSelection('defaults');
     if (setup.step === 'source') setEdit(true);
-    if (setup.step === 'model') setSelected(guideSource(state.sources, setup.track)?.id ?? null);
+    if (setup.step === 'model') setSelection({sourceId: guideSource(state.sources, setup.track)?.id});
   }, [setup]);
   const [deleting, setDeleting] = useState<Source | null>(null);
   const [catalogFailure, setCatalogFailure] = useState<{ sourceId: string; message: string } | null>(null);
@@ -382,7 +411,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
     summary: string;
   } | null>(null);
   const { busy, run } = useAction();
-  const source = state.sources.find(s => s.id === selected) ?? state.sources[0];
+  const source = showDefaults ? undefined : state.sources.find(s => s.id === selection.sourceId) ?? state.sources[0];
   const local = source?.protocol === 'codex-cli';
   return <section className="page settings-page">
     <Tabs value={tab} onChange={value => { if (value) setTab(value as typeof tab); }} keepMounted={false}>
@@ -403,28 +432,16 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
           </div>
         </Group>
       <Tabs.List className="tabs" aria-label="设置分类">
-        <Tabs.Tab type="button" value="system">系统</Tabs.Tab>
+        <Tabs.Tab type="button" value="system">通用</Tabs.Tab>
         <Tabs.Tab type="button" value="models">模型</Tabs.Tab>
+        <Tabs.Tab type="button" value="features">功能与权限</Tabs.Tab>
         <Tabs.Tab type="button" value="data">数据与连接</Tabs.Tab>
       </Tabs.List>
       </header>
-      {setup && onGuideNext && onGuideClose && <GuideHint track={setup.track} tab={tab}
+      {setup && onGuideNext && onGuideClose && <GuideHint track={setup.track} tab={tab === 'models' && showDefaults ? 'defaults' : tab}
         onNext={() => onGuideNext(setup.track)} onClose={onGuideClose} />}
       <Tabs.Panel value="system"><div className="system-settings">
         <AppearanceSettings appearance={appearance} disabled={appearanceDisabled} onChange={onAppearanceChange} />
-        <section className="default-models">
-          <h2>默认模型</h2>
-          <div className="default-model">
-            <Field label="新聊天默认模型">
-              <ModelPicker value={state.defaultModel} disabled={busy} onChange={model => void run(async () => {
-                await call('settings.defaultModel', { model });
-              })} />
-            </Field>
-            <p className="muted">仅用于新聊天，已有对话保持原模型。</p>
-          </div>
-          <ImageGenerationSettings />
-        </section>
-        <ComputerUseSettings />
         <ShortcutSettings />
         <section className="system-weather">
           <h2>天气位置</h2>
@@ -432,24 +449,30 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
         </section>
       </div></Tabs.Panel>
       <Tabs.Panel value="models"><CredentialImport /><div className="settings-layout">
-        <aside className="source-list" aria-label="模型源">
+        <aside className="source-list" aria-label="模型设置">
+          <UnstyledButton type="button" className="model-defaults-select" aria-pressed={showDefaults}
+            onClick={() => setSelection('defaults')}>
+            <Icon name="sliders" size="sm" />默认模型
+          </UnstyledButton>
           <div className="section-heading">
             <h2>模型源</h2>
             <Hint label="添加模型源"><ActionIcon type="button" aria-label="添加模型源" size="var(--size-settingsControl)" onClick={() => setEdit(true)}>
               <Icon name="plus" size="md" />
             </ActionIcon></Hint>
           </div>
-          {state.sources.map(s => <div className={`source-card ${source?.id === s.id ? 'selected' : ''}`} key={s.id}>
-            <UnstyledButton type="button" className="source-select" aria-pressed={source?.id === s.id} onClick={() => setSelected(s.id)}>
-              <strong><i className={s.enabled ? 'status-dot' : 'status-dot disabled'} /><span title={s.name}>{s.name}</span></strong>
-              <span className="source-meta" title={s.testStatus ?? '未测试'}>{s.models.length} 个模型 · {s.enabled ? s.testStatus ?? '未测试' : '已停用'}</span>
-            </UnstyledButton>
-            <Hint label="删除模型源"><ActionIcon type="button" className="source-delete" variant="subtle" size="var(--size-settingsControl)" aria-label={`删除模型源 ${s.name}`} onClick={() => setDeleting(s)}><Icon name="trash" size="sm" /></ActionIcon></Hint>
-          </div>)}
+          <div className="source-choices">
+            {state.sources.map(s => <div className={`source-card ${source?.id === s.id ? 'selected' : ''}`} key={s.id}>
+              <UnstyledButton type="button" className="source-select" aria-pressed={source?.id === s.id} onClick={() => setSelection({sourceId:s.id})}>
+                <strong><i className={s.enabled ? 'status-dot' : 'status-dot disabled'} /><span title={s.name}>{s.name}</span></strong>
+                <span className="source-meta" title={s.testStatus ?? '未测试'}>{s.models.length} 个模型 · {s.enabled ? s.testStatus ?? '未测试' : '已停用'}</span>
+              </UnstyledButton>
+              <Hint label="删除模型源"><ActionIcon type="button" className="source-delete" variant="subtle" size="var(--size-settingsControl)" aria-label={`删除模型源 ${s.name}`} onClick={() => setDeleting(s)}><Icon name="trash" size="sm" /></ActionIcon></Hint>
+            </div>)}
+          </div>
           {!state.sources.length && <Empty art="models" compact title="添加模型源">连接本地 Codex CLI、OpenAI 官方 API 或自定义兼容源。</Empty>}
         </aside>
         <div className="source-detail">
-          {source ? <>
+          {showDefaults ? <DefaultModels /> : source ? <>
             <div className="section-heading source-heading">
               <div className="source-heading-name"><h2 title={source.name}>{source.name}</h2><span>{local ? '本地 Codex CLI' : isOfficialOpenAI(source.baseUrl) ? 'OpenAI 官方 API' : 'OpenAI 兼容'}</span></div>
               <div className="actions">
@@ -490,6 +513,10 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
             <SourceActivity sourceId={source.id} />
           </> : <Empty art="models" title="还没有模型源">点击「模型源」旁的加号添加。</Empty>}
         </div>
+      </div></Tabs.Panel>
+      <Tabs.Panel value="features"><div className="feature-settings">
+        <ComputerUseSettings />
+        <MeetingPackage focused={initialTab === 'meetingPack'} />
       </div></Tabs.Panel>
       <Tabs.Panel value="data"><div className="data-settings">
       <article className="entry-card">
@@ -547,7 +574,8 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
     </div></Tabs.Panel>
     </Tabs>
     {deleting && <SourceDelete source={deleting} onClose={() => setDeleting(null)} />}
-    {edit && <SourceEditor source={edit === true ? undefined : edit} cli={cli} onSaved={setSelected} onClose={() => setEdit(null)} />}
+    {edit && <SourceEditor source={edit === true ? undefined : edit} cli={cli}
+      onSaved={sourceId => setSelection({sourceId})} onClose={() => setEdit(null)} />}
 
     {restore && <Modal title="备份验证通过" onClose={() => setRestore(null)} submit="恢复到新副本" onSubmit={async () => {
       const result = await call('data.restoreCopy', { token: restore.token });

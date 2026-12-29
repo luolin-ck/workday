@@ -1,0 +1,191 @@
+import {spawn,type ChildProcessWithoutNullStreams as Child} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import path from 'node:path';
+import {AppError} from '../validation';
+import {alignSpeech,type Utterance,type Speech} from './align';
+import {refineUtterance,speechText} from './refinement';
+
+export interface CaptureEvents {
+  ready(device:string):void;
+  level(n:number):void;
+  partial(text:string):void;
+  speech(part:Speech):void;
+  error(reason:string):void;
+}
+export interface Capture {stop(graceful:boolean):Promise<void>}
+type Launch=(kind:'asr'|'speaker'|'input')=>Child;
+type CaptureOptions={verify:(signal:AbortSignal)=>Promise<void>;permission:()=>Promise<boolean>;launch:Launch};
+const permissionHint='无法使用麦克风，请在「系统设置 → 隐私与安全性 → 麦克风」中允许 WorkDay。';
+const failures:Record<string,string>={
+  permission:permissionHint,deviceChanged:'输入设备已改变，收音已停止。',unavailable:'找不到可用的麦克风。',
+  stalled:'没有收到麦克风信号。',overrun:'音频处理跟不上，已停止收音。',conversion:'无法处理当前输入格式。'
+};
+const workerError='本机语音处理意外停止，请检查会议转写包。';
+const startupError='语音模型启动失败，请检查会议转写包或可用内存。';
+
+export function launcher(nativeDir:string,root:string):Launch{
+  return kind=>{
+    if(kind==='asr')return spawn(process.execPath,[path.join(__dirname,'asr-worker.js'),root],{
+      env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},stdio:'pipe'
+    });
+    if(kind==='speaker')return spawn(path.join(nativeDir,'meeting-speakers'),[root],{stdio:'pipe'});
+    return spawn(path.join(nativeDir,'meeting-input'),['--capture'],{stdio:'pipe'});
+  };
+}
+
+function engines(launch:Launch,signal:AbortSignal,onError:(message:string)=>void,onLine:(kind:'asr'|'speaker',line:string)=>void){
+  const processes:Child[]=[];
+  const closed:Promise<void>[]=[];
+  let draining=false,failed=false;
+  function kill(){for(const p of processes)if(!p.killed)p.kill('SIGKILL')}
+  const ready=Promise.all((['asr','speaker'] as const).map(kind=>new Promise<void>((resolve,reject)=>{
+    const child=launch(kind);
+    processes.push(child);
+    let loaded=false;
+    function fail(){
+      failed=true;
+      if(!loaded)reject(new AppError('MEETING_ENGINE',(kind==='asr'?'语音转写':'发言人识别')+'启动失败，请重试。'));
+      if(!signal.aborted&&!draining)onError(loaded?workerError:startupError);
+    }
+    child.stderr.resume();
+    child.on('error',fail);
+    child.stdin.on('error',fail);
+    closed.push(new Promise<void>(done=>child.once('close',code=>{
+      if(!draining||code!==0)fail();
+      done();
+    })));
+    createInterface({input:child.stdout}).on('line',line=>{
+      if(signal.aborted)return;
+      if(!loaded&&line==='ready'){loaded=true;resolve();return}
+      try{if(loaded)onLine(kind,line);else fail()}catch{fail()}
+    });
+  })));
+  const timeout=setTimeout(()=>{if(!signal.aborted){onError(startupError);kill()}},60000);
+  const dispose=()=>{clearTimeout(timeout);kill()};
+  signal.addEventListener('abort',dispose,{once:true});
+  return {
+    ready:ready.finally(()=>clearTimeout(timeout)),
+    feed(bytes:Buffer){
+      for(const child of processes){
+        if(child.stdin.writableLength+bytes.length>320000){onError(failures.overrun);return}
+        child.stdin.write(bytes);
+      }
+    },
+    async drain(){
+      draining=true;
+      for(const child of processes)child.stdin.end();
+      const limit=setTimeout(()=>{failed=true;kill()},15000);
+      try{
+        await Promise.all(closed);
+        if(failed)throw new Error(workerError);
+      }finally{clearTimeout(limit)}
+    }
+  };
+}
+
+// Installation checks the speech engines only, never the microphone.
+export async function probeModels(launch:Launch,signal:AbortSignal){
+  const stop=new AbortController();
+  const combined=AbortSignal.any([signal,stop.signal]);
+  combined.throwIfAborted();
+  try{await engines(launch,combined,()=>stop.abort(),()=>{}).ready;combined.throwIfAborted()}
+  finally{stop.abort()}
+}
+
+export function startCapture(options:CaptureOptions,events:CaptureEvents):Capture{
+  const stop=new AbortController();
+  const signal=stop.signal;
+  let workers:ReturnType<typeof engines>|undefined,input:Child|undefined,stopped=false;
+  let timer:NodeJS.Timeout|undefined,levelAt=0,bytesSeen=0,ready=false;
+  let offset=0;
+  let interim='',displayed='';
+  const frames:number[]=[];
+  const waiting:{result:Utterance;endMs:number}[]=[];
+  const flush=(force=false)=>{
+    while(waiting.length&&(force||(offset+frames.length)*10>=waiting[0].endMs)){
+      const line=waiting.shift()!;
+      for(const part of alignSpeech(line.result,frames,offset,line.endMs))events.speech(part);
+    }
+    const text=[...waiting.map(item=>item.result.text),interim].filter(Boolean).join(' ');
+    if(text!==displayed){events.partial(text);displayed=text}
+    if(frames.length>3600)offset+=frames.splice(0,frames.length-3600).length;
+  };
+  async function close(graceful:boolean){
+    if(stopped)return;
+    stopped=true;
+    clearTimeout(timer);
+    if(input){
+      const mic=input;
+      mic.stdin.end('stop');
+      const kill=setTimeout(()=>mic.kill('SIGKILL'),200);
+      mic.once('close',()=>clearTimeout(kill));
+    }
+    try{if(graceful)await workers?.drain()}
+    finally{
+      stop.abort();
+      if(graceful)flush(true);
+      frames.length=waiting.length=0;
+    }
+  }
+  function fail(message:string){
+    if(stopped)return;
+    void close(false);
+    events.error(message);
+  }
+  async function prepare(){
+    await options.verify(signal);
+    signal.throwIfAborted();
+    workers=engines(options.launch,signal,fail,(kind,line)=>{
+      if(kind==='speaker'){
+        const batch:number[]=JSON.parse(line);
+        frames.push(...batch);
+      }else{
+        const data:{final:boolean;result:Utterance;endMs:number;refined?:string;next?:string}=JSON.parse(line);
+        if(data.final){
+          const result=refineUtterance(data.result,data.refined,data.endMs);
+          if(result.text.trim())waiting.push({result,endMs:data.endMs});
+          interim=speechText(data.next??'');
+        }
+        else interim=speechText(data.result.text);
+      }
+      flush();
+    });
+    await workers.ready;
+    if(stopped)return;
+    if(!await options.permission()){fail(permissionHint);return}
+    if(stopped)return;
+    const mic=input=options.launch('input');
+    const expired=()=>fail(failures.stalled);
+    timer=setTimeout(expired,8000);
+    mic.stdin.on('error',expired);
+    mic.on('error',()=>fail(failures.unavailable));
+    mic.on('close',expired);
+    createInterface({input:mic.stderr}).on('line',line=>{
+      if(stopped)return;
+      // macOS audio services can also write diagnostics here. Never forward them.
+      let msg:{type:string;code:string;device:string};
+      try{msg=JSON.parse(line)}catch{return}
+      if(msg.type==='error')fail(failures[msg.code]||failures.unavailable);
+      if(msg.type==='ready'&&!ready){
+        ready=true;
+        events.ready(msg.device);
+      }
+    });
+    mic.stdout.on('data',(bytes:Buffer)=>{
+      if(stopped)return;
+      clearTimeout(timer);
+      timer=setTimeout(expired,5000);
+      bytesSeen+=bytes.length;
+      if(bytesSeen/32-(offset+frames.length)*10>15000){fail(failures.overrun);return}
+      workers!.feed(bytes);
+      if(ready&&Date.now()-levelAt>=200){
+        let peak=0;
+        for(let i=0;i+1<bytes.length;i+=2)peak=Math.max(peak,Math.abs(bytes.readInt16LE(i)));
+        events.level(Math.min(1,peak/12000));
+        levelAt=Date.now();
+      }
+    });
+  }
+  void prepare().catch(()=>fail(startupError));
+  return {stop:close};
+}

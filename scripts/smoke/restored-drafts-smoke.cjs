@@ -64,7 +64,7 @@ async function main() {
     await page.waitForFunction(()=>innerWidth===660);
     for(const density of ['紧凑','标准']){
       await button('设置').click();
-      await page.getByRole('tab',{name:'系统',exact:true}).click();
+      await page.getByRole('tab',{name:'通用',exact:true}).click();
       const control=page.getByRole('group',{name:'界面密度',exact:true});
       await control.getByRole('button',{name:density,exact:true}).click();
       await control.getByRole('button',{name:density,exact:true,pressed:true}).waitFor();

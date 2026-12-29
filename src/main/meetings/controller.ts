@@ -1,0 +1,316 @@
+import {randomUUID} from 'node:crypto';
+import type {Meeting,ModelRef} from '../../shared/types';
+import type {MeetingActive,MeetingHeader,MeetingRecord,MeetingTurn,MeetingMinute,MeetingState} from '../../shared/meeting-records';
+import {parse,requireThat} from '../validation';
+import type {Capture,CaptureEvents} from './capture';
+import type {MeetingModels} from './pack';
+import {MeetingDatabase} from './database';
+import {meetingCommand} from './commands';
+import {localMinutes} from './minutes';
+import {correct} from './corrections';
+
+type Writer=(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal)=>Promise<MeetingMinute[]>;
+type Start=(events:CaptureEvents)=>Capture;
+type Notify=(state:MeetingState)=>void;
+const iso=(ms:number)=>new Date(ms).toISOString();
+function header({id,meetingId,title,startedAt,endedAt,durationMs,version}:MeetingHeader):MeetingHeader{
+  return {id,meetingId,title,startedAt,endedAt,durationMs,version};
+}
+function gap(startMs:number,endMs:number,text:string):MeetingTurn{
+  return {id:randomUUID(),startMs,endMs,text,kind:'gap',speaker:''};
+}
+
+export class MeetingController {
+  private revision=0;
+  activity?:(revision:number,active:MeetingActive)=>void;
+  private records:MeetingHeader[]=[];
+  private detail:MeetingRecord|null=null;
+  private current?:MeetingRecord;
+  private active:MeetingActive|null=null;
+  private source?:Capture;
+  private epoch=0;
+  private segment=0;
+  private speakers=0;
+  private began=0;
+  private quietSince=0;
+  private scheduledEnd=0;
+  private failedStart?:MeetingRecord;
+  private error?:string;
+  private closed=false;
+  private finishing?:Promise<void>;
+  private summaries=new Map<string,AbortController>();
+  private dirty=new Map<string,MeetingTurn>();
+  private constructor(private db:MeetingDatabase,private models:MeetingModels,private start:Start,
+    private write:Writer,private notify:Notify,private now:()=>number){}
+  static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,now=Date.now){
+    const db=await MeetingDatabase.open(directory);
+    const controller=new MeetingController(db,models,start,write,notify,now);
+    try{
+      controller.records=db.headers();
+      for(const h of controller.records){
+        if(h.endedAt)continue;
+        const record=db.read(h.id)!;
+        const end=Math.max(h.durationMs,record.turns.at(-1)?.endMs??0);
+        const lost=gap(end,end,'上次录制意外中断，末尾可能不完整');
+        record.turns.push(lost);
+        record.minutes=localMinutes(record.turns);
+        record.endedAt=iso(Date.parse(h.startedAt)+end);
+        controller.save(record,[lost]);
+      }
+    }catch(e){db.close();throw e}
+    models.changed=()=>controller.publish();
+    return controller;
+  }
+  get busy(){return Boolean(this.active||this.summaries.size||['downloading','verifying','removing'].includes(this.models.state.status))}
+  private liveState(){
+    const a=this.active;
+    return a?{...a,durationMs:a.durationMs+(a.status==='recording'?Math.max(0,this.now()-this.began):0)}:null;
+  }
+  private updateActivity(){
+    if(!this.closed&&this.active&&this.activity)this.activity(++this.revision,this.liveState()!);
+    else this.publish();
+  }
+  state():MeetingState{
+    return {revision:this.revision,pack:this.models.state,records:[...this.records],detail:this.detail?structuredClone(this.detail):null,error:this.error,
+      active:this.liveState()};
+  }
+  private publish(){
+    this.revision++;
+    if(!this.closed)this.notify(this.state());
+  }
+  private save(record:MeetingRecord,turns:MeetingTurn[]=[],removed:string[]=[]){
+    const h=this.db.save({...record,version:record.version+1},turns,removed);
+    record.version=h.version;
+    const index=this.records.findIndex(r=>r.id===record.id);
+    if(index<0)this.records.unshift(h);else this.records[index]=h;
+    if(this.detail?.id===record.id)this.detail=record;
+    if(this.active?.id===record.id)Object.assign(this.active,h);
+  }
+  private persist(changes:MeetingTurn[]=[]){
+    for(const turn of changes)this.dirty.set(turn.id,turn);
+    const record=this.current!;
+    record.turns.sort((a,b)=>a.startMs-b.startMs);
+    try{this.save(record,[...this.dirty.values()]);this.dirty.clear();return true}
+    catch{
+      this.error='文字尚未保存，请清理磁盘空间后再点结束。';
+      if(this.active?.status==='recording')this.pause(this.error,false);
+      if(this.active){this.active.status='interrupted';this.active.message=this.error}
+      this.publish();
+      return false;
+    }
+  }
+  private time(){return Math.max(0,this.now()-Date.parse(this.current!.startedAt))}
+  private prepare(meeting?:Meeting|null){
+    requireThat(this.models.state.status==='installed','请先安装会议转写包。');
+    if(meeting!==undefined){
+      requireThat(!this.active,'已有一场会议正在录制。');
+      this.failedStart=undefined;
+      const end=meeting&&!meeting.allDay?Date.parse(meeting.end):0;
+      this.scheduledEnd=end>this.now()?end:0;
+      this.current={id:randomUUID(),title:meeting?.title||'临时会议',meetingId:meeting?.id??null,startedAt:iso(this.now()),
+        endedAt:null,durationMs:0,version:0,names:{},minutes:[],turns:[],minutesStale:false};
+      this.segment=0;
+      this.speakers=0;
+      this.detail=null;
+    }
+    const record=this.current!;
+    this.error=undefined;
+    const active:MeetingActive={...header(record),status:'preparing',device:'',partial:'',level:0};
+    this.active=active;
+    const epoch=++this.epoch;
+    const live=()=>this.epoch===epoch;
+    const labels=new Map<string,string>();
+    let offset=0;
+    this.source=this.start({
+      ready:device=>{
+        if(!live()||active.status!=='preparing')return;
+        this.began=this.quietSince=this.now();
+        if(!this.segment)record.startedAt=iso(this.began);
+        this.segment++;
+        offset=this.time();
+        active.device=device;active.status='recording';
+        const previous=record.turns.at(-1);
+        if(previous?.kind==='gap')previous.endMs=offset;
+        if(this.persist(previous?.kind==='gap'?[previous]:[]))this.publish();
+      },
+      level:n=>{
+        if(!live()||active.status!=='recording')return;
+        active.level=n;
+        if(n>0.02)this.quietSince=this.now();
+        active.message=this.now()-this.quietSince>12000?'声音很小，请检查麦克风。':
+          this.scheduledEnd&&this.now()>=this.scheduledEnd?'日程已到结束时间，仍在录制。':undefined;
+        this.updateActivity();
+      },
+      partial:text=>{if(live()){active.partial=text;this.updateActivity()}},
+      speech:part=>{
+        if(!live()||!['recording','finishing'].includes(active.status))return;
+        if(part.speaker!=='未知发言人'&&!labels.has(part.speaker))labels.set(part.speaker,'发言人 '+(++this.speakers));
+        const speaker=labels.get(part.speaker)??part.speaker;
+        const turn:MeetingTurn={...part,id:randomUUID(),speaker,kind:'speech',startMs:offset+part.startMs,endMs:offset+part.endMs};
+        record.turns.push(turn);
+        active.partial='';
+        if(this.persist([turn]))this.publish();
+      },
+      error:message=>{if(live())this.interrupt(message)}
+    });
+  }
+  private stop(){
+    this.epoch++;
+    const source=this.source;
+    this.source=undefined;
+    void source?.stop(false).catch(()=>{});
+  }
+  private cancel(message?:string){
+    this.stop();
+    if(!this.segment){
+      if(message)this.failedStart=this.current;
+      this.active=null;this.current=undefined;this.error=message;
+    }
+    else{this.active!.status=message?'interrupted':'paused';this.active!.message=message}
+    this.publish();
+  }
+  private freeze(){
+    const record=this.current!,active=this.active!;
+    record.durationMs+=Math.max(0,this.now()-this.began);
+    active.durationMs=record.durationMs;active.level=0;active.message=undefined;
+  }
+  private keepTail(){
+    const active=this.active!,text=active.partial.trim();
+    active.partial='';
+    if(!text)return;
+    const endMs=this.time();
+    const startMs=Math.min(endMs,Math.max(this.current!.turns.at(-1)?.endMs??0,endMs-2000));
+    const turn:MeetingTurn={id:randomUUID(),kind:'speech',speaker:'未知发言人',uncertain:true,text,startMs,endMs};
+    this.current!.turns.push(turn);
+    this.dirty.set(turn.id,turn);
+  }
+  private pause(message?:string,save=true){
+    this.stop();
+    this.freeze();
+    this.keepTail();
+    const active=this.active!;
+    active.status=message?'interrupted':'paused';active.message=message;
+    const g=gap(this.time(),this.time(),message||'已暂停收音');
+    this.current!.turns.push(g);
+    this.dirty.set(g.id,g);
+    if(save)this.persist();
+    this.publish();
+  }
+  interrupt(message:string){
+    if(this.active?.status==='preparing')this.cancel(message);
+    else if(this.active?.status==='recording')this.pause(message);
+  }
+  private async end(){
+    const active=this.active!,record=this.current!;
+    const end=this.now();
+    if(active.status==='recording')this.freeze();
+    active.status='finishing';
+    this.publish();
+    try{await this.source?.stop(true)}
+    catch{
+      const t=this.time();
+      const g=gap(t,t,'末尾转写未完成');
+      record.turns.push(g);this.dirty.set(g.id,g);
+    }
+    this.epoch++;this.source=undefined;
+    this.keepTail();
+    const g=record.turns.at(-1);
+    if(g?.kind==='gap'){g.endMs=Math.max(g.startMs,end-Date.parse(record.startedAt));this.dirty.set(g.id,g)}
+    record.endedAt=iso(end);
+    record.minutes=localMinutes(record.turns);
+    if(!this.persist()){record.endedAt=null;return}
+    this.error=undefined;
+    this.current=undefined;this.active=null;
+    this.publish();
+  }
+  private summarize(record:MeetingRecord,model:ModelRef,configVersion:number){
+    requireThat(record.endedAt&&record.turns.some(t=>t.kind==='speech')&&!this.summaries.has(record.id),'无法生成纪要。');
+    const cancel=new AbortController();
+    this.summaries.set(record.id,cancel);
+    const version=record.version;
+    record.generating=true;record.minutesError=undefined;
+    const done=(minutes?:MeetingMinute[])=>{
+      if(cancel.signal.aborted||this.closed)return;
+      this.summaries.delete(record.id);
+      if(this.records.find(h=>h.id===record.id)?.version!==version)return;
+      record.generating=false;
+      if(minutes){record.minutes=minutes;record.minutesStale=false}
+      else record.minutesError='生成失败，已保留原文和现有纪要。可重新生成。';
+      try{this.save(record)}catch{this.error='无法保存纪要，请检查可用空间。'}
+      this.publish();
+    };
+    void this.write(structuredClone(record),model,configVersion,cancel.signal).then(done,()=>done());
+  }
+  async command(input:unknown){
+    requireThat(!this.closed,'录制已关闭。');
+    const c=parse(meetingCommand,input);
+    switch(c.type){
+      case 'state':return this.state();
+      case 'show':throw new Error('Only available through the menu bar');
+      case 'install':requireThat(!this.active,'请先结束录制。');void this.models.install();break;
+      case 'cancelInstall':this.models.cancel();break;
+      case 'remove':requireThat(!this.active,'请先结束录制。');await this.models.remove();break;
+      case 'start':this.prepare(c.meeting);break;
+      case 'saveNote':{
+        const record=this.failedStart;
+        requireThat(!this.active&&record,'请重新打开会议。');
+        const turn:MeetingTurn={id:randomUUID(),kind:'note',text:c.text,speaker:'',startMs:0,endMs:0};
+        const draft={...record,endedAt:iso(this.now()),turns:[turn]};
+        this.save(draft,[turn]);
+        this.detail=draft;this.failedStart=undefined;this.error=undefined;
+        break;
+      }
+      case 'pause':case 'resume':case 'cancelStart':case 'finish':{
+        const a=this.active;
+        if(c.type==='finish'&&!a&&this.records.some(h=>h.id===c.id&&h.endedAt))return this.state();
+        requireThat(a?.id===c.id,'会议状态已变化。');
+        if(c.type==='cancelStart'){requireThat(a.status==='preparing','已开始录制。');this.cancel()}
+        if(c.type==='pause'){requireThat(a.status==='recording','当前未在录制。');this.pause()}
+        if(c.type==='resume'){requireThat(['interrupted','paused'].includes(a.status)&&!this.dirty.size,'请先结束当前记录。');this.prepare()}
+        if(c.type==='finish'){
+          requireThat(a.status!=='preparing','请取消准备。');
+          if(a.status!=='finishing')this.finishing=this.end();
+        }
+        break;
+      }
+      case 'open':{
+        const record=!c.id?null:this.current?.id===c.id?this.current:this.db.read(c.id);
+        requireThat(record!==undefined,'会议记录已删除。');
+        if(record)record.generating=this.summaries.has(record.id);
+        this.detail=record;break;
+      }
+      case 'note':{
+        requireThat(this.current?.id===c.id&&this.active?.status==='recording','请在录制中记重点。');
+        const t=this.time(),turn:MeetingTurn={id:randomUUID(),kind:'note',text:c.text,speaker:'',startMs:t,endMs:t};
+        this.current.turns.push(turn);this.persist([turn]);break;
+      }
+      default:{
+        const r=this.detail;
+        requireThat(r?.id===c.id&&r.version===c.version,'原文已有修改，请刷新。');
+        if(c.type==='summarize'){this.summarize(r,c.model,c.configVersion);break}
+        if(c.type==='delete'){
+          requireThat(r.endedAt&&this.active?.id!==r.id,'请先结束录制。');
+          this.db.remove(r.id);this.records=this.records.filter(h=>h.id!==r.id);this.detail=null;
+        }else{
+          const draft=r===this.current?r:structuredClone(r);
+          const {changed,removed}=correct(draft,c);
+          draft.generating=false;
+          if(this.current===r)this.persist(changed);else this.save(draft,changed,removed);
+        }
+        this.summaries.get(c.id)?.abort();this.summaries.delete(c.id);
+      }
+    }
+    this.publish();
+    return this.state();
+  }
+  async dispose(){
+    if(this.closed)return;
+    this.closed=true;
+    for(const job of this.summaries.values())job.abort();
+    this.models.changed=()=>{};
+    if(this.active?.status==='preparing')this.cancel();
+    if(this.active)await (this.active.status==='finishing'?this.finishing:this.end());
+    await this.models.dispose();
+    this.db.close();
+  }
+}

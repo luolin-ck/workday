@@ -94,7 +94,7 @@ const { launchWithWeatherFixture } = require(path.join(root, 'scripts/fixtures/e
     const tab = name => page.getByRole('tab',{name,exact:true});
     const frame = async name => { await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].showInactive()); await page.mouse.move(1,1); await page.screenshot({path:path.join(output,name),animations:'disabled'}); frames.push(name); };
     for (const theme of ['mono', 'dark']) {
-      await nav('设置').click(); await tab('系统').click(); await chooseTheme(page, theme);
+      await nav('设置').click(); await tab('通用').click(); await chooseTheme(page, theme);
       await nav('插件').click();
       const [iconSize, detailSize] = await page.evaluate(() =>
         ['--size-componentIcon', '--size-pluginDetailIcon'].map(name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))));

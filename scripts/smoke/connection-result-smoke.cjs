@@ -44,6 +44,7 @@ async function main() {
     await call('sources.save', {name: 'Source B', baseUrl, models});
     await page.getByRole('button', {name: '设置', exact: true}).click();
     await page.getByRole('tab', {name: '模型', exact: true}).click();
+    await page.locator('.source-select').filter({hasText: a.name}).click();
     const catalog = page.getByRole('list', { name: '可选模型列表', exact: true });
     await catalog.waitFor();
     assert.deepEqual(await catalog.getByRole('listitem').allTextContents(), models.map(model => model.name));
@@ -76,6 +77,7 @@ async function main() {
     checks.push('model switch retains previous result identity; HTTP failure stays inline; retry replaces stale error');
     await page.getByRole('button', {name: 'Home', exact: true}).click(); await page.getByRole('button', {name: '设置', exact: true}).click();
     await page.getByRole('tab', {name: '模型', exact: true}).click();
+    await page.locator('.source-select').filter({hasText: a.name}).click();
     assert.match(await result.innerText(), /上次测试：连接成功/); assert.doesNotMatch(await result.innerText(), /model-a|model-b/);
     await page.screenshot({path: path.join(output, 'success.png'), fullPage: true});
     checks.push('returning to settings shows saved last result without inventing its model identity');

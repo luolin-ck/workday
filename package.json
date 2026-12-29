@@ -1,6 +1,6 @@
 {
   "name": "workday",
-  "version": "0.2.28",
+  "version": "0.2.29",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -10,7 +10,8 @@
   "description": "Local calendar and AI workspace",
   "main": "dist/main/index.js",
   "scripts": {
-    "build": "npm run clean && node scripts/build/build-project-files.cjs && node scripts/build/build-chat-attachments.cjs && node scripts/build/build-image-gif.cjs && node scripts/build/build-desktop-window.cjs && node scripts/build/build-cua-driver.cjs && tsc -p tsconfig.main.json && node scripts/build/build-platform-capabilities.cjs && vite build",
+    "build": "npm run clean && node scripts/build/build-project-files.cjs && node scripts/build/build-chat-attachments.cjs && node scripts/build/build-image-gif.cjs && node scripts/build/build-desktop-window.cjs && node scripts/build/build-cua-driver.cjs && npm run build:meetings && tsc -p tsconfig.main.json && node scripts/build/build-platform-capabilities.cjs && vite build",
+    "build:meetings": "node scripts/build/build-meeting-input.cjs && node scripts/build/build-meeting-speakers.cjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
     "check:release-notes": "node scripts/release/check-release-notes.cjs",
     "test": "vitest run",
@@ -32,6 +33,7 @@
     "luxon": "3.7.2",
     "micromark": "4.0.3",
     "micromark-extension-gfm": "3.0.0",
+    "sherpa-onnx-node": "2.0.4",
     "sql.js": "1.13.0",
     "yaml": "2.8.2",
     "zod": "3.25.76"

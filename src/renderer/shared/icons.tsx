@@ -8,6 +8,7 @@ import type { ThemeTokens } from './theme';
 const captureFrame = ["path",{"d":"M8 3H6a3 3 0 0 0-3 3v2m13-5h2a3 3 0 0 1 3 3v2M3 16v2a3 3 0 0 0 3 3h2m8 0h2a3 3 0 0 0 3-3v-2"}] as const;
 
 const iconNodes = {
+  "record": [["circle",{"cx":12,"cy":12,"r":9.5}],["circle",{"cx":12,"cy":12,"r":4,"fill":"currentColor","stroke":"none"}]],
   "capture": [captureFrame,["circle",{"cx":12,"cy":12,"r":3.75}]],
   "capture-scroll": [captureFrame,["path",{"d":"M12 6v12m-4.5-4.5L12 18l4.5-4.5"}]],
   "rectangle-horizontal": [["rect",{"x":2.75,"y":5,"width":18.5,"height":14,"rx":3}]],

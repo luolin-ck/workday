@@ -364,7 +364,7 @@ async function main() {
     await home();
     await until(async () => (await input().inputValue()) === '', 'Home draft cleared after rejected first-send retry');
     for (const theme of ['mono', 'system', 'dark']) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '通用', exact: true }).click();
       await chooseTheme(page, theme); await home();
       for (const width of [1500, 660]) {
         await mainWindow.evaluate((window, width) => window.setContentSize(width, width === 660 ? 620 : 980), width);

@@ -13,6 +13,7 @@ export interface MenubarSnapshot {
  meetings:{status:MeetingsResult['status']|'pending';message:string|null;items:Array<Pick<Meeting,'id'|'title'|'start'|'end'|'allDay'>>};
 }
 export interface MenubarBridge {
+ meetings?:Pick<import('./meeting-records').MeetingBridge,'command'|'subscribe'>;
  getToday():Promise<Result<MenubarSnapshot>>;
  getDay(date:string):Promise<Result<MenubarSnapshot>>;
  getTasks(date:string):Promise<Result<MenubarLocal>>;

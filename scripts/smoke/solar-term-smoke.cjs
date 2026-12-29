@@ -44,7 +44,7 @@ async function main() {
     assert.equal(await page.getByRole('combobox', { name: '所属项目', exact: true }).inputValue(), '不在项目中');
     checks.push('November terms are present and the compact optional-project Home composer remains intact');
     for (const theme of ['mono', 'system', 'dark']) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '通用', exact: true }).click();
       await chooseTheme(page, theme); await page.getByRole('button', { name: 'Home', exact: true }).click();
       await month(2026, 11);
       for (const width of [1500, 660]) {

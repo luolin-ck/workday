@@ -18,7 +18,7 @@ async function main() {
   let app, page;
   const settings = async () => {
     await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name: '设置' }).click();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await page.locator('.appearance-settings[aria-busy="false"]').waitFor();
   };
   const launch = async () => {
@@ -84,7 +84,7 @@ async function main() {
     await page.mouse.up();
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
   };
   const current = () => page.evaluate(() => new Promise((resolve, reject) => {
     const open = indexedDB.open('workday-appearance', 1);

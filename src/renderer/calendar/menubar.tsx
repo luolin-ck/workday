@@ -8,6 +8,7 @@ import { createAppearanceStorage } from '../shared/appearance-storage';
 import { Icon } from '../shared/icons';
 import { localDate } from '../shared/ui';
 import { WorkDayMark } from '../shared/workday-mark';
+import { MenuRecordButton, MenuRecordingBar, useMenuRecording, type MenuRecording } from '../meetings/MenuRecording';
 import { calendarAnnotation, lunarDate, monthDays } from './calendar';
 import { describeWeather, readWeatherPreference, validWeatherResult, WEATHER_KEY } from '../weather/weather-preference';
 import './menubar.css';
@@ -15,6 +16,7 @@ import './menubar.css';
 type MenuWeather = {date:string;location:WeatherLocation|null;result:WeatherResult|null;loading:boolean;error:string};
 
 type ViewProps = {
+  recording?: MenuRecording;
   snapshot: MenubarSnapshot | null;
   now: Date;
   loading: boolean;
@@ -38,7 +40,7 @@ function MeetingTime({value, timeZone, end = false}: {value: string; timeZone: s
   </time>;
 }
 
-function QuickAdd({onAdd,selectedDate,today}: Pick<ViewProps,'onAdd'|'selectedDate'> & {today:string}) {
+function QuickAdd({onAdd,selectedDate,today,recording}: Pick<ViewProps,'onAdd'|'selectedDate'|'recording'> & {today:string}) {
   const [expanded,setExpanded]=useState(false),[title,setTitle]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState('');
   const input=useRef<HTMLInputElement>(null),pending=useRef(false),composing=useRef(false);
   useLayoutEffect(()=>{if(expanded&&!document.hidden)input.current?.focus();},[expanded]);
@@ -72,6 +74,7 @@ function QuickAdd({onAdd,selectedDate,today}: Pick<ViewProps,'onAdd'|'selectedDa
     </form> : <button type="button" className="menubar-add" aria-expanded={false} onClick={()=>setExpanded(true)}>
       <Icon name="plus" size="md" />{selectedDate===today?'添加今日事项…':'添加所选日期的事项…'}
     </button>}
+    {!expanded && !recording?.active && <MenuRecordButton recording={recording} />}
   </footer>;
 }
 
@@ -202,7 +205,7 @@ function AgendaList({className,label,children}:{className:string;label:string;ch
   return <ul ref={list} className={className} aria-label={label} tabIndex={0} onScroll={measure} data-fade={fade}>{children}</ul>;
 }
 
-export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, onSelect, onRetry, onOpen, onAdd, onUpdate }: ViewProps) {
+export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, recording, onSelect, onRetry, onOpen, onAdd, onUpdate }: ViewProps) {
   const panel=useRef<HTMLDivElement>(null);
   const activeDate=useRef(selectedDate);
   useLayoutEffect(()=>{
@@ -264,6 +267,8 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         <button type="button" className="menubar-brand" aria-label="打开 WorkDay" title="打开 WorkDay" onClick={onOpen}><WorkDayMark className="menubar-brand-mark" />WorkDay</button>
         <WeatherLine date={selectedDate} weather={weather}/>
       </div>
+      {recording?.active && <MenuRecordingBar key={recording.active.id} active={recording.active} recording={recording} />}
+      {recording?.error && <p className="menubar-save-error" role="alert">{recording.error}</p>}
     </header>
     <main key={selectedDate} className="menubar-content" aria-label={`${selectedDate} 的会议与事项`} aria-busy={loading}>
       {error && <div className="menubar-error" role="alert"><p>{error}</p><button type="button" onClick={onRetry} disabled={loading}>重试</button></div>}
@@ -284,6 +289,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
                   <MeetingTime value={meeting.end} timeZone={snapshot.timezone} end/>
                   <span className="menubar-meeting-status">{ongoing ? '进行中' : ended ? '已结束' : '未开始'}</span>
                 </>}
+                <MenuRecordButton recording={recording} meeting={meeting} />
               </li>;
             })}
           </AgendaList>
@@ -305,7 +311,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         </section>}
       </>}
     </main>
-    <QuickAdd onAdd={onAdd} selectedDate={selectedDate} today={today}/>
+    <QuickAdd recording={recording} onAdd={onAdd} selectedDate={selectedDate} today={today}/>
     </div>
     <aside className="menubar-calendar-pane">
       <MonthCalendar selectedDate={selectedDate} today={today} onSelect={onSelect} holidayMarks={holidayMarks} markerDates={snapshot?.markerDates}/>
@@ -314,6 +320,7 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
 }
 
 export function MenubarApp() {
+  const recording=useMenuRecording();
   // A null selection follows the system date through midnight and timezone changes.
   const [selection,setSelection]=useState<string|null>(null);
   const [local,setLocal] = useState<MenubarLocal|null>(null);
@@ -458,5 +465,5 @@ export function MenubarApp() {
     if(result.ok&&result.value.date===selected.current){localRevision.current++;setLocal(result.value);}
     return result;
   }
-  return <WorkDayProvider appearance={resolvedTheme}><MenubarView snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
+  return <WorkDayProvider appearance={resolvedTheme}><MenubarView recording={recording} snapshot={snapshot} selectedDate={selectedDate} holidayMarks={holidayMarks} weather={weather} onSelect={selectDate} now={now} loading={loading} error={error} onRetry={() => retry.current()} onOpen={() => void openToday()} onAdd={addTask} onUpdate={updateTask} /></WorkDayProvider>;
 }

@@ -65,7 +65,7 @@ async function main() {
     if (theme) {
       await setFixtureTheme(page,theme);
       await page.getByRole('navigation',{name:'全局导航'}).getByRole('button',{name:'设置',exact:true}).click();
-      await page.getByRole('tab',{name:'系统',exact:true}).click();
+      await page.getByRole('tab',{name:'通用',exact:true}).click();
       const density=page.getByRole('group',{name:'界面密度',exact:true});
       await density.getByRole('button',{name:'标准',exact:true}).click();
       await density.getByRole('button',{name:'标准',exact:true,pressed:true}).waitFor();

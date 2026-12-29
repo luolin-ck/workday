@@ -256,6 +256,7 @@ async function main() {
     checks.push('Fixed/fill/content widths render independently; long names truncate and shrink back without displacing Send');
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
     const formWidth = await picker().evaluate(el => {
       const root = el.closest('.dropdown'); return { width: root.getBoundingClientRect().width, parent: root.parentElement.clientWidth };
     });
@@ -268,6 +269,7 @@ async function main() {
     assert.deepEqual((await call('state.get', {})).defaultModel, { sourceId: b.id, modelId: 'shared' }, JSON.stringify(await app.evaluate(() => globalThis.__pickerDefaults)));
     await page.reload(); await page.getByRole('navigation', { name: '全局导航' }).waitFor();
     await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
     assert.equal(await picker().inputValue(), '同名模型'); assert.equal(await valueOf(), sharedB);
     checks.push('Default model saves and restores the source/model pair after reload');
 

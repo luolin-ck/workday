@@ -24,6 +24,25 @@ window.addEventListener('paste',(event:ClipboardEvent)=>{
  if(files.length)paste={files,expires:Date.now()+1000,target};
 },true);
 const bridge:WorkDayBridge={
+ meetings:{
+  command:command=>ipcRenderer.invoke('workday:meeting-command',command),
+  onActivity(listener){
+   const callback=(_event:unknown,revision:number,active:import('../shared/meeting-records').MeetingActive)=>listener(revision,active);
+   ipcRenderer.on('workday:meeting-activity',callback);
+   return ()=>ipcRenderer.removeListener('workday:meeting-activity',callback);
+  },
+  subscribe(listener){
+   const callback=(_event:unknown,state:import('../shared/meeting-records').MeetingState)=>listener(state);
+   ipcRenderer.on('workday:meeting-state',callback);
+   return ()=>ipcRenderer.removeListener('workday:meeting-state',callback);
+  },
+  onOpen(listener){
+   const callback=(_event:unknown,meeting:import('../shared/types').Meeting|null)=>listener(meeting);
+   ipcRenderer.on('workday:meeting-open',callback);
+   ipcRenderer.send('workday:meeting-ready');
+   return ()=>ipcRenderer.removeListener('workday:meeting-open',callback);
+  }
+ },
  desktop:typeof process!=='undefined'&&process.platform==='darwin'?{
   reference:owner=>ipcRenderer.invoke('workday:desktop','reference',owner),
   respond:(id,allow,crop)=>ipcRenderer.invoke('workday:desktop','respond',id,allow,crop),

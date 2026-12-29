@@ -108,5 +108,18 @@ export function createMenubar(options:{screenshot?:()=>void;renderer:string;prel
   }finally{updating.delete(request.id);}
  });
  void popup.loadFile(options.renderer);
- return {invalidate,invalidateTasks,dispose(){if(disposed)return;disposed=true;for(const channel of channels)ipcMain.removeHandler(channel);screen.removeListener('display-metrics-changed',onDisplay);screen.removeListener('display-removed',onDisplay);powerMonitor.removeListener('resume',invalidate);tray.destroy();popup.destroy();}};
+ let status='';
+ return {invalidate,invalidateTasks,hide,
+  owns:(event:IpcMainInvokeEvent)=>!disposed&&trustedMenubarSender(popup.webContents,event,url),
+  meetingState(state:import('../../shared/meeting-records').MeetingState){
+   if(disposed)return;
+   const next=state.active?.status??'';
+   if(status!==next){
+    status=next;
+    tray.setTitle(status==='recording'?'录制中':status==='paused'?'暂停':status==='interrupted'?'收音中断':'');
+   }
+   if(popup.isVisible()&&popup.webContents.getURL()===url)popup.webContents.send('workday:meeting-state',state);
+  },
+  dispose(){if(disposed)return;disposed=true;for(const channel of channels)ipcMain.removeHandler(channel);screen.removeListener('display-metrics-changed',onDisplay);screen.removeListener('display-removed',onDisplay);powerMonitor.removeListener('resume',invalidate);tray.destroy();popup.destroy();}
+ };
 }

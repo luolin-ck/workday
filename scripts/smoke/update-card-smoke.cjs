@@ -108,7 +108,7 @@ async function main() {
     assert.equal(await settingsCheck.getAttribute('aria-description'),'有新版本可用');
     const oldBox=await captureHeader('settings-available');
     await page.getByRole('tab',{name:'模型',exact:true}).click();
-    await page.getByRole('tab',{name:'系统',exact:true}).click();
+    await page.getByRole('tab',{name:'通用',exact:true}).click();
     assert.deepEqual(await app.evaluate(()=>globalThis.__card.actions.filter(a=>a!=='state')),['check-on-entry']);
     await settingsCheck.focus();
     await page.keyboard.press('Enter');

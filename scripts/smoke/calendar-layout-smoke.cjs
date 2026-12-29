@@ -113,7 +113,7 @@ async function main() {
     await resize(1500, 980);
     for (const theme of ['mono', 'system', 'dark']) {
       await page.getByRole('button', { name: '设置', exact: true }).click();
-      await page.getByRole('tab', { name: '系统', exact: true }).click();
+      await page.getByRole('tab', { name: '通用', exact: true }).click();
       await chooseTheme(page, theme);
       await page.getByRole('button', { name: 'Home', exact: true }).click(); await month(2026, 10);
       const colors = {};

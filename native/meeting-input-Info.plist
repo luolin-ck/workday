@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.workday.desktop.meeting-input</string>
+<key>CFBundleName</key><string>WorkDay</string>
+<key>NSMicrophoneUsageDescription</key><string>用于本机会议转写和区分发言人。只保存文字，不保存录音。</string>
+</dict></plist>

@@ -41,8 +41,15 @@ describe('stable WorkDay signing',()=>{
   const options=developerSigningOptions(app,team,identities);
   expect(options).toMatchObject({app,identity:fingerprint,platform:'darwin',type:'distribution'});
   const calendar='com.apple.security.personal-information.calendars';
-  expect(options.optionsForFile(app).entitlements).toEqual(['com.apple.security.cs.allow-jit',calendar]);
+  const input='com.apple.security.device.audio-input';
+  expect(options.optionsForFile(app).entitlements).toEqual(['com.apple.security.cs.allow-jit',calendar,input]);
   const native=app+'/Contents/Resources/app/native/';
+  expect(options.optionsForFile(native+'meeting-input')).toMatchObject({
+   entitlements:[input],additionalArguments:['--identifier','local.workday.desktop.meeting-input']
+  });
+  expect(options.optionsForFile(native+'meeting-speakers').entitlements).toEqual([]);
+  for (const name of ['sherpa-onnx.node','libsherpa-onnx-c-api.dylib','libonnxruntime.dylib'])
+   expect(options.ignore[0](app+'/Contents/Resources/app/node_modules/sherpa-onnx-darwin-arm64/'+name)).toBe(false);
   expect(options.optionsForFile(native+'calendar-events')).toMatchObject({
    entitlements:[calendar],additionalArguments:['--identifier','local.workday.desktop.calendar']
   });
@@ -62,5 +69,18 @@ describe('stable WorkDay signing',()=>{
    expect(steps[signer].if).toContain("vars.WORKDAY_MAC_TEAM_ID != ''");
    expect(pack.env.WORKDAY_MAC_TEAM_ID).toContain('vars.WORKDAY_MAC_TEAM_ID');
   }
+ });
+ it('includes the local diarizer license and verifies the microphone privacy client identifier',()=>{
+  const pack=readFileSync('scripts/release/package-mac.cjs','utf8');
+  expect(pack).toContain('FluidAudio-LICENSE.txt');
+  expect(pack).toContain("[path.join(native,'meeting-input'),appId+'.meeting-input']");
+ });
+ it('ships speech runtime licenses and third-party notices as public resources on both architectures',()=>{
+  const notices = [
+   ['sherpa-onnx-LICENSE.txt','Apache License'],
+   ['onnxruntime-LICENSE.txt','Copyright (c) Microsoft Corporation'],
+   ['onnxruntime-ThirdPartyNotices.txt','THIRD PARTY SOFTWARE NOTICES AND INFORMATION']
+  ];
+  for(const [name,header] of notices)expect(readFileSync('public/'+name,'utf8')).toContain(header);
  });
 });

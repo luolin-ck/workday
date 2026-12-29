@@ -155,6 +155,7 @@ export const OPERATIONS:readonly (keyof Operations)[]=['settings.computerUse','s
 import type {BrowserCommand,BrowserScope,BrowserState} from './browser';
 import type {ShortcutBindings,ShortcutState} from './shortcuts';
 export interface WorkDayBridge {
+ meetings?:import('./meeting-records').MeetingBridge;
  desktop?:import('./desktop').DesktopBridge;
  shortcuts:{
   get():Promise<ShortcutState>;

@@ -16,6 +16,7 @@ import type { AppState, Knowledge, Task, WeatherPreference } from '../shared/typ
 import { RuntimeContext, Hint, localDate, type Page, type SettingsTarget } from './shared/ui';
 import { createRuntimeCall, createSystemReporter } from './shared/feedback';
 import { Calendar, DayTasks, TodaySummary } from './calendar/calendar';
+import { MeetingProvider, MeetingTitlebar } from './meetings/MeetingProvider';
 import { HolidayGreeting } from './calendar/HolidayGreeting';
 import { Chat } from './chat/chat';
 import { Projects } from './projects/projects';
@@ -37,6 +38,7 @@ import { WorkDayMark } from './shared/workday-mark';
 import { DesktopAccess } from './shared/DesktopAccess';
 import { AppUpdates } from './shared/UpdateMenu';
 import './style.css';
+import './meetings/meetings.css';
 const navigation = pages.filter(item => item !== '设置');
 
 function App() {
@@ -192,7 +194,7 @@ function App() {
       go('Home');
       requestCompose({ home: true, projectId: newChatProjectId, conversationId: null }, { kind: 'example', text: examples[track] });
     } else {
-      go('设置', step === 'default' ? 'system' : 'models');
+      go('设置', step === 'default' ? 'defaults' : 'models');
       setSetup({ track, step });
     }
   }
@@ -267,7 +269,7 @@ function App() {
     </Hint>;
   }
   return <WorkDayProvider appearance={resolvedTheme}><RuntimeContext.Provider value={{ state, call, refresh, report, go, openChat, browseProject, openDay, askTask }}>
-    <ShortcutProvider><div className={navCollapsed ? 'app-shell nav-collapsed' : 'app-shell'}>
+    <MeetingProvider page={page} date={selectedDate}><ShortcutProvider><div className={navCollapsed ? 'app-shell nav-collapsed' : 'app-shell'}>
       <AppUpdates currentVersion={state.appVersion} inSettings={page === '设置'}>
       <QuickOpen onOpen={quickOpen}>{show =>
         <header className="titlebar">
@@ -275,6 +277,7 @@ function App() {
             <span className="wordmark"><WorkDayMark className="wordmark-logo" />WorkDay</span>
           </ShotMenu>
           <TodaySummary />
+          <MeetingTitlebar />
           <DesktopAccess />
         </header>}
       </QuickOpen>
@@ -324,7 +327,7 @@ function App() {
       </AppUpdates>
       {appearanceReady && !guideOpen && !setup && <HolidayGreeting />}
       {guideOpen && <UsageGuide onClose={() => setGuideOpen(false)} onStart={startGuide} />}
-    </div></ShortcutProvider>
+    </div></ShortcutProvider></MeetingProvider>
   </RuntimeContext.Provider></WorkDayProvider>;
 }
 createRoot(document.getElementById('root')!).render(window.workdayShot ? <ShotWindow/> : window.workdayMenubar ? <MenubarApp /> : <App />);

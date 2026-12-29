@@ -154,9 +154,10 @@ async function main() {
         }
         if (name === '设置') {
           const tabs = page.getByRole('tablist', {name:'设置分类'}).getByRole('tab');
-          assert.deepEqual(await tabs.allTextContents(), ['系统','模型','数据与连接']);
+          assert.deepEqual(await tabs.allTextContents(), ['通用','模型','功能与权限','数据与连接']);
           assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
-          await page.locator('.system-settings .default-models').waitFor();
+          await page.locator('.system-settings .appearance-settings').waitFor();
+          assert.equal(await page.locator('.default-models,.system-computer-use,.system-meeting-pack').count(), 0);
         }
         if (!['Home','项目'].includes(name)) {
           const heading = page.getByRole('heading',{name,level:1,exact:true});
@@ -278,7 +279,13 @@ async function main() {
           await capture(prefix + '-references.png');
         }
         if (name === '设置') {
+          await page.getByRole('tab', {name:'功能与权限',exact:true}).click();
+          await page.locator('.feature-settings .system-meeting-pack').waitFor();
+          await capture(prefix + '-features.png');
           await page.getByRole('tab', {name:'模型',exact:true}).click();
+          await page.locator('.source-detail .default-models').waitFor();
+          await capture(prefix + '-defaults.png');
+          await page.locator('.source-select').first().click();
           await page.locator('.model-card').first().waitFor();
           await capture(prefix + '-models.png');
           const y = selector => page.locator(selector).evaluate(node => node.getBoundingClientRect().top);
@@ -306,7 +313,7 @@ async function main() {
     await review('system', ['Home','项目','知识库','工作流','设置']);
     await setFixtureTheme(page, 'dark');
     await go('设置');
-    await page.getByRole('tab', {name:'系统',exact:true}).click();
+    await page.getByRole('tab', {name:'通用',exact:true}).click();
     await button(page,'标准').click();
     await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', {name:'标准',exact:true,pressed:true}).waitFor();
     assert.equal(await page.locator('.workspace-surface').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 25, 28)');

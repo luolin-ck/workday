@@ -22,10 +22,12 @@ async function main() {
   };
   const state = () => call('state.get');
   const settingsTab = name => page.getByRole('tab', { name, exact: true }).click();
+  const selectSource = () => page.locator('.source-select').filter({ hasText: '示例模型源' }).click();
+  const selectDefaults = () => page.getByRole('button', { name: '默认模型', exact: true }).click();
   async function navigate(name) {
     await page.getByRole('navigation', { name: '全局导航' }).getByRole('button', { name, exact: true }).click();
     if (name === 'Home') await page.locator('.new-chat textarea').focus();
-    if (name === '设置') await settingsTab('模型');
+    if (name === '设置') { await settingsTab('模型'); await selectSource(); }
   }
   const picker = () => page.getByRole('combobox', { name: '选择模型与模型源', exact: true });
   const add = () => page.getByRole('combobox', { name: '添加对话模型', exact: true });
@@ -103,20 +105,20 @@ async function main() {
       return ['backgroundColor', 'borderRadius', 'fontSize', 'minHeight'].every(name => chat[name] === image[name]);
     });
     assert.ok(matching);
-    await settingsTab('系统');
+    await selectDefaults();
     assert.deepEqual(await options(picker()), ['日常对话', '评审模型']);
     await selectDropdown(picker(), JSON.stringify([source.id, 'plain']));
     await until(async () => (await state()).defaultModel?.modelId === 'plain', 'default selection');
     record('Dropdown immediately adds cards, excludes duplicates and image-only models; chat/image styling matches');
 
-    await settingsTab('模型');
+    await selectSource();
     await app.evaluate(() => globalThis.__chatModelFixture.failSave = true);
     await remove('评审模型');
     await until(() => app.evaluate(() => globalThis.__feedbackNotifications.calls.includes('操作失败，请检查输入、连接或磁盘空间后重试。')), 'system error feedback');
     assert.equal(await cards().count(), 2); assert.deepEqual((await current()).chatModelIds, ['plain', 'review']);
     await app.evaluate(() => globalThis.__chatModelFixture.failSave = false);
     await remove('评审模型'); await until(async () => await cards().count() === 1, 'remove card');
-    await settingsTab('系统');
+    await selectDefaults();
     assert.deepEqual(await options(picker()), ['日常对话']);
     record('Failed save preserves selections; removal updates default-picker options immediately');
 
@@ -148,7 +150,7 @@ async function main() {
     assert.deepEqual((await state()).schedules.find(s => s.id === schedule.id).model, old.model);
     await navigate('设置'); await remove('日常对话');
     await until(async () => (await state()).defaultModel === null, 'removed default cleared');
-    await settingsTab('系统');
+    await selectDefaults();
     assert.deepEqual(await options(picker()), []);
     await navigate('Home'); await page.getByRole('button', { name: '添加对话模型', exact: true }).waitFor();
     await page.getByRole('button', { name: '添加对话模型', exact: true }).click();

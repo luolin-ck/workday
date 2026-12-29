@@ -1,4 +1,6 @@
 import { ActionIcon, Button, Checkbox, Menu, NativeSelect, TextInput, Textarea, UnstyledButton } from '@mantine/core';
+import { MeetingRow, MeetingShortcuts } from '../meetings/MeetingRow';
+import { useRecording } from '../meetings/recording';
 import { Icon } from '../shared/icons';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Solar } from 'lunar-typescript';
@@ -705,14 +707,14 @@ export function DayTasks({ date, weatherPreference, meetings, meetingsLoading }:
       <ActionIcon type="button" aria-label="关闭事项提示" onClick={() => notify(null)}><Icon name="x" size="sm"/></ActionIcon>
     </div>}
     {undoError && <p className="error agenda-error" role="alert">{undoError}</p>}
-    <div className="task-add">
+    <div className="day-footer"><div className="task-add">
       <Hint label="新增待办"><UnstyledButton type="button" aria-label="新增待办" disabled={busy || saving.has(`new:${date}`)} onMouseDown={event => event.preventDefault()} onClick={async () => {
         if (creating && newTitles[date].trim() && !await saveNew(date, newTitles[date])) return;
         setNewTitles(previous => ({ ...previous, [date]: '' }));
         newInput.current?.focus();
         if (list.current) list.current.scrollTop = list.current.scrollHeight;
       }}><Icon name="plus" size="md" />新增待办</UnstyledButton></Hint>
-    </div>
+    </div><MeetingShortcuts /></div>
     {editing && <TaskEditor task={editing} date={date} onClose={() => setEditing(null)} />}
     {deadlineTask && <TaskDeadlineEditor task={deadlineTask} onClose={() => setDeadlineTask(null)}
       onSaved={task => notify({ kind: 'deadline', task, previous: deadlineTask.dueDate })} />}
@@ -724,14 +726,16 @@ function DayGroupHeading({icon,title,count}:{icon:'presentation'|'square'|'alarm
 }
 
 function DayMeetings({date,result,loading}:{date:string;result?:MeetingsResult|null;loading?:boolean}) {
-  if(loading||result?.status!=='ready')return null;
-  const entries=groupedMeetings(result)?.get(date)??[];
-  if(!entries.length)return null;
+  const { state: { active } } = useRecording();
+  const entries=!loading && result?.status === 'ready' ? groupedMeetings(result)?.get(date)??[] : [];
+  const current=entries.find(meeting => meeting.id===active?.meetingId);
+  const pinned=active && !current;
+  if(!entries.length && !pinned)return null;
   return <section className="day-group day-meetings" aria-label="钉钉会议">
-    <DayGroupHeading icon="presentation" title="会议" count={entries.length} />
-    {entries.map(meeting=>{const time=meetingTime(meeting,result.timezone),label=`${time} ${meeting.title}`;return <Hint key={`${meeting.id}/${meeting.start}`} label={label}><div className="meeting-row" tabIndex={0} aria-label={label}>
-      <span className="meeting-time">{time}</span><span className="meeting-title">{meeting.title}</span>
-    </div></Hint>;})}
+    <DayGroupHeading icon="presentation" title="会议" count={entries.length + (pinned ? 1 : 0)} />
+    {pinned && <MeetingRow meeting={null} active={active} />}
+    {entries.map(meeting => <MeetingRow key={`${meeting.id}/${meeting.start}`} meeting={meeting}
+      time={meetingTime(meeting,result!.timezone)} active={meeting===current ? active : null} />)}
   </section>;
 }
 

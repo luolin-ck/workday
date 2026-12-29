@@ -1,0 +1,131 @@
+import {describe,it,vi,expect} from 'vitest';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import type {ChildProcessWithoutNullStreams} from 'node:child_process';
+import {probeModels,startCapture} from '../../src/main/meetings/capture';
+
+function fixture(permission=async()=>true){
+  const launch=vi.fn((kind:string)=>{
+    const child=Object.assign(new EventEmitter(),{
+      stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),
+      kill:vi.fn(()=>child.emit('close',null))
+    });
+    if(kind!=='input')queueMicrotask(()=>child.stdout.write('ready\n'));
+    child.stdin.on('end',()=>child.emit('close',0));
+    child.stdin.resume();
+    return child as unknown as ChildProcessWithoutNullStreams;
+  });
+  const events={ready:vi.fn(),speech:vi.fn(),error:vi.fn(),level:vi.fn(),partial:vi.fn()};
+  const capture=startCapture({verify:async()=>{},permission,launch},events);
+  const child=(index:number)=>launch.mock.results[index].value as {stdout:PassThrough;stderr:PassThrough;stdin:PassThrough;kill:ReturnType<typeof vi.fn>};
+  return {events,launch,capture,child};
+}
+describe('local-only speech pipeline',()=>{
+ it('clears a suppressed sentence without losing the next partial on pause',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   const write=(data:object)=>f.child(0).stdout.write(JSON.stringify(data)+'\n');
+   write({final:false,result:{text:'hello /sil /sil'}});
+   expect(f.events.partial).toHaveBeenLastCalledWith('hello');
+   write({final:true,result:{text:'hello',tokens:['hello'],timestamps:[.12],start_time:0},
+     endMs:400,refined:'/sil',next:'/sil 下一句 /sil'});
+   await f.capture.stop(false);
+   expect(f.events.partial).toHaveBeenLastCalledWith('下一句');
+   expect(f.events.speech).not.toHaveBeenCalled();
+ });
+ it('does not show or commit silence markers, even while waiting for the speaker or stopping',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   const write=(data:object)=>f.child(0).stdout.write(JSON.stringify(data)+'\n');
+   const result={text:'噪音',tokens:['噪','音'],timestamps:[.1,.25],start_time:0};
+   write({final:false,result:{text:'/sil /sil'}});
+   expect(f.events.partial).not.toHaveBeenCalled();
+   write({final:false,result:{text:'噪音'}});
+   write({final:true,result,endMs:1300,refined:'/sil /sil。',next:'/sil'});
+   expect(f.events.partial).toHaveBeenLastCalledWith('');
+   write({final:true,result:{...result,start_time:1.3},endMs:3000,refined:'/sil hello /sil /sil',next:'下一句 /sil'});
+   expect(f.events.partial).toHaveBeenLastCalledWith('hello 下一句');
+   f.child(1).stdout.write(JSON.stringify([...Array(195).fill(0),...Array(45).fill(3),...Array(60).fill(0)])+'\n');
+   await f.capture.stop(true);
+   expect(f.events.speech).toHaveBeenCalledTimes(1);
+   expect(f.events.speech).toHaveBeenCalledWith(expect.objectContaining({text:'hello',speaker:'发言人 3',startMs:1950,endMs:2400}));
+   expect(f.events.partial).toHaveBeenLastCalledWith('下一句');
+ });
+ it.each([['asr','语音转写'],['speaker','发言人识别']])('identifies a failed %s startup without exposing stderr',async(broken,label)=>{
+  const launch=vi.fn((kind:string)=>{
+   const child=Object.assign(new EventEmitter(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),
+    kill:()=>child.emit('close',null)
+   });
+   queueMicrotask(()=>{
+    if(kind===broken){child.stderr.write('private path');child.emit('close',1)}
+    else child.stdout.write('ready\n');
+   });
+   return child as unknown as ChildProcessWithoutNullStreams;
+  });
+  await expect(probeModels(launch,new AbortController().signal)).rejects.toMatchObject({message:label+'启动失败，请重试。'});
+  expect(launch.mock.calls.map(([kind])=>kind)).toEqual(['asr','speaker']);
+ });
+ it('does not launch the input helper when permission is denied',async()=>{
+  const f=fixture(async()=>false);
+  await vi.waitFor(()=>expect(f.events.error).toHaveBeenCalledWith(expect.stringContaining('麦克风')));
+  expect(f.launch).toHaveBeenCalledTimes(2);
+  expect(f.child(0).kill).toHaveBeenCalled();
+  expect(f.child(1).kill).toHaveBeenCalled();
+ });
+ it('keeps the text visible while waiting for the last speaker frames',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   f.child(2).stderr.write('{"type":"ready","device":"测试"}\n');
+   f.child(0).stdout.write(JSON.stringify({final:true,result:{text:'结束前',timestamps:[0],start_time:0,tokens:['结束前']},endMs:100})+'\n');
+   f.child(0).stdout.write(JSON.stringify({final:false,result:{text:'一句'},endMs:200})+'\n');
+   await f.capture.stop(false);
+   expect(f.events.partial).toHaveBeenLastCalledWith('结束前 一句');
+ });
+ it('commits only the corrected sentence and keeps the next draft while speaker labels catch up',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   f.child(2).stderr.write('{"type":"ready","device":"测试"}\n');
+   const result={text:'工作留',tokens:['工','作','留'],timestamps:[0,0.2,0.4],start_time:0};
+   f.child(0).stdout.write(JSON.stringify({final:true,result,endMs:650,refined:'工作流。',next:'下一句'})+'\n');
+   expect(f.events.partial).toHaveBeenLastCalledWith('工作流。 下一句');
+   f.child(1).stdout.write(JSON.stringify(Array(65).fill(1))+'\n');
+   expect(f.events.speech).toHaveBeenCalledTimes(1);
+   expect(f.events.speech).toHaveBeenCalledWith(expect.objectContaining({text:'工作流。',speaker:'发言人 1'}));
+   expect(f.events.partial).toHaveBeenLastCalledWith('下一句');
+   await f.capture.stop(false);
+ });
+ it('never opens a microphone after cancellation of a pending consent',async()=>{
+   let allow!:(v:boolean)=>void;
+   const f=fixture(()=>new Promise(r=>{allow=r}));
+   await vi.waitFor(()=>expect(allow).toBeTypeOf('function'));
+   await f.capture.stop(false);
+   allow(true);await new Promise(r=>setImmediate(r));
+   expect(f.launch).toHaveBeenCalledTimes(2);
+   expect(f.events.ready).not.toHaveBeenCalled();
+ });
+ it('recognizes only after native readiness, then drains outstanding speaker frames at finish',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   const asr=f.child(0),speaker=f.child(1),input=f.child(2);
+   expect(f.events.ready).not.toHaveBeenCalled();
+   input.stderr.write('{"type":"ready","device":"外接"}\n');
+   input.stdout.write(Buffer.alloc(8000,5));
+   expect(f.events.ready).toHaveBeenCalledWith('外接');
+   asr.stdout.write(JSON.stringify({final:true,result:{text:'是',timestamps:[0],start_time:0,tokens:['是']},endMs:250})+'\n');
+   expect(f.events.speech).not.toHaveBeenCalled();
+   speaker.stdout.write(JSON.stringify(Array(25).fill(2))+'\n');
+   await f.capture.stop(true);
+   expect(f.events.speech).toHaveBeenCalledWith(expect.objectContaining({text:'是',speaker:'发言人 2'}));
+   expect(input.stdin.writableEnded).toBe(true);
+   expect(f.events.error).not.toHaveBeenCalled();
+ });
+ it('surfaces a device switch and stops both workers',async()=>{
+   const f=fixture();
+   await vi.waitFor(()=>expect(f.launch).toHaveBeenCalledTimes(3));
+   f.child(2).stderr.write('{"type":"error","code":"deviceChanged"}\n');
+   expect(f.events.error).toHaveBeenCalledWith(expect.stringContaining('改变'));
+   expect(f.child(0).kill).toHaveBeenCalled();
+   expect(f.child(1).kill).toHaveBeenCalled();
+ });
+});

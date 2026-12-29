@@ -31,10 +31,11 @@ function settings(initialTab?: SettingsTarget, computerUseEnabled?: boolean) {
     children: createElement(RuntimeContext.Provider, { value: runtime }, createElement(ShortcutProvider, { children: page })) }));
 }
 
-it('opens system first by default, followed by models and data with connections', () => {
+it('opens general with four task-based categories and no model or feature settings', () => {
   const tabs = settings().match(/<button[^>]*role="tab"[^>]*>.*?<\/button>/g);
-  expect(tabs?.map(tab => tab.replace(/<[^>]+>/g, ''))).toEqual(['系统', '模型', '数据与连接']);
+  expect(tabs?.map(tab => tab.replace(/<[^>]+>/g, ''))).toEqual(['通用', '模型', '功能与权限', '数据与连接']);
   expect(tabs?.[0]).toContain('aria-selected="true"');
+  expect(settings()).not.toMatch(/默认模型|模型源|允许 AI 操作应用|可选功能包|会议转写/);
 });
 
 it('opens links in data after the backup cards', () => {
@@ -43,22 +44,35 @@ it('opens links in data after the backup cards', () => {
   expect(data.indexOf('GitHub')).toBeGreaterThan(data.indexOf('验证并恢复到副本'));
 });
 
-it('opens weather in system', () => {
+it('opens weather in general', () => {
   expect(settings('weather').includes('天气位置')).toBe(true);
 });
 
-it('shows one app-wide computer-use switch reflecting the saved setting in System only', () => {
-  const system = settings('system');
-  expect(system.match(/允许 AI 操作应用/g)).toHaveLength(1);
-  expect(system).toContain('选择并授权窗口');
-  expect(system).toMatch(/<input[^>]+role="switch"[^>]+ checked=""/);
-  const disabled = settings('system', false).match(/<input[^>]+role="switch"[^>]*>/)?.[0];
-  expect(disabled).toBeDefined();
-  expect(disabled).not.toContain(' checked=');
-  for (const tab of ['models', 'links'] as const) expect(settings(tab)).not.toContain('允许 AI 操作应用');
+it('routes the meeting installer and feature controls to the same uncluttered panel', () => {
+  for (const target of ['features','meetingPack'] as const) {
+    const panel = settings(target);
+    expect(panel.indexOf('aria-label="可选功能包"')).toBeGreaterThan(panel.indexOf('允许 AI 操作应用'));
+    expect(panel).toContain('会议转写');
+    expect(panel).toContain('未安装');
+    expect(panel).toContain('下载并安装');
+    expect(panel).not.toMatch(/仅在首次录制时|在本机实时转写中英文|只保存文字|天气位置|新聊天默认模型|界面密度/);
+  }
 });
 
-it('shows shortcut settings between appearance and weather in the system panel', () => {
+it('shows the saved app-wide computer-use switch only in features and permissions', () => {
+  const panel = settings('features');
+  expect(panel.match(/允许 AI 操作应用/g)).toHaveLength(1);
+  expect(panel).toContain('选择并授权窗口');
+  expect(panel).toMatch(/<input[^>]+role="switch"[^>]+ checked=""/);
+  const disabled = settings('features', false).match(/<input[^>]+role="switch"[^>]*>/)?.[0];
+  expect(disabled).toBeDefined();
+  expect(disabled).not.toContain(' checked=');
+  for (const tab of ['system', 'weather', 'defaults', 'models', 'links'] as const) {
+    expect(settings(tab)).not.toMatch(/允许 AI 操作应用|会议转写/);
+  }
+});
+
+it('shows shortcuts between appearance and weather in general', () => {
   const system = settings('system');
   expect(system).toContain('天气位置');
   expect(system).toContain('界面密度');
@@ -95,18 +109,21 @@ it('offers only chat and image model sections for a remote source', () => {
   expect(labels.map(match => match[1])).toEqual(['对话模型', '生图模型']);
 });
 
-it('puts chat and image defaults after appearance in system', () => {
-  const system = settings();
-  const order = ['界面密度', '<h2>默认模型</h2>', '新聊天默认模型', '<h3>默认生图模型</h3>',
-    'aria-label="默认生图模型"', '添加备选模型', 'aria-label="快捷键"'];
-  const positions = order.map(text => system.indexOf(text));
+it('shows defaults alongside the list of sources, with only the selected detail visible', () => {
+  const defaults = settings('defaults');
+  const order = ['默认模型', '添加模型源', '测试源', 'class="source-detail"', '新聊天默认模型', '<h3>默认生图模型</h3>',
+    'aria-label="默认生图模型"', '添加备选模型'];
+  const positions = order.map(text => defaults.indexOf(text));
   expect(positions).not.toContain(-1);
   expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  expect(system.includes('class="source-detail"')).toBe(false);
+  expect(defaults).not.toMatch(/测试连接|Token 活动|天气位置|快捷键/);
+  expect(defaults).toMatch(/<button(?=[^>]*model-defaults-select)[^>]*aria-pressed="true"[^>]*>.*?默认模型<\/button>/);
 });
 
 it('keeps source models, testing and usage in models without duplicating defaults', () => {
   const models = settings('models');
+  expect(models).toContain('默认模型');
+  expect(models).not.toContain('新聊天默认模型');
   const order = ['class="source-detail"', 'aria-label="生图模型列表"', '测试连接', 'Token 活动'];
   const positions = order.map(text => models.indexOf(text));
   expect(positions).not.toContain(-1);

@@ -1,0 +1,250 @@
+import {describe,it,expect,vi,afterEach} from 'vitest';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import type {MeetingCommand} from '../../src/shared/meeting-records';
+import type {CaptureEvents} from '../../src/main/meetings/capture';
+import {MeetingController} from '../../src/main/meetings/controller';
+import {MeetingModels} from '../../src/main/meetings/pack';
+import {alignSpeech} from '../../src/main/meetings/align';
+
+const cleanup:(()=>Promise<void>)[]=[];
+afterEach(async()=>{for(const end of cleanup.splice(0).reverse())await end()});
+const testFile={name:'model',url:'https://example.org/model',size:3,sha:createHash('sha256').update('abc').digest('hex')};
+async function setup(probe=async()=>{}){
+ const dir=await mkdtemp(path.join(tmpdir(),'workday-voice-'));
+ cleanup.push(()=>rm(dir,{force:true,recursive:true}));
+ const fetch=vi.fn(async(_url:string,_signal:AbortSignal)=>new Response('abc'));
+ const models=new MeetingModels(dir,fetch,probe,[testFile],true);
+ await models.init();
+ return {dir,models,fetch};
+}
+describe('optional meeting models',()=>{
+ it('retries a failed startup locally and never marks the untested pack installed',async()=>{
+  const probe=vi.fn(async()=>{}).mockRejectedValueOnce(new Error('private path'));
+  const {models,fetch}=await setup(probe);
+  await models.install();
+  expect(models.state.status).toBe('failed');
+  expect(models.state.error).not.toContain('private path');
+  await expect(models.verify()).rejects.toThrow();
+  await models.install();
+  expect(models.state.status).toBe('installed');
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('rechecks cached bytes before retry and clears the retry files on quit',async()=>{
+  const probe=vi.fn(async()=>{throw new Error()});
+  const {models,fetch}=await setup(probe);
+  const cached=path.join(models.root+'.part','model');
+  await models.install();
+  expect(await readFile(cached,'utf8')).toBe('abc');
+  await writeFile(cached,'xyz');
+  await models.install();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(await readFile(cached,'utf8')).toBe('abc');
+  await models.dispose();
+  await expect(readFile(cached)).rejects.toMatchObject({code:'ENOENT'});
+ });
+ it('distinguishes saving failures from engine failures and can retry without a download',async()=>{
+  const {models,fetch}=await setup();
+  await writeFile(models.root,'occupied');
+  await models.install();
+  expect(models.state.error).toContain('保存');
+  expect(await readFile(models.root,'utf8')).toBe('occupied');
+  await rm(models.root);
+  await models.install();
+  expect(models.state.status).toBe('installed');
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('locks the installed package before asynchronously removing it',async()=>{
+  const {models}=await setup();
+  await models.install();
+  const removing=models.remove();
+  expect(models.state.status).not.toBe('installed');
+  await expect(models.verify()).rejects.toThrow();
+  await removing;
+  expect(models.state.status).toBe('absent');
+ });
+ it('keeps the package absent until requested and checks content before use',async()=>{
+  const {models,fetch}=await setup();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(models.state.status).toBe('absent');
+  fetch.mockResolvedValueOnce(new Response('bad'));
+  await models.install();
+  expect(models.state.status).toBe('failed');
+  await models.install();
+  expect(models.state.status).toBe('installed');
+  expect(await readFile(path.join(models.root,'model'),'utf8')).toBe('abc');
+  await writeFile(path.join(models.root,'model'),'xyz');
+  await expect(models.verify()).rejects.toThrow();
+  await models.remove();
+  expect(models.state.status).toBe('absent');
+ });
+ it('discards a cancelled transfer even when it resolves after cancellation',async()=>{
+  const {models,fetch}=await setup();
+  let resolve!:(r:Response)=>void;
+  fetch.mockImplementationOnce(()=>new Promise(r=>{resolve=r}));
+  const installation=models.install();
+  await vi.waitFor(()=>expect(resolve).toBeTypeOf('function'));
+  models.cancel();resolve(new Response('abc'));await installation;
+  expect(models.state.status).toBe('absent');
+  await expect(readFile(path.join(models.root,'model'))).rejects.toThrow();
+ });
+});
+describe('meeting time alignment',()=>{
+ it('splits text on clear speaker changes and keeps overlaps unassigned',()=>{
+  const a=Array(40).fill(1),b=Array(40).fill(2);
+  const words={text:'可以开始',tokens:['可','以','开','始'],timestamps:[0,0.2,0.4,0.6],start_time:0};
+  const parts=alignSpeech(words,[...a,...b],0,800);
+  expect(parts.map(p=>[p.text,p.speaker])).toEqual([['可以','发言人 1'],['开始','发言人 2']]);
+  expect(alignSpeech({...words,timestamps:[]},[...a,...b],0,800)[0].uncertain).toBe(true);
+  expect(alignSpeech(words,Array(80).fill(-1),0,800)[0].uncertain).toBe(true);
+ });
+});
+async function fixture(){
+ const {dir,models}=await setup();
+ let feed!:CaptureEvents, time=1000000;
+ const stop=vi.fn(async()=>{});
+ const start=vi.fn((e:CaptureEvents)=>{feed=e;return {stop}});
+ const writer=vi.fn(async()=>[] as never[]);
+ const controller=await MeetingController.open(dir,models,start,writer,()=>{},()=>time);
+ cleanup.push(()=>controller.dispose());
+ const run=(cmd:MeetingCommand)=>controller.command(cmd);
+ return {dir,models,controller,run,start,writer,stop,feed:()=>feed,tick:(ms:number)=>time+=ms};
+}
+describe('private meeting lifecycle',()=>{
+ it('does not resend old transcript text for level or draft changes',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  f.feed().ready('测试麦克风');f.tick(1000);
+  f.feed().speech({startMs:0,endMs:500,speaker:'发言人 1',text:'完整记录'});
+  await f.run({type:'open',id});
+  const changed=vi.fn();f.controller.activity=changed;
+  f.feed().level(0.9);f.feed().partial('实时变化');
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(changed.mock.calls)).not.toContain('完整记录');
+  expect(f.controller.state().detail?.turns[0].text).toBe('完整记录');
+ });
+ it('recovers committed words after an abrupt exit, without resuming input',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  f.feed().ready('外接');f.tick(2500);
+  f.feed().speech({startMs:0,endMs:2000,speaker:'发言人 1',text:'已提交'});
+  const other=await mkdtemp(path.join(tmpdir(),'workday-voice-snapshot-'));
+  cleanup.push(()=>rm(other,{force:true,recursive:true}));
+  await writeFile(path.join(other,'records.sqlite'),await readFile(path.join(f.dir,'records.sqlite')));
+  const next=await MeetingController.open(other,f.models,f.start,f.writer,()=>{});
+  cleanup.push(()=>next.dispose());
+  const d=await next.command({type:'open',id});
+  expect(d.detail?.turns.map(t=>t.kind)).toEqual(['speech','gap']);
+  expect(d.detail?.endedAt).toBeTruthy();
+  expect(d.active).toBeNull();expect(f.start).toHaveBeenCalledTimes(1);
+ });
+ it('marks uncertain tails and never sends unfinished fragments as settled points',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  f.feed().ready('麦克风');f.tick(3500);f.feed().partial('临时识别');
+  await f.run({type:'pause',id});f.tick(2000);
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const r=(await f.run({type:'open',id})).detail!;
+  expect(r.turns[0].uncertain).toBe(true);
+  expect(r.minutes[0].kind).toBe('待确认');
+  expect(r.turns[1]).toMatchObject({kind:'gap',startMs:3500,endMs:5500});
+ });
+ it('offers a private note after permission denial and never asks for input again',async()=>{
+  const f=await fixture();await f.models.install();
+  await f.run({type:'start',meeting:null});f.feed().error('麦克风权限被拒绝');
+  const after=await f.run({type:'saveNote',text:'线下补记'});
+  expect(after.active).toBeNull();expect(after.detail?.turns[0]).toMatchObject({kind:'note',text:'线下补记'});
+  expect(after.detail?.minutes).toEqual([]);
+  expect(f.start).toHaveBeenCalledTimes(1);
+ });
+ it('keeps recording at the scheduled end and only notifies once the time is up',async()=>{
+  const f=await fixture();await f.models.install();
+  const meeting={id:'a',title:'示例',start:new Date(995000).toISOString(),end:new Date(1010000).toISOString(),allDay:false,startDate:null,endDate:null};
+  await f.run({type:'start',meeting});f.feed().ready('麦克风');
+  f.tick(12000);f.feed().level(0.8);
+  expect(f.controller.state().active).toMatchObject({status:'recording',message:expect.stringContaining('日程')});
+ });
+ it('rejects unsupported payloads, absent pack and a delayed permission response after cancellation',async()=>{
+  const f=await fixture();
+  await expect(f.run({type:'start',meeting:null})).rejects.toThrow();
+  await expect(f.run({type:'install',url:'http://example.org'} as MeetingCommand)).rejects.toThrow();
+  expect(f.start).not.toHaveBeenCalled();
+  await f.models.install();
+  const id=(await f.run({type:'start',meeting:null})).active!.id;
+  const feed=f.feed();
+  await f.run({type:'cancelStart',id});
+  feed.ready('内置');feed.partial('迟到');
+  expect((await f.run({type:'state'})).active).toBeNull();
+  expect(f.stop).toHaveBeenCalled();
+ });
+ it('stops at pause, ignores old input, keeps elapsed time and history across uninstall, edits and deletion',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}= (await f.run({type:'start',meeting:null})).active!;
+  const old=f.feed();old.ready('外接');f.tick(1000);
+  old.speech({startMs:0,endMs:800,speaker:'发言人 1',text:'先试用'});
+  await expect(f.run({type:'start',meeting:null})).rejects.toThrow();
+  await f.run({type:'pause',id});f.tick(5000);
+  await expect(f.run({type:'remove'})).rejects.toThrow();
+  old.partial('不该出现');
+  await f.run({type:'resume',id});
+  f.feed().ready('内置');f.tick(1500);
+  old.speech({startMs:1000,endMs:1100,speaker:'A',text:'不该出现'});
+  f.feed().speech({startMs:0,endMs:1000,speaker:'发言人 1',text:'下周再看'});
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const d=(await f.run({type:'open',id})).detail!;
+  expect(d.durationMs).toBe(2500);expect(d.turns.map(t=>t.kind)).toEqual(['speech','gap','speech']);
+  expect(d.turns[2].startMs).toBe(6000);
+  expect(d.turns[2].speaker).toBe('发言人 2');
+  expect(f.writer).not.toHaveBeenCalled();
+  const edited=(await f.run({type:'revise',id,turnId:d.turns[0].id,version:d.version,text:'修改'})).detail!;
+  expect(edited.minutesStale).toBe(true);
+  await expect(f.run({type:'delete',id,version:d.version})).rejects.toThrow();
+  await f.run({type:'remove'});
+  expect((await f.run({type:'open',id})).detail!.turns[0].text).toBe('修改');
+  await f.run({type:'delete',id,version:edited.version});
+  expect(f.controller.state().records).toHaveLength(0);
+ });
+ it('keeps local citations through split, merge, edits and reopening; leaves unrelated minutes intact',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  f.feed().ready('外接');f.tick(2500);
+  f.feed().speech({startMs:0,endMs:800,speaker:'发言人 1',text:'先试用再说'});
+  f.feed().speech({startMs:900,endMs:1700,speaker:'发言人 2',text:'下周复查'});
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const record=(await f.run({type:'open',id})).detail!;
+  const turnId=record.turns[0].id;
+  const split=(await f.run({type:'split',id,version:record.version,turnId,at:3})).detail!;
+  expect(split.turns.map(t=>t.text)).toEqual(['先试用','再说','下周复查']);
+  expect(split.minutes[0].turnIds).toEqual([turnId,split.turns[1].id]);
+  expect(split.minutes[0].stale).toBe(true);expect(split.minutes[1].stale).toBeFalsy();
+  await f.run({type:'merge',id,version:split.version,turnId});
+  const after=(await f.run({type:'open',id})).detail!;
+  expect(after.turns.map(t=>t.text)).toEqual(['先试用再说','下周复查']);
+  expect(after.minutes[0].turnIds).toEqual([turnId]);
+  await expect(f.run({type:'merge',id,version:after.version,turnId:after.turns[1].id})).rejects.toThrow();
+ });
+ it('prevents a late summary from reviving a deleted record',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting:null})).active!;
+  f.feed().ready('麦克风');f.tick(2000);
+  f.feed().speech({startMs:0,endMs:700,speaker:'发言人 1',text:'周一讨论'});
+  f.feed().error('输入设备已改变');
+  expect(f.controller.state().active?.status).toBe('interrupted');
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const record=(await f.run({type:'open',id})).detail!;
+  let resolve!:()=>void;
+  f.writer.mockImplementationOnce(()=>new Promise<never[]>(r=>{resolve=()=>r([])}));
+  await f.run({type:'summarize',id,version:record.version,model:{modelId:'test',sourceId:crypto.randomUUID()},configVersion:1});
+  await f.run({type:'delete',id,version:record.version});
+  resolve();await new Promise(r=>setImmediate(r));
+  expect(f.controller.state().records).toHaveLength(0);
+  await expect(f.run({type:'open',id})).rejects.toThrow();
+ });
+});

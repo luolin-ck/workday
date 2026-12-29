@@ -1,0 +1,120 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MeetingModels } from '../../src/main/meetings/pack';
+
+const oldWeight = 'Nemotron3Diarizer_fast.mlmodelc/weights/weight.bin';
+const files = ['tokens.txt', 'extra.onnx', 'Nemotron3Diarizer_fast32.mlmodelc/weights/weight.bin']
+  .map(name => ({ name, url: 'https://example.org/' + name, size: name.length,
+    sha: createHash('sha256').update(name).digest('hex') }));
+const temp: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const dir of temp.splice(0)) await fs.rm(dir, { force: true, recursive: true });
+});
+
+async function legacy() {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'workday-upgrade-'));
+  temp.push(dir);
+  const fetch = vi.fn(async (url: string) => new Response(files.find(f => f.url === url)!.name));
+  const probe = vi.fn(async (_stage: string) => {});
+  const models = new MeetingModels(dir, fetch, probe, files, true);
+  const weight = path.join(models.root, oldWeight);
+  const tokens = path.join(models.root, files[0].name);
+  await fs.mkdir(path.dirname(weight), { recursive: true });
+  await fs.writeFile(weight, 'old');
+  await fs.writeFile(tokens, files[0].name);
+  await models.init();
+  return { models, fetch, probe, weight, tokens };
+}
+
+describe('single meeting pack upgrade', () => {
+  it('waits for an explicit update, reuses valid bytes and swaps only after the probe', async () => {
+    const { models, fetch, probe, weight } = await legacy();
+    expect(models.state).toMatchObject({ status: 'outdated', version: '2' });
+    await expect(models.verify()).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
+    probe.mockImplementationOnce(async stage => {
+      expect(await fs.readFile(weight, 'utf8')).toBe('old');
+      for (const f of files) expect(await fs.readFile(path.join(stage, f.name), 'utf8')).toBe(f.name);
+    });
+    await models.install();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(files.slice(1).map(f => f.url));
+    expect(probe).toHaveBeenCalledOnce();
+    expect(models.state.status).toBe('installed');
+    await models.verify();
+    await expect(fs.stat(weight)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.stat(models.root + '.previous')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each(['wrong hash', 'symlink'])('downloads an unsafe local copy again (%s)', async reason => {
+    const { models, tokens, weight, fetch } = await legacy();
+    if (reason === 'symlink') {
+      await fs.unlink(tokens);
+      await fs.writeFile(weight, files[0].name);
+      await fs.symlink(weight, tokens);
+    } else await fs.writeFile(tokens, 'xxxxxx.txt');
+    await models.install();
+    expect(fetch).toHaveBeenCalledTimes(files.length);
+    await models.verify();
+  });
+
+  it('keeps the old files on failure and rechecks the staged files before a local retry', async () => {
+    const { models, weight, probe, fetch } = await legacy();
+    probe.mockRejectedValueOnce(new Error());
+    await models.install();
+    expect(models.state.error).toContain('重试');
+    expect(await fs.readFile(weight, 'utf8')).toBe('old');
+    await expect(models.verify()).rejects.toThrow();
+    await models.install();
+    expect(fetch).toHaveBeenCalledTimes(files.length - 1);
+    await models.verify();
+  });
+
+  it('returns to the upgrade prompt on cancel and allows removing the old files', async () => {
+    const { models, weight } = await legacy();
+    const installation = models.install();
+    models.cancel();
+    await installation;
+    expect(models.state.status).toBe('outdated');
+    expect(await fs.readFile(weight, 'utf8')).toBe('old');
+    await models.remove();
+    expect(models.state.status).toBe('absent');
+    await expect(fs.stat(weight)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reuses complete files from a failed transfer, discards truncated files and checks remaining disk space', async () => {
+    const { models, weight, fetch, probe } = await legacy();
+    fetch.mockResolvedValueOnce(new Response(files[1].name)).mockResolvedValueOnce(new Response('partial'));
+    await models.install();
+    expect(models.state).toMatchObject({ status: 'outdated', error: expect.stringContaining('下载失败') });
+    expect(await fs.readFile(weight, 'utf8')).toBe('old');
+    expect(probe).not.toHaveBeenCalled();
+    vi.spyOn(fs, 'statfs').mockResolvedValue({ bsize: 1, bavail: 64 * 1024 * 1024 + files[2].size } as Awaited<ReturnType<typeof fs.statfs>>);
+    await models.install();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([files[1].url, files[2].url, files[2].url]);
+    await models.verify();
+  });
+
+  it('removes partial retry files on quit and leaves the old files intact', async () => {
+    const { models, weight, fetch } = await legacy();
+    fetch.mockResolvedValueOnce(new Response(files[1].name)).mockRejectedValueOnce(new Error());
+    await models.install();
+    expect(await fs.readFile(path.join(models.root + '.part', files[1].name), 'utf8')).toBe(files[1].name);
+    await models.dispose();
+    await expect(fs.stat(models.root + '.part')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await fs.readFile(weight, 'utf8')).toBe('old');
+  });
+
+  it('fails before a transfer when there is no space to stage an upgrade', async () => {
+    const { models, fetch, weight } = await legacy();
+    vi.spyOn(fs, 'statfs').mockResolvedValue({ bsize: 4096, bavail: 0 } as Awaited<ReturnType<typeof fs.statfs>>);
+    await models.install();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(models.state.error).toContain('磁盘空间不足');
+    expect(await fs.readFile(weight, 'utf8')).toBe('old');
+  });
+});

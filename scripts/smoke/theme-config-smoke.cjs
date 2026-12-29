@@ -28,7 +28,7 @@ async function main() {
   const modes = ['mono', 'dark', 'system'];
   async function settings() {
     await nav('设置').click();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await page.locator('.appearance-settings[aria-busy="false"]').waitFor();
   }
   async function resize(width, height) {

@@ -20,6 +20,11 @@ test-results/
 /native/image-gif
 
 /native/calendar-events
+/native/meeting-input
+/native/meeting-speakers
+/native/meeting-speakers-swift/.build/
+/native/meeting-speakers-swift/.build-local/
+/native/meeting-speakers-swift/.swiftpm/
 /native/desktop-window
 /native/cua-driver
 .hermes/

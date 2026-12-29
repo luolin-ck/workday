@@ -16,6 +16,18 @@ function render(tasks: Task[], meetings = ready, loading = false) {
 const headings = (html: string) => (html.match(/<h3\b[^>]*>.*?<\/h3>/g) ?? []).map(value => value.replace(/<[^>]+>/g, ''));
 
 describe('selected day categories', () => {
+  it('keeps a visible recording control at the end of every meeting before installation', () => {
+    const html = render([], { ...ready, meetings: [...ready.meetings, { ...ready.meetings[0], id: 'second', title: '第二场' }] });
+    expect(html.match(/data-meeting-record="/g)).toHaveLength(2);
+    expect(html.indexOf('data-meeting-record="meeting"')).toBeGreaterThan(html.indexOf('class="meeting-title"'));
+    expect(html).toContain('aria-label="录制 · 需安装会议转写包"');
+    expect(html).not.toContain('录制前需安装会议转写包');
+  });
+  it('allows temporary meetings and history even without calendar access', () => {
+    const html = render([], { ...ready, status: 'denied', meetings: [] });
+    expect(html).toContain('aria-label="录制临时会议"');
+    expect(html).toContain('aria-label="会议记录"');
+  });
   it('keeps a playable feature banner without weather and exposes the selected day to screen readers', () => {
     const html = render([]);
     const heading = html.slice(html.indexOf('<div class="section-heading day-heading'), html.indexOf('<div class="task-list"'));

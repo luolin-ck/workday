@@ -192,7 +192,7 @@ async function main() {
     await closePreview();
     checks.push('660x620 retains keyboard/mouse jumping, fixed composer and in-viewport preview without horizontal overflow');
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await chooseTheme(page, 'dark');
     await page.getByRole('button', { name: '项目', exact: true }).click();
     await jump(2); await preview(2, turns[2].reply);

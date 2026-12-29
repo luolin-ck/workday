@@ -45,7 +45,7 @@ async function main() {
     const mode = name=>controls.getByRole('button',{name,exact:true});
     async function settings() {
       await go('设置');
-      await tab('系统');
+      await tab('通用');
       assert.equal(await controls.count(),1,'所有主题应提供界面密度切换');
     }
     async function selected(name) {
@@ -81,6 +81,7 @@ async function main() {
       await capture(label+'-project');
       await go('设置');
       await tab('模型');
+      await page.locator('.source-select').filter({hasText:'演示模型源'}).click();
       await page.locator('.model-card').first().waitFor();
       const card=await measure('.model-card');
       await page.locator('.source-activity').getByText('近 53 周暂无用量记录',{exact:true}).waitFor();

@@ -59,7 +59,32 @@ async function main(){
   await idle();await month(2026,10);await sync();
   const requests=await app.evaluate(()=>globalThis.__meetingsFixture.calls);assert.equal(requests.filter(call=>call.requestAccess).length,1);assert.ok(requests.some(call=>call.startDate==='2026-09-27'&&call.endDate==='2026-11-08'));
   await cell('2026-10-15').click();assert.equal(await cell('2026-10-15').locator('.meeting-count').textContent(),'2');assert.equal(await cell('2026-10-16').locator('.meeting-count').textContent(),'1');assert.equal(await cell('2026-10-17').locator('.meeting-count').count(),0);
-  assert.equal(await page.locator('.day-meetings .meeting-row').count(),2);assert.equal(await page.locator('.day-meetings input,.day-meetings button').count(),0);
+  assert.equal(await page.locator('.day-meetings .meeting-row').count(),2);
+  const recordButtons=page.locator('.day-meetings [data-meeting-record]');
+  assert.equal(await recordButtons.count(),2);
+  for (const button of await recordButtons.all()) {
+    const rect=await button.boundingBox();
+    assert.ok(rect && rect.width>=24 && rect.height>=24);
+  }
+  await recordButtons.first().click();
+  await page.getByText('录制前需安装会议转写包',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByText('录制前需安装会议转写包',{exact:true}).waitFor({state:'hidden'});
+  assert.ok(await recordButtons.first().evaluate(button=>document.activeElement===button));
+  const sourceId=await recordButtons.last().getAttribute('data-meeting-record');
+  await recordButtons.last().click();
+  await page.getByRole('button',{name:'前往设置',exact:true}).click();
+  const optionalPack=page.locator('section[aria-label="可选功能包"]');
+  await optionalPack.waitFor();
+  assert.ok(await optionalPack.evaluate(section=>section.contains(document.activeElement)));
+  assert.doesNotMatch(await optionalPack.innerText(),/首次录制时|只保存文字|下载中/);
+  await optionalPack.getByRole('button',{name:'返回原会议'}).click();
+  await page.waitForFunction(id=>document.activeElement?.getAttribute('data-meeting-record')===id,sourceId);
+  await idle();
+  await page.mouse.move(0,0);
+  await page.locator('.day-meetings .meeting-label').filter({hasText:title}).focus();
+  await screenshot('recording-controls');
+  checks.push('visible recording controls, dismissible install guide and settings round-trip without download or recording');
   await page.locator('.meeting-title').filter({hasText:title}).hover();await page.getByRole('tooltip').filter({hasText:title}).waitFor();await page.mouse.move(0,0);
   checks.push('only manual refresh before the first decision requests access; focus during grant preserves its result; 42-day range, independent meeting counts, all-day end exclusion, read-only single-line details and full tooltip');
   const priorSync=await app.evaluate(()=>globalThis.__meetingsFixture.calls.length);

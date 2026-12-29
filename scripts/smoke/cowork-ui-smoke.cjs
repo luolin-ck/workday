@@ -146,6 +146,7 @@ async function main() {
 
     await nav('设置').click();
     await page.getByRole('tab', { name: '模型', exact: true }).click();
+    await page.locator('.source-select').filter({ hasText: source.name }).click();
     await page.getByRole('button', { name: '编辑配置', exact: true }).click();
     assert.equal(await page.getByRole('combobox', { name: '协议', exact: true }).inputValue(), 'Responses');
     await selectDropdown(page.getByRole('combobox', { name: '协议', exact: true }), 'chat-completions');
@@ -153,7 +154,7 @@ async function main() {
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const protocolSave = await app.evaluate(() => globalThis.__coworkUI.calls.filter(call => call.op === 'sources.save').at(-1));
     assert.equal(protocolSave.input.protocol, 'chat-completions');
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('button', { name: '默认模型', exact: true }).click();
     assert.equal(await page.getByRole('combobox', { name: '默认生图模型', exact: true }).count(), 1);
     record('Protocol dropdown sends explicit Chat Completions while keeping existing image settings');
     await nav('定时任务').click(); await page.getByRole('button', { name: '创建计划', exact: true }).click();

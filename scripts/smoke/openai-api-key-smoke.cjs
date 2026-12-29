@@ -173,7 +173,7 @@ async function main() {
     const modelValue = JSON.stringify([official.id, defaultModel]);
     await selectDropdown(page.getByRole('combobox', { name: '添加对话模型', exact: true }), defaultModel);
     await page.getByRole('button', { name: '移除对话模型 ' + defaultModel, exact: true }).waitFor();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('button', { name: '默认模型', exact: true }).click();
     await selectModel(picker, modelValue);
     await nav.getByRole('button', {name:'Home', exact:true}).click();
     await page.locator('.new-chat textarea').focus();
@@ -209,7 +209,7 @@ async function main() {
       await setFixtureTheme(page, theme);
       await nav.getByRole('button', { name: '设置', exact: true }).click();
       if (theme === 'dark') {
-        await page.getByRole('tab', { name: '系统', exact: true }).click();
+        await page.getByRole('tab', { name: '通用', exact: true }).click();
         await page.getByRole('button', { name: '标准', exact: true }).click();
         await page.locator('.appearance-settings[aria-busy="false"]').getByRole('button', { name: '标准', exact: true, pressed: true }).waitFor();
       }

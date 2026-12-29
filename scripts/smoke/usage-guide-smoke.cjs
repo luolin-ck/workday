@@ -93,6 +93,7 @@ async function main() {
     const reference = id => JSON.stringify([source.id, id]);
     await pick('添加对话模型', 'gpt-4.1-mini');
     await button('选择默认模型').click();
+    await page.getByRole('button', { name:'默认模型', exact:true, pressed:true }).waitFor();
     await pick('选择模型与模型源', reference('gpt-4.1-mini'));
     await button('到首页填入示例').click();
     const input = page.locator('.new-chat textarea');
@@ -129,6 +130,7 @@ async function main() {
     await capture('image-settings');
     await pick('添加生图模型', 'gpt-image-1');
     await button('选择默认模型').click();
+    await page.getByRole('button', { name:'默认模型', exact:true, pressed:true }).waitFor();
     await pick('默认生图模型', reference('gpt-image-1'));
     await button('到首页填入示例').click();
     await page.waitForFunction(() => document.querySelector('.new-chat textarea')?.value.startsWith('生成一张'));

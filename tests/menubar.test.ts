@@ -271,7 +271,8 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
  const script=stripTypeScriptTypes(fs.readFileSync('src/preload/menubar.ts','utf8')).replace("import {contextBridge,ipcRenderer} from 'electron';","const {contextBridge,ipcRenderer}=require('electron');");
  let bridge:any,callback:any;const invoke=vi.fn(),removeListener=vi.fn();
  vm.runInNewContext(script,{require:()=>({contextBridge:{exposeInMainWorld:(name:string,value:any)=>{expect(name).toBe('workdayMenubar');bridge=value;}},ipcRenderer:{invoke,on:(_name:string,fn:any)=>{callback=fn;},removeListener}})});
- expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
+ expect(Object.keys(bridge).sort()).toEqual(['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','meetings','openToday','setHeight','subscribe','updateTask']);
+ expect(Object.keys(bridge.meetings).sort()).toEqual(['command','subscribe']);
  bridge.getToday({requestAccess:true});bridge.openToday('unexpected');bridge.hide('unexpected');expect(invoke.mock.calls).toEqual([['workday:menubar:today'],['workday:menubar:open'],['workday:menubar:hide']]);
  bridge.updateTask({id:'task'},'ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:update-task',{id:'task'}]);
  bridge.getDay('2026-11-13','ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:day','2026-11-13']);
@@ -282,6 +283,12 @@ it('preload exposes only the narrow menu capabilities and strips Electron event 
  bridge.addTask('事项');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:add-task','事项']);
  bridge.addTask('事项','2026-11-13','ignored');expect(invoke.mock.calls.at(-1)).toEqual(['workday:menubar:add-task','事项','2026-11-13']);
  const listener=vi.fn(),unsubscribe=bridge.subscribe(listener);callback({sender:'private object'},'unexpected payload');expect(listener.mock.calls).toEqual([[]]);unsubscribe();expect(removeListener).toHaveBeenCalledWith('workday:menubar:invalidate',callback);
+ bridge.meetings.command({type:'show',meeting:null},'ignored');
+ expect(invoke.mock.calls.at(-1)).toEqual(['workday:meeting-command',{type:'show',meeting:null}]);
+ const update=vi.fn(),stop=bridge.meetings.subscribe(update);
+ callback({sender:'private object'},{revision:4});
+ expect(update.mock.calls).toEqual([[{revision:4}]]);
+ stop();expect(removeListener).toHaveBeenCalledWith('workday:meeting-state',callback);
 });
 it('main preload registers navigation before advertising readiness',async()=>{
  const fs=await import('node:fs'),vm=await import('node:vm'),{stripTypeScriptTypes}=await import('node:module');
@@ -289,6 +296,11 @@ it('main preload registers navigation before advertising readiness',async()=>{
  let bridge:any,callback:any;const order:string[]=[],removeListener=vi.fn();
  vm.runInNewContext(script,{window:{addEventListener(){}},require:()=>({contextBridge:{exposeInMainWorld:(_name:string,value:any)=>{bridge=value;}},ipcRenderer:{on:(name:string,fn:any)=>{order.push(name);callback=fn;},send:(name:string)=>{order.push(name);callback({sender:'not exposed'});},removeListener}})});
  const listener=vi.fn(),unsubscribe=bridge.onNavigateToday(listener);expect(order).toEqual(['workday:navigate-today','workday:navigation-ready']);expect(listener.mock.calls).toEqual([[]]);unsubscribe();expect(removeListener).toHaveBeenCalledWith('workday:navigate-today',callback);
+ const show=vi.fn(),off=bridge.meetings.onOpen(show);
+ expect(order.slice(-2)).toEqual(['workday:meeting-open','workday:meeting-ready']);
+ callback({sender:'private object'},null);
+ expect(show.mock.calls.at(-1)).toEqual([null]);
+ off();expect(removeListener).toHaveBeenCalledWith('workday:meeting-open',callback);
 });
 
 import { createElement } from 'react';
@@ -311,6 +323,23 @@ const snapshot: MenubarSnapshot = { date: '2026-11-09', timezone: 'Asia/Shanghai
 ]}};
 function render(patch: Record<string, unknown> = {}) { return renderToStaticMarkup(createElement(WorkDayProvider, {appearance:'mono',children:createElement(MenubarView, { snapshot, selectedDate:snapshot.date, onSelect:()=>{}, now:new Date(snapshot.now), loading:false, error:'', onRetry:()=>{}, onOpen:()=>{}, onAdd:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}),onUpdate:async()=>({ok:true as const,value:{...snapshot,markerDates:[]}}), ...patch })})); }
 describe('menu bar month calendar',()=>{
+  it('keeps a visible record action on every meeting and a temporary entry with no agenda',()=>{
+    const html=render();
+    expect(html.match(/data-record-meeting="/g)).toHaveLength(3);
+    expect(html).toContain('aria-label="录制 方案评审"');
+    expect(render({snapshot:null})).toContain('aria-label="录制临时会议"');
+  });
+  it.each([
+    ['preparing','取消准备'],['recording','暂停'],['paused','继续'],['interrupted','检查输入']
+  ])('keeps %s control accessible without an agenda and never displays partial speech', (status,label)=>{
+    const recording={active:{id:'active',title:'会议',durationMs:62000,status,device:'麦克风',level:0.3,partial:'隐私内容'}};
+    const html=render({snapshot:null,recording});
+    expect(html).toContain('aria-label="'+label+'"');
+    if (status!=='preparing') expect(html).toContain('aria-label="结束"');
+    expect(html).not.toContain('隐私内容');
+    expect(html).not.toContain('录制临时会议');
+    expect(render({recording}).match(/<button[^>]*data-record-meeting="m1"[^>]*>/)?.[0]).toContain('disabled');
+  });
   it('reads the shared city on first open, follows settings, and drops superseded or hidden weather replies',async()=>{
     const city:WeatherLocation={name:'示例城',country:'中国',latitude:30,longitude:120,timezone:'Asia/Shanghai'};
     const memory=new Map<string,string>();

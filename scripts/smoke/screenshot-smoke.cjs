@@ -135,7 +135,7 @@ async function run(){
   const btn=(name,p=page)=>p.getByRole('button',{name,exact:true});
   await btn('新增待办').waitFor();
   await btn('设置').click();
-  await page.getByRole('tab',{name:'系统',exact:true}).click();
+  await page.getByRole('tab',{name:'通用',exact:true}).click();
   await chooseTheme(page,'system');
   await btn('Home').click();
   const log=()=>app.evaluate(()=>globalThis.shotTest);

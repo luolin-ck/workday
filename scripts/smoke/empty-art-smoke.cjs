@@ -76,7 +76,9 @@ async function main(){
     await page.getByRole('tab',{name:/^知识树\s*0$/,selected:true}).waitFor();
     await emptyCheck('knowledge','知识树还没有内容','knowledge-'+theme+'-'+width,true);
     await nav('定时任务').click();await emptyCheck('schedules','为重复工作建立一个节奏','schedules-'+theme+'-'+width);
-    await nav('设置').click();await tab('模型').click();await emptyCheck('models','添加模型源','models-compact-'+theme+'-'+width,true);await emptyCheck('models','还没有模型源','models-'+theme+'-'+width);assert.equal(await page.getByRole('button',{name:'添加模型源',exact:true}).isVisible(),true);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-models.png`);
+    await nav('Home').click();await page.getByRole('textbox',{name:'消息输入',exact:true}).click();
+    await page.getByRole('button',{name:'配置模型源',exact:true}).click();
+    await emptyCheck('models','添加模型源','models-compact-'+theme+'-'+width,true);await emptyCheck('models','还没有模型源','models-'+theme+'-'+width);assert.equal(await page.getByRole('button',{name:'添加模型源',exact:true}).isVisible(),true);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-models.png`);
     await mode('history');await nav('定时任务').click();assert.equal(await page.locator('.empty:visible').count(),0);await page.getByRole('button',{name:'运行记录',exact:true}).click();await emptyCheck('runHistory','还没有运行记录','history-'+theme+'-'+width);if(theme==='mono'||theme==='dark'&&width===660)await frame(`${theme}-${width}-history.png`);await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
     console.log(JSON.stringify({theme,width,passed:true,images:checks.length-before}));
    }

@@ -9,12 +9,13 @@ const {buildCuaDriver}=require('../build/build-cua-driver.cjs');
 const appId='local.workday.desktop';
 const calendarId=appId+'.calendar';
 const nativeDir='Contents/Resources/app/native';
-const helpers=['calendar-events','project-files','chat-attachments','image-gif','desktop-window','cua-driver'];
+const helpers=['calendar-events','project-files','chat-attachments','image-gif','desktop-window','cua-driver','meeting-input',...(process.arch==='arm64'?['meeting-speakers']:[])];
 const sdkDir='Contents/Resources/app/node_modules';
 function driverLibraries(app,arch){
  const driver=path.join(app,sdkDir,'@trycua','cua-driver-darwin-'+arch);
  return [path.join(driver,'libcua_driver_sdk.dylib'),path.join(driver,'cua_driver_node_runtime.node'),
-  path.join(app,sdkDir,'@ubjs','node-darwin-'+arch,'uniffi-runtime-napi.darwin-'+arch+'.node')];
+  path.join(app,sdkDir,'@ubjs','node-darwin-'+arch,'uniffi-runtime-napi.darwin-'+arch+'.node'),
+  ...['libonnxruntime.dylib','libsherpa-onnx-c-api.dylib','sherpa-onnx.node'].map(name=>path.join(app,sdkDir,'sherpa-onnx-darwin-'+arch,name))];
 }
 
 function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/security',['find-identity','-v','-p','codesigning'],{encoding:'utf8'})){
@@ -24,6 +25,7 @@ function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/secu
  const match=Array.from(identities).find(identity=>identity[2]===team);
  if(!match)throw Error('未找到指定团队的 Developer ID Application 签名证书，已停止打包');
  const calendar=path.join(app,nativeDir,'calendar-events');
+ const input=path.join(app,nativeDir,'meeting-input'),audio='com.apple.security.device.audio-input';
  const libraries=new Set(['arm64','x64'].flatMap(arch=>driverLibraries(app,arch)));
  const jit='com.apple.security.cs.allow-jit',events='com.apple.security.personal-information.calendars';
  return {
@@ -33,7 +35,8 @@ function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/secu
   ignore:[file=>file.startsWith(path.join(app,'Contents/Resources/'))&&!file.startsWith(path.join(app,nativeDir)+'/')&&!libraries.has(file)],
   optionsForFile(file){
    if(file===calendar)return {entitlements:[events],additionalArguments:['--identifier',calendarId]};
-   if(file===app)return {entitlements:[jit,events]};
+   if(file===input)return {entitlements:[audio],additionalArguments:['--identifier',appId+'.meeting-input']};
+   if(file===app)return {entitlements:[jit,events,audio]};
    return {entitlements:file.endsWith('.app')?[jit]:[]};
   }
  };
@@ -46,8 +49,8 @@ async function signStage(destination,team,options){
  if(options){
   const {sign}=await import('@electron/osx-sign');
   await sign(options);
-  // Check both privacy clients without overriding Apple's designated requirements.
-  for(const [file,id] of [[destination,appId],[path.join(native,'calendar-events'),calendarId]]){
+  // Check the privacy clients without overriding Apple's designated requirements.
+  for(const [file,id] of [[destination,appId],[path.join(native,'calendar-events'),calendarId],[path.join(native,'meeting-input'),appId+'.meeting-input']]){
    codesign('--verify','--strict','-R=anchor apple generic and identifier "'+id+'" and certificate leaf[subject.OU] = "'+team+'"',file);
   }
  }else{
@@ -88,6 +91,8 @@ async function main(){
   const {buildDesktopWindow}=require('../build/build-desktop-window.cjs');
   const desktopWindow=await buildDesktopWindow(path.join(temporary,'desktop-window'));
   const cuaDriver=await buildCuaDriver();
+  const input=await require('../build/build-meeting-input.cjs').buildMeetingInput(path.join(temporary,'meeting-input'));
+  const speakers=await require('../build/build-meeting-speakers.cjs').buildMeetingSpeakers(path.join(temporary,'meeting-speakers'));
   const sdk=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--show-sdk-path'],{encoding:'utf8'}).trim();
   const swift=execFileSync('/usr/bin/xcrun',['--sdk','macosx','--find','swiftc'],{encoding:'utf8'}).trim();
   execFileSync(swift,['-sdk',sdk,'-target',`${process.arch==='arm64'?'arm64':'x86_64'}-apple-macosx12.0`,'-O','-module-cache-path',path.join(temporary,'modules'),path.join(root,'native/calendar-events.swift'),'-Xlinker','-sectcreate','-Xlinker','__TEXT','-Xlinker','__info_plist','-Xlinker',path.join(root,'native/calendar-events-Info.plist'),'-o',binary],{stdio:'inherit'});
@@ -103,11 +108,19 @@ async function main(){
   await fs.mkdir(path.join(resource,'native'),{recursive:true});await fs.copyFile(binary,path.join(resource,'native/calendar-events'));await fs.copyFile(projectFiles,path.join(resource,'native/project-files'));await fs.copyFile(chatAttachments,path.join(resource,'native/chat-attachments'));await fs.copyFile(imageGif,path.join(resource,'native/image-gif'));
   await fs.copyFile(desktopWindow,path.join(resource,'native/desktop-window'));
   await fs.copyFile(cuaDriver,path.join(resource,'native/cua-driver'));
+  await fs.copyFile(input,path.join(resource,'native/meeting-input'));
+  if(speakers){
+   await fs.copyFile(speakers,path.join(resource,'native/meeting-speakers'));
+   await fs.copyFile(path.join(root,'native/meeting-speakers-swift/.build-local/FluidAudio-LICENSE.txt'),path.join(resource,'FluidAudio-LICENSE.txt'));
+  }
   const npm=process.env.npm_execpath||path.join(path.dirname(process.execPath),'../lib/node_modules/npm/bin/npm-cli.js');let output;
   try{output=execFileSync(process.execPath,[npm,'ls','--omit=dev','--all','--parseable'],{cwd:root,encoding:'utf8'});}catch(error){if(!error.stdout)throw error;output=error.stdout.toString();}
   const dirs=output.trim().split('\n').filter(p=>p.startsWith(path.join(root,'node_modules')+path.sep));
   for(const dir of dirs){const relative=path.relative(root,dir);await fs.mkdir(path.dirname(path.join(resource,relative)),{recursive:true});await fs.cp(dir,path.join(resource,relative),{recursive:true,verbatimSymlinks:true});}
   const plist=path.join(destination,'Contents/Info.plist');
+  const microphone='点击录制后使用当前麦克风，在本机实时转写会议。只保存文字，不保存录音文件。';
+  const hasMic=require('node:child_process').spawnSync('/usr/libexec/PlistBuddy',['-c','Print :NSMicrophoneUsageDescription',plist]).status===0;
+  execFileSync('/usr/libexec/PlistBuddy',['-c',(hasMic?'Set :NSMicrophoneUsageDescription ':'Add :NSMicrophoneUsageDescription string ')+microphone,plist]);
   for(const [key,value] of Object.entries({CFBundleName:'WorkDay',CFBundleDisplayName:'WorkDay',CFBundleIdentifier:appId,CFBundleShortVersionString:pkg.version,CFBundleVersion:pkg.version,CFBundleIconFile:'workday.icns'}))execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :${key} ${value}`,plist]);
   const permission='只读取「我的日历（钉钉）」中的会议，显示在 WorkDay 月历中。不会修改日历或发送给 AI。';
   for(const key of ['NSCalendarsFullAccessUsageDescription','NSCalendarsUsageDescription'])execFileSync('/usr/libexec/PlistBuddy',['-c',`Add :${key} string ${permission}`,plist]);

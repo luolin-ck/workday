@@ -62,7 +62,7 @@ async function main() {
       ipcMain.handle('workday:shot:start', (_, request) => { globalThis.__shortcutShots.push(request.kind); });
     });
     await button('设置').click();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await page.getByRole('heading', { name: '天气位置' }).waitFor();
     await section().waitFor();
     await edit('quickOpen').waitFor();
@@ -203,7 +203,7 @@ async function main() {
     await page.mouse.move(1, 1);
     await page.screenshot({ path: path.join(output, 'title-dark.png'), clip: {x:0,y:0,width:660,height:112} });
     await button('设置').click();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await chooseTheme(page, 'mono');
     await button('Home').click();
     await page.mouse.move(1, 1);

@@ -222,7 +222,7 @@ async function main() {
 
     await setFixtureTheme(page,'dark');
     await nav('设置');
-    await by('tab','系统').click();
+    await by('tab','通用').click();
     const density = by('group','界面密度');
     await button('标准',density).click();
     await density.getByRole('button',{name:'标准',exact:true,pressed:true,disabled:false}).waitFor();

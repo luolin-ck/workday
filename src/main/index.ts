@@ -22,6 +22,7 @@ import type {Task} from '../shared/types';
 import {TaskReminders} from './calendar/task-reminders';
 import {DesktopTaskNotifications,deliverFeedback} from './calendar/task-notifications';
 import {createMenubar} from './calendar/menubar';
+import {registerMeetings} from './meetings/desktop';
 import {observeDockPlacement} from './platform/dock-placement';
 // The title bar is 44 CSS pixels high. The native controls are 14 Mac points high.
 const windowButtons=(zoom:number)=>({x:12,y:Math.max(0,Math.round((44*zoom-14)/2))});
@@ -34,6 +35,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
  let window:BrowserWindow|null=null,service:AppService|undefined,timer:NodeJS.Timeout|undefined;
  let reminders:TaskReminders|undefined,notifications:DesktopTaskNotifications|undefined;
  let menubar:ReturnType<typeof createMenubar>|undefined,navigationReady=false,pendingToday=false;
+ let meetings:Awaited<ReturnType<typeof registerMeetings>>|undefined;
  let screenshots:ReturnType<typeof createScreenshots>|undefined;
  let createMainWindow:()=>void=()=>{};
  const showMain=(today=false)=>{if(quitting)return;if(!window)createMainWindow();if(!window)return;if(window.isMinimized())window.restore();window.show();window.focus();if(today)pendingToday=true;if(pendingToday&&navigationReady){pendingToday=false;window.webContents.send('workday:navigate-today');}};
@@ -76,6 +78,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    }
   };
   service=new AppService(store,credentials,dialogs,directory);await service.recover();
+  meetings=await registerMeetings(service,()=>window,allowedUrl,()=>menubar,showMain);
   composer=new ComposerVault(directory);
   const restartAfterPermission=registerUpdates(()=>window,allowedUrl,service,showMain);
   const revokeDesktop=registerDesktop(()=>window,allowedUrl,service);
@@ -120,6 +123,8 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    window.on('closed',stopRecording);
    window.webContents.on('did-start-loading',stopRecording);
    window.webContents.on('render-process-gone',stopRecording);
+   window.webContents.on('render-process-gone',()=>meetings?.interrupt());
+   window.on('closed',()=>{if(!quitting)meetings?.interrupt()});
    browser=new ProjectBrowser(window,service!);service!.browserHost=browser;
    window.on('hide',()=>browser?.suspend());window.on('minimize',()=>browser?.suspend());
    window.webContents.on('did-start-loading',()=>browser?.clear());
@@ -169,5 +174,5 @@ if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,preloa
   app.on('activate',()=>showMain());
  }).catch(error=>{const message=error instanceof AppError?error.message:'本地数据无法读取，请检查数据目录；原文件保留。';console.error('WorkDay startup failed:',message);dialog.showErrorBox('WorkDay 启动失败',message);app.quit();});
  app.on('window-all-closed',()=>{if(!menubar)app.quit();});
- let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;screenshots?.dispose();menubar?.dispose();menubar=undefined;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([service.dispose(),reminders?.settled(),composer?.shutdown()]).finally(()=>app.quit());});
+ let quitting=false;app.on('before-quit',event=>{if(quitting||!service)return;event.preventDefault();quitting=true;screenshots?.dispose();menubar?.dispose();menubar=undefined;if(timer)clearInterval(timer);notifications?.dispose();void Promise.allSettled([meetings?.dispose(),service.dispose(),reminders?.settled(),composer?.shutdown()]).finally(()=>app.quit());});
 }

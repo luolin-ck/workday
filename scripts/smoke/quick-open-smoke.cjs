@@ -74,7 +74,7 @@ function prepare(root) {
       await setFixtureTheme(page,theme);
       if(theme==='system'){
         await button('设置').click();
-        await page.getByRole('tab',{name:'系统',exact:true}).click();
+        await page.getByRole('tab',{name:'通用',exact:true}).click();
         const group=page.getByRole('group',{name:'界面密度'});
         await group.getByRole('button',{name:'标准'}).click();
         await group.getByRole('button',{name:'标准',pressed:true,disabled:false}).waitFor();

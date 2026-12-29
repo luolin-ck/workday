@@ -8,13 +8,22 @@
 
 Open **设置 → 使用指南** (Settings → Usage guide) to connect a model. Choose the [OpenAI API](#start-a-chat-or-generate-an-image-with-the-openai-api) or [Codex CLI](#use-a-local-codex-cli). Model usage may incur charges. Review [data and service boundaries](#data-and-service-boundaries) before sharing content.
 
-[Shortcuts](#everyday-shortcuts) · [Computer Use](#computer-use) · [Web and DingTalk](#web-research-and-dingtalk-documents) · [Plugins](#browse-the-plugin-marketplace) · [Run from source](#run-from-source) · [Checks](#checks)
+[Shortcuts](#everyday-shortcuts) · [Meetings](#meeting-transcription-and-minutes) · [Computer Use](#computer-use) · [Web and DingTalk](#web-research-and-dingtalk-documents) · [Plugins](#browse-the-plugin-marketplace) · [Run from source](#run-from-source) · [Checks](#checks)
+
+## Settings
+
+| Tab | What you can do |
+| --- | --- |
+| 通用 (General) | Change the theme, interface density, shortcuts and weather location. |
+| 模型 (Models) | Choose **默认模型** to set chat and image defaults, or select a source to manage its connection and available models. |
+| 功能与权限 (Features and permissions) | Toggle Computer Use and install or remove meeting transcription. |
+| 数据与连接 (Data and connections) | Open the data folder, create a backup, restore to a copy, or connect GitHub. |
 
 ## Start a chat or generate an image with the OpenAI API
 
 Open **设置 → 使用指南** (Settings → Usage guide) and choose chat or image generation. The guide takes you to the next step based on your existing setup. Choose **OpenAI 官方 API** to add an API source, [create an API key](https://platform.openai.com/api-keys), and paste it only into the source's API Key field.
 
-Add a text model for chat or an available [GPT Image model](https://developers.openai.com/api/docs/guides/image-generation) for pictures. Select its default under **设置 → 系统**. You can insert an example into an empty Home composer and edit it before sending. API usage may incur charges.
+Add a text model for chat or an available [GPT Image model](https://developers.openai.com/api/docs/guides/image-generation) for pictures. Choose your default under **设置 → 模型 → 默认模型** (Settings → Models → Default models). You can insert an example into an empty Home composer and edit it before sending. API usage may incur charges.
 
 ## Use a local Codex CLI
 
@@ -51,6 +60,18 @@ When signed in with ChatGPT, WorkDay draws on the signed-in Codex allowance. Tes
 - In a regular project chat, ask “What is your understanding of this project?” or “Show me the project summary.” You can also select a specific edition with `@`. Access lasts for the current turn. Later messages and scheduled tasks do not inherit access. Anything included in the visible reply remains in the chat.
 - In an idle chat, type `保存到我的资料：…` to save text or `导入资料` to choose a local UTF-8 Markdown or TXT file. WorkDay reads it in chunks and stores the full text, which requires enough memory and disk space. New references follow the chat’s project, or stay personal when there is none. Review and correct categories in **知识库 → 我的资料**. Inserting a reference leaves the message unsent.
 
+## Meeting transcription and minutes
+
+This preview requires a Mac with Apple silicon and macOS 14 or later. Download **会议转写** (about 1.41 GB) under **设置 → 功能与权限 → 可选功能包**. If you have the previous pack, choose **更新**. With the original files intact, the update downloads about 1.21 GB. Removing the pack keeps existing meeting records.
+
+Live captions appear as you speak. After a pause, WorkDay checks each sentence locally and adds speaker labels. Audio stays briefly in memory during this step. Check short replies and overlapping speech for incorrect labels.
+
+1. Select a built-in or external microphone in **System Settings → Sound → Input**. Get everyone’s consent, click **录制** beside the meeting on Home, then allow microphone access when prompted. Headphones may prevent the microphone from picking up remote speakers.
+2. Click **暂停** to stop capturing audio. **继续** assigns fresh speaker numbers. Leaving a call keeps the microphone active in WorkDay. Click **结束** to stop.
+3. Open **会议记录** for the transcript and local excerpts. Click a timestamp in the minutes to check the original words, especially speaker labels, amounts, dates and uncertain passages.
+
+**WorkDay stores meeting text in a local plain-text database excluded from business backups.** It saves no audio. Only after you choose **AI 整理纪要** and confirm **发送并整理** does WorkDay send the transcript and anonymous speaker numbers to the default API chat model. Notes, calendar details and the speaker name list stay local. Check the transcript for sensitive details, including spoken names, before sending it.
+
 ## Follow up in the same chat
 
 New standard chats remember selected tasks, manual documents, and knowledge tree articles, even after you switch chats or reopen WorkDay. Removing a task stops future messages from using it to access DingTalk documents. Attachments apply to one message. Existing chats keep their previous behavior.
@@ -79,7 +100,7 @@ On first capture, choose **去开启** and allow screen recording in macOS. Choo
 
 ## Computer Use
 
-On macOS 15.2 or later, **设置 → 系统 → 允许 AI 操作应用** (Settings → System → Allow AI to operate apps) is on by default across Home and project chats. Each task still needs your permission to access a window.
+On macOS 15.2 or later, **设置 → 功能与权限 → 允许 AI 操作应用** (Settings → Features and permissions → Allow AI to operate apps) is on by default across Home and project chats. Each task still needs your permission to access a window.
 
 1. In a standard chat, select a Responses model with tool support. Try “Read this page in Preview, then check the date on the next page.”
 2. Choose one window in the macOS picker. Review the app, window and receiving model before allowing WorkDay to share information about the window’s controls. Follow macOS prompts for Accessibility or other permissions as needed.
@@ -152,6 +173,7 @@ Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable u
 - **Xcode Command Line Tools:** `xcrun`, the macOS SDK, Swift compiler, and `codesign` must be available. Install the tools with `xcode-select --install` if needed.
 - **Node.js 22.12 or newer**, with Node.js 24 recommended, and npm.
 - The first dependency installation and build require network access. The [Cua Driver build script](../scripts/build/build-cua-driver.cjs) downloads the matching binary from GitHub, verifies it and reuses the local copy. Real AI services require your own compatible endpoint and, where applicable, credentials.
+- On Apple silicon the meeting build downloads and verifies FluidAudio source code. See [meeting dependencies and model licenses (Chinese)](meeting-dependencies.md).
 
 ## Run from source
 
@@ -177,7 +199,7 @@ Run the following in a separate terminal:
 npm run mock
 ```
 
-In WorkDay, open **设置 → 模型** (Settings → Models) and add a source manually:
+Open **设置 → 模型** (Settings → Models), click **＋** next to **模型源**, and use the values below for the local mock service.
 
 | Field | Value |
 | --- | --- |
@@ -186,7 +208,7 @@ In WorkDay, open **设置 → 模型** (Settings → Models) and add a source ma
 | API key | Leave empty |
 | Tools | Enable support explicitly |
 
-After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **设置 → 系统 → 默认模型** (Settings → System → Default models).
+After saving, select `workday-mock` under **对话模型 → 添加对话模型** (Chat models → Add chat model). Chat and new-chat default pickers show only added chat models. For an API source, add image models under **生图模型**. Choose defaults for new chats and image generation, including an optional fallback image model, under **设置 → 模型 → 默认模型** (Settings → Models → Default models).
 
 This is an explicit local simulation, not a real AI model. Stop it with Ctrl+C. For a real model source, select the Responses or Chat Completions protocol and supply its compatible Base URL, model ID, and any required API key. Prefer HTTPS: HTTP sends credentials and conversation content without transport encryption. Tools support must be selected explicitly for each model.
 

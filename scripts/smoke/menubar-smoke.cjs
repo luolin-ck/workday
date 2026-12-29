@@ -238,7 +238,7 @@ async function main(){
   await page.getByRole('navigation',{name:'全局导航'}).waitFor();
   const icon=await app.evaluate(({app,nativeImage})=>{const image=nativeImage.createFromPath(app.getAppPath()+'/dist/renderer/workday-menubarTemplate.png');return {size:image.getSize(),scales:image.getScaleFactors(),template:image.isTemplateImage()};});
   assert.deepEqual(icon.size,{width:18,height:18});assert.ok(icon.scales.includes(2)&&icon.template);checks.push('bundled 18px template icon includes retina representation');
-  assert.equal(await popup.evaluate(()=>typeof window.workday),'undefined');assert.deepEqual((await popup.evaluate(()=>Object.keys(window.workdayMenubar))).sort(),['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','openToday','setHeight','subscribe','updateTask']);
+  assert.equal(await popup.evaluate(()=>typeof window.workday),'undefined');assert.deepEqual((await popup.evaluate(()=>Object.keys(window.workdayMenubar))).sort(),['addTask','getDay','getHolidays','getTasks','getToday','getWeather','hide','meetings','openToday','setHeight','subscribe','updateTask']);
   const initialVisibility=await popupWindow.evaluate(p=>({native:p.isVisible()}));
   assert.equal(await popup.evaluate(()=>document.visibilityState),'hidden',JSON.stringify(initialVisibility));checks.push('dedicated sandbox bridge; initially hidden');
   if(process.argv.includes('--ime-only')){
@@ -295,6 +295,14 @@ async function main(){
     await expectWeather(today,'杭州','16–25℃');
     const taskList=popup.getByRole('list',{name:'事项列表'}),meetingList=popup.getByRole('list',{name:'会议列表'});
     await taskList.waitFor();await meetingList.waitFor();
+    const recordButtons=meetingList.locator('[data-record-meeting]');
+    assert.equal(await recordButtons.count(),meetings.length);
+    assert.equal(await popup.getByRole('button',{name:'录制临时会议',exact:true}).count(),1);
+    assert.ok(await recordButtons.evaluateAll(buttons=>buttons.every(button=>{
+      const rect=button.getBoundingClientRect(),row=button.closest('li').getBoundingClientRect();
+      const title=button.closest('li').querySelector('.menubar-item-title').getBoundingClientRect();
+      return rect.width>=24 && rect.height>=24 && rect.left>=title.right && rect.top>=row.top && rect.bottom<=row.bottom;
+    })),density+' recording buttons fit and stay clear of titles');
     await popup.waitForFunction(()=>{
       const shell=getComputedStyle(document.querySelector('.menubar-shell'));
       return innerHeight===Math.ceil(document.querySelector('.menubar-month').getBoundingClientRect().height+parseFloat(shell.borderTopWidth)+parseFloat(shell.borderBottomWidth));
@@ -474,7 +482,16 @@ async function main(){
   assert.equal(await popupWindow.evaluate(p=>p.isVisible()),true);
   await popup.keyboard.press('Escape');await popup.getByRole('menu').waitFor({state:'hidden'});assert.equal(await popupWindow.evaluate(p=>p.isVisible()),true,'first Escape only closes priority menu');
   await popup.keyboard.press('Escape');assert.equal(await popupWindow.evaluate(p=>p.isVisible()),false);await show();
-  await firstRow.getByRole('button',{name:/优先级/}).focus();await popup.keyboard.press('Enter');await popup.getByRole('menuitem',{name:'P1',exact:true}).focus();await popup.keyboard.press('Enter');
+  // Wait for the dropdown's own initial focus before sending keys. A programmatic
+  // focus immediately after Enter can lose the selection to the focus trap.
+  await popup.mouse.move(4,4);
+  await firstRow.getByRole('button',{name:/优先级/}).press('Enter');
+  await popup.waitForFunction(()=>document.querySelector('[role="menu"]')?.contains(document.activeElement));
+  if(!await popup.getByRole('menuitem',{name:'P0（当前）',exact:true}).evaluate(el=>el===document.activeElement))
+    await popup.keyboard.press('ArrowDown');
+  await popup.keyboard.press('ArrowDown');
+  await popup.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='P1');
+  await popup.keyboard.press('Enter');
   await firstRow.getByRole('button',{name:`优先级 ${first.title}：P1`,exact:true}).waitFor();
   changed=await current(first.id);assert.equal(changed.priority,'P1');assert.equal(changed.completed,false);
   await page.getByRole('button',{name:`优先级 ${first.title}：P1`,exact:true}).waitFor();

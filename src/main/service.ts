@@ -1,4 +1,6 @@
 import {requestsProjectSummary} from './knowledge/summary-query';
+import {generateMinutes} from './meetings/minutes';
+import type {MeetingRecord} from '../shared/meeting-records';
 import {pendingProjectNotes,projectInstructions,publicKnowledge,publishProjectSummary,summaryText,withdrawProjectSummaries,type StoredKnowledge} from './knowledge/project-summaries';
 import {articleInstructions,articleText,editArticles,inScope,librarySnapshot,publishArticles,type ArticleScope} from './knowledge/articles';
 import {classifyReference} from './knowledge/reference-category';
@@ -213,8 +215,31 @@ export class AppService {
  private gitPreviews=new Map<string,{expires:number;projectId:string;projectVersion:number;repository:RepositoryRef;preview:Omit<GitPreview,'token'>}>();
  private ticking=false;
  private updating=false;
+ private restoring=0;
+ meetingBusy?:()=>boolean;
+ canRecord(){return !this.restoring&&!this.updating&&!this.disposed}
+ async meetingMinutes(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal){
+  const check=()=>{
+   signal.throwIfAborted();
+   const selected=this.store.get<{model:ModelRef|null}>('settings','default')?.model;
+   const {source}=this.resolveModel(model);
+   requireThat(this.canRecord()&&source.protocol!=='codex-cli'&&source.configVersion===configVersion&&
+    selected?.sourceId===model.sourceId&&selected.modelId===model.modelId&&this.chatModelIds(source).includes(model.modelId),
+    '默认模型配置已变化，请重新确认。','CONFLICT');
+   return source;
+  };
+  return generateMinutes(record,async(instructions,input)=>{
+   const source=check();
+   const route={...model,sourceVersion:source.configVersion,protocol:source.protocol??'responses' as const};
+   const response=await this.runChat({route,baseUrl:source.baseUrl,secret:this.sourceSecret(source),instructions,
+    messages:[{role:'user',content:[{type:'text',text:input}]}],nativeHistory:[],tools:[],
+    signal:AbortSignal.any([signal,AbortSignal.timeout(120000)])});
+   check();
+   return response.text;
+  });
+ }
  reserveUpdate(){
-  if(this.updating||this.disposed||this.componentMigrationBusy||this.ticking||this.callsInFlight||
+  if(this.meetingBusy?.()||this.updating||this.disposed||this.componentMigrationBusy||this.ticking||this.callsInFlight||
      this.active.size||this.pending.size||this.gitChanging||this.cloning.size||
      this.store.list<Conversation>('conversations').some(c=>c.activeRequestId)||
      this.store.list<WorkRecord>('workSessions').some(w=>w.status==='running')||
@@ -472,6 +497,7 @@ export class AppService {
   // Refreshing a public catalog only writes its own cache. It must not hold the component
   // installation lock while the user is reviewing or confirming a cached snapshot.
   if(operation==='skills.externalList')return this.externalSkills.list(p.refresh);
+  if(operation==='data.restoreCopy'){requireThat(!this.meetingBusy?.(),'请先结束会议或等待会议处理完成。');this.restoring++}
   let result:any;this.callsInFlight++;try{
   if(operation==='grants.save'||operation.startsWith('mcp.'))requireThat(!hasPrivateMcpLink(JSON.stringify(p)),MCP_ADDRESS_NOTICE,'SECURITY');
   switch(operation){
@@ -758,7 +784,7 @@ export class AppService {
    case 'data.restoreCopy':{const backup=this.backups.get(p.token);requireThat(backup,'预览已失效');await this.validateBackup(backup);const dir=path.join(this.directory,'restored',randomUUID());const archived=await preserveLegacyKnowledge(dir,backup.version,backup.rows);const store=await Store.open(path.join(dir,'workday.sqlite'));try{await store.transaction(()=>{for(const table of TABLES)for(const row of backup.rows[table]??[])store.put(table,parse(backupSchemas[table],table==='mcpServers'&&row.ownerPluginId?{...row,command:row.command.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)),args:row.args.map((a:string)=>a.replaceAll('${PLUGIN_ROOT}',path.join(dir,'plugins',row.ownerPluginId)))}:row));if(backup.version<6)retireLegacyKnowledge(store);});}finally{store.close();}for(const [pluginId,tree] of Object.entries(backup.packages) as [string,any][])if(backup.version===1){for(const [ref,content] of Object.entries(tree) as [string,string][])await atomicWrite(path.join(dir,'plugins',pluginId,ref),content);}else await writeTree(path.join(dir,'plugins',pluginId),tree);for(const [sid,tree] of Object.entries(backup.skillFiles??{}) as [string,PackageTree][])await writeTree(path.join(dir,'skills',sid),tree);if(backup.version>=3)await restoreImages(dir,backup.images);if(backup.version>=4){const artifacts=new ArtifactService(dir);for(const w of backup.rows.workSessions)for(const a of w.artifacts)await artifacts.import(w.id,a,backup.artifacts[a.id].base64);}this.backups.delete(p.token);result={path:dir,summary:'副本已创建；用 WORKDAY_DATA_DIR 指向该目录启动，原数据保留。'+(archived?' 旧知识资料副本：'+archived:'')};break;}
   }
   if(operation.startsWith('work.')||operation.startsWith('grants.'))return hidePrivateLinks(result);
-  return result;}finally{this.callsInFlight--;}
+  return result;}finally{this.callsInFlight--;if(operation==='data.restoreCopy')this.restoring--;}
  }
  private async startComponentChat(kind:ComponentKind,intent:ComponentIntent){
   requireThat(!this.disposed,'应用正在关闭');
@@ -995,7 +1021,7 @@ export class AppService {
  private pruneDefaultModel(source:Source){const model=this.store.get<{model:ModelRef|null}>('settings','default')?.model;if(model?.sourceId===source.id&&!this.chatModelIds(source).includes(model.modelId))this.store.put('settings',{id:'default',model:null});}
  private imagePolicy():ImageGenerationPolicy {const value=this.store.get<ImageGenerationPolicy>('settings','image-generation');return {primary:value?.primary??null,fallback:value?.fallback??null};}
  private imageModel(ref:ModelRef){const source=this.get<Source>('sources',ref.sourceId);requireThat(source.enabled,'生图模型源已停用','CONFLICT');requireThat(source.models.some(m=>m.id===ref.modelId)&&source.imageModelIds?.includes(ref.modelId),'生图模型未登记或已移除','CONFLICT');return source;}
- private imageRouting():ImageRouting {const policy=this.imagePolicy();requireThat(policy.primary,'请先在「设置 → 系统」中选择默认生图模型','CONFIGURATION');const bind=(ref:ModelRef):ImageModelBinding=>({...ref,sourceVersion:this.imageModel(ref).configVersion});return {primary:bind(policy.primary),fallback:policy.fallback?bind(policy.fallback):null};}
+ private imageRouting():ImageRouting {const policy=this.imagePolicy();requireThat(policy.primary,'请先在「设置 → 模型 → 默认模型」中选择生图模型','CONFIGURATION');const bind=(ref:ModelRef):ImageModelBinding=>({...ref,sourceVersion:this.imageModel(ref).configVersion});return {primary:bind(policy.primary),fallback:policy.fallback?bind(policy.fallback):null};}
  private resolveImageBinding(binding:ImageModelBinding){const source=this.imageModel(binding);requireThat(source.configVersion===binding.sourceVersion,'生图模型源配置已变化，请发送新请求','CONFLICT');return {baseUrl:source.baseUrl,secret:this.sourceSecret(source)};}
  private pruneImagePolicy(){const policy=this.imagePolicy();const exists=(ref:ModelRef|null)=>ref&&this.store.get<Source>('sources',ref.sourceId)?.imageModelIds?.includes(ref.modelId);const primary=exists(policy.primary)?policy.primary:null,fallback=primary&&exists(policy.fallback)?policy.fallback:null;if(hash(policy)!==hash({primary,fallback}))this.store.put('settings',{id:'image-generation',primary,fallback});}
  private async testSource(p:{id:string;modelId:string}){

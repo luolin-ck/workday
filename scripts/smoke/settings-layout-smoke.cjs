@@ -27,23 +27,32 @@ async function main() {
   }
   const sourceById = async id => (await call('state.get', {})).sources.find(source => source.id === id);
   const tab = name => page.getByRole('tab', { name, exact: true });
+  const defaultsButton = () => page.getByRole('button', { name: '默认模型', exact: true });
+  const checkDefaults = async () => {
+    assert.equal(await defaultsButton().getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.source-select[aria-pressed=true],.source-detail .model-catalog').count(), 0);
+    await page.locator('.source-detail .default-models').waitFor();
+  };
   const openSettings = async () => {
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    assert.equal(await tab('系统').getAttribute('aria-selected'), 'true');
+    assert.equal(await tab('通用').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('.default-models,.system-computer-use,.system-meeting-pack').count(), 0);
   };
   const computerUse = () => page.getByRole('switch', { name: '允许 AI 操作应用', exact: true });
   const checkComputerUse = async () => {
-    const measured = await page.locator('.system-computer-use').evaluate(section => {
+    await tab('功能与权限').click();
+    await page.locator('.feature-settings .system-meeting-pack').getByText('会议转写', { exact: true }).waitFor();
+    const measured = await page.locator('.feature-settings .system-computer-use').evaluate(section => {
       const rect = section.getBoundingClientRect();
       const label = section.querySelector('label').getBoundingClientRect();
       const description = section.querySelector('p').getBoundingClientRect();
       const track = section.querySelector('.mantine-Switch-track').getBoundingClientRect();
-      const shortcuts = section.parentElement.querySelector('.shortcut-settings h2').getBoundingClientRect();
+      const pack = section.parentElement.querySelector('.system-meeting-pack h2').getBoundingClientRect();
       return {
-        aligned: Math.abs(label.left - shortcuts.left) <= 1 && Math.abs(description.left - label.left) <= 1 &&
+        aligned: Math.abs(label.left - pack.left) <= 1 && Math.abs(description.left - label.left) <= 1 &&
           Math.abs(track.right - rect.right) <= 1,
         fits: section.scrollWidth <= section.clientWidth + 1 && description.right < track.left &&
-          label.bottom <= description.top && rect.bottom < shortcuts.top,
+          label.bottom <= description.top && rect.bottom < pack.top,
       };
     });
     assert.ok(measured.aligned && measured.fits, JSON.stringify(measured));
@@ -90,9 +99,12 @@ async function main() {
     await page.getByRole('textbox', { name: '消息输入', exact: true }).click();
     await page.getByRole('button', {name: '配置模型源', exact: true}).click();
     assert.equal(await tab('模型').getAttribute('aria-selected'), 'true');
+    assert.equal(await defaultsButton().getAttribute('aria-pressed'), 'false');
+    await page.locator('.source-detail').getByText('还没有模型源', { exact: true }).waitFor();
     await page.getByRole('navigation', {name:'全局导航'}).getByRole('button', {name:'Home',exact:true}).click();
     record('The model setup action still opens the model sources directly');
     const longName = '合成模型源 · 用于检查很长名称在窄窗口中的整齐排版与省略显示';
+    const sourceButton = page.locator('.source-select').filter({ hasText: longName });
     const alias = '自定义显示名称用于验证长模型别名和模型标识均完整保留'.repeat(2);
     const models = Array.from({ length: 13 }, (_, index) => {
       const id = `fixture-model-${String(index + 1).padStart(2, '0')}`;
@@ -105,6 +117,13 @@ async function main() {
     await openSettings();
     assert.equal(await page.locator('.settings-page').count(), 1, 'Settings should retain its page layout');
     await tab('模型').click();
+    await checkDefaults();
+    await sourceButton.click();
+    await tab('通用').click();
+    await tab('模型').click();
+    assert.equal(await defaultsButton().getAttribute('aria-pressed'), 'false');
+    assert.equal(await sourceButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.default-models').count(), 0);
     const catalog = page.getByRole('list', { name: '可选模型列表', exact: true });
     await catalog.waitFor();
     const cards = catalog.locator('.model-card');
@@ -159,6 +178,7 @@ async function main() {
     await page.reload();
     await openSettings();
     await tab('模型').click();
+    await sourceButton.click();
     await remove('生图', models[1]).waitFor();
     await slider.waitFor();
     const dayCount = await slider.locator('.activity-cell').count();
@@ -195,21 +215,37 @@ async function main() {
           }));
         }
         await openSettings();
-        const defaults = await page.locator('.system-settings .default-models').evaluate(section => {
-          const appearance = section.parentElement.querySelector('.appearance-settings').getBoundingClientRect();
-          const shortcuts = section.parentElement.querySelector('.shortcut-settings').getBoundingClientRect();
+        const general = await page.locator('.system-settings').evaluate(section => {
+          const appearance = section.querySelector('.appearance-settings').getBoundingClientRect();
+          const shortcuts = section.querySelector('.shortcut-settings').getBoundingClientRect();
+          const weather = section.querySelector('.system-weather').getBoundingClientRect();
+          return { width: section.getBoundingClientRect().width, ordered: appearance.bottom < shortcuts.top && shortcuts.bottom < weather.top,
+            fits: section.scrollWidth <= section.clientWidth + 1 && Math.abs(shortcuts.left - appearance.left) <= 1 &&
+              Math.abs(weather.left - shortcuts.left) <= 1 };
+        });
+        assert.ok(general.ordered && general.fits && general.width <= 760, JSON.stringify(general));
+        await tab('模型').click();
+        await checkDefaults();
+        const defaults = await page.locator('.source-detail .default-models').evaluate(section => {
+          const detail = section.parentElement.getBoundingClientRect();
+          const list = section.closest('.settings-layout').querySelector('.source-list');
+          const button = list.querySelector('.model-defaults-select').getBoundingClientRect();
+          const heading = list.querySelector('.section-heading').getBoundingClientRect();
+          const card = list.querySelector('.source-card').getBoundingClientRect();
           const rect = section.getBoundingClientRect();
           const chat = section.querySelector('.default-model').getBoundingClientRect();
           const image = section.querySelector('.image-settings').getBoundingClientRect();
-          return { width: rect.width, ordered: appearance.bottom < rect.top && rect.bottom < shortcuts.top,
-            fits: section.scrollWidth <= section.clientWidth && Math.abs(rect.left - appearance.left) <= 1,
+          return { width: detail.width, ordered: button.bottom <= heading.top && heading.bottom <= card.top,
+            fits: section.scrollWidth <= section.clientWidth + 1 && Math.abs(rect.right - detail.right) <= 1 &&
+              Math.abs(button.left - card.left) <= 1 && Math.abs(button.right - card.right) <= 1 && rect.right <= innerWidth,
             columns: image.left > chat.left ? 2 : 1 };
         });
         assert.ok(defaults.ordered && defaults.fits && defaults.width <= 760, JSON.stringify(defaults));
         assert.equal(defaults.columns, width <= 740 ? 1 : 2);
+        if (theme === 'mono') await page.screenshot({ path: path.join(output, `defaults-${width}.png`), animations: 'disabled' });
         await checkComputerUse();
         assert.equal(await computerUse().isChecked(), true);
-        await tab('模型').click(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
+        await tab('模型').click(); await sourceButton.click(); await catalog.waitFor(); await slider.waitFor(); await resetScroll();
         await checkActivityDivider();
         for (const label of ['对话','生图']) {
           assert.ok(await add(label).evaluate(el=>{
@@ -301,7 +337,7 @@ async function main() {
     await page.screenshot({path:path.join(output,'models-narrow.png'),animations:'disabled'});
     record('Chat and image pickers open in the minimum window');
 
-    await tab('系统').click();
+    await tab('通用').click();
     const chooseDensity = async name => {
       const group = page.getByRole('group', { name: '界面密度', exact: true });
       await group.getByRole('button', { name, exact: true }).click();
@@ -321,8 +357,10 @@ async function main() {
     await page.getByText('允许 AI 操作应用', { exact: true }).click();
     await until(async () => (await computerUse().isChecked()) && (await call('state.get', {})).computerUseEnabled === true,
       'computer use enabled');
+    await tab('通用').click();
     await chooseDensity('紧凑');
     await tab('模型').click();
+    await sourceButton.click();
     record('Computer Use is on by default, survives reload while off, and aligns in both densities');
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(1440, 980));
@@ -353,7 +391,8 @@ async function main() {
     const model = { sourceId: sourceA.id, modelId: models[12].id };
     await selectDropdown(add('生图'), models[2].id);
     await remove('生图', models[2]).waitFor();
-    await tab('系统').click();
+    await defaultsButton().click();
+    await checkDefaults();
     await selectModel(page.locator('.default-model').getByRole('combobox'), JSON.stringify([model.sourceId, model.modelId]));
     await until(async () => JSON.stringify((await call('state.get', {})).defaultModel) === JSON.stringify(model), 'default model saved');
     const imagePicker = name => page.getByRole('combobox', {name, exact:true});
@@ -363,23 +402,42 @@ async function main() {
     await selectDropdown(imagePicker('备选生图模型'), fallback);
     await until(async () => (await call('state.get', {})).imageGeneration.fallback?.modelId === models[2].id, 'fallback model saved');
     await page.reload(); await page.getByRole('navigation', { name: '全局导航' }).waitFor(); await openSettings();
+    await tab('模型').click();
+    await checkDefaults();
     assert.equal(await storedModelValue(page.locator('.default-model').getByRole('combobox')), JSON.stringify([model.sourceId, model.modelId]));
     assert.equal(await storedModelValue(imagePicker('默认生图模型')), primary);
     assert.equal(await storedModelValue(imagePicker('备选生图模型')), fallback);
-    await page.screenshot({path:path.join(output,'system-defaults.png'),animations:'disabled',scale:'css'});
-    record('Source switching and all three system defaults persist across reload');
+    await page.screenshot({path:path.join(output,'model-defaults.png'),animations:'disabled',scale:'css'});
+    record('Source switching and all three model defaults persist across reload');
 
-    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['系统', '模型', '数据与连接']);
-    for (const name of ['系统', '数据与连接', '模型']) {
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['通用', '模型', '功能与权限', '数据与连接']);
+    for (const name of ['通用', '功能与权限', '数据与连接', '模型']) {
       const tab = page.getByRole('tab', { name, exact: true }); await tab.click();
       assert.equal(await tab.getAttribute('aria-selected'), 'true');
       assert.equal(await page.getByRole('tabpanel').count(), 1);
-      if (name !== '模型') assert.ok(await page.locator('.system-settings,.data-settings').evaluate(el => el.getBoundingClientRect().width <= 760));
+      if (name !== '模型') assert.ok(await page.locator('.system-settings,.feature-settings,.data-settings').evaluate(el => el.getBoundingClientRect().width <= 760));
     }
+    await checkDefaults();
+    await sourceButton.click();
     assert.equal(await page.getByRole('list', { name: '可选模型列表', exact: true }).locator('.model-card').count(), 13);
+    record('All settings categories switch without losing the selected source or defaults');
+
+    for (let i = 1; i <= 6; i++) {
+      await call('sources.save', { name: '测试源 ' + i, baseUrl: 'https://fixture.invalid/v1', models: [] });
+    }
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.fromId(globalThis.__settingsMainWindowId).setSize(660, 620));
+    await page.waitForFunction(() => innerWidth === 660 && document.querySelectorAll('.source-select').length === 8);
+    await defaultsButton().click();
+    await resetScroll();
+    const picker = page.locator('.default-model').getByRole('combobox');
+    assert.ok(await picker.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Many model sources should leave the first default picker in view');
+    const lastSource = page.locator('.source-select').last();
+    await lastSource.click();
+    assert.equal(await lastSource.getAttribute('aria-pressed'), 'true');
+    assert.ok(await defaultsButton().evaluate(el => el.getBoundingClientRect().top >= 0), 'Scrolling the sources should keep defaults reachable');
     assert.deepEqual(await app.evaluate(() => globalThis.__settingsExternalOperations), []);
     assert.deepEqual(errors, []);
-    record('All settings categories still switch; validation never sends model requests or touches personal credentials');
+    record('The default picker and last of eight sources remain reachable in a narrow window without model requests');
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checks, layouts, personalData: false, modelRequests: 0, dataDirectory: data, executable: await app.evaluate(() => process.execPath) }, null, 2));
     console.log(JSON.stringify({ passed: true, checks: checks.length, output }, null, 2));
   } catch (error) {

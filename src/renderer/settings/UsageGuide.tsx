@@ -22,8 +22,8 @@ export function UsageGuide({ onClose, onStart }: { onClose: () => void; onStart:
       text: chat ? '在刚保存的模型源中点「添加对话模型」，选择账号可用的文本模型。找不到时再点「获取模型」。'
         : '点「添加生图模型」，选择账号可用的 gpt-image 系列模型。列表里没有时，先点「获取模型」。' },
     { id: 'default', title: chat ? '发起第一段对话' : '生成第一张图',
-      text: chat ? '在「设置 → 系统」选好「新聊天默认模型」。回到首页输入问题，按回车发送。'
-        : '在「设置 → 系统」选好「默认生图模型」。回到首页输入「生成一张…」，按回车发送。' },
+      text: chat ? '在「设置 → 模型 → 默认模型」选择新聊天使用的模型。回到首页输入问题，按回车发送。'
+        : '在「设置 → 模型 → 默认模型」选择生图模型。回到首页输入「生成一张…」，按回车发送。' },
   ];
   return <Modal title={`使用指南 · WorkDay ${state.appVersion}`} wide closeLabel="关闭" submit={guideActions[next]}
     onSubmit={async () => { start.current = true; }}
@@ -60,10 +60,10 @@ export function GuideHint({ track, tab, onNext, onClose }: {
   const text = {
     source: '添加「OpenAI 官方 API」模型源，填入 API Key 并保存。',
     model: chat ? '在模型源的「添加对话模型」中选择文本模型。' : '点「添加生图模型」，选择 gpt-image 系列模型。列表里没有时先点「获取模型」。',
-    default: chat ? '在「系统」中选择「新聊天默认模型」。' : '在「系统」中选择「默认生图模型」。',
+    default: chat ? '在「模型 → 默认模型」选择新聊天使用的模型。' : '在「模型 → 默认模型」选择生图模型。',
     try: '已选好默认模型。示例只会填入空白输入框，由你发送。',
   }[next];
-  const here = (next === 'model' && tab === 'models') || (next === 'default' && tab === 'system');
+  const here = (next === 'model' && tab === 'models') || (next === 'default' && tab === 'defaults');
   return <aside className="guide-hint" aria-label="使用指南下一步">
     <Icon name={chat ? 'messages-square' : 'image'} size="md" />
     <span role="status">{text}</span>

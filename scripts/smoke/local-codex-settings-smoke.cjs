@@ -126,10 +126,12 @@ async function main() {
     assert.ok(await button(detail, '测试连接').isDisabled());
     await button(detail, '启用').click();
     await button(detail, '停用').waitFor();
-    await page.getByRole('tab', { name: '系统', exact: true }).click();
+    await button(page, '默认模型').click();
     await selectModel(picker, JSON.stringify([source.id, 'codex-default']));
+    await page.getByRole('tab', { name: '通用', exact: true }).click();
     await button(page, '标准').click();
     await page.getByRole('tab', { name: '模型', exact: true }).click();
+    await page.locator('.source-select').filter({ hasText: source.name }).click();
     await resize(1100, 820);
     await capture('settings-standard-1100');
     await button(nav, 'Home').click();
@@ -140,6 +142,7 @@ async function main() {
     await setFixtureTheme(page, 'dark', 'standard');
     await button(nav, '设置').click();
     await page.getByRole('tab', { name: '模型', exact: true }).click();
+    await page.locator('.source-select').filter({ hasText: source.name }).click();
     await button(detail, '更新至最新版').waitFor();
     await fits(detail);
     await capture('update-dark-standard-1100');

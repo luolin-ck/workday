@@ -10,7 +10,7 @@ import type { BrowserTarget } from '../../shared/browser';
 import { EmptyArt, type EmptyArtKind } from './art';
 import { RepositorySnapshot } from '../settings/git-links';
 export type Page = 'Home' | '项目' | '定时任务' | '知识库' | '插件' | '工作流' | '设置';
-export type SettingsTarget = 'models' | 'system' | 'weather' | 'links';
+export type SettingsTarget = 'system' | 'weather' | 'models' | 'defaults' | 'features' | 'meetingPack' | 'links';
 export type Runtime = {
   state: AppState;
   call: Call;

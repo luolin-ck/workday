@@ -31,7 +31,7 @@ async function main() {
     if (temperature) assert.equal(await page.locator('.weather-temperature').textContent(), temperature);
   }
   async function control(value) { await app.evaluate((_, value) => Object.assign(globalThis.__weatherFixture, value), value); }
-  async function settings() { await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await page.getByRole('search', { name: '天气城市搜索' }).waitFor(); }
+  async function settings() { await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '通用', exact: true }).click(); await page.getByRole('search', { name: '天气城市搜索' }).waitFor(); }
   async function search(name) { await page.getByRole('textbox', { name: '天气城市', exact: true }).fill(name); await page.getByRole('button', { name: '搜索天气城市', exact: true }).click(); }
   async function select(name, region) { await search(name); await page.getByRole('button', { name: `使用天气城市 ${name} · ${region} · 中国`, exact: true }).click(); await page.locator('.weather-current').filter({ hasText: name }).waitFor(); }
   async function home() { await page.getByRole('button', { name: 'Home', exact: true }).click(); }
@@ -126,7 +126,7 @@ async function main() {
     checks.push('calendar selection displays weather for the selected date');
 
     await settings(); await select('北京', '北京市'); await home(); await ready('北京', today, '2–11℃');
-    checks.push('System settings weather selection changes the displayed city');
+    checks.push('General settings weather selection changes the displayed city');
     await settings(); await control({ searchDelays: { '旧城': 650 } }); await search('旧城'); await search('杭州');
     await page.getByRole('button', { name: '使用天气城市 杭州 · 浙江省 · 中国', exact: true }).waitFor(); await wait(750);
     assert.equal(await page.locator('.weather-candidate').count(), 2); assert.equal(await page.getByRole('button', { name: /使用天气城市 旧城/ }).count(), 0);
@@ -223,7 +223,7 @@ async function main() {
     await artwork('overcast');
 
     for (const theme of ['mono', 'system', 'dark']) {
-      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '系统', exact: true }).click(); await chooseTheme(page, theme);
+      await page.getByRole('button', { name: '设置', exact: true }).click(); await page.getByRole('tab', { name: '通用', exact: true }).click(); await chooseTheme(page, theme);
       await home(); await ready(null);
       for (const width of [1500, 760, 660]) {
         await mainWindow.evaluate((window,width)=>window.setSize(width,980),width);

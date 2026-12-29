@@ -57,13 +57,13 @@ async function main() {
         const heading = name => page.getByRole('heading', { name, level: 1, exact: true }).boundingBox();
         await go('定时任务');
         const reference = await heading('定时任务');
-        for (const [name, label] of [['设置', '设置分类'], ['插件', '插件类型'], ['知识库', '知识库分类']]) {
+        for (const [name, label, count] of [['设置', '设置分类', 4], ['插件', '插件类型', 3], ['知识库', '知识库分类', 2]]) {
           await go(name);
           const title = await heading(name);
           assert.ok(Math.abs(title.x - reference.x) < 1 && Math.abs(title.y - reference.y) < 1, name + ' title position');
           const list = page.getByRole('tablist', { name: label });
           const tabs = list.getByRole('tab');
-          assert.equal(await tabs.count(), name === '知识库' ? 2 : 3);
+          assert.equal(await tabs.count(), count);
           await tabs.first().click(); await page.mouse.move(0, 0);
           const selected = await styleOf(tabs.first()), idle = await styleOf(tabs.nth(1));
           await tabs.first().hover();
@@ -83,9 +83,10 @@ async function main() {
               pageOverflow: element.closest('.page').scrollWidth > element.closest('.page').clientWidth + 1 };
           });
           await tabs.nth(1).hover();
+          await tabs.nth(1).and(page.locator(':hover')).waitFor({ state: 'visible' });
           const hover = await styleOf(tabs.nth(1));
           assert.equal(hover.background, idle.background, 'Hover preserves the flat tab strip');
-          assert.notEqual(hover.color, idle.color, 'Hover should emphasize the label');
+          assert.notEqual(hover.color, idle.color, name + ' hover should emphasize the label at ' + width + 'px (' + theme + ')');
           assert.equal(hover.height, idle.height, 'Hover must not shift the row');
           await page.mouse.move(0, 0); await tabs.first().focus();
           await page.keyboard.press('ArrowRight');

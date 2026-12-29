@@ -206,13 +206,13 @@ async function main() {
 
     await nav('设置').click();
     const modelTab = page.getByRole('tab', {name: '模型', exact: true});
-    const systemTab = page.getByRole('tab', {name: '系统', exact: true});
-    assert.equal(await systemTab.getAttribute('aria-selected'), 'true');
-    await systemTab.focus(); await page.keyboard.press('ArrowRight');
+    const generalTab = page.getByRole('tab', {name: '通用', exact: true});
+    assert.equal(await generalTab.getAttribute('aria-selected'), 'true');
+    await generalTab.focus(); await page.keyboard.press('ArrowRight');
     await until(() => modelTab.evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard switches settings tab');
     await page.keyboard.press('ArrowLeft');
-    await until(() => systemTab.evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard returns to System');
-    assert.equal(await page.getByRole('tabpanel', {name: '系统', exact: true}).isVisible(), true);
+    await until(() => generalTab.evaluate(el => el.getAttribute('aria-selected') === 'true'), 'keyboard returns to General');
+    assert.equal(await page.getByRole('tabpanel', {name: '通用', exact: true}).isVisible(), true);
     assert.equal(await page.getByRole('tabpanel', {name: '模型', exact: true}).count(), 0);
     await page.keyboard.press('ArrowRight');
     await page.getByRole('button', {name: '添加模型源', exact: true}).click(); modal = dialog('添加模型源');
@@ -264,7 +264,7 @@ async function main() {
     record('Project picker shows six characters with a full hover/focus tooltip, opens by keyboard and exposes full names plus the empty choice');
 
     for (const theme of ['mono', 'dark', 'system']) {
-      await nav('设置').click(); await page.getByRole('tab', {name: '系统', exact: true}).click();
+      await nav('设置').click(); await page.getByRole('tab', {name: '通用', exact: true}).click();
       await chooseTheme(page, theme);
       await nav('Home').click(); await badge.hover();
       const tooltip = page.getByRole('tooltip', {name: projectName, exact: true}); await tooltip.waitFor();
