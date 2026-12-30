@@ -15,8 +15,8 @@ import {useWorkflowDiscovery} from './WorkflowDiscovery';
 import { currentSelection, HarnessPicker } from '../harness/HarnessPicker';
 import { groupReplyWork, useCowork } from './cowork';
 import { UnboundWorkFiles } from './MessageArtifacts';
-import { QueuedMessages, WorkControls, WorkQuestion } from './WorkInteraction';
-import {isImageRequest} from '../../shared/image-request';
+import { QueuedMessages, WorkControls, WorkGoal, WorkQuestion } from './WorkInteraction';
+import {usesImageShortcut} from './composer-commands';
 import {MessageBody,MessageActions,SentAttachments,messageRole} from './ChatMessageContent';
 import { createChatDeltaBuffer } from './chat-delta-buffer';
 import { acceptRetryAttempt, chatUserResolver, failChatAttempt, inlineToolMessages, mergeChatHistory, mergeToolCalls, visibleChatMessages } from './chat-attempts';
@@ -89,6 +89,7 @@ const MessageRow=memo(function MessageRow({m,model,showContinue,continueDisabled
   return <article className={`message ${m.role}`} id={`message-${m.id}`} data-message-id={m.id} tabIndex={-1} aria-label={messageRole(m)}>
     <div className="message-group">
     {m.role==='user'&&<SentAttachments message={m}/>}
+    {work?.alignment&&<WorkGoal key={'goal:'+work.id+':'+work.alignment.revision} work={work} archived={archived}/>}
     {work?.plan?.length ? <WorkPlan key={work.id} work={work}/> : null}
     {m.role === 'user' ? <MessageBody message={m}/> : m.role === 'tool' && !m.toolCalls?.length
       ? <details className="turn-activity"><summary>工具记录</summary><pre className="activity-detail">{m.content}</pre></details>
@@ -430,7 +431,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
     enabled:!managerChat&&!retired&&!activeWork&&!running&&!conversation?.archived&&!referenceIntent&&(!conversationId||!!conversation),
     value:harness,protectedChoice:!!harness||pendingHarnesses.has(pendingKey),select:chooseHarness
   });
-  const imageRequest=!discovery.intent&&!referenceIntent&&!debate&&!retired&&!managerChat&&isImageRequest(input);
+  const imageRequest=!discovery.intent&&!referenceIntent&&!debate&&!retired&&!managerChat&&usesImageShortcut(input,selectedHarness);
   const imagePrimary=state.imageGeneration?.primary;
   const imageReady=imageRequest&&!!imagePrimary&&state.sources.some(s=>s.id===imagePrimary.sourceId&&s.enabled&&s.imageModelIds?.includes(imagePrimary.modelId));
   const validSendModel=!retired&&(debate||validModel||imageReady);
@@ -600,7 +601,7 @@ function ChatContent({ onRestore, conversationId, sourceMessageId, onSourceReach
   }
   const blockedContext=!discovery.intent&&!referenceIntent&&(missingTask||needsSkillTools||needsMcpTools);
   const attachments=useComposerAttachments({owner,scope:commandScope,value:context,onChange:chooseContext,onBusyChange:uploadBusy,disabled:retired||busy||materialBusy||!!running||!!activeWork||!!conversation?.archived});
-  const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||retired,management:managerChat,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
+  const suggestions=useComposerSuggestions({input,onInput:changeInput,inputRef,anchorRef:composerRef,owner,scope:commandScope,disabled:commandsDisabled||retired,management:managerChat,harness:selectedHarness,context,onContext:chooseContext,onInvokeSkill:invokeSkill,onCommand:executeCommand,onPlugin:id=>contextPickerRef.current?.open('plugins',id)});
   const collapsed = home && !discovery.open && !composer.active && !input && !hasReferences(context) && !context.calendarTasks &&
     !composerError && !attachments.error && !attachments.preparing && !conflict;
   async function submitWork(mode:'steer'|'queue') {

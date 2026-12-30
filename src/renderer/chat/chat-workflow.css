@@ -52,7 +52,30 @@
 /* Keep the model's answer and its deliverables in the reading column. */
 :is(.reply-process,.work-plan) .activity-count {color:var(--muted);font-variant-numeric:tabular-nums;}
 :is(.reply-process,.work-plan) .activity-count::before {content:'·';margin-inline-end:var(--space-7);}
-.work-plan {margin-block-end:var(--space-6)}
+.work-plan,.work-goal,.work-goal-question {margin-block-end:var(--space-6)}
+.work-goal>summary {color:var(--soft-text);font-weight:var(--weight-medium)}
+.work-goal-body {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:var(--space-4) var(--space-8);
+  margin-block:var(--space-4);
+  line-height:var(--line-content);
+  overflow-wrap:anywhere;
+}
+.work-goal-body>:not(.work-goal-result,.work-goal-edit) {grid-column:1/-1}
+.work-goal-result {color:var(--text);font-size:var(--text-content)}
+.work-goal-edit {
+  grid-area:1/2;
+  align-self:start;
+  min-height:var(--size-actionSmall);
+  padding:0 var(--space-8);
+  border-radius:var(--radius-control);
+  color:var(--soft-text);
+  font-size:var(--text-chatControl);
+}
+.work-goal-edit:hover:not(:disabled) {background:var(--button-hover);color:var(--text)}
+.work-goal-edit:disabled {color:var(--muted)}
+.work-goal-edit:focus-visible {outline:var(--border-width-focus) solid var(--border-strong);outline-offset:var(--border-width-focusOffset)}
 .work-plan ol {
   display:grid;
   grid-template-columns:var(--icon-md) minmax(0,1fr) 4em;

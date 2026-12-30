@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { WorkSession } from '../../shared/cowork';
 import type { Conversation } from '../../shared/types';
 import { Icon } from '../shared/icons';
-import { Hint, useAction, useApp } from '../shared/ui';
+import { Hint, useAction, useApp, type Call } from '../shared/ui';
 
 export function WorkControls({work,hasText,busy,onQueue,onControl}:{
   work:WorkSession;hasText:boolean;busy:boolean;onQueue:()=>void;
@@ -30,13 +30,94 @@ export function WorkControls({work,hasText,busy,onQueue,onControl}:{
   </div>;
 }
 
+const correctionPrefix='纠正：';
+type GoalEdit=Pick<WorkSession,'id'|'revision'|'epoch'>&{inputId:string;wasRunning:boolean};
+
+function assertPausedGoal(snapshot:WorkSession,edit:GoalEdit) {
+  if(snapshot.id!==edit.id||snapshot.epoch!==edit.epoch||snapshot.status!=='paused'||
+    snapshot.revision!==edit.revision||snapshot.alignment?.revision!==edit.revision)
+    throw Error('目标已变化，请查看最新回复。');
+}
+
+export async function beginGoalEdit(call:Call,work:WorkSession):Promise<GoalEdit> {
+  const {id,revision,epoch}=work;
+  const edit={id,revision,epoch,inputId:crypto.randomUUID(),wasRunning:work.status==='running'};
+  const current=edit.wasRunning?await call('work.pause',{id}):work;
+  assertPausedGoal(current,edit);
+  return edit;
+}
+
+export async function finishGoalEdit(call:Call,edit:GoalEdit,correction?:string) {
+  if(!edit.wasRunning&&!correction)return;
+  const {id,inputId}=edit;
+  // A different window may have resumed or redirected this task while the editor was open.
+  assertPausedGoal(await call('work.get',{id}),edit);
+  if(correction){
+    const updated=await call('work.steer',{id,inputId,text:correctionPrefix+correction.trim()});
+    if(updated.status!=='paused'||updated.revision!==edit.revision+1||updated.epoch!==edit.epoch)
+      throw Error('目标已变化，请查看最新回复。');
+  }
+  await call('work.resume',{id});
+}
+
+function GoalEditor({busy,onSubmit,onCancel}:{busy:boolean;onSubmit:(text:string)=>void;onCancel:()=>void}) {
+  const [value,setValue]=useState('');
+  return <form className="work-question-answer" onSubmit={event=>{
+    event.preventDefault();
+    if(!busy&&value.trim())onSubmit(value.trim());
+  }}>
+    <TextInput autoFocus aria-label="纠正目标" placeholder="哪里需要调整？" maxLength={2000-correctionPrefix.length}
+      value={value} disabled={busy} onChange={event=>setValue(event.currentTarget.value)}
+      onKeyDown={event=>{
+        if(event.nativeEvent.isComposing||event.keyCode===229){if(event.key==='Enter')event.preventDefault();return;}
+        if(event.key==='Escape'&&!busy){event.preventDefault();event.stopPropagation();onCancel();}
+      }}/>
+    <Button type="button" size="compact-sm" variant="default" disabled={busy} onClick={onCancel}>取消</Button>
+    <Button type="submit" size="compact-sm" disabled={busy||!value.trim()}>更新目标</Button>
+  </form>;
+}
+
+export function WorkGoal({work,archived}:{work:WorkSession;archived?:boolean}) {
+  const {call}=useApp();
+  const {busy,run}=useAction();
+  const [edit,setEdit]=useState<GoalEdit>();
+  const goal=work.alignment;
+  if(!goal||goal.revision!==work.revision)return null;
+  const canEdit=!archived&&(work.status==='running'||work.status==='paused');
+  const editing=edit&&work.status==='paused'&&work.epoch===edit.epoch&&goal.revision===edit.revision;
+  function finish(text?:string) {
+    if(!edit||!editing||!canEdit)return;
+    void run(async()=>{await finishGoalEdit(call,edit,text);setEdit(undefined);});
+  }
+  return <details className="turn-activity work-goal" open={work.status!=='completed'}>
+    <summary><Icon name="square-check" size="md"/><span>本次目标</span><Icon name="chevron-right" size="xs" className="activity-chevron"/></summary>
+    <div className="work-goal-body">
+      <div className="work-goal-result">{goal.summary}</div>
+      {!!goal.constraints.length&&<div>约束　{goal.constraints.join(' · ')}</div>}
+      {!!goal.criteria.length&&<div>验收　{goal.criteria.join(' · ')}</div>}
+      {goal.assumption&&<div>我暂时按「{goal.assumption}」理解。</div>}
+      {canEdit&&(editing?<GoalEditor busy={busy} onSubmit={finish} onCancel={()=>finish()}/>:
+        <UnstyledButton type="button" className="work-goal-edit" disabled={busy}
+          onClick={()=>void run(async()=>setEdit(await beginGoalEdit(call,work)))}>纠正</UnstyledButton>)}
+    </div>
+  </details>;
+}
+
 export function WorkQuestion({workId,question}:{workId:string;question:NonNullable<WorkSession['question']>}) {
   const {call}=useApp();
   const {busy,run}=useAction();
   const [answer,setAnswer]=useState('');
+  const [correcting,setCorrecting]=useState(false);
   const login=question.kind==='browser_login';
   const submit=(value:string)=>void run(()=>call('work.answer',{id:workId,questionId:question.id,answer:value.trim()}));
-  return <div className="work-question" role="group" aria-label={login?'网页登录':'工作问询'}>
+  if(question.kind==='goal_confirm')return <div className="work-goal-question" role="group" aria-label={question.prompt}>
+    {correcting?<GoalEditor busy={busy} onCancel={()=>setCorrecting(false)} onSubmit={value=>submit(correctionPrefix+value)}/>:
+      <div className="work-question-options">
+        {question.options.includes('按这个做')&&<Button type="button" size="compact-sm" disabled={busy} onClick={()=>submit('按这个做')}>按这个做</Button>}
+        <Button type="button" variant="default" size="compact-sm" disabled={busy} onClick={()=>setCorrecting(true)}>纠正</Button>
+      </div>}
+  </div>;
+  return <div className="work-question" role="group" aria-label={login?'网页登录':question.kind==='goal_clarify'?'目标澄清':'工作问询'}>
     <p className="work-question-prompt"><Icon name={login?'globe':'info'} size="sm"/>{question.prompt}</p>
     {!!question.options.length&&<div className="work-question-options">
       {question.options.map(option=><Button key={option} type="button" size="compact-sm" variant="default" disabled={busy} onClick={()=>submit(option)}>{option}</Button>)}

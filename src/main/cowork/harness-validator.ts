@@ -109,7 +109,10 @@ export function builtinHarnesses():HarnessDefinition[]{
    versions.push({version:2,hash:harnessHash(graph),graph,publishedAt:'2026-12-16T00:00:00.000Z'});
    const adaptive:HarnessGraph={nodes:[{type:'decision',id:'decision',label:'任务判断'},...structuredClone(graph.nodes)]};
    versions.push({version:3,hash:harnessHash(adaptive),graph:adaptive,publishedAt:'2026-12-29T00:00:00.000Z'});
-   item.description='简单请求直接执行，多步任务先规划再逐项完成。';
+   const aligned=structuredClone(adaptive);
+   aligned.nodes[1].label='本次目标与计划';
+   versions.push({version:4,hash:harnessHash(aligned),graph:aligned,publishedAt:'2026-12-30T00:00:00.000Z'});
+   item.description='简单请求直接执行，多步任务先说明目标和计划。输入 /对齐 可先确认目标。';
   }else if(item.id===BUILTIN_HARNESS_IDS.adversarial){
    versions.push({version:2,hash:adversarialV2Hash,graph:structuredClone(adversarialV2),publishedAt:'2026-12-16T00:00:00.000Z'});
    versions.push({version:3,hash:adversarialV3Hash,graph:structuredClone(adversarialV3),publishedAt:'2026-12-16T12:00:00.000Z'});

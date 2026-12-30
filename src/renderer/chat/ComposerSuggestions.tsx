@@ -4,16 +4,17 @@ import {useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type 
 import {createPortal} from 'react-dom';
 import type {ContextOwner,ConversationReference} from '../../shared/chat-context';
 import type {ContextSelection,VersionRef} from '../../shared/types';
+import type {HarnessRef} from '../../shared/cowork';
 import {componentDescription} from '../../shared/component-description';
 import {Icon,type IconName} from '../shared/icons';
 import {useApp} from '../shared/ui';
 import {contextIcons,addContextReference,composerTrigger,consumeComposerTrigger,matchCommand,type ComposerCommand,type ComposerTrigger} from './composer-commands';
 
 type Suggestion={key:string;kind:'command'|'conversation'|'skill'|'plugin'|'knowledge';id:string;title:string;description:string;icon:IconName;version:number;digest?:string;selected?:boolean};
-export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,scope,disabled,management=false,context,onContext,onInvokeSkill,onCommand,onPlugin}:{
+export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,scope,disabled,management=false,harness,context,onContext,onInvokeSkill,onCommand,onPlugin}:{
   input:string;onInput:(text:string)=>void;inputRef:RefObject<HTMLTextAreaElement|null>;anchorRef:RefObject<HTMLDivElement|null>;
   owner:ContextOwner;scope:string;disabled:boolean;management?:boolean;context:ContextSelection;onContext:(value:ContextSelection)=>void;onInvokeSkill?:(ref:VersionRef)=>void;
-  onCommand:(command:ComposerCommand)=>void;onPlugin:(id:string)=>void;
+  harness?:HarnessRef|null;onCommand:(command:ComposerCommand)=>void;onPlugin:(id:string)=>void;
 }) {
   const {state,call,report}=useApp();const skills=useSkillCatalog(owner.projectId);
   const callRef=useRef(call);callRef.current=call;
@@ -50,7 +51,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
     setIntent(found?{trigger:found,scope:current.current.scope}:null);setActive(0);
   }
   const candidates:Suggestion[]=[];
-  if(trigger?.kind==='/')candidates.push(...matchCommand(trigger.query).map(c=>({key:c.id,kind:'command' as const,id:c.id,title:c.title,description:c.description,icon:c.icon,version:0})));
+  if(trigger?.kind==='/')candidates.push(...matchCommand(trigger.query,management?null:harness).map(c=>({key:c.id,kind:'command' as const,id:c.id,title:c.title,description:c.description,icon:c.icon,version:0})));
   if(trigger?.kind==='@'){
     const matches=(...texts:string[])=>texts.some(text=>text.toLowerCase().includes(trigger.query.toLowerCase()));
     for(const item of remote.key===requestKey?remote.items:[]){
@@ -105,7 +106,8 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
         await verifyConversation(call,owner,{id:item.id,version:item.version,digest:item.digest!});
       }
       if(!valid()||!currentCandidates.current.some(c=>c.key===item.key&&c.version===item.version&&c.digest===item.digest))return;
-      const consumed=consumeComposerTrigger(current.current.input,chosenTrigger);if(!consumed)return;
+      const align=item.kind==='command'&&item.id==='对齐';
+      const consumed=consumeComposerTrigger(current.current.input,chosenTrigger,align?'对齐':undefined);if(!consumed)return;
       if(item.kind==='conversation'||item.kind==='skill'||item.kind==='knowledge'){
         const reference=item.kind==='conversation'?{kind:item.kind,id:item.id,version:item.version,digest:item.digest!}:{kind:item.kind,id:item.id,version:item.version};
         if(item.kind==='skill')onInvokeSkill?.({id:item.id,version:item.version});
@@ -113,7 +115,7 @@ export function useComposerSuggestions({input,onInput,inputRef,anchorRef,owner,s
       }
       current.current.onInput(consumed.text);close();
       if(item.kind==='plugin')current.current.onPlugin(item.id);
-      else if(item.kind==='command')current.current.onCommand(item.id as ComposerCommand);
+      else if(item.kind==='command'&&!align)current.current.onCommand(item.id as ComposerCommand);
       else requestAnimationFrame(()=>{if(validAfterConsume()){inputRef.current?.focus();inputRef.current?.setSelectionRange(consumed.caret,consumed.caret);}});
       function validAfterConsume(){return alive.current&&current.current.scope===origin&&!current.current.disabled&&current.current.input===consumed!.text;}
     }catch(error){report(error instanceof Error?error.message:String(error));}

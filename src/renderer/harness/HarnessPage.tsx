@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HarnessDefinition, HarnessNode } from '../../shared/cowork';
 import { useApp } from '../shared/ui';
 import { Icon } from '../shared/icons';
+import { supportsAlignment } from '../../shared/goal-mode';
 import { evidenceLoop, HarnessGraph, nodeTypeLabel } from './HarnessGraph';
 
 const sourceLabel = (item: HarnessDefinition) => item.source === 'project' ? '项目文件' : item.source === 'global' ? '全局文件' : item.builtin ? '内置模板' : '自定义';
@@ -39,6 +40,7 @@ export function HarnessPage({ projectId: currentProjectId }: { projectId: string
   const review = evidenceLoop(graph);
   const debate = graph?.nodes[0]?.type === 'debate';
   const conditional = graph?.nodes[0]?.type === 'decision';
+  const alignment = selected && published && supportsAlignment({id:selected.id,version:published.version});
   const current = nodes.find(node => node.id === nodeId) ?? review ?? nodes[0];
   const heading = current && (conditional || review || debate ? current.label : `${nodeTypeLabel[current.type]} 详情`);
   const fileSource = selected?.source === 'global' || selected?.source === 'project';
@@ -72,6 +74,7 @@ export function HarnessPage({ projectId: currentProjectId }: { projectId: string
               {!conditional && !review && !debate && <div><dt>节点名称</dt><dd>{current.label}</dd></div>}
               {current.type === 'decision' ? <>
                 <div><dt>直接执行</dt><dd>简单任务交给 Agent，跳过规划。</dd></div>
+                {alignment&&<div><dt>先确认目标</dt><dd>用「/对齐」开头，本次等你确认后再执行。</dd></div>}
                 <div><dt>先规划</dt><dd>任务复杂或你明确要求拆解时，先列清单再逐项执行。定时任务始终先规划。</dd></div>
               </> : current.type === 'debate' ? <>
                 <div><dt>选择模型</dt><dd>发送时，从已配置的对话模型中选出两个不同的模型。</dd></div>
@@ -79,6 +82,7 @@ export function HarnessPage({ projectId: currentProjectId }: { projectId: string
                 <div><dt>第 2 轮</dt><dd>双方交换初稿，检查对方的依据和遗漏，各自修订答案。</dd></div>
               </> : current.type === 'plan' ? <>
                 <div><dt>规划方式</dt><dd>{conditional ? '需要拆解时列出待办清单。定时任务始终先规划。' : '根据你的要求列出待办清单。'}</dd></div>
+                {alignment&&<div><dt>本次目标</dt><dd>查看目标、约束和验收条件。点击「纠正」可暂停并调整目标。</dd></div>}
                 <div><dt>执行方式</dt><dd>按顺序逐项执行，在对话中更新进度。最后一项通过验收后才会勾选。</dd></div>
               </> : current === review ? <>
                 <div><dt>退回修改</dt><dd>评审给出证据和建议，作者修正后再审。</dd></div>

@@ -90,6 +90,8 @@ export interface AgentLoopResult {text:string;state:AgentCheckpoint;usage:WorkUs
 export interface HarnessCheckpoint {
  /** Pin the branch before either the planner or the author starts. */
  decision?:'direct'|'plan';
+ /** A read-only reflection completes in the planner, without an author. */
+ reflection?:true;
  /** Private paired outputs. At index 0 these are the independent drafts, at index 1+ the revisions. */
  debate?:[string,string];
  plan?:WorkPlanStep[];
@@ -104,6 +106,10 @@ export interface HarnessAgentInput {
 }
 export interface HarnessRuntimeEvent {type:'node_started'|'node_completed'|'loop_started'|'loop_completed'|'verification'|'step_started'|'step_completed';nodeId:string;iteration:number;message:string}
 export interface HarnessRunOptions {
+ goalPlanning?:{
+  force:boolean;instructions:string;
+  resolve:(candidate:WorkCandidate)=>Promise<{plan:WorkPlanStep[]}|{reply:WorkCandidate}>;
+ };
  scheduled?:boolean;
  binding:HarnessBinding;goal:string;signal:AbortSignal;checkpoint?:HarnessCheckpoint;
  persist:(state:HarnessCheckpoint,event?:HarnessRuntimeEvent)=>Promise<void>;

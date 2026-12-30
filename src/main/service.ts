@@ -41,6 +41,8 @@ import {ModelStreamInterrupted} from './chat/model-stream';
 import {askTool,askUser,WorkInputRequired,retryLink,waitingReceipt} from './cowork/work-question';
 import type {ModelInputPart,ModelRoute,ModelTurnRunner,RuntimeTool,VisibleMessage} from './cowork/runtime-contracts';
 import {liveWork,WorkCoordinator,type WorkRecord} from './cowork/work-coordinator';
+import {holdsExecution,supportsAlignment} from '../shared/goal-mode';
+import {validGoalWait} from './cowork/goal-session';
 import {SupersededTool} from './cowork/agent-loop';
 import {executionInstructions,recentChoices,turnGuidance} from './chat/turn-guidance';
 import {unverifiedSave} from './chat/verify-saves';
@@ -1529,19 +1531,25 @@ export class AppService {
   const capturedModel=p.model?this.resolveModel(p.model):null;const guide=componentMode(c);
   if(p.discoveryRouteHash){
    requireThat(scopeType==='conversation'&&!guide&&p.harness,'请在普通对话中选择已发布工作流','PERMISSION');
-   requireThat(p.opponent||!imageIntent(p.text),'此请求将使用图片工具，请先撤销对话工作流加载');
+   requireThat(p.opponent||!imageIntent(p.text)||supportsAlignment(p.harness)&&holdsExecution(p.text),'此请求将使用图片工具，请先撤销对话工作流加载');
   }
   const skillSnapshot=guide?await this.skillRegistry.scan(undefined,guide):await this.refreshSkills(c.projectId);
   await this.harnesses.refresh(this.skillScope(c.projectId));requireThat(!this.conversationAtSend(p).archived,'聊天已归档，请先恢复','CONFLICT');
   const root=this.skillScope(c.projectId);
-  const harness=scopeType==='schedule'?this.harnesses.bind(flowRef??undefined,root):this.harnesses.bindChat(flowRef??undefined,root,!!guide);
+  const selected=scopeType==='schedule'?this.harnesses.bind(flowRef??undefined,root):this.harnesses.bindChat(flowRef??undefined,root,!!guide);
+  // A blank conversation may display the default standard workflow while
+  // still using ordinary chat. An explicit hold opts this turn in only.
+  const requestedHold=scopeType==='conversation'&&!guide&&holdsExecution(p.text);
+  const once=requestedHold&&selected.ref.id===directChatId&&!flowRef&&supportsAlignment(this.harnesses.defaultRef(root));
+  const harness=once?this.harnesses.bind(this.harnesses.standardRef(),root):selected;
   const opponentVersion=this.debateBinding(harness.ref,p.model,p.opponent);
-  if(scopeType==='conversation'&&!queued&&!guide){
+  const hold=requestedHold&&supportsAlignment(harness.ref);
+  if(scopeType==='conversation'&&!queued&&!guide&&!hold){
    const continued=await this.continueLatest(c,p,harness);
    if(continued)return continued;
   }
   if(p.historyTransfer){
-   requireThat(scopeType==='conversation'&&p.conversationId&&p.model&&!componentMode(c)&&!imageIntent(p.text),'旧聊天文字仅可用于当前聊天的对话模型','PERMISSION');
+   requireThat(scopeType==='conversation'&&p.conversationId&&p.model&&!componentMode(c)&&(hold||!imageIntent(p.text)),'旧聊天文字仅可用于当前聊天的对话模型','PERMISSION');
    requireThat(singleHistoryDestination(harness.graph,p.model.sourceId),'所选工作流会把聊天文字发送给其他模型源，请选择仅使用当前模型源的工作流','PERMISSION');
    const rows=this.store.conversationMessages(c.id);
    const destination={sourceId:p.model.sourceId,sourceVersion:capturedModel!.source.configVersion};
@@ -1549,7 +1557,7 @@ export class AppService {
   }
   if(scopeType==='schedule')parse(scheduleContext,p.context);
   this.checkKnowledgeRefs(p.context,scopeType,!!componentMode(c));
-  this.selection(p.context,c.projectId);this.pluginSelection(p.context);const references=this.conversationReferences(p.context,c.id);const owner=p.owner??{projectId:c.projectId,conversationId:c.id,draftKey:c.id};requireThat(owner.projectId===c.projectId&&owner.conversationId===p.conversationId,'附件归属无效');this.attachmentOwner(owner);const materials=await fitLocalAttachments(this.attachmentSelection(p.context,owner),p.text.length),image=scopeType==='conversation'&&!componentMode(c)&&!p.opponent?imageIntent(p.text):null,text=p.text.trim()?p.text:'请结合附件内容回答。',persistentContext=this.savedContext(p.context);if(image)return this.sendImageRequest(p,c,image,materials,owner,persistentContext,harness.ref,queued);const chatModel=p.model;requireThat(chatModel,'请选择聊天模型');const {source,item}=capturedModel??this.resolveModel(chatModel);const requiresTools=!!p.context.mcpRefs.length||!!p.context.skillRef,toolAuthor=this.hasToolAuthor(harness,chatModel);this.checkToolGrants(p.context,scopeType,scopeId??c.id);requireThat(toolAuthor,'此工作需要工具调用，但绑定模型已停用工具或明确不支持工具');
+  this.selection(p.context,c.projectId);this.pluginSelection(p.context);const references=this.conversationReferences(p.context,c.id);const owner=p.owner??{projectId:c.projectId,conversationId:c.id,draftKey:c.id};requireThat(owner.projectId===c.projectId&&owner.conversationId===p.conversationId,'附件归属无效');this.attachmentOwner(owner);const materials=await fitLocalAttachments(this.attachmentSelection(p.context,owner),p.text.length),image=!hold&&scopeType==='conversation'&&!componentMode(c)&&!p.opponent?imageIntent(p.text):null,text=p.text.trim()?p.text:'请结合附件内容回答。',persistentContext=this.savedContext(p.context);if(image)return this.sendImageRequest(p,c,image,materials,owner,persistentContext,harness.ref,queued);const chatModel=p.model;requireThat(chatModel,'请选择聊天模型');const {source,item}=capturedModel??this.resolveModel(chatModel);const requiresTools=!!p.context.mcpRefs.length||!!p.context.skillRef,toolAuthor=this.hasToolAuthor(harness,chatModel);this.checkToolGrants(p.context,scopeType,scopeId??c.id);requireThat(toolAuthor,'此工作需要工具调用，但绑定模型已停用工具或明确不支持工具');
   let component:AuthoringBinding|undefined;if(componentMode(c)){requireThat(scopeType==='conversation'&&!p.context.skillRef&&!p.context.mcpRefs.length&&!p.context.pluginRefs?.length,'平台管理仅用于专用对话，不能混合普通组件','PERMISSION');requireThat(toolsAllowed(item,source.configVersion),'此模型已停用工具调用');component=this.authoring.binding({...c,context:p.context});}
   const currentProject=c.projectId?this.get<Project>('projects',c.projectId):null;let project:RequestProject|undefined;if(currentProject&&(currentProject.directory||currentProject.repository)){const sources:ProjectSourceBinding={},captureStart=performance.now();let localUnavailable:string|undefined;if(currentProject.directory){try{sources.local=await captureLocalRoot(currentProject.directory,AbortSignal.timeout(60000));}catch(error){if(error instanceof AppError&&['CONFLICT','SECURITY','SCOPE','CANCELLED'].includes(error.code))throw error;localUnavailable='关联目录暂不可读取；未检查其文件';}}if(!currentProject.directory&&currentProject.repository){this.gitConnection(currentProject.repository.connectionId);sources.github={ref:{...currentProject.repository},commit:null};}project={id:currentProject.id,version:currentProject.version,directory:currentProject.directory,repository:currentProject.repository??null,sources,budget:{gets:0,elapsedMs:performance.now()-captureStart,characters:0},ready:false,...(localUnavailable?{localUnavailable}:{})};}
   const projectHint=project&&toolAuthor?'\n\nProject files are available on demand through workday_project_read. Source: '+(project.directory?'local':'github')+'.'+
@@ -1581,7 +1589,7 @@ export class AppService {
     requireThat(!entry.blocked,entry.blocked??'工作流依赖不可用','PERMISSION');
     requireThat(entry.routeHash===p.discoveryRouteHash,'来源或依赖已变化，请重新选择工作流','CONFLICT');
    }
-   requireThat(this.debateBinding(bound.ref,chatModel,p.opponent)===opponentVersion,'模型 B 的来源已变化，请重新选择','CONFLICT');requireThat(!requiresTools||this.hasToolAuthor(bound,chatModel),'模型工具能力未确认');request.skillTask=this.skillSessions.begin(c.id,this.skillIdentity(c),skillSnapshot,{invoked:p.invokedSkill,text:p.text,interactive:scopeType==='conversation',selectedId:p.context.skillRef?.id});request.workId=this.works.create({conversationId:c.id,requestId,userMessageId,assistantMessageId,goal:text,...(component?{deliverable:{format:'answer' as const,required:false}}:{}),harness:bound,model:chatModel,...(p.opponent?{opponent:p.opponent}:{}),sourceVersion:source.configVersion,projectId:c.projectId},m=>this.resolveModel(m).source,scopeType==='schedule'?'schedule':c.projectId?'project':'personal').id;this.store.put('requests',request);this.store.put('messages',{id:userMessageId,conversationId:c.id,requestId,role:'user',content:text,status:'complete',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceVersion:source.configVersion,context:persistentContext,projectId:c.projectId,text:snapshot,attachments:materials.map(a=>({name:a.name,mime:a.mime,size:a.size}))}} as Message);this.store.put('messages',{id:assistantMessageId,conversationId:c.id,requestId,role:'assistant',replyToMessageId:userMessageId,content:'',status:'running',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceName:source.name,sourceVersion:source.configVersion,projectId:c.projectId,context:persistentContext}} as Message);this.store.put('conversations',bump(current,{...this.queueAfterSend(current,queued),engine:'workday',harness:bound.ref.id===directChatId?undefined:bound.ref,model:chatModel,context:current.continuity&&p.restoredDraftId?this.savedContext(current.context):persistentContext,activeRequestId:requestId,title:current.title==='新聊天'?text.slice(0,35):current.title}));});
+   requireThat(this.debateBinding(bound.ref,chatModel,p.opponent)===opponentVersion,'模型 B 的来源已变化，请重新选择','CONFLICT');requireThat(!requiresTools||this.hasToolAuthor(bound,chatModel),'模型工具能力未确认');request.skillTask=this.skillSessions.begin(c.id,this.skillIdentity(c),skillSnapshot,{invoked:p.invokedSkill,text:p.text,interactive:scopeType==='conversation',selectedId:p.context.skillRef?.id});request.workId=this.works.create({conversationId:c.id,requestId,userMessageId,assistantMessageId,goal:text,...(component?{deliverable:{format:'answer' as const,required:false}}:{}),harness:bound,model:chatModel,...(p.opponent?{opponent:p.opponent}:{}),sourceVersion:source.configVersion,projectId:c.projectId},m=>this.resolveModel(m).source,scopeType==='schedule'?'schedule':c.projectId?'project':'personal').id;this.store.put('requests',request);this.store.put('messages',{id:userMessageId,conversationId:c.id,requestId,role:'user',content:text,status:'complete',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceVersion:source.configVersion,context:persistentContext,projectId:c.projectId,text:snapshot,attachments:materials.map(a=>({name:a.name,mime:a.mime,size:a.size}))}} as Message);this.store.put('messages',{id:assistantMessageId,conversationId:c.id,requestId,role:'assistant',replyToMessageId:userMessageId,content:'',status:'running',createdAt:now(),snapshot:{...(component?{componentMode:true}:{}),model:chatModel,sourceName:source.name,sourceVersion:source.configVersion,projectId:c.projectId,context:persistentContext}} as Message);this.store.put('conversations',bump(current,{...this.queueAfterSend(current,queued),engine:'workday',harness:once||bound.ref.id===directChatId?undefined:bound.ref,model:chatModel,context:current.continuity&&p.restoredDraftId?this.savedContext(current.context):persistentContext,activeRequestId:requestId,title:current.title==='新聊天'?text.slice(0,35):current.title}));});
   this.localAttachments.bind(request,materials);
   void saveOriginals(this.directory,userMessageId,request.inputHash,materials).catch(()=>console.warn('PDF preview unavailable; extracted text retained.'));
   for(const ref of p.context.attachmentRefs??[])this.attachments.delete(ref.token);const controller=new AbortController();this.active.set(requestId,controller);this.emit({type:'chatStarted',conversationId:c.id,requestId});this.startGeneration(request,controller);return {conversationId:c.id,requestId,userMessageId};});
@@ -2155,7 +2163,9 @@ export class AppService {
      const calls=rows.filter(m=>m.requestId===request.id&&m.role==='tool').flatMap(m=>m.toolCalls??[]);
      if(candidate&&request.scopeType==='conversation'&&!request.component){
       const prior=request.regenerateFrom?rows.filter(m=>m.requestId===request.regenerateFrom&&m.role==='tool').flatMap(m=>m.toolCalls??[]):[];
-      const failure=unverifiedSave(this.store,request.userMessageId,original,candidate.text,[...prior,...calls]);
+      const current=this.works.get(request.workId!);
+      const goal=current.alignment?[original,...current.inbox.map(i=>i.text)].join('\n'):original;
+      const failure=unverifiedSave(this.store,request.userMessageId,goal,candidate.text,[...prior,...calls]);
       if(failure){
        Object.assign(stream,resumeReply(stream));
        this.emit({type:'chatReplan',conversationId:c.id,requestId:request.id});
@@ -2601,7 +2611,7 @@ export class AppService {
  private recoverQuestion(w:WorkRecord){
   if(!w.runtime||!['running','waiting_user'].includes(w.status))return false;
   const waiting=this.works.waiting(w),cp=w.runtime.failedNodeRunId?w.runtime.agents[w.runtime.failedNodeRunId]:undefined;
-  if(!waiting||waiting.answer||!cp?.receipts.some(r=>waitingReceipt(cp,r)))return false;
+  if(!waiting||waiting.answer||!(w.runtime.goalWait?validGoalWait(w):cp?.receipts.some(r=>waitingReceipt(cp,r))))return false;
   const r=this.store.get<Request>('requests',w.requestId),m=this.store.get<Message>('messages',w.assistantMessageId);
   if(!m||!r||r.workId!==w.id||r.conversationId!==w.conversationId||m.requestId!==r.id)return false;
   if(w.status==='running')w.epoch++;

@@ -41,7 +41,7 @@ export function executionIndex(nodes:HarnessNode[]){
  return nodes.findIndex(node=>node.type==='agent'||node.type==='loop');
 }
 
-/** The only conditional edge skips the planner, never the author or verification. */
+/** A read-only reflection can end here. Executable plans still require author and verification. */
 export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunResult>{
  const binding=structuredClone(options.binding),validation=validateHarness(binding.graph);requireThat(validation.valid,'工作图无效：'+validation.issues.map(issue=>issue.message).join('；'),'HARNESS_INVALID');requireThat(binding.ref.hash===harnessHash(binding.graph),'固定工作图哈希不匹配','HARNESS_INVALID');
  const state:HarnessCheckpoint=options.checkpoint?structuredClone(options.checkpoint):{index:0,completed:false};const nodes=binding.graph.nodes;
@@ -69,6 +69,10 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
  const decided=nodes[0].type==='decision'&&state.index>0;
  const direct=state.decision==='direct'&&!options.scheduled&&state.index>=firstAuthor;
  requireThat(decided?state.decision==='plan'||direct:state.decision===undefined,'任务判断与执行位置不一致','HARNESS_INVALID');
+ if(state.reflection){
+  requireThat(options.goalPlanning&&state.completed&&state.index===nodes.length&&state.decision==='plan'&&state.candidate&&!state.plan,'目标复述进度无效','HARNESS_INVALID');
+  return {status:'completed',checkpoint:state};
+ }
  const planned=nodes[firstAuthor-1]?.type==='plan'&&state.index>=firstAuthor&&state.decision!=='direct';
  if(!debate)requireThat(planned?validSavedPlan(state.plan,state.completed):state.plan===undefined,'计划进度与执行位置不一致','HARNESS_INVALID');
  const runSteps=async(node:HarnessAgentNode)=>{
@@ -134,7 +138,7 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
   const node=nodes[state.index];
   if(node.type==='decision'){
    await authorize();
-   const plan=options.scheduled||needsPlanning(options.goal);
+   const plan=options.scheduled||options.goalPlanning?.force||needsPlanning(options.goal);
    state.decision=plan?'plan':'direct';
    state.index=plan?state.index+1:firstAuthor;
    await persist(event('node_completed',node.id,1,plan?'先规划再执行':'直接执行'));
@@ -158,8 +162,17 @@ export async function runHarness(options:HarnessRunOptions):Promise<HarnessRunRe
   }
   if(node.type==='plan'){
    await authorize();await persist(event('node_started',node.id,1,'正在规划步骤'));await authorize();
-   const result=await options.runAgent({node:{...node,instructions:planningInstructions},nodeRunId:runId(node.id,1),iteration:1,goal:options.goal});
-   await authorize();candidateValid(result);state.plan=parsePlan(result.text);state.index++;
+   const result=await options.runAgent({node:{...node,instructions:options.goalPlanning?.instructions??planningInstructions},nodeRunId:runId(node.id,1),iteration:1,goal:options.goal});
+   await authorize();candidateValid(result);
+   const resolved=options.goalPlanning?await options.goalPlanning.resolve(result):{plan:parsePlan(result.text)};
+   await authorize();
+   if('reply' in resolved){
+    candidateValid(resolved.reply);
+    state.candidate=resolved.reply;state.index=nodes.length;state.completed=true;state.reflection=true;
+    await persist(event('node_completed',node.id,1,'已说明目标，未执行操作'));
+    break;
+   }
+   state.plan=resolved.plan;state.index++;
    await persist(event('node_completed',node.id,1,'已规划 '+state.plan.length+' 项待办'));continue;
   }
   if(node.type==='agent'||node.type==='review'){requireThat(!state.loop,'循环检查点与节点不匹配','HARNESS_INVALID');await runAgent(node,1);state.index++;await persist(completedEvent(node,1));continue;}

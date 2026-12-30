@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>WorkDay · 本次目标</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f3f0;--paper:#fff;--ink:#1f1f1c;--sub:#6b6b64;--line:#e3e3de;--soft:#f7f7f4;--hover:#efefeb;--size:15px}
+@media(prefers-color-scheme:dark){:root{--bg:#111214;--paper:#18191c;--ink:#ececea;--sub:#aaa9a4;--line:#343539;--soft:#232529;--hover:#2a2c31}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:904px;background:var(--bg);padding:clamp(12px,4vw,48px) clamp(12px,3vw,32px);color:var(--ink);font:var(--size)/1.68 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+header,nav,footer,.row,.actions{display:flex;align-items:center;gap:10px}
+header{padding:0 4px 16px}
+header strong{font-size:17px}
+main{background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+nav{padding:0 24px;gap:24px;border-bottom:1px solid var(--line)}
+button{background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 13px;color:inherit;font-weight:500;font-family:inherit;font-size:.9em;line-height:1.45;cursor:pointer}
+button:hover{background:var(--hover)}
+button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+nav button{font-weight:550;white-space:nowrap;color:var(--sub);border:none;border-radius:0;padding:16px 0 13px;border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+nav button:hover{background:none;color:var(--ink)}
+small,footer,.muted,.quiet,summary{font-size:.87em;color:var(--sub)}
+small,.row button,footer button{margin-left:auto}
+.quiet{border:0;padding:5px 8px}
+.primary{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+.primary:hover{opacity:.86;background:var(--ink)}
+#stage{padding:clamp(18px,5vw,44px);min-height:385px}
+#message{width:fit-content;max-width:89%;background:var(--soft);padding:10px 16px;margin:0 0 28px auto;border-radius:14px;overflow-wrap:anywhere}
+p{margin:7px 0}
+.row strong{font-size:.9em}
+#goal{font-weight:500}
+#detail{margin:8px 0 14px;color:var(--sub);font-size:.93em}
+#ask{margin-top:18px;font-size:.94em}
+.actions{flex-wrap:wrap;margin:12px 0}
+details{margin-top:19px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:500}
+ol{font-size:.92em;padding-left:22px;margin:10px 0}
+li{padding-left:3px;margin:4px 0}
+footer{border-top:1px solid var(--line);padding:12px 18px 12px 24px}
+footer button{font-size:inherit;white-space:nowrap}
+#note{margin:14px 4px;line-height:1.6}
+@media(max-width:600px){:root{--size:14px} nav{padding:0 14px;gap:0;justify-content:space-between}nav button{font-size:13px}small{font-size:11px}footer{padding:10px 14px}#message{max-width:98%}}
+</style>
+<header><strong>WorkDay</strong><span class="muted">标准执行</span><small>离线演示 · 不执行任务</small></header>
+<main>
+  <nav aria-label="切换示例">
+    <button data-mode="clear" aria-pressed="true">目标明确</button>
+    <button data-mode="fork" aria-pressed="false">方向不明</button>
+    <button data-mode="hold" aria-pressed="false">等我确认</button>
+    <button data-mode="simple" aria-pressed="false">简单请求</button>
+  </nav>
+  <section id="stage" aria-live="polite">
+    <div id="message"></div>
+    <div id="reply"></div>
+  </section>
+  <footer><span id="status"></span><button class="quiet" id="reset">重新演示</button></footer>
+</main>
+<p id="note" class="muted"></p>
+<script>
+const examples={
+ clear:['共享屏幕时不想被弹窗打断。录制时悬停菜单栏看整场发言，结束后恢复月历。','目标清楚时，简短说明理解就往下做。点「纠正」可以改方向。'],
+ fork:['把录制时的菜单栏改一下，屏幕共享时容易露出文字稿。','查看方式会影响共享时的隐私。只问这一点，选好就继续。'],
+ hold:['开会时不要让文字稿挡住屏幕。先说说你的理解，等我确认再改。','明确要求确认后，先停在这里。改完理解仍需本人点「按这个做」。'],
+ simple:['把「开始录制」改成「录制」。','只改一处文案，直接给结果。']
+}
+const choices={
+ hover:['悬停时显示','悬停菜单栏图标才展开，移开即收起。','悬停后能看整场发言，移开即隐藏。'],
+ click:['点击才显示','鼠标经过时不展开，点击图标才显示。','悬停时保持隐藏，点击才显示整场发言。'],
+ hide:['始终隐藏文字稿','菜单栏只保留录制状态和控制按钮，文字稿留在会议记录里。','悬停和点击都不会在菜单栏露出发言。']
+}
+const el=id=>document.getElementById(id)
+const reply=el('reply')
+let mode,choice,phase
+function append(tag,text,cls='',parent=reply){
+ const n=document.createElement(tag)
+ n.textContent=text
+ if(cls)n.className=cls
+ parent.append(n)
+ return n
+}
+function button(parent,text,fn,cls=''){
+ const n=append('button',text,cls,parent)
+ n.onclick=fn
+ return n
+}
+function start(next){
+ mode=next
+ choice='hover'
+ phase=({simple:'done',fork:'ask',hold:'hold',clear:'run'})[mode]
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
+ el('message').textContent=examples[mode][0]
+ show()
+}
+function move(next){phase=next;show();reply.querySelector('button')?.focus({preventScroll:true})}
+function show(){
+ reply.replaceChildren()
+ const status=el('status')
+ el('note').textContent=examples[mode][1]
+ if(mode==='simple'){
+   append('p','已将按钮文案改为「录制」，点击行为保持不变。')
+   status.textContent='示例已完成'
+   return
+ }
+ const row=append('div','','row')
+ append('strong','本次目标','',row)
+ if(phase==='run'||phase==='hold')button(row,'纠正',()=>move('edit'),'quiet')
+ append('p',mode==='fork'?'避免共享屏幕时意外露出发言，同时保留查看入口。':'开会时不被弹窗打断，想看发言时能随时找到文字稿。').id='goal'
+ const ask=phase==='ask'||phase==='edit'
+ if(ask){
+   append('p',phase==='ask'?'悬停也可能在共享时意外展开。你希望怎样查看文字稿？':'换成哪种查看方式？').id='ask'
+   const buttons=append('div','','actions')
+   for(const [id,[title]] of Object.entries(choices)){
+     button(buttons,title,()=>{choice=id;move(mode==='hold'?'hold':'run')})
+   }
+   if(phase==='edit')button(buttons,'取消',()=>move(mode==='hold'?'hold':'run'),'quiet')
+   status.textContent=phase==='ask'?'等待选择 · 尚未执行':'已暂停 · 等待纠正'
+   return
+ }
+ const [title,rule,check]=choices[choice]
+ append('p',(phase==='hold'?'建议方式　':'')+rule+'结束录制后恢复原来的日程和月历。').id='detail'
+ if(phase==='hold'){
+   status.textContent='等待确认 · 尚未执行'
+   button(append('div','','actions'),'按这个做',()=>move('run'),'primary')
+   return
+ }
+ const finished=phase==='done'
+ const plan=append('details','')
+ plan.open=!finished
+ append('summary',finished?'执行计划　已完成 3/3':'执行计划　已完成 1/3','',plan)
+ const list=append('ol','','',plan)
+ for(const item of ['检查录制时的窗口行为','调整菜单栏显示规则，采用「'+title+'」','验证录制、查看和结束三种状态'])append('li',item,'',list)
+ if(finished){
+   append('p','已验证录制不弹窗。'+check+'结束后恢复原来选中的日期和左右两栏。')
+   status.textContent='示例已完成'
+   el('note').textContent='验收时回看用户最后选定的目标。这里的结果和进度均为模拟数据。'
+ }else{
+   status.textContent='示例执行中 · 无需确认'
+   button(append('div','','actions'),'查看模拟验收结果',()=>move('done'))
+ }
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>start(b.dataset.mode))
+el('reset').onclick=()=>start(mode)
+start('clear')
+</script>
+</html>

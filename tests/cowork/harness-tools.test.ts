@@ -44,7 +44,7 @@ for(const explicit of [false,true])it(`${explicit?'explicit Cowork':'ordinary ch
  await done(f,sent);off();expect(changed).toHaveBeenCalled();
  const saved=f.store.get<any>('harnesses',created.harness.id);expect(saved).toMatchObject({name:'Updated flow',archived:false,draft:null});expect(saved.versions).toHaveLength(1);expect(harnessBackupSchema.safeParse(saved).success).toBe(true);
  const work=f.store.list<any>('workSessions')[0];expect(work.harness.graph).toEqual(h.versions.at(explicit?-1:0)!.graph);
- if(explicit)expect(work.harness.ref).toMatchObject({id:h.id,version:3});
+ if(explicit)expect(work.harness.ref).toMatchObject({id:h.id,version:4});
  else expect((await f.service.call('state.get',{})).conversations.find(c=>c.id===f.chat.id)?.harness).toBeUndefined();
  expect((await f.service.call('state.get',{})).defaultHarness!.id).toBe(h.id);
  const calls=f.store.list<any>('messages').flatMap(m=>m.toolCalls??[]);expect(calls.filter(c=>c.name==='workday_harness_write')).toHaveLength(5);expect(calls.every(c=>c.status==='success')).toBe(true);

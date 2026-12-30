@@ -35,6 +35,60 @@ async function fixture(otherAuthor=false,adversarial=false,adaptiveGoal?:string)
  }
  return {service,id,work,statuses,host,execute,stream,calls,progress,run};
 }
+
+it.each(['schedule','v3'])('goal alignment keeps the legacy planning protocol for %s',async kind=>{
+ const f=await fixture(false,false,'/对齐 先检查数据，再交付表格');
+ await f.service.update(f.id,w=>{
+  if(kind==='schedule')w.runtime.scheduled=true;
+  else{
+   const {version,hash,graph}=builtinHarnesses()[0].versions[2];
+   w.harness={...w.harness,ref:{...w.harness.ref,version,hash},graph};
+  }
+ });
+ expect((await f.run(plan,evidence,'完成')).work.status).toBe('completed');
+ expect(f.calls[0].instructions).not.toContain('"summary"');
+ expect(f.work().alignment).toBeUndefined();
+});
+
+it('goal alignment cannot be paused between saving a question and publishing its status',async()=>{
+ const f=await fixture(false,false,'/对齐 核对会议记录');
+ const next=JSON.stringify({summary:'交付表格',criteria:['表格可读'],steps:['交付表格']});
+ await expect(f.run(next)).rejects.toMatchObject({question:{kind:'goal_confirm'}});
+ await f.service.update(f.id,w=>{w.status='running';});
+ await expect(f.service.state(f.id,'paused')).rejects.toThrow();
+ expect(f.work().runtime.goalWait?.question.kind).toBe('goal_confirm');
+});
+
+it.each(['failed','waiting_user'] as const)('goal alignment honors new holds after %s',async status=>{
+ const f=await fixture(false,false,'整理本周事项');
+ if(status==='failed')await expect(f.run(Error('offline'))).rejects.toThrow('offline');
+ else{
+  f.host.verify=async()=>['缺少核验'];
+  expect((await f.run('初稿')).work.status).toBe('waiting_user');
+ }
+ await f.service.steer(f.id,'correction','纠正：等我确认再做');
+ await f.service.prepareResume(f.id);
+ const next=JSON.stringify({summary:'交付表格',criteria:['表格可读'],steps:['交付表格']});
+ await expect(f.run(next)).rejects.toMatchObject({question:{kind:'goal_confirm'}});
+ expect(f.calls.at(-1)?.tools).toEqual([]);
+});
+
+it('goal alignment keeps completed work and replaces only unfinished steps on correction',async()=>{
+ const f=await fixture(false,false,'先整理数据，再画图，最后汇报');
+ const initial=JSON.stringify({summary:'图表报告',steps:['整理数据','画图','交付报告'],criteria:['包含图表']});
+ await expect(f.run(initial,evidence,Error('pause'))).rejects.toThrow('pause');
+ expect(f.statuses()).toEqual(['completed','running','pending']);
+ await f.service.update(f.id,w=>{w.status='paused';});
+ await f.service.steer(f.id,'correction','纠正：不画图，只交付表格');
+ await f.service.prepareResume(f.id);
+ const next=JSON.stringify({summary:'交付表格',criteria:['表格可读'],steps:['交付表格']});
+ const out=await f.run(next,'表格有 3 个样本。');
+ expect(out.work.status).toBe('completed');
+ expect(out.work.plan?.map(s=>s.title)).toEqual(['整理数据','交付表格']);
+ expect(out.work.alignment).toMatchObject({revision:2,summary:'交付表格'});
+ expect(f.calls).toHaveLength(5);
+ expect(JSON.stringify(f.calls.at(-1))).toContain('表格可读');
+});
 it.each([false,true])('retries only the rejected author without redoing the decision or completed steps (planned=%s)',async planned=>{
  const f=await fixture(false,false,planned?'先列计划再汇报':'解释一下这个词');
  f.host.verify=async()=>['缺少依据'];
@@ -158,6 +212,33 @@ it('keeps earlier source history out of a checklist that will go to a different 
  expect(f.calls.map(c=>c.route.sourceId)).toEqual(['source',otherSource,otherSource]);
  expect(f.calls.some(c=>JSON.stringify(c.nativeHistory).includes('PRIOR_SOURCE_ONLY'))).toBe(false);
 });
+it('goal alignment interrupts a running author, waits again and never repeats a settled write',async()=>{
+ const f=await fixture(false,false,'先保存数据，再交付报告');
+ f.host.tools.push({name:'save',effect:'external',parameters:{type:'object',properties:{}},description:'fixture'});
+ const initial=JSON.stringify({summary:'报告',steps:['保存数据','生成报告'],criteria:['有摘要']});
+ const revised=JSON.stringify({summary:'表格',steps:['交付表格'],criteria:['只含表格']});
+ const events=[initial,'save',evidence,'redirect',revised,'save','表格已交付'];
+ f.host.runModel=async input=>{
+  const text=events.shift()!;
+  if(text==='save'){
+   const id='call-'+events.length;
+   return {text:'',calls:[{id,name:'save',arguments:'{}'}],nativeOutput:[{type:'function_call',call_id:id,name:'save',arguments:'{}'}]};
+  }
+  if(text==='redirect')await f.service.steer(f.id,'edit','纠正：只要表格，等我确认再做',true);
+  if(text===revised)expect(input.tools).toEqual([]);
+  return {text,calls:[],nativeOutput:[{role:'assistant',content:text}]};
+ };
+ const run=()=>f.service.run(f.id,new AbortController().signal,f.host);
+ await expect(run()).rejects.toMatchObject({question:{kind:'goal_confirm'}});
+ expect(f.execute).toHaveBeenCalledOnce();
+ const w=f.service.public(f.work());
+ expect(w.alignment?.summary).toBe('表格');
+ await f.service.prepareResume(f.id,undefined,{questionId:w.question!.id,answer:'按这个做'});
+ expect((await run()).work.status).toBe('completed');
+ expect(f.execute).toHaveBeenCalledOnce();
+ expect(f.work().plan?.map(s=>s.title)).toEqual(['保存数据','交付表格']);
+});
+
 it('shares committed tool receipts across steps so duplicate writes are not issued twice',async()=>{
  const f=await fixture();
  f.host.tools.push({name:'save',effect:'external',parameters:{type:'object',properties:{}},description:'fixture'});

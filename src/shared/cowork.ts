@@ -50,12 +50,14 @@ export interface WorkArtifact {
 }
 export interface WorkEvent {seq:number;at:string;type:string;message:string;nodeId?:string;iteration?:number;attempt?:number}
 export interface WorkInput {id:string;text:string;revision:number;createdAt:string;applied:boolean}
-export interface WorkQuestion {id:string;kind:'question'|'browser_login';prompt:string;options:string[];allowText:boolean}
+export interface WorkAlignment {summary:string;constraints:string[];criteria:string[];assumption?:string;revision:number}
+export interface WorkQuestion {id:string;kind:'question'|'browser_login'|'goal_confirm'|'goal_clarify';prompt:string;options:string[];allowText:boolean}
 export interface WorkPlanStep {id:string;title:string;status:'pending'|'running'|'completed'}
 export interface DeliverableSpec {format:'answer'|'html'|'markdown'|'text';required:boolean}
 /** Renderer-safe projection. Runtime checkpoints and API history stay in the main process. */
 export interface WorkSession {
  question?:WorkQuestion;
+ alignment?:WorkAlignment;
  canResumeTimeLimit?:boolean;
  id:string;conversationId:string;requestId:string;userMessageId:string;assistantMessageId:string;
  goal:string;revision:number;epoch:number;status:WorkStatus;createdAt:string;updatedAt:string;

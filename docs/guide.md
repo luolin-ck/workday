@@ -99,7 +99,11 @@ Open **工作流** to see the current release number and steps for each workflow
 
 Choose a workflow once in chat or in a schedule. Publishing replaces the previous release, so the next run uses the latest steps. Runs already in progress keep their original steps. If a workflow file in your project changes, select that workflow again.
 
-Ordinary chats and component management chats answer directly. With **标准执行**, the agent handles simple requests directly and makes a checklist for multi-step requests. You can also say “plan first” or “skip planning.” Scheduled runs of this workflow always start with a plan. **对抗评审** requires two different models. If an older chat or schedule has only one model, select a second model for B before the next run. See the [conversation workflow guide](cowork.md).
+Ordinary chats and component management chats answer directly. With **标准执行**, the agent handles simple requests directly and shows **本次目标** (the goal for this turn) and a checklist for multi-step requests. Select **纠正** to correct the goal. You can also say “plan first” or “skip planning.”
+
+To review the goal before work begins, type `/对齐` followed by your request. Select **按这个做** to proceed. To get just a summary of the goal, say “Only restate my goal.”
+
+Scheduled runs of this workflow always start with a plan. **对抗评审** requires two different models. If an older chat or schedule has only one model, select a second model for B before the next run. See the [conversation workflow guide](cowork.md).
 
 Legacy image workflows are retired. Saved tasks, past runs and image results remain available. Choose a conversation workflow to continue a chat. To resume a schedule, select its workflow and model and enable it explicitly. Local workflow files and installed runtimes stay on disk.
 

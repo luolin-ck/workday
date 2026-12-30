@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {writeFile} from 'node:fs/promises';
+import path from 'node:path';
 import {expect,it,vi} from 'vitest';
 import {emptyContext,type Message} from '../../src/shared/types';
 import {builtinHarnesses} from '../../src/main/cowork/harness-validator';
@@ -52,8 +54,158 @@ async function scenario(protocol:'responses'|'chat-completions',script:Reply[]){
   await f.service['generationDone'].get(w.requestId);
   return settledRequest(f.service,w.requestId);
  };
- return {...f,chat,model,log,send,begin,answer};
+ const work=async()=>(await f.service.call('work.list',{conversationId:chat.id})).at(-1)!;
+ return {...f,chat,model,log,send,begin,answer,work};
 }
+
+const aligned=(summary:string)=>JSON.stringify({summary,constraints:['共享屏幕不被打断'],criteria:['结束恢复月历'],steps:[summary]});
+it('goal alignment waits across recovery, rejects stale answers and executes only the corrected plan',async()=>{
+ const t=await scenario('responses',[aligned('悬停查看全文'),aligned('点击查看全文'),'已改为点击查看。']);
+ await t.send('/对齐 处理一下菜单栏文字稿');
+ const first=await t.work();
+ expect(first).toMatchObject({status:'waiting_user',alignment:{summary:'悬停查看全文'},question:{kind:'goal_confirm'}});
+ expect(t.log.map(r=>r.tools)).toEqual([[]]);
+ await t.service.recover();
+ await expect(t.service.call('work.resume',{id:first.id})).rejects.toThrow();
+ await expect(t.service.call('work.steer',{id:first.id,inputId:randomUUID(),text:'继续',interrupt:true})).rejects.toThrow();
+ await t.service.call('work.answer',{id:first.id,questionId:first.question!.id,answer:'纠正：点击才显示'});
+ await t.service['generationDone'].get(first.requestId);
+ const next=await t.work();
+ expect(next).toMatchObject({status:'waiting_user',alignment:{summary:'点击查看全文',revision:first.revision+1}});
+ expect(next.question?.id).not.toBe(first.question?.id);
+ await expect(t.service.call('work.answer',{id:first.id,questionId:first.question!.id,answer:'按这个做'})).rejects.toThrow();
+ expect(t.log.map(r=>r.tools)).toEqual([[],[]]);
+ expect(t.log[1].text).toContain('点击才显示');
+ expect((await t.answer('按这个做')).status).toBe('complete');
+ expect(t.log).toHaveLength(3);
+ expect(t.log[2].text).toContain('结束恢复月历');
+ expect((await t.work()).plan).toEqual([{id:'step-1',status:'completed',title:'点击查看全文'}]);
+});
+
+it('goal alignment clarifies one material choice and continues without another confirmation',async()=>{
+ const q={summary:'整理会议记录',question:{prompt:'要整理哪一项？',options:['这场纪要','以后的规则']}};
+ const t=await scenario('chat-completions',[JSON.stringify(q),aligned('整理这场纪要'),'已整理。']);
+ await t.send('整理一下会议记录');
+ expect(await t.work()).toMatchObject({status:'waiting_user',question:{kind:'goal_clarify',options:q.question.options}});
+ expect((await t.answer('这场纪要')).status).toBe('complete');
+ expect(t.log).toHaveLength(3);
+ expect(t.log[1].text).toContain('这场纪要');
+ expect((await t.work()).alignment?.summary).toBe('整理这场纪要');
+});
+
+it('goal alignment reflection is a complete answer without author, tools or file delivery',async()=>{
+ const t=await scenario('responses',[JSON.stringify({summary:'希望导出会议记录',constraints:['仅限本周'],criteria:['内容完整']})]);
+ const result=await t.begin('只说说你怎么理解，先别动手。我想导出一个 HTML 文件');
+ expect(result.status).toBe('complete');
+ expect(t.log.map(r=>r.tools)).toEqual([[]]);
+ expect(await t.work()).toMatchObject({status:'completed',deliverable:{required:false},artifacts:[]});
+ expect(t.store.get<Message>('messages',(await t.work()).assistantMessageId)?.content).toContain('希望导出会议记录');
+});
+
+it('goal alignment can switch to confirmation in a clarification and stop there',async()=>{
+ const q={summary:'整理会议记录',question:{prompt:'哪场会议？',options:[]}};
+ const t=await scenario('responses',[JSON.stringify(q),aligned('整理周会纪要'),'未确认不应执行']);
+ await t.send('整理一下会议记录');
+ const first=await t.work();
+ await t.service.call('work.answer',{id:first.id,questionId:first.question!.id,answer:'周会，等我确认再执行'});
+ await t.service['generationDone'].get(first.requestId);
+ const next=await t.work();
+ expect(next.question?.kind).toBe('goal_confirm');
+ expect(t.log.map(r=>r.tools)).toEqual([[],[]]);
+ const backup=await t.service.backup();
+ expect(backup.rows.workSessions.find(w=>w.id===next.id)).toMatchObject({status:'stopped',alignment:{summary:'整理周会纪要'}});
+ expect(JSON.stringify(backup)).not.toContain(next.question!.id);
+ const file=path.join(t.dir,'goal-backup.json');
+ await writeFile(file,JSON.stringify(backup));t.backup(file);
+ expect((await t.service.call('data.validate',{}))?.token).toBeTruthy();
+ await t.service.call('work.stop',{id:next.id});
+ await expect(t.service.call('work.answer',{id:next.id,questionId:next.question!.id,answer:'按这个做'})).rejects.toThrow();
+});
+
+it('goal alignment holds an image request and accepts at most one concurrent confirmation',async()=>{
+ const t=await scenario('responses',[aligned('生成海报'),'交付']);
+ await t.send('/对齐 生成一张海报');
+ const w=await t.work();
+ expect(w.question?.kind).toBe('goal_confirm');
+ expect(t.log.map(r=>r.tools)).toEqual([[]]);
+ const yes=()=>t.service.call('work.answer',{id:w.id,questionId:w.question!.id,answer:'按这个做'});
+ const answers=await Promise.allSettled([yes(),yes()]);
+ await t.service['generationDone'].get(w.requestId);
+ expect(answers.filter(a=>a.status==='fulfilled')).toHaveLength(1);
+ expect(t.log).toHaveLength(2);
+});
+
+it('goal alignment honors the one-shot command when standard is shown by default',async()=>{
+ const t=await scenario('responses',[aligned('整理需求'),'完成','你好']);
+ const sent=await t.service.call('chat.send',{conversationId:t.chat.id,model:t.model,harness:null,text:'/对齐 整理需求',context:emptyContext()});
+ await t.service['generationDone'].get(sent.requestId);
+ expect((await t.work()).question?.kind).toBe('goal_confirm');
+ await t.answer('按这个做');
+ expect(t.log[1].text).toContain('用户已确认本次目标');
+ expect(t.store.get<any>('conversations',t.chat.id)?.harness).toBeUndefined();
+ const again=await t.service.call('chat.send',{conversationId:t.chat.id,model:t.model,text:'你好',context:emptyContext()});
+ await t.service['generationDone'].get(again.requestId);
+ expect((await t.work()).harness.ref.id).not.toBe(harness.id);
+ expect(t.log).toHaveLength(3);
+});
+
+it('goal alignment verifies a corrected meeting request against receipts',async()=>{
+ const t=await scenario('responses',[aligned('整理材料'),aligned('安排周会'),'已添加。']);
+ await t.send('/对齐 整理一下');
+ const first=await t.work();
+ await t.service.call('work.answer',{id:first.id,questionId:first.question!.id,answer:'纠正：'+goal});
+ await t.service['generationDone'].get(first.requestId);
+ expect((await t.answer('按这个做')).status).toBe('failed');
+ expect((await t.work()).stopReason).toContain('会议');
+});
+
+it('goal alignment honors a new hold in a typed tool answer before resuming the author',async()=>{
+ const t=await scenario('responses',[ask,aligned('按华东统计'),'已汇总。']);
+ await t.send('按区域统计');
+ const first=await t.work();
+ expect(first.question?.kind).toBe('question');
+ await t.service.call('work.answer',{id:first.id,questionId:first.question!.id,answer:'华东，先等我确认'});
+ await t.service['generationDone'].get(first.requestId);
+ expect((await t.work()).question?.kind).toBe('goal_confirm');
+ expect(t.log[1].tools).toEqual([]);
+ expect(t.log[1].text).toContain('华东');
+ expect((await t.answer('按这个做')).status).toBe('complete');
+ expect(t.log).toHaveLength(3);
+});
+
+it('goal alignment does not turn queued messages into confirmation',async()=>{
+ const t=await scenario('responses',[aligned('核对文字'),'不应执行']);
+ await t.send('/对齐 核对文字');
+ const w=await t.work(),inputId=randomUUID();
+ await t.service.call('chat.enqueue',{workId:w.id,inputId,text:'按这个做'});
+ await expect(t.service.call('chat.steerQueued',{conversationId:t.chat.id,workId:w.id,inputId})).rejects.toThrow();
+ await expect(t.service.call('chat.send',{conversationId:t.chat.id,model:t.model,text:'继续',context:emptyContext()})).rejects.toThrow();
+ expect((await t.work()).question?.id).toBe(w.question?.id);
+ expect(t.log).toHaveLength(1);
+});
+
+it('goal alignment never executes an invalid explicit confirmation plan',async()=>{
+ const t=await scenario('responses',[plan,aligned('安排周会'),create,'已创建。']);
+ await t.send('/对齐 '+goal);
+ expect(t.log.map(r=>r.tools)).toEqual([[]]);
+ const failed=await t.work();
+ expect(failed).toMatchObject({status:'waiting_user',question:{options:['重新梳理']}});
+ await t.service.call('work.answer',{id:failed.id,questionId:failed.question!.id,answer:'重新梳理'});
+ await t.service['generationDone'].get(failed.requestId);
+ expect((await t.work()).question?.kind).toBe('goal_confirm');
+ expect(t.log.map(r=>r.tools)).toEqual([[],[]]);
+ expect(t.store.list('localMeetings')).toHaveLength(0);
+});
+
+it('goal alignment uses the existing planning turn or skips it for simple requests',async()=>{
+ const t=await scenario('responses',['录制',aligned('按要求更新并测试'),'已更新。']);
+ await t.begin('把「开始录制」改成「录制」');
+ expect(t.log).toHaveLength(1);
+ expect((await t.work()).alignment).toBeUndefined();
+ expect((await t.begin('先检查现有实现，然后修改菜单栏，最后测试并总结结果')).status).toBe('complete');
+ expect(t.log).toHaveLength(3);
+ expect((await t.work()).alignment?.summary).toBe('按要求更新并测试');
+});
 
 it.each([
  ['请保存会议纪要','已保存会议纪要。'],
