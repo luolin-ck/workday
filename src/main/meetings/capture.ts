@@ -2,7 +2,7 @@ import {spawn,type ChildProcessWithoutNullStreams as Child} from 'node:child_pro
 import {createInterface} from 'node:readline';
 import path from 'node:path';
 import {AppError} from '../validation';
-import {alignSpeech,type Utterance,type Speech} from './align';
+import {alignSpeech,type Utterance,type Speech,type WordBoundary} from './align';
 import {refineUtterance,speechText} from './refinement';
 
 export interface CaptureEvents {
@@ -10,7 +10,8 @@ export interface CaptureEvents {
   buffering?(waiting:boolean):void;
   level(n:number):void;
   partial(text:string):void;
-  speech(part:Speech):void;
+  speech(part:Speech,boundaries?:WordBoundary[]):void;
+  audio?(bytes:Buffer):void;
   error(reason:string):void;
 }
 export interface Capture {stop(graceful:boolean):Promise<void>}
@@ -119,7 +120,15 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
   const flush=(force=false)=>{
     while(waiting.length&&(force||(offset+frames.length)*10>=waiting[0].endMs)){
       const line=waiting.shift()!;
-      for(const part of alignSpeech(line.result,frames,offset,line.endMs))events.speech(part);
+      const cuts:WordBoundary[]=[];
+      let at=0;
+      for(const part of alignSpeech(line.result,frames,offset,line.endMs,cuts)){
+        const next=at+part.text.length;
+        if(events.audio)events.speech(part,cuts.filter(c=>c.at>at&&c.at<next&&
+          c.startMs>part.startMs&&c.startMs<part.endMs).map(c=>({...c,at:c.at-at})));
+        else events.speech(part);
+        at=next;
+      }
     }
     const text=[...waiting.map(item=>item.result.text),interim].filter(Boolean).join(' ');
     if(text!==displayed){events.partial(text);displayed=text}
@@ -203,6 +212,7 @@ export function startCapture(options:CaptureOptions,events:CaptureEvents):Captur
         continue;
       }
       const bytes=pending[0];
+      events.audio?.(bytes);
       await workers.feed(bytes);
       bytes.fill(0);
       if(signal.aborted)break;

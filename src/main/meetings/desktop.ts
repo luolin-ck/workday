@@ -10,6 +10,7 @@ import {MeetingModels} from './pack';
 import {launcher,probeModels,startCapture} from './capture';
 import {meetingCommand} from './commands';
 import {MeetingController} from './controller';
+import {launchReview,probeReview} from './speaker-review';
 
 function menuState(state:MeetingState):MeetingState{
   const {pack,revision,active}=state;
@@ -26,7 +27,10 @@ export async function registerMeetings(service:AppService,main:()=>BrowserWindow
   const native=path.join(app.getAppPath(),'native');
   const models=new MeetingModels(directory,
     (url,signal)=>net.fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(1800000)])}),
-    (root,signal)=>probeModels(launcher(native,root),signal));
+    async(root,signal)=>{
+      await probeModels(launcher(native,root),signal);
+      await probeReview(native,root,signal);
+    });
   const contents=()=>{
     const win=main();
     if(win&&!win.isDestroyed()&&win.webContents.getURL()===url)return win.webContents;
@@ -40,7 +44,8 @@ export async function registerMeetings(service:AppService,main:()=>BrowserWindow
     await models.init();
     controller=await MeetingController.open(directory,models,events=>startCapture({
       verify:signal=>models.verify(signal),permission,launch:launcher(native,models.root)
-    },events),service.meetingMinutes.bind(service),broadcast,meeting=>service.resolveRecordingMeeting(meeting));
+    },events),service.meetingMinutes.bind(service),broadcast,meeting=>service.resolveRecordingMeeting(meeting),
+    Date.now,()=>launchReview(native,models.root));
     controller.activity=(revision,active)=>{
       contents()?.send('workday:meeting-activity',revision,active);
       menubar()?.meetingState(menuState({revision,active,pack:models.state,detail:null,records:[]}));

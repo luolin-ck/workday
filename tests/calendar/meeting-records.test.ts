@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import type {MeetingCommand} from '../../src/shared/meeting-records';
+import type {MeetingCommand,MeetingMinute} from '../../src/shared/meeting-records';
 import type {Meeting} from '../../src/shared/types';
 import {meetingCommand} from '../../src/main/meetings/commands';
 import {MeetingDatabase} from '../../src/main/meetings/database';
@@ -106,19 +106,120 @@ describe('meeting time alignment',()=>{
  });
 });
 const meeting:Meeting={id:'review',title:'项目评审',start:new Date(995000).toISOString(),end:new Date(1010000).toISOString(),allDay:false,startDate:null,endDate:null};
-async function fixture(){
+async function fixture(makeReview?:Parameters<typeof MeetingController.open>[7]){
  const {dir,models}=await setup();
  let feed!:CaptureEvents, time=1000000;
  const stop=vi.fn(async()=>{});
  const start=vi.fn((e:CaptureEvents)=>{feed=e;return {stop}});
- const writer=vi.fn(async()=>[] as never[]);
+ const writer=vi.fn(async():Promise<MeetingMinute[]>=>[]);
  const resolveMeeting=vi.fn(async(candidate:Meeting)=>candidate);
- const controller=await MeetingController.open(dir,models,start,writer,()=>{},resolveMeeting,()=>time);
+ const controller=await MeetingController.open(dir,models,start,writer,()=>{},resolveMeeting,()=>time,makeReview);
  cleanup.push(()=>controller.dispose());
  const run=(cmd:MeetingCommand)=>controller.command(cmd);
  return {dir,models,controller,run,start,writer,resolveMeeting,stop,feed:()=>feed,tick:(ms:number)=>time+=ms};
 }
 describe('private meeting lifecycle',()=>{
+ it('revisits merged speech on word boundaries before writing minutes and never persists the analysis',async()=>{
+  const review={write:vi.fn(),pause:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>[[0,800,2],[800,1800,1]] as [number,number,number][])};
+  const f=await fixture(()=>review);await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  f.feed().ready('内置');f.tick(2000);
+  f.feed().audio?.(Buffer.alloc(64000,23));
+  f.feed().speech({text:'我来。好，我确认。',speaker:'发言人 1',startMs:0,endMs:1800},[{at:3,startMs:800}]);
+  const original=(await f.run({type:'open',id})).detail!.turns[0].id;
+  await f.run({type:'speakerCount',id,count:2});
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const d=(await f.run({type:'open',id})).detail!;
+  expect(d.turns.map(t=>t.text)).toEqual(['我来。','好，我确认。']);
+  expect(d.turns[0].id).toBe(original);
+  expect(d.turns[1].speaker).not.toBe(d.turns[0].speaker);
+  expect(d.minutes.some(m=>m.turnIds.includes(d.turns[1].id))).toBe(true);
+  expect(JSON.stringify(d)).not.toMatch(/anchors|speakerCount|embedding|samples|voiceprint|audio/);
+  expect(review.finish).toHaveBeenCalledWith(2);
+  expect(review.dispose).toHaveBeenCalledTimes(1);
+ });
+ it('releases a failed review, keeps the live transcript and does not leak native errors',async()=>{
+  const review={write:vi.fn(),pause:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>{throw Error('private')})};
+  const f=await fixture(()=>review);await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  f.feed().ready('麦克风');f.feed().audio?.(Buffer.alloc(20));
+  f.feed().speech({text:'原句',speaker:'发言人 1',startMs:0,endMs:500});
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  expect((await f.run({type:'open',id})).detail?.turns[0].text).toBe('原句');
+  expect(f.controller.state().detail?.reviewIncomplete).toBe(true);
+  expect(f.controller.state().error).toBeUndefined();
+  expect(f.controller.state().records[0]).not.toHaveProperty('reviewIncomplete');
+  expect(review.dispose).toHaveBeenCalledOnce();
+  expect(JSON.stringify(f.controller.state())).not.toContain('private');
+ });
+ it('keeps a single review over a pause but clears it upon interruption',async()=>{
+  const review={write:vi.fn(),pause:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>[])};
+  const f=await fixture(()=>review);await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  const first=f.feed();first.ready('麦克风');first.audio?.(Buffer.alloc(640));
+  f.tick(20);await f.run({type:'pause',id});
+  expect(review.pause).toHaveBeenCalledOnce();
+  first.audio?.(Buffer.alloc(640));
+  expect(review.write).toHaveBeenCalledOnce();
+  f.tick(2500);await f.run({type:'resume',id});
+  f.feed().ready('麦克风');f.feed().audio?.(Buffer.alloc(640));
+  expect(review.write).toHaveBeenLastCalledWith(expect.any(Buffer),2520);
+  f.controller.interrupt('设备已断开');
+  expect(review.dispose).toHaveBeenCalledOnce();
+  await f.run({type:'finish',id});
+  expect(review.finish).not.toHaveBeenCalled();
+ });
+ it('starts a fresh review after device loss and keeps the interrupted section intact',async()=>{
+  const old={write:vi.fn(),pause:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>[])};
+  const resumed={...old,write:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>[[3000,3800,2],[3800,4800,1]] as [number,number,number][])};
+  const f=await fixture(vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(resumed));await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  f.feed().ready('测试');f.feed().audio?.(Buffer.alloc(32000));
+  f.feed().speech({text:'已经保存',speaker:'发言人 1',startMs:0,endMs:1000});
+  f.tick(1000);f.controller.interrupt('休眠');
+  expect(old.dispose).toHaveBeenCalledOnce();
+  f.tick(2000);await f.run({type:'resume',id});
+  f.feed().ready('测试');f.feed().audio?.(Buffer.alloc(64000));
+  f.feed().speech({text:'收到。谢谢。',speaker:'发言人 1',startMs:0,endMs:1800},[{at:3,startMs:800}]);
+  f.tick(2000);
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  expect(resumed.write).toHaveBeenCalledWith(expect.any(Buffer),3000);
+  expect(resumed.dispose).toHaveBeenCalledOnce();
+  const speech=(await f.run({type:'open',id})).detail!.turns.filter(t=>t.kind==='speech');
+  expect(speech.map(t=>t.text)).toEqual(['已经保存','收到。','谢谢。']);
+  expect(new Set(speech.map(t=>t.speaker)).size).toBe(3);
+ });
+ it('drops meeting features immediately on app exit without starting another review while draining',async()=>{
+  const review={write:vi.fn(),pause:vi.fn(),dispose:vi.fn(),finish:vi.fn(async()=>[])};
+  const factory=vi.fn(()=>review);
+  const f=await fixture(factory);await f.models.install();
+  await f.run({type:'start',meeting});
+  f.feed().ready('测试');f.feed().audio?.(Buffer.alloc(640));
+  f.stop.mockImplementationOnce(async()=>{f.feed().audio?.(Buffer.alloc(640))});
+  await f.controller.dispose();
+  expect(factory).toHaveBeenCalledOnce();
+  expect(review.write).toHaveBeenCalledOnce();
+  expect(review.dispose).toHaveBeenCalledOnce();
+  expect(review.finish).not.toHaveBeenCalled();
+ });
+ it('uses a per-meeting speaker target across pauses without saving it to the record',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  f.feed().ready('内置');
+  await expect(f.run({type:'speakerCount',id:crypto.randomUUID(),count:2})).rejects.toThrow();
+  expect((await f.run({type:'speakerCount',id,count:3})).active?.speakerCount).toBe(3);
+  await f.run({type:'pause',id});
+  await f.run({type:'speakerCount',id,count:2});
+  expect((await f.run({type:'resume',id})).active?.speakerCount).toBe(2);
+  f.feed().ready('内置');
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  expect((await f.run({type:'open',id})).detail).not.toHaveProperty('speakerCount');
+  expect((await f.run({type:'start',meeting})).active?.speakerCount??0).toBe(0);
+ });
  it('shows the live timer and volume while catching up, then clears the temporary hint',async()=>{
   const f=await fixture();await f.models.install();
   const {id}=(await f.run({type:'start',meeting})).active!;
@@ -299,6 +400,36 @@ describe('private meeting lifecycle',()=>{
   expect(after.turns.map(t=>t.text)).toEqual(['先试用再说','下周复查']);
   expect(after.minutes[0].turnIds).toEqual([turnId]);
   await expect(f.run({type:'merge',id,version:after.version,turnId:after.turns[1].id})).rejects.toThrow();
+ });
+ it('keeps a complete document on empty regeneration, with traceable diagram through a revision',async()=>{
+  const f=await fixture();await f.models.install();
+  const {id}=(await f.run({type:'start',meeting})).active!;
+  f.feed().ready('测试');f.tick(2000);
+  f.feed().speech({startMs:0,endMs:1500,speaker:'发言人 1',text:'先测试，再发布。'});
+  await f.run({type:'finish',id});
+  await vi.waitFor(()=>expect(f.controller.state().active).toBeNull());
+  const read=async()=>(await f.run({type:'open',id})).detail!;
+  const record=await read();
+  const turnIds=[record.turns[0].id];
+  const minutes:MeetingMinute[]=[{kind:'概览',text:'团队讨论了发布顺序。',turnIds},
+   {kind:'议题',heading:'如何推进',text:'发布前先测试。',turnIds},
+   {kind:'逻辑图',text:'发布顺序',steps:['测试','发布'],turnIds}];
+  const request={type:'summarize' as const,id,model:{modelId:'test',sourceId:crypto.randomUUID()},configVersion:1};
+  expect(f.writer).not.toHaveBeenCalled();
+  f.writer.mockResolvedValueOnce(minutes);
+  await f.run({...request,version:record.version});
+  await vi.waitFor(()=>expect(f.controller.state().detail?.generating).toBeFalsy());
+  const saved=await read();
+  expect(saved.minutes).toEqual(minutes);
+  await f.run({...request,version:saved.version});
+  await vi.waitFor(()=>expect(f.controller.state().detail?.generating).toBeFalsy());
+  const failed=await read();
+  expect(failed.minutes).toEqual(minutes);
+  expect(failed.minutesError).toBeTruthy();
+  await f.run({type:'revise',id,version:failed.version,turnId:turnIds[0],text:'暂缓发布。'});
+  const edited=await read();
+  expect(edited.minutes.every(m=>m.stale)).toBe(true);
+  expect(edited.minutes[2].turnIds).toEqual(turnIds);
  });
  it('prevents a late summary from reviving a deleted record',async()=>{
   const f=await fixture();await f.models.install();

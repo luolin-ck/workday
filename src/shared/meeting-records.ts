@@ -29,7 +29,9 @@ export interface MeetingTurn {
 }
 export interface MeetingMinute {
   stale?: boolean;
-  kind: '决定' | '行动项' | '待确认' | '要点';
+  kind: '决定' | '行动项' | '待确认' | '要点' | '概览' | '议题' | '逻辑图';
+  heading?: string;
+  steps?: string[];
   text: string;
   turnIds: string[];
 }
@@ -38,11 +40,13 @@ export interface MeetingRecord extends MeetingHeader {
   names: Record<string,string>;
   minutes: MeetingMinute[];
   minutesStale: boolean;
+  reviewIncomplete?: boolean;
   generating?: boolean;
   minutesError?: string;
 }
 export interface MeetingActive extends MeetingHeader {
   status: 'preparing' | 'recording' | 'paused' | 'interrupted' | 'finishing';
+  speakerCount?: number; // This recording only. 0 or unset means automatic.
   device: string;
   level: number; // 0..1
   partial: string;
@@ -61,6 +65,7 @@ export type MeetingCommand =
   | {type:'state' | 'install' | 'cancelInstall' | 'remove'}
   | {type:'start'|'show'; meeting: Meeting}
   | {type:'pause' | 'resume' | 'finish' | 'cancelStart'; id:string}
+  | {type:'speakerCount'; id:string; count:number}
   | {type:'open'; id:string|null}
   | {type:'note'; id:string; text:string}
   | {type:'saveNote'; text:string}

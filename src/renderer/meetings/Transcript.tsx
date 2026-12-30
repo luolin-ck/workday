@@ -4,6 +4,7 @@ import type { MeetingRecord, MeetingTurn } from '../../shared/meeting-records';
 import { Field, Hint, InputError, Modal, stamp, useAction, useApp } from '../shared/ui';
 import { Icon } from '../shared/icons';
 import { RecordingControls, RecordingStatus } from './MeetingRow';
+import { MinutesDocument } from './MinutesDocument';
 import { elapsed, useRecording } from './recording';
 import { batchSize, correctionOptions, displayedTurns, speakerName, summaryTarget, transcriptPage } from './transcript-model';
 
@@ -83,30 +84,38 @@ function EditTurn({ record, edit, close }: { record: MeetingRecord; edit: Edit; 
   </Modal>;
 }
 
-function SummaryConsent({ record, close }: { record: MeetingRecord; close: () => void }) {
+function SummaryConsent({ record, close, onStart }: { record: MeetingRecord; close: () => void; onStart: () => void }) {
   const { state } = useApp();
   const { command } = useRecording();
   const [target] = useState(() => summaryTarget(state.sources, state.defaultModel));
   const [version] = useState(record.version);
   if (!target) return <Modal title="需要默认对话模型" onClose={close}>
-    <p>请在「设置 → 模型 → 默认模型」为新聊天选择已启用的 API 对话模型。原文和本机要点可继续查看。</p>
+    <p>请在「设置 → 模型 → 默认模型」选择已启用的 API 对话模型。原文和已有记录可继续查看。</p>
   </Modal>;
   return <Modal title="发送转写文字整理纪要？" confirmation submit="发送并整理" onClose={close}
-    onSubmit={() => command({ type: 'summarize', id: record.id, version, model: target.model, configVersion: target.configVersion })}>
-    <p>{target.source} · {target.name}（{target.model.modelId}）</p>
-    <p>仅发送文字，包括本场原文和匿名发言人编号。不发送手记、日程或发言人姓名表。原话中可能含有姓名等信息。</p>
-    <p className="muted">生成后会替换当前纪要。请确认有权向该服务发送原文。</p>
+    onSubmit={async () => {
+      await command({ type: 'summarize', id: record.id, version, model: target.model, configVersion: target.configVersion });
+      onStart();
+    }}>
+    <p>{target.source} · {target.name}{target.name !== target.model.modelId && '（' + target.model.modelId + '）'}</p>
+    <p>仅发送本场原文和匿名发言人编号。原话可能包含姓名，不发送录音、手记、日程或姓名表。</p>
+    <p className="muted">请确认有权发送原文。{record.minutes.length > 0 && '生成成功后会替换现有内容。'}</p>
   </Modal>;
 }
 
 type View = '原文' | '纪要';
+const speakerCounts = Array.from({ length: 9 }, (_, n) => ({ value: String(n), label: n ? n + ' 人' : '自动' }));
 
 export function Transcript({ record, onClose }: { record: MeetingRecord; onClose: () => void }) {
   const { state: { active, error }, command } = useRecording();
   const current = active?.id === record.id ? active : null;
-  const [view, setView] = useState<View>(() => record.endedAt && record.minutes.length ? '纪要' : '原文');
+  const speeches = record.turns.filter(turn => turn.kind === 'speech');
+  const summaryLabel = record.generating ? '整理中…' : record.minutesError ? '重试整理'
+    : record.minutes[0]?.kind === '概览' ? '重新整理' : 'AI 整理纪要';
+  const [view, setView] = useState<View>(() => record.endedAt && (speeches.length || record.minutes.length) ? '纪要' : '原文');
   const [query, setQuery] = useState('');
-  const [speaker, setSpeaker] = useState('');
+  const [speakerFilter, setSpeakerFilter] = useState<{ id: string; endedAt: string | null }>();
+  const countAction = useAction();
   const [target, setTarget] = useState<string>();
   const [selected, setSelected] = useState<number>();
   const [edit, setEdit] = useState<Edit>();
@@ -114,11 +123,13 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
   const [note, setNote] = useState('');
   const [offset, setOffset] = useState<number | null>(current ? null : 0);
   const closeDialog = () => setDialog(undefined);
+  const speakers = new Set(speeches.map(turn => turn.speaker));
+  // A live speaker number may disappear or belong to someone else after final analysis.
+  const speaker = speakerFilter && speakerFilter.endedAt === record.endedAt && speakers.has(speakerFilter.id)
+    ? speakerFilter.id : '';
   const turns = displayedTurns(record, query, speaker, target);
   const page = transcriptPage(turns, offset, target);
   const live = Boolean(current && !query && !speaker && !target);
-  const speeches = record.turns.filter(turn => turn.kind === 'speech');
-  const speakers = new Set(speeches.map(turn => turn.speaker));
   const gaps = record.turns.filter(turn => turn.kind === 'gap');
   const positions = useRef({ transcript: 0, restore: false });
   const original = useRef<HTMLDivElement>(null);
@@ -129,7 +140,6 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
   }, [live, offset]);
   const minutes = useRef<HTMLDivElement>(null);
   const originalVisible = view === '原文';
-  const byId = new Map(record.turns.map(turn => [turn.id, turn]));
   const citations = new Map<string, number[]>();
   record.minutes.forEach((minute, index) => minute.turnIds.forEach(id => {
     citations.set(id, [...(citations.get(id) ?? []), index]);
@@ -145,7 +155,12 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
   }, [originalVisible, target, query, speaker, current?.partial, record.turns.length, offset, live]);
   useLayoutEffect(() => {
     if (originalVisible && target) original.current?.querySelector('[data-highlight]')?.scrollIntoView({ block: 'center' });
-    if (!originalVisible && selected !== undefined) minutes.current?.querySelector('[data-highlight]')?.scrollIntoView({ block: 'center' });
+    if (!originalVisible && selected !== undefined) {
+      const item = minutes.current?.querySelector('[data-highlight]');
+      const excerpts = item?.closest('details');
+      if (excerpts) excerpts.open = true;
+      item?.scrollIntoView({ block: 'center' });
+    }
   }, [originalVisible, target, selected]);
 
   function showSource(id: string, index?: number) {
@@ -158,13 +173,19 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
     positions.current.restore = true;
     setTarget(undefined);
   }
+  function showProgress() {
+    if (target) leaveSource();
+    setSelected(undefined);
+    setView('纪要');
+    if (minutes.current) minutes.current.scrollTop = 0;
+  }
   function navigate(start: number | null) {
     positions.current = { transcript: 0, restore: true };
     setOffset(start);
   }
   function filter(text: string, person: string) {
     setQuery(text);
-    setSpeaker(person);
+    setSpeakerFilter(person ? { id: person, endedAt: record.endedAt } : undefined);
     navigate(current && !text && !person ? null : 0);
   }
 
@@ -174,11 +195,18 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
       footerActions={<>
         {current?.status === 'recording' && <Button type="button" onClick={() => setDialog('note')}>记重点</Button>}
         {!current && <Button type="button" className="primary" disabled={!speeches.length || record.generating}
-          onClick={() => setDialog('summarize')}>{record.generating ? '整理中…' : record.minutesError ? '重试整理' : 'AI 整理纪要'}</Button>}
+          onClick={() => setDialog('summarize')}>{summaryLabel}</Button>}
       </>}>
       <div className="transcript">
         <div className="transcript-info">
           <span>{stamp(record.startedAt)}{!current && ' · ' + elapsed(record.durationMs)}</span>
+          {(current?.status === 'recording' || current?.status === 'paused') &&
+            <NativeSelect className="transcript-count" label="发言人数" aria-label="实际发言人数"
+              value={String(current.speakerCount ?? 0)} data={speakerCounts} disabled={countAction.busy}
+              onChange={event => {
+                const count = Number(event.currentTarget.value);
+                void countAction.run(() => command({ type: 'speakerCount', id: current.id, count }));
+              }} />}
           {!current && <UnstyledButton type="button" className="meeting-control" aria-label="删除会议记录"
             onClick={() => setDialog('delete')}><Icon name="trash" size="taskAction" /></UnstyledButton>}
         </div>
@@ -188,6 +216,7 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
           <RecordingControls active={active} />
         </div>}
         {(active?.message || error) && <span role="status" className="recording-message">{active?.message || error}</span>}
+        {record.reviewIncomplete && <span role="status" className="recording-message">发言人校正未完成，已保留实时结果。</span>}
         <div className="transcript-toolbar">
           <div role="group" aria-label="会议内容">
             {(['原文', '纪要'] as const).map(tab => <UnstyledButton type="button" key={tab}
@@ -241,7 +270,9 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
                 </Hint> : <span>{name}</span>}
                 {turn.uncertain && <span className="recording-message">待核对</span>}
                 {(citations.get(turn.id) ?? []).map(i => <UnstyledButton type="button" key={i}
-                  onClick={() => { setSelected(i); setView('纪要'); if (target) leaveSource(); }}>纪要 {i + 1}</UnstyledButton>)}
+                  onClick={() => { setSelected(i); setView('纪要'); if (target) leaveSource(); }}>
+                  {record.minutes[0].kind === '概览' ? record.minutes[i].kind : '摘录'} {i + 1}
+                </UnstyledButton>)}
                 {turn.kind !== 'gap' && <Hint label={turn.kind === 'speech' ? '修订这句话' : '编辑手记'}>
                   <UnstyledButton type="button" className="meeting-control" aria-label={'修订 ' + elapsed(turn.startMs)}
                     onClick={() => setEdit({ turn, name, all: false })}><Icon name="pen-line" size="taskAction" /></UnstyledButton>
@@ -253,32 +284,18 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
           {current?.partial && live && page.end === turns.length && <div className="transcript-entry muted">识别中　{current.partial}</div>}
         </div>
         <div hidden={originalVisible} ref={minutes} className="transcript-scroll">
+          <MinutesDocument record={record} selected={selected} showSource={showSource} hasSpeech={!!speeches.length} />
           {gaps.length > 0 && <div className="transcript-meta">
             <span>未记录时段</span>
             {gaps.map(gap => <UnstyledButton type="button" key={gap.id} onClick={() => showSource(gap.id)}>
               {elapsed(gap.startMs)}–{elapsed(gap.endMs)}
             </UnstyledButton>)}
           </div>}
-          {!record.minutes.length && <p className="muted">{current ? '结束录制后生成要点。' : '暂无纪要'}</p>}
-          {record.minutes.map((minute, i) => <article className="transcript-entry" key={i} data-highlight={selected === i || undefined}>
-            <div className="transcript-meta">
-              <strong>{i + 1}　{minute.kind}</strong>
-              {minute.stale && <span className="transcript-stale">待更新</span>}
-              {minute.turnIds.map(id => {
-                const turn = byId.get(id);
-                return turn ? <Hint key={id} label={turn.text}>
-                  <UnstyledButton type="button" aria-label={'查看原文 ' + elapsed(turn.startMs)}
-                    onClick={() => showSource(id, i)}>{elapsed(turn.startMs)}</UnstyledButton>
-                </Hint> : <span key={id}>来源已移除</span>;
-              })}
-            </div>
-            <div>{minute.text}</div>
-          </article>)}
         </div>
       </div>
     </Modal>
     {edit && <EditTurn edit={edit} record={record} close={() => setEdit(undefined)} />}
-    {dialog === 'summarize' && <SummaryConsent record={record} close={closeDialog} />}
+    {dialog === 'summarize' && <SummaryConsent record={record} close={closeDialog} onStart={showProgress} />}
     {dialog === 'delete' && <Modal title="删除会议记录？" confirmation submit="删除" onClose={closeDialog}
       onSubmit={() => command({ type: 'delete', id: record.id, version: record.version })}>
       <p>将删除本次录制的原文、手记和纪要，无法撤销。日程不受影响。</p>

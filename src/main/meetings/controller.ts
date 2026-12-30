@@ -8,6 +8,9 @@ import {MeetingDatabase} from './database';
 import {meetingCommand} from './commands';
 import {localMinutes} from './minutes';
 import {correct} from './corrections';
+import type {WordBoundary} from './align';
+import type {SpeakerReview} from './speaker-review';
+import {reviewTurns} from './review-turns';
 
 type Writer=(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal)=>Promise<MeetingMinute[]>;
 type Start=(events:CaptureEvents)=>Capture;
@@ -33,6 +36,10 @@ export class MeetingController {
   private epoch=0;
   private segment=0;
   private speakers=0;
+  private review?:SpeakerReview;
+  private reviewFailed=false;
+  private reviewSuspended=false;
+  private boundaries=new Map<string,WordBoundary[]>();
   private began=0;
   private quietSince=0;
   private buffering=false;
@@ -44,10 +51,12 @@ export class MeetingController {
   private summaries=new Map<string,AbortController>();
   private dirty=new Map<string,MeetingTurn>();
   private constructor(private db:MeetingDatabase,private models:MeetingModels,private start:Start,
-    private write:Writer,private notify:Notify,private resolveMeeting:ResolveMeeting,private now:()=>number){}
-  static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,resolveMeeting:ResolveMeeting,now=Date.now){
+    private write:Writer,private notify:Notify,private resolveMeeting:ResolveMeeting,private now:()=>number,
+    private makeReview?:()=>SpeakerReview){}
+  static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,resolveMeeting:ResolveMeeting,
+      now=Date.now,makeReview?:()=>SpeakerReview){
     const db=await MeetingDatabase.open(directory);
-    const controller=new MeetingController(db,models,start,write,notify,resolveMeeting,now);
+    const controller=new MeetingController(db,models,start,write,notify,resolveMeeting,now,makeReview);
     try{
       controller.records=db.headers();
       for(const h of controller.records){
@@ -114,12 +123,15 @@ export class MeetingController {
         endedAt:null,durationMs:0,version:0,names:{},minutes:[],turns:[],minutesStale:false};
       this.segment=0;
       this.speakers=0;
+      this.reviewFailed=false;
       this.detail=null;
     }
     const record=this.current!;
     this.error=undefined;
-    const active:MeetingActive={...header(record),status:'preparing',device:'',partial:'',level:0};
+    const active:MeetingActive={...header(record),status:'preparing',device:'',partial:'',level:0,
+      speakerCount:this.active?.speakerCount??0};
     this.active=active;
+    this.reviewSuspended=false;
     this.buffering=false;
     const epoch=++this.epoch;
     const live=()=>this.epoch===epoch;
@@ -154,17 +166,36 @@ export class MeetingController {
         this.updateActivity();
       },
       partial:text=>{if(live()){active.partial=text;this.updateActivity()}},
-      speech:part=>{
+      // Audio arrives only after pack verification and mic readiness. A
+      // review failure must never stop live captions or trigger a re-record.
+      audio:this.makeReview?bytes=>{
+        if(this.closed||!live()||this.reviewSuspended)return;
+        try{
+          this.review??=this.makeReview!();
+          this.review.write(bytes,offset);
+        }catch{this.discardReview(true)}
+      }:undefined,
+      speech:(part,cuts=[])=>{
         if(!live()||!['recording','finishing'].includes(active.status))return;
         if(part.speaker!=='未知发言人'&&!labels.has(part.speaker))labels.set(part.speaker,'发言人 '+(++this.speakers));
         const speaker=labels.get(part.speaker)??part.speaker;
         const turn:MeetingTurn={...part,id:randomUUID(),speaker,kind:'speech',startMs:offset+part.startMs,endMs:offset+part.endMs};
+        if(this.review)this.boundaries.set(turn.id,cuts.map(c=>({...c,startMs:c.startMs+offset})));
         record.turns.push(turn);
         active.partial='';
         if(this.persist([turn]))this.publish();
       },
       error:message=>{if(live())this.interrupt(message)}
     });
+  }
+  private discardReview(failed=false){
+    this.review?.dispose();
+    this.review=undefined;
+    this.boundaries.clear();
+    if(failed){
+      this.reviewFailed=true;
+      this.reviewSuspended=true;
+    }
   }
   private stop(){
     this.epoch++;
@@ -198,6 +229,8 @@ export class MeetingController {
   }
   private pause(message?:string,save=true){
     this.stop();
+    if(message)this.discardReview(true);
+    else this.review?.pause();
     this.freeze();
     this.keepTail();
     const active=this.active!;
@@ -212,6 +245,7 @@ export class MeetingController {
     this.lookup=undefined;
     if(this.active?.status==='preparing')this.cancel(message);
     else if(this.active?.status==='recording')this.pause(message);
+    if(this.review||this.active?.status==='finishing')this.discardReview(true);
   }
   private async end(){
     const active=this.active!,record=this.current!;
@@ -221,16 +255,33 @@ export class MeetingController {
     this.publish();
     try{await this.source?.stop(true)}
     catch{
+      this.discardReview(true);
       const t=this.time();
       const g=gap(t,t,'末尾转写未完成');
       record.turns.push(g);this.dirty.set(g.id,g);
     }
     this.epoch++;this.source=undefined;
     this.keepTail();
+    try{
+      const review=this.review;
+      if(review){
+        const count=active.speakerCount??0;
+        const spans=await review.finish(count);
+        if(this.review===review){
+          const before=new Map(record.turns.map(t=>[t.id,t]));
+          record.turns=reviewTurns(record.turns,record.names,this.boundaries,spans,count);
+          for(const t of record.turns)if(before.get(t.id)!==t)this.dirty.set(t.id,t);
+        }
+      }
+    }catch{this.reviewFailed=true}
+    finally{this.discardReview()}
     const g=record.turns.at(-1);
     if(g?.kind==='gap'){g.endMs=Math.max(g.startMs,end-Date.parse(record.startedAt));this.dirty.set(g.id,g)}
     record.endedAt=iso(end);
     record.minutes=localMinutes(record.turns);
+    if(this.reviewFailed&&this.makeReview&&record.turns.some(t=>t.kind==='speech')){
+      record.reviewIncomplete=true;
+    }
     if(!this.persist()){record.endedAt=null;return}
     this.error=undefined;
     this.current=undefined;this.active=null;
@@ -247,7 +298,7 @@ export class MeetingController {
       this.summaries.delete(record.id);
       if(this.records.find(h=>h.id===record.id)?.version!==version)return;
       record.generating=false;
-      if(minutes){record.minutes=minutes;record.minutesStale=false}
+      if(minutes?.length){record.minutes=minutes;record.minutesStale=false}
       else record.minutesError='生成失败，已保留原文和现有纪要。可重新生成。';
       try{this.save(record)}catch{this.error='无法保存纪要，请检查可用空间。'}
       this.publish();
@@ -283,6 +334,12 @@ export class MeetingController {
         const draft={...record,endedAt:iso(this.now()),turns:[turn]};
         this.save(draft,[turn]);
         this.detail=draft;this.failedStart=undefined;this.error=undefined;
+        break;
+      }
+      case 'speakerCount':{
+        const a=this.active;
+        requireThat(a?.id===c.id&&['recording','paused'].includes(a.status),'会议状态已变化。');
+        a.speakerCount=c.count;
         break;
       }
       case 'pause':case 'resume':case 'cancelStart':case 'finish':{
@@ -331,6 +388,7 @@ export class MeetingController {
   async dispose(){
     if(this.closed)return;
     this.closed=true;
+    this.discardReview();
     for(const job of this.summaries.values())job.abort();
     this.models.changed=()=>{};
     if(this.active?.status==='preparing')this.cancel();

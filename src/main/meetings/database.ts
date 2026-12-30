@@ -30,12 +30,12 @@ export class MeetingDatabase {
     return {...JSON.parse(String(row.header)),...JSON.parse(String(row.metadata)),turns};
   }
   save(record:MeetingRecord,changed:MeetingTurn[]=[],removed:string[]=[]){
-    const {names,minutes,minutesStale,minutesError,generating,turns,...header}=record;
+    const {names,minutes,minutesStale,minutesError,reviewIncomplete,generating,turns,...header}=record;
     this.db.exec('BEGIN IMMEDIATE');
     try{
       this.db.prepare(`INSERT INTO meetings(id,header,metadata) VALUES (?,?,?)
         ON CONFLICT(id) DO UPDATE SET header=excluded.header,metadata=excluded.metadata`)
-        .run(record.id,JSON.stringify(header),JSON.stringify({names,minutes,minutesStale,minutesError}));
+        .run(record.id,JSON.stringify(header),JSON.stringify({names,minutes,minutesStale,minutesError,reviewIncomplete}));
       const write=this.db.prepare(`INSERT INTO turns(id,meeting,start,data) VALUES (?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET data=excluded.data`);
       for(const t of changed)write.run(t.id,record.id,t.startMs,JSON.stringify(t));

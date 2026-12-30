@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { Transcript } from '../../src/renderer/meetings/Transcript';
 import { WorkDayProvider } from '../../src/renderer/shared/component-theme';
 import { RuntimeContext, type Runtime } from '../../src/renderer/shared/ui';
-import type { MeetingRecord } from '../../src/shared/meeting-records';
+import { meetingCommand } from '../../src/main/meetings/commands';
+import { initialState, RecordingContext } from '../../src/renderer/meetings/recording';
+import type { MeetingActive, MeetingRecord } from '../../src/shared/meeting-records';
 import type { Source } from '../../src/shared/types';
 import { correctionOptions, displayedTurns, summaryTarget, transcriptPage } from '../../src/renderer/meetings/transcript-model';
 
@@ -22,13 +24,97 @@ const record: MeetingRecord = {
   ]
 };
 
-function render(fixture: MeetingRecord) {
+function render(fixture: MeetingRecord, active: MeetingActive | null = null) {
   return renderToStaticMarkup(createElement(WorkDayProvider, { appearance: 'mono', children:
     createElement(RuntimeContext.Provider, { value: { report: vi.fn() } as unknown as Runtime },
-      createElement(Transcript, { record: fixture, onClose: vi.fn() })) }));
+      createElement(RecordingContext.Provider, { value: {
+        state: { ...initialState, active }, command: vi.fn(), request: vi.fn(), settings: vi.fn(),
+        history: vi.fn(), back: null, focus: null, focused: vi.fn()
+      } }, createElement(Transcript, { record: fixture, onClose: vi.fn() }))) }));
 }
 
 describe('meeting transcript', () => {
+  const active: MeetingActive = { ...record, status: 'recording', device: '麦克风', level: 0, partial: '' };
+  const document: MeetingRecord = { ...record, endedAt: 'done', minutes: [
+    { kind: '概览', text: '团队选定了试用日期，还需要确认后续安排。', turnIds: ['one', 'two'] },
+    { kind: '议题', heading: '为何先小范围试用', text: '先收集反馈，再决定是否扩大范围。', turnIds: ['two'] },
+    { kind: '逻辑图', text: '试用流程', steps: ['邀请试用', '汇总反馈', '评估下一步'], turnIds: ['two'] },
+    { kind: '决定', text: '保留试用期。', turnIds: ['one'] },
+    { kind: '行动项', text: '发出邀请。', turnIds: ['one'] },
+    { kind: '行动项', text: '整理问题。', turnIds: ['two'] },
+    { kind: '待确认', text: '扩大范围的日期。', turnIds: ['two'], stale: true }
+  ] };
+  it('distinguishes initial generation, regeneration, retry and progress in the footer', () => {
+    expect(render(document)).toContain('>重新整理<');
+    expect(render({ ...document, minutes: [] })).toContain('>AI 整理纪要<');
+    expect(render({ ...document, minutesError: '本次整理失败' })).toContain('>重试整理<');
+    expect(render({ ...document, generating: true })).toContain('>整理中…<');
+  });
+  it('opens a readable document with grouped actions, an ordered diagram and original sources', () => {
+    const html = render(document).split('<article class="minutes-document"').at(-1)!;
+    expect(html).toContain('aria-label="会议纪要"');
+    expect(html).toContain('<h3>会议概览</h3>');
+    expect(html).toContain('<h3>为何先小范围试用</h3>');
+    expect(html.match(/<h3>行动项<\/h3>/g)).toHaveLength(1);
+    expect(html).toContain('<figcaption>试用流程</figcaption>');
+    expect(html).toMatch(/<ol class="minutes-flow".*邀请试用.*汇总反馈.*评估下一步.*<\/ol>/s);
+    expect(html.match(/aria-label="查看原文 /g)).toHaveLength(8);
+    expect(html).toContain('待更新');
+    expect(html).not.toContain('原文摘录');
+  });
+  it('does not add a diagram when absent, render external content, or lose the last document on failure', () => {
+    const html = render({ ...document, minutesError: '本次整理失败', minutes: [
+      document.minutes[0], { kind: '议题', heading: '讨论', text: '<img src="private">', turnIds: ['gone'] }
+    ] });
+    expect(html).toContain('本次整理失败');
+    expect(html).toContain('会议概览');
+    expect(html).toContain('来源已移除');
+    expect(html).toContain('&lt;img');
+    expect(html).not.toContain('<img src="private">');
+    expect(html).not.toContain('minutes-flow');
+  });
+  it('keeps old excerpts separate and waits for explicit AI generation', () => {
+    const saved: MeetingRecord = { ...record, endedAt: 'done', minutes: [
+      { kind: '要点', text: '一段旧原话', turnIds: ['one'] }
+    ] };
+    const html = render(saved);
+    expect(html).toContain('<details class="minutes-excerpts"><summary>原文摘录</summary>');
+    expect(html).toContain('一段旧原话');
+    expect(html).toContain('「AI 整理纪要」');
+    expect(html).not.toContain('minutes-document');
+    expect(render({ ...saved, generating: true })).toContain('正在整理纪要');
+    expect(render({ ...saved, minutes: [] })).toContain('「AI 整理纪要」');
+    expect(render({ ...saved, turns: [{ ...record.turns[0], kind: 'note' }], minutes: [] })).not.toContain('「AI 整理纪要」');
+    expect(render(record, active)).toContain('结束录制后');
+  });
+  it('accepts only a recording ID and an automatic or bounded speaker count', () => {
+    const change = { type: 'speakerCount', id: 'c6d35343-414b-4529-aec6-5496255e315a', count: 0 };
+    for (const count of [0, 1, 4, 8]) expect(meetingCommand.safeParse({ ...change, count }).success).toBe(true);
+    for (const count of [-1, 1.5, 9, '2', null]) expect(meetingCommand.safeParse({ ...change, count }).success).toBe(false);
+    expect(meetingCommand.safeParse({ ...change, id: 'invalid' }).success).toBe(false);
+    expect(meetingCommand.safeParse({ ...change, names: [] }).success).toBe(false);
+  });
+  it('defaults to automatic and displays the chosen count when paused, separately from speaker filtering', () => {
+    const html = render(record, active);
+    expect(html).toContain('aria-label="实际发言人数"');
+    expect(html).toContain('aria-label="筛选发言人"');
+    expect(html).toMatch(/<option value="0" selected="">自动<\/option>/);
+    for (let n = 1; n <= 8; n++) expect(html).toContain('value="' + n + '">' + n + ' 人</option>');
+    const paused = render(record, { ...active, status: 'paused', speakerCount: 4 });
+    expect(paused).toMatch(/<option value="4" selected="">4 人<\/option>/);
+  });
+  it('keeps a review failure with its own transcript instead of offering a new note', () => {
+    expect(render({ ...record, endedAt: 'done', reviewIncomplete: true })).toContain('已保留实时结果');
+    expect(render({ ...record, endedAt: 'done' })).not.toContain('已保留实时结果');
+  });
+  it('shows final processing and hides the count control outside the current recording', () => {
+    const finishing = render(record, { ...active, status: 'finishing' });
+    expect(finishing).toContain('正在核对发言人');
+    for (const html of [finishing, render(record, { ...active, status: 'preparing' }),
+      render({ ...record, id: 'other', endedAt: 'done' }, active), render({ ...record, endedAt: 'done' })]) {
+      expect(html).not.toContain('实际发言人数');
+    }
+  });
   const long = Array.from({ length: 1001 }, (_, i) => ({ ...record.turns[0], id: String(i), text: '原话 ' + i }));
   it('renders a bounded batch and flags affected minutes individually', () => {
     const html = render({ ...record, turns: long, endedAt: 'done', minutesStale: true, minutes: [

@@ -10,6 +10,7 @@ export type ModelFile = {name:string; url:string; size:number; sha:string};
 const asr='https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/98590b7ed6443e77b714204da2757d75e1a642f4/';
 const nano='https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/6f16bd378457e13f36ccf3910df9017f96c346fb/';
 const speakers='https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/';
+const community='https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/';
 function filesAt(url:string,files:Omit<ModelFile,'url'>[]):ModelFile[]{
   return files.map(f=>({...f,url:url+f.name}));
 }
@@ -36,6 +37,33 @@ export const modelFiles:ModelFile[]=[
     {name:'Nemotron3Diarizer_fast32.mlmodelc/coremldata.bin',size:755,sha:'fbc2d4dc25147427269e4774a5b8e3dd6b613e8c8458d74c7462a1a377dbae75'},
     {name:'Nemotron3Diarizer_fast32.mlmodelc/model.mil',size:501830,sha:'e2f0cbbf88e824385475779b637c36281c5f98f339783840bdf7b3dfcd08c123'},
     {name:'Nemotron3Diarizer_fast32.mlmodelc/weights/weight.bin',size:198566016,sha:'7353d8e7a5d29a8d15edf86dbf40bed4e82b7b8f456f302d5cdcbf850ed25358'}
+  ]),
+  // Community-1 offline speaker correction. Keep the upstream attribution and citations with the models.
+  ...filesAt(community,[
+    {name:'Embedding.mlmodelc/analytics/coremldata.bin',size:243,sha:'8d6706436639b53830b4dbe8aaf9c9a843f7f582d63e16f3cb8bb7c6ccd58682'},
+    {name:'Embedding.mlmodelc/coremldata.bin',size:704,sha:'4a705bac27d151d9642f37609296042a15602a42253039e0921dc9e75da7e004'},
+    {name:'Embedding.mlmodelc/metadata.json',size:2818,sha:'1854371eb6b438fb8aeac96afb45c999af7902581c06afdfcd7ff3cb1ce66be5'},
+    {name:'Embedding.mlmodelc/model.mil',size:78432,sha:'22fa958aef72a561c21f874a07cbdcd30fdf40ee961c0bc2fb67c119273b46d3'},
+    {name:'Embedding.mlmodelc/weights/weight.bin',size:13412288,sha:'99356b2985b8d43880a657024d941d450b38820451ccff903f76ed4e52d1868b'},
+    {name:'FBank.mlmodelc/analytics/coremldata.bin',size:243,sha:'0e8bd3a8b82ac123580989f490e4d9245127c535857630b543311268accc3f0a'},
+    {name:'FBank.mlmodelc/coremldata.bin',size:853,sha:'57ac436bb0671cbb5527a339134d695f752eb77f7a18966b93c6835335595759'},
+    {name:'FBank.mlmodelc/metadata.json',size:3409,sha:'2623785f5d186893b82d01e84aa33a7704ef763c3309e02055f22dc9d871ce9a'},
+    {name:'FBank.mlmodelc/model.mil',size:15667,sha:'27aaeb21569e81bdbe2eef87789f50a37cfea800039bd134448a9417de2f30ed'},
+    {name:'FBank.mlmodelc/weights/weight.bin',size:1776896,sha:'9e83fdd3ea78064b078069e4d9141603c61c47a27fd19e7e3142ff7476f8db36'},
+    {name:'PldaRho.mlmodelc/analytics/coremldata.bin',size:243,sha:'8940ea6044dbcbefa22da8cc41e0b485e1fb5ed89aecaf37c6e0c483a97ddcd7'},
+    {name:'PldaRho.mlmodelc/coremldata.bin',size:763,sha:'4d9741477f721c79b09fcdfe455110c4b7d4272e2de3496bf1729d966d3ee418'},
+    {name:'PldaRho.mlmodelc/metadata.json',size:2749,sha:'b314cf25a93e46b4076883a6f5a2f8848b73c3851bd9d36074d067f35a1c7945'},
+    {name:'PldaRho.mlmodelc/model.mil',size:7613,sha:'83aee2e5310d19b5f202aea97d07a0e12102556d1b32ef3ed08b36f7f9725041'},
+    {name:'PldaRho.mlmodelc/weights/weight.bin',size:200192,sha:'80f7d229202636d372428c90596f11a91545f07da77259f07153aaf225914a36'},
+    {name:'Segmentation.mlmodelc/analytics/coremldata.bin',size:243,sha:'64265f8e7ad41a5f68d630c15288c2499cca5892ad49e20096819cdeac004cdb'},
+    {name:'Segmentation.mlmodelc/coremldata.bin',size:812,sha:'ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc'},
+    {name:'Segmentation.mlmodelc/metadata.json',size:3410,sha:'88dbf0b07208fe142e1729c2b4c974ad3599fcb2ae5d5f18fce782b225384124'},
+    {name:'Segmentation.mlmodelc/model.mil',size:43063,sha:'d37e4ce30b406a6b34f765f769b9baed3178cc0c2b2e299c641daa43a052dd3f'},
+    {name:'Segmentation.mlmodelc/weights/weight.bin',size:5959360,sha:'c3189a64946c75bc24fcb98afe89ad78c52bdbadfdf65e857fb1b81e2cc9fbb2'},
+    {name:'plda-parameters.json',size:89416,sha:'38ee28d4269c076cef254ee760bbd811f0738a92e0f01f9699ad372828c5de8f'},
+    {name:'LICENSE',size:19759,sha:'736763bf08829e36266b8a3bebcc041ac68575424e976490671a7e6b43a525cf'},
+    {name:'NOTICE.md',size:4247,sha:'d8e53d399c5345cabc4763732ba096e7e18ff42c861d57b73edb73b0c9ce9356'},
+    {name:'README.md',size:5058,sha:'6655513e3fa9c13a9c919e268e1bb67757e7093b49bf5642ceb7b5c9ebcba3d1'}
   ])
 ];
 
@@ -54,7 +82,7 @@ export class MeetingModels {
   constructor(private directory:string, private fetch:FetchModel, private probe:(root:string,signal:AbortSignal)=>Promise<void>,
       private files=modelFiles, private enabled=supported) {
     this.root=path.join(directory,'models');
-    this.state={status:enabled?'absent':'unsupported',bytes:0,total:fileBytes(files),version:'2',
+    this.state={status:enabled?'absent':'unsupported',bytes:0,total:fileBytes(files),version:'3',
       error:enabled?undefined:'需要配备 Apple 芯片并运行 macOS 14 或更高版本的 Mac。'};
   }
   private update(status:MeetingPack['status'],bytes=0,error?:string){
@@ -72,11 +100,21 @@ export class MeetingModels {
       await this.check(this.root,false);
       this.update('installed',this.state.total);
     }catch{
-      // V1 had no version file. This marker is only for the update prompt, never trusted for reuse.
-      const legacy=path.join(this.root,'Nemotron3Diarizer_fast.mlmodelc/weights/weight.bin');
-      if(await fs.lstat(legacy).then(s=>s.isFile(),()=>false))this.update('outdated');
+      if(await this.legacyPack())this.update('outdated');
       else this.update('failed',0,'文件不完整，请重新下载。');
     }
+  }
+  // V1 and V2 had no version file. V3 still uses fast32, so distinguish a
+  // damaged V3 installation from an older pack. Reuse always checks the actual bytes.
+  private async legacyPack(){
+    for(const name of ['Embedding.mlmodelc','Segmentation.mlmodelc']){
+      if(await this.exists(path.join(this.root,name)))return false;
+    }
+    for(const preset of ['fast','fast32']){
+      const weight=path.join(this.root,'Nemotron3Diarizer_'+preset+'.mlmodelc/weights/weight.bin');
+      if(await fs.lstat(weight).then(s=>s.isFile(),()=>false))return true;
+    }
+    return false;
   }
   private async exists(dir:string){
     return fs.lstat(dir).then(s=>s.isDirectory(),()=>false);

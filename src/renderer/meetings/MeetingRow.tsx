@@ -81,11 +81,11 @@ function ViewText({ id }: { id: string }) {
 export function RecordingStatus({ active }: { active: MeetingActive }) {
   const state = {
     preparing: '准备中', recording: '录制中', paused: '已暂停收音',
-    interrupted: '收音中断', finishing: '结束中'
+    interrupted: '收音中断', finishing: '正在核对发言人'
   }[active.status];
   return <div className="recording-status" data-status={active.status}>
     <span>{state}</span>
-    {active.device && <Hint label={active.device}><span className="recording-device">{active.device}</span></Hint>}
+    {active.device && active.status !== 'finishing' && <Hint label={active.device}><span className="recording-device">{active.device}</span></Hint>}
     {active.status === 'recording' && <meter min={0} max={1} value={active.level} aria-label="输入音量" />}
     {active.status !== 'preparing' && <time>{elapsed(active.durationMs)}</time>}
   </div>;

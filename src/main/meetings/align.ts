@@ -1,5 +1,6 @@
 export interface Utterance {text:string; tokens:string[]; timestamps:number[]; start_time:number; trimmedSilence?:boolean}
 export interface Speech {startMs:number;endMs:number;text:string;speaker:string;uncertain?:boolean}
+export interface WordBoundary {at:number;startMs:number}
 
 const unknown='未知发言人';
 const segmenter=new Intl.Segmenter('zh',{granularity:'word'});
@@ -108,13 +109,16 @@ function isolatedVoice(words:Utterance,frames:number[],offset:number,base:number
 }
 
 // The recognizer timestamps restart after each endpoint, the diarizer clock does not.
-export function alignSpeech(words:Utterance,frames:number[],offset:number,endMs:number):Speech[]{
+export function alignSpeech(words:Utterance,frames:number[],offset:number,endMs:number,boundaries?:WordBoundary[]):Speech[]{
   if(!words.text.trim())return [];
   const base=Number.isFinite(words.start_time)?Math.max(0,Math.round(words.start_time*1000)):NaN;
   const anchors=timedText(words,base,endMs);
   if(!anchors.length)return [{text:words.text,startMs:Math.min(base||0,endMs),endMs,speaker:unknown,uncertain:true}];
   const parts:Speech[]=[];
+  let at=0;
   for(const [i,{startMs,text}] of anchors.entries()){
+    if(i)boundaries?.push({at,startMs});
+    at+=text.length;
     const end=Math.min(anchors[i+1]?.startMs??endMs,startMs+380);
     const speaker=speakerAt(frames,offset,startMs,end,base);
     const last=parts.at(-1);

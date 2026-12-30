@@ -21,6 +21,22 @@ function fixture(permission=async()=>true,verify=async(_signal:AbortSignal)=>{},
   return {events,launch,capture,child};
 }
 describe('local-only speech pipeline',()=>{
+ it('passes only verified PCM and ephemeral word boundaries to a meeting review',async()=>{
+   const f=fixture();
+   const review=vi.fn((bytes:Buffer)=>bytes[0]);
+   Object.assign(f.events,{audio:review});
+   await new Promise(r=>setImmediate(r));
+   f.child('input').stderr.write('{"type":"ready","device":"测试"}\n');
+   const audio=Buffer.alloc(32000,11);
+   f.child('input').stdout.write(audio);
+   await new Promise(r=>setImmediate(r));
+   f.child('speaker').stdout.write(JSON.stringify(Array(100).fill(1))+'\n');
+   f.child('asr').stdout.write(JSON.stringify({final:true,result:{text:'可以。好',tokens:['可','以','好'],timestamps:[0,.2,.6],start_time:0},endMs:1000})+'\n');
+   await f.capture.stop(true);
+   expect(review).toHaveReturnedWith(11);
+   expect(audio.every(n=>n===0)).toBe(true);
+   expect(f.events.speech).toHaveBeenCalledWith(expect.objectContaining({text:'可以。好'}),[{at:1,startMs:200},{at:3,startMs:600}]);
+ });
  it('clears the queue if a worker fails during an early finish, even while stalled on speaker progress',async()=>{
    const f=fixture();
    await new Promise(r=>setImmediate(r));

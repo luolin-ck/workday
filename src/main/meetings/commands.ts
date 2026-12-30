@@ -10,6 +10,7 @@ export const meetingCommand=z.union([
   z.object({type:z.enum(['state','install','cancelInstall','remove'])}).strict(),
   z.object({type:z.enum(['start','show']),meeting}).strict(),
   z.object({type:z.enum(['pause','resume','finish','cancelStart']),id}).strict(),
+  z.object({type:z.literal('speakerCount'),id,count:z.number().int().min(0).max(8)}).strict(),
   z.object({type:z.literal('open'),id:id.nullable()}).strict(),
   z.object({type:z.literal('note'),id,text:content}).strict(),
   z.object({type:z.literal('saveNote'),text:content}).strict(),

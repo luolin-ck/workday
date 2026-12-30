@@ -12,9 +12,12 @@ vi.mock(import('node:fs'), async importOriginal => {
 });
 
 const oldWeight = 'Nemotron3Diarizer_fast.mlmodelc/weights/weight.bin';
+const fixtureFile = (name: string) => ({
+  name, url: 'https://example.org/' + name, size: name.length,
+  sha: createHash('sha256').update(name).digest('hex')
+});
 const files = ['tokens.txt', 'extra.onnx', 'Nemotron3Diarizer_fast32.mlmodelc/weights/weight.bin']
-  .map(name => ({ name, url: 'https://example.org/' + name, size: name.length,
-    sha: createHash('sha256').update(name).digest('hex') }));
+  .map(fixtureFile);
 const temp: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -68,7 +71,7 @@ describe('single meeting pack upgrade', () => {
 
   it('waits for an explicit update, reuses valid bytes and swaps only after the probe', async () => {
     const { models, fetch, probe, weight } = await legacy();
-    expect(models.state).toMatchObject({ status: 'outdated', version: '2' });
+    expect(models.state).toMatchObject({ status: 'outdated', version: '3' });
     await expect(models.verify()).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
     expect(probe).not.toHaveBeenCalled();
@@ -83,6 +86,30 @@ describe('single meeting pack upgrade', () => {
     await models.verify();
     await expect(fs.stat(weight)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.stat(models.root + '.previous')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('updates a v2 pack only on request and downloads just the new speaker files', async () => {
+    const { models: previous } = await legacy();
+    await previous.install();
+    const added = ['Embedding.mlmodelc/weights/weight.bin', 'plda-parameters.json'].map(fixtureFile);
+    const fetch = vi.fn(async (url: string) => new Response(added.find(f => f.url === url)!.name));
+    const probe = vi.fn(async () => {}).mockRejectedValueOnce(new Error());
+    const upgraded = new MeetingModels(path.dirname(previous.root), fetch, probe, [...files, ...added], true);
+    await upgraded.init();
+    expect(upgraded.state).toMatchObject({ status: 'outdated', version: '3' });
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(upgraded.verify()).rejects.toThrow();
+    await upgraded.install();
+    expect(upgraded.state.status).toBe('outdated');
+    await previous.verify();
+    await expect(fs.stat(path.join(previous.root, added[0].name))).rejects.toMatchObject({ code: 'ENOENT' });
+    await upgraded.install();
+    await upgraded.verify();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(added.map(file => file.url));
+    expect(probe).toHaveBeenCalledTimes(2);
+    await fs.unlink(path.join(upgraded.root, added[1].name));
+    await upgraded.init();
+    expect(upgraded.state.status).toBe('failed');
   });
 
   it.each(['wrong hash', 'symlink'])('downloads an unsafe local copy again (%s)', async reason => {

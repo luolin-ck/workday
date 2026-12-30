@@ -70,15 +70,18 @@ Local meetings appear alongside events read from DingTalk. They work without cal
 
 Start a recording from a meeting row. Create a meeting first if you have no entry for it. Older standalone transcripts remain accessible under **会议记录**.
 
-This preview requires a Mac with Apple silicon and macOS 14 or later. Download **会议转写** (about 1.41 GB) under **设置 → 功能与权限 → 可选功能包**. If you have the previous pack, choose **更新**. With the original files intact, the update downloads about 1.21 GB. Removing the pack keeps existing meeting records.
+This preview requires a Mac with Apple silicon and macOS 14 or later. Download **会议转写** (V3, about 1.43 GB) under **设置 → 功能与权限 → 可选功能包**. If you have an older pack, choose **更新**. With V2 files intact, the update downloads only about 22 MB. Removing the pack keeps existing meeting records.
 
-Start speaking when you see **录制中**. While **转写准备中** is visible, WorkDay holds up to 60 seconds of incoming audio in local memory. It transcribes the opening in order once the models are ready and clears each buffer after processing. Check short replies and overlapping speech for incorrect speaker labels.
+1. Choose your microphone in **System Settings → Sound → Input**. Get everyone’s consent, click **录制** beside the meeting, then allow microphone access when prompted. Headphones can prevent the microphone from picking up remote speakers. Leaving a call keeps the microphone active in WorkDay.
+2. Start speaking when you see **录制中**. While **转写准备中** is visible, WorkDay holds up to 60 seconds of audio in local memory. It transcribes the opening in order once the models are ready.
+3. **Several voices sharing one label?** While recording or paused, set **发言人数** above **原文** to the number of people who actually spoke (1–8). This guides the final speaker review. Leave it on **自动** if unsure. WorkDay never guesses names.
+4. **暂停** turns off the microphone immediately and clears any opening audio still waiting for transcription. WorkDay finishes processing and clears segments already sent for local analysis in the background. Choose **继续** to resume.
+5. **结束** turns off the microphone first, then finishes the transcript and reviews speaker labels. If the review fails, WorkDay keeps the live results. Check short replies and overlapping speech in the transcript.
+6. Open **会议记录 → 纪要**, choose **AI 整理纪要** and confirm **发送并整理**. This also works for older meetings with transcripts. Start with the overview, then read the discussion by topic, decisions, action items and open questions. A diagram may illustrate a clear sequence or cause and effect. Click a timestamp to check the source. After editing the transcript, choose **重新整理** to update the minutes.
 
-1. Select a built-in or external microphone in **System Settings → Sound → Input**. Get everyone’s consent, click **录制** beside the meeting on Home, then allow microphone access when prompted. Headphones may prevent the microphone from picking up remote speakers.
-2. **暂停** turns off the microphone and clears unprocessed audio. **继续** assigns fresh speaker numbers. To keep the opening words, choose **结束**. WorkDay turns off the microphone first, then finishes the transcript. Leaving a call keeps the microphone active in WorkDay.
-3. Open **会议记录** for the transcript and local excerpts. Click a timestamp in the minutes to check the original words, especially speaker labels, amounts, dates and uncertain passages.
+WorkDay handles audio and voice features in local memory only. It clears each audio segment after use and clears voice features after reviewing this recording. It cannot rerun speaker analysis on older meetings.
 
-**WorkDay stores transcripts, private notes and minutes in a local plain-text database excluded from business backups.** It saves no audio. Only after you choose **AI 整理纪要** and confirm **发送并整理** does WorkDay send the transcript and anonymous speaker numbers to the default API chat model. The minutes request excludes private notes, calendar details and the speaker name list. Check the transcript for sensitive details, including spoken names, before sending it.
+**WorkDay stores transcripts, private notes and minutes in a local plain-text database excluded from business backups.** It saves no audio and selects excerpts (**原文摘录**) locally. Each time you generate minutes, WorkDay waits for you to confirm **发送并整理** before sending the transcript and anonymous speaker numbers to the default API chat model. The request excludes private notes, calendar details and the speaker name list. Check the transcript for sensitive details, including spoken names, before sending it.
 
 ## Follow up in the same chat
 

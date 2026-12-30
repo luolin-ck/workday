@@ -103,8 +103,25 @@ async function main(){
     assert.equal(projection.active.partial,'');
     assert.deepEqual(projection.records,[]);
     assert.equal((await menu({type:'open',id:active.id})).ok,false);
+    assert.equal((await menu({type:'speakerCount',id:active.id,count:2})).ok,false);
     await shot('recording');
-    await button('暂停',row).click();
+    const transcript=page.locator('.transcript');
+    const count=transcript.getByLabel('实际发言人数',{exact:true});
+    const filter=transcript.getByLabel('筛选发言人',{exact:true});
+    await button('查看原文',row).click();
+    assert.equal(await count.inputValue(),'0');
+    await count.selectOption('4');
+    await transcript.locator('.transcript-count select:enabled').waitFor();
+    assert.equal((await state()).active.speakerCount,4);
+    await shot('speaker-count');
+    await button('暂停',transcript).click();
+    await button('继续',transcript).waitFor();
+    assert.equal(await count.inputValue(),'4');
+    await count.selectOption('2');
+    await transcript.locator('.transcript-count select:enabled').waitFor();
+    assert.equal((await state()).active.speakerCount,2);
+    await button('收起',page.getByRole('dialog')).last().click();
+    await transcript.waitFor({state:'hidden'});
     await button('继续',row).waitFor();
     assert.equal((await state()).active.status,'paused');
     await win.evaluate(w=>w.setSize(660,620));
@@ -115,16 +132,33 @@ async function main(){
     await button('查看原文',row).click();
     await page.locator('.transcript-entry').filter({hasText:'周五再看结果'}).waitFor();
     assert.equal((await menu({type:'state'})).value.detail,null);
+    assert.equal(await count.inputValue(),'2');
+    assert.ok(await count.evaluate(el=>{
+      const box=el.getBoundingClientRect(),info=el.closest('.transcript-info');
+      return box.width>0 && box.right<=info.getBoundingClientRect().right+1 &&
+        box.left>info.firstElementChild.getBoundingClientRect().right && info.scrollWidth<=info.clientWidth;
+    }),'speaker count fits next to the meeting date at minimum width');
     await shot('transcript');
+    await filter.selectOption('发言人 2');
+    const firstSpeech=transcript.locator('article[data-kind="speech"]').filter({hasText:'周一先做小范围测试'});
+    await firstSpeech.waitFor({state:'hidden'});
     await button('结束',page.locator('.transcript')).click();
     await button('AI 整理纪要').waitFor();
+    assert.equal(await count.count(),0);
+    assert.equal(await filter.inputValue(),'','live speaker labels may change at the end');
+    await firstSpeech.waitFor();
     await button('纪要').click();
-    await page.locator('.transcript-entry').filter({hasText:'周一先做小范围测试'}).last().waitFor();
+    const excerpts=transcript.locator('details.minutes-excerpts');
+    await excerpts.waitFor();
+    assert.equal(await excerpts.evaluate(el=>el.open),false);
+    await excerpts.locator('summary').click();
+    await excerpts.locator('.transcript-entry').filter({hasText:'周一先做小范围测试'}).waitFor();
     await shot('minutes');
-    await page.getByRole('button',{name:/^查看原文 /}).first().click();
+    await excerpts.getByRole('button',{name:/^查看原文 /}).first().click();
     assert.ok(await page.locator('.transcript-entry[data-highlight]').count());
     await button('返回纪要').click();
     const detail=(await state()).detail;
+    assert.ok(!Object.hasOwn(detail,'speakerCount'));
     assert.ok(detail.turns.some(t=>t.kind==='gap'));
     assert.ok(detail.turns.some(t=>t.speaker==='发言人 2'));
     assert.ok(detail.minutes.length>0);
@@ -164,6 +198,7 @@ async function main(){
     const calendarRow=page.locator('.day-meetings .meeting-row').filter({hasText:meeting.title});
     await button('暂停',calendarRow).waitFor();
     assert.equal((await state()).active.meetingId,meeting.id);
+    assert.equal((await state()).active.speakerCount??0,0);
     assert.equal(await app.evaluate(()=>globalThis.__recording.started),4);
     assert.equal(await page.getByRole('dialog').count(),0);
     assert.ok(await localRecord.isDisabled());
@@ -196,7 +231,7 @@ async function main(){
     assert.equal((await state()).active,null);
     assert.equal(await app.evaluate(()=>globalThis.__recording.started),4);
     assert.deepEqual(errors,[]);
-    console.log('PASS immediate and scheduled creation, edit, delete, denied calendar, meeting-only recording, forged and stale targets, double click, setup, menu isolation, pause, resume, transcript, minutes, split, merge, delete and private notes');
+    console.log('PASS immediate and scheduled creation, edit, delete, denied calendar, meeting-only recording, forged and stale targets, double click, setup, menu isolation, pause, resume, speaker count, filter reset, transcript, minutes, split, merge, delete and private notes');
   }catch(e){await shot('failure');throw e}
   finally{await app.close()}
 }

@@ -19,7 +19,7 @@ it('sends only consented text to the current API model, outside the chat and mem
     expect(request.tools).toEqual([]);
     expect(request.nativeHistory).toEqual([]);
     expect(JSON.stringify(request.messages)).not.toContain('私密');
-    return {text:'[{"kind":"要点","text":"下周回顾","ids":[1]}]',calls:[],nativeOutput:[]};
+    return {text:'{"summary":{"text":"下周回顾","ids":[1]},"topics":[]}',calls:[],nativeOutput:[]};
   });
   const record:MeetingRecord={id:'私密',title:'私密',meetingId:null,version:1,startedAt:'',endedAt:'2026',durationMs:20,
     turns:[{kind:'speech',id:'私密',speaker:'私密',startMs:0,endMs:20,text:'下周回顾'}],names:{},minutes:[],minutesStale:false};

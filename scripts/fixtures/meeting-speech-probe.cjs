@@ -5,6 +5,7 @@ const {EventEmitter}=require('node:events');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {launcher,startCapture,probeModels}=require('../../dist/main/meetings/capture');
+const {probeReview}=require('../../dist/main/meetings/speaker-review');
 const {MeetingModels,modelFiles}=require('../../dist/main/meetings/pack');
 const root=path.resolve(__dirname,'../../test-data/meeting-asr-fixture');
 const native=path.resolve(__dirname,'../../native');
@@ -15,7 +16,10 @@ async function main(){
       const file=modelFiles.find(f=>f.url===url);
       assert.ok(file);
       return new Response(Readable.toWeb(fs.createReadStream(path.join(root,file.name))));
-    },(stage,signal)=>probeModels(launcher(native,stage),signal));
+    },async(stage,signal)=>{
+      await probeModels(launcher(native,stage),signal);
+      await probeReview(native,stage,signal);
+    });
     await models.init();
     assert.equal(models.state.status,'absent');
     await models.install();
