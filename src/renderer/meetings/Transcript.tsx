@@ -1,15 +1,16 @@
 import { Button, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MeetingRecord, MeetingTurn } from '../../shared/meeting-records';
 import { Field, Hint, InputError, Modal, stamp, useAction, useApp } from '../shared/ui';
 import { Icon } from '../shared/icons';
 import { RecordingControls, RecordingStatus } from './MeetingRow';
 import { MinutesDocument } from './MinutesDocument';
 import { elapsed, useRecording } from './recording';
+import { recordingOffsets } from '../../shared/meeting-time';
 import { batchSize, correctionOptions, displayedTurns, speakerName, summaryTarget, transcriptPage } from './transcript-model';
 
 export function MeetingHistory({ onClose }: { onClose: () => void }) {
-  const { state: { records }, command } = useRecording();
+  const { state: { records, active }, command } = useRecording();
   const [error, setError] = useState('');
   const { busy, run } = useAction(setError);
   return <Modal title="会议记录" onClose={onClose}>
@@ -18,7 +19,8 @@ export function MeetingHistory({ onClose }: { onClose: () => void }) {
     {records.map(record => <UnstyledButton type="button" key={record.id} className="meeting-history-row"
       disabled={busy} onClick={() => void run(() => command({ type: 'open', id: record.id }))}>
       <strong>{record.title}</strong>
-      <span>{stamp(record.startedAt)} · {record.endedAt ? elapsed(record.durationMs) : '进行中'}</span>
+      <span>{stamp(record.startedAt)} · {record.endedAt ? elapsed(record.durationMs)
+        : active?.id === record.id && active.status === 'finishing' ? '已停止收音 · 整理中' : '进行中'}</span>
     </UnstyledButton>)}
   </Modal>;
 }
@@ -109,6 +111,13 @@ const speakerCounts = Array.from({ length: 9 }, (_, n) => ({ value: String(n), l
 export function Transcript({ record, onClose }: { record: MeetingRecord; onClose: () => void }) {
   const { state: { active, error }, command } = useRecording();
   const current = active?.id === record.id ? active : null;
+  const partial = current?.status === 'recording' ? current.partial : '';
+  const offsets = useMemo(() => recordingOffsets(record), [record]);
+  function timeOf(turn: MeetingTurn) {
+    const time = elapsed(offsets.get(turn.id) ?? 0);
+    return turn.kind === 'gap' && turn.endMs > turn.startMs
+      ? time + ' · 间隔 ' + elapsed(turn.endMs - turn.startMs) : time;
+  }
   const speeches = record.turns.filter(turn => turn.kind === 'speech');
   const summaryLabel = record.generating ? '整理中…' : record.minutesError ? '重试整理'
     : record.minutes[0]?.kind === '概览' ? '重新整理' : 'AI 整理纪要';
@@ -152,7 +161,7 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
     if (live && offset === null) el.scrollTop = el.scrollHeight;
     else if (positions.current.restore) el.scrollTop = positions.current.transcript;
     positions.current.restore = false;
-  }, [originalVisible, target, query, speaker, current?.partial, record.turns.length, offset, live]);
+  }, [originalVisible, target, query, speaker, partial, record.turns.length, offset, live]);
   useLayoutEffect(() => {
     if (originalVisible && target) original.current?.querySelector('[data-highlight]')?.scrollIntoView({ block: 'center' });
     if (!originalVisible && selected !== undefined) {
@@ -256,14 +265,14 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
             if (offset === null && !atEnd) setOffset(page.start);
             if (offset !== null && atEnd) setOffset(null);
           }}>
-          {!turns.length && (!current?.partial || !live) && <p className="muted">
-            {query || speaker ? '没有匹配的原文' : current ? '等待发言…' : '暂无原文'}
+          {!turns.length && (!partial || !live) && <p className="muted">
+            {query || speaker ? '没有匹配的原文' : current?.status === 'recording' ? '等待发言…' : '暂无原文'}
           </p>}
           {page.entries.map(turn => {
             const name = speakerName(record, turn);
             return <article key={turn.id} className="transcript-entry" data-kind={turn.kind} data-highlight={target === turn.id || undefined}>
               <div className="transcript-meta">
-                <time>{elapsed(turn.startMs)}{turn.kind === 'gap' && '–' + elapsed(turn.endMs)}</time>
+                <time>{timeOf(turn)}</time>
                 {turn.kind === 'speech' && turn.speaker !== '未知发言人' ? <Hint label="更改本场发言人姓名">
                   <UnstyledButton type="button" aria-label={'更改本场发言人姓名，' + name}
                     onClick={() => setEdit({ turn, name, all: true })}>{name}</UnstyledButton>
@@ -274,21 +283,21 @@ export function Transcript({ record, onClose }: { record: MeetingRecord; onClose
                   {record.minutes[0].kind === '概览' ? record.minutes[i].kind : '摘录'} {i + 1}
                 </UnstyledButton>)}
                 {turn.kind !== 'gap' && <Hint label={turn.kind === 'speech' ? '修订这句话' : '编辑手记'}>
-                  <UnstyledButton type="button" className="meeting-control" aria-label={'修订 ' + elapsed(turn.startMs)}
+                  <UnstyledButton type="button" className="meeting-control" aria-label={'修订 ' + timeOf(turn)}
                     onClick={() => setEdit({ turn, name, all: false })}><Icon name="pen-line" size="taskAction" /></UnstyledButton>
                 </Hint>}
               </div>
               <div>{turn.text}</div>
             </article>;
           })}
-          {current?.partial && live && page.end === turns.length && <div className="transcript-entry muted">识别中　{current.partial}</div>}
+          {partial && live && page.end === turns.length && <div className="transcript-entry muted">识别中　{partial}</div>}
         </div>
         <div hidden={originalVisible} ref={minutes} className="transcript-scroll">
-          <MinutesDocument record={record} selected={selected} showSource={showSource} hasSpeech={!!speeches.length} />
+          <MinutesDocument record={record} selected={selected} showSource={showSource} hasSpeech={!!speeches.length} timeOf={timeOf} />
           {gaps.length > 0 && <div className="transcript-meta">
             <span>未记录时段</span>
             {gaps.map(gap => <UnstyledButton type="button" key={gap.id} onClick={() => showSource(gap.id)}>
-              {elapsed(gap.startMs)}–{elapsed(gap.endMs)}
+              {timeOf(gap)}
             </UnstyledButton>)}
           </div>}
         </div>

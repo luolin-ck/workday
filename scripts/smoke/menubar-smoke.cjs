@@ -8,20 +8,7 @@ if (process.platform !== 'darwin') {
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-const Module=require('node:module');
-const playwright=process.env.WORKDAY_PLAYWRIGHT_MODULE||'playwright';
-const core=path.join(path.dirname(Module.createRequire(require.resolve(playwright)).resolve('playwright-core')),'lib/coreBundle.js');
-const loadJavaScript=Module._extensions['.js'];let _electron,focusOverrideRemoved=false;
-// shortcut: disable Playwright's forced visibility in memory until its Electron launcher exposes noDefaults.
-Module._extensions['.js']=(module,file)=>{
- if(file!==core)return loadJavaScript(module,file);
- const source=require('node:fs').readFileSync(file,'utf8'),focus='this._client.send("Emulation.setFocusEmulationEnabled", { enabled: true })';
- assert.equal(source.split(focus).length,2,'Installed Playwright focus override changed');
- focusOverrideRemoved=true;
- module._compile(source.replace(focus,'this._client.send("Emulation.setFocusEmulationEnabled", { enabled: false })'),file);
-};
-try{({_electron}=require(playwright));}finally{Module._extensions['.js']=loadJavaScript;}
-assert.ok(focusOverrideRemoved,'Playwright bundle was not loaded through the isolated test hook');
+const {_electron}=require('../fixtures/menubar-electron.cjs');
 const {DateTime}=require('luxon');
 const {launchWithWeatherFixture}=require('../fixtures/electron-fixture-launch.cjs');
 
@@ -549,6 +536,8 @@ async function main(){
   const deleted=await current(tasks[4].id);const deletedLatest=await call('tasks.delete',{id:deleted.id,expectedVersion:deleted.version});assert.equal((await update({...request(deletedLatest),completed:true})).error.code,'CONFLICT');
   const currentFirst=await current(first.id);assert.equal((await update({...request(currentFirst),date:day.minus({days:1}).toISODate(),priority:'P0'})).error.code,'CONFLICT');
   checks.push('stale version, deleted target and mismatched task dates cannot mutate authoritative tasks');
+  // Main-window edits can dismiss the native popover. Reopen it for the next interaction.
+  if(!await popupWindow.evaluate(p=>p.isVisible()))await show();
   await app.evaluate(({app})=>{const require=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json'),Meetings=require('./dist/main/calendar/meetings.js').Meetings;globalThis.__actionMeetings=Meetings.prototype.query;Meetings.prototype.query=async()=>{throw Error('synthetic calendar read failure');};});
   await firstRow.getByRole('button',{name:/优先级/}).click();await popup.getByRole('menuitem',{name:'P0',exact:true}).click();await firstRow.getByRole('button',{name:`优先级 ${currentFirst.title}：P0`,exact:true}).waitFor();assert.equal((await current(first.id)).priority,'P0');assert.equal(await firstRow.getByRole('alert').count(),0);await invalidate();await popup.locator('.menubar-error').waitFor();
   checks.push('committed write and authoritative task projection succeed even when subsequent meeting refresh fails');

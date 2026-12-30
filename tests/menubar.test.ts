@@ -56,20 +56,76 @@ vi.mock('electron',async()=>{
  const {EventEmitter}=await import('node:events');
  class Window extends EventEmitter {
   visible=false;destroyed=false;bounds:any;options:any;
-  webContents=Object.assign(new EventEmitter(),{mainFrame:{url:'file:///app/index.html'},send:vi.fn(),setWindowOpenHandler:vi.fn()});
+  showInactive=vi.fn(()=>{this.visible=true});
+  setContentProtection=vi.fn();
+  getBounds(){return this.bounds}
+  webContents=Object.assign(new EventEmitter(),{mainFrame:{url:'file:///app/index.html'},getURL:()=>this.webContents.mainFrame.url,send:vi.fn(),setWindowOpenHandler:vi.fn()});
   constructor(options:any){super();this.options=options;native.windows.push(this);}
   setAlwaysOnTop=vi.fn();
   setVisibleOnAllWorkspaces=vi.fn();setBounds(bounds:any){this.bounds=bounds;}
-  isVisible(){return this.visible;}show(){this.visible=true;}hide(){this.visible=false;}focus(){}destroy(){this.destroyed=true;}
+  isVisible(){return this.visible;}show(){this.visible=true;}hide(){if(this.visible){this.visible=false;this.emit('hide')}}focus(){}destroy(){this.destroyed=true;}
   async loadFile(){}
  }
- class Tray extends EventEmitter {destroyed=false;constructor(..._args:any[]){super();native.trays.push(this);}setToolTip(){}getBounds(){return{x:100,y:0,width:20,height:24};}destroy(){this.destroyed=true;}popUpContextMenu=vi.fn();}
- return {BrowserWindow:Window,Tray,Menu:{buildFromTemplate:(items:unknown)=>items},nativeImage:{createFromPath:()=>({setTemplateImage:vi.fn()})},screen:Object.assign(new EventEmitter(),{getCursorScreenPoint:()=>native.point,getDisplayMatching:()=>({workArea:{x:0,y:24,width:1440,height:876}})}),powerMonitor:new EventEmitter(),ipcMain:{handle:(name:string,fn:any)=>native.handlers.set(name,fn),removeHandler:(name:string)=>native.handlers.delete(name)}};
+ class Tray extends EventEmitter {destroyed=false;constructor(readonly icon:unknown){super();native.trays.push(this);}setImage=vi.fn();setToolTip=vi.fn();getBounds(){return{x:100,y:0,width:20,height:24};}destroy(){this.destroyed=true;}popUpContextMenu=vi.fn();}
+ return {BrowserWindow:Window,Tray,Menu:{buildFromTemplate:(items:unknown)=>items},nativeImage:{createFromPath:()=>({setTemplateImage:vi.fn()}),createFromBitmap:()=>({setTemplateImage:vi.fn()})},screen:Object.assign(new EventEmitter(),{getCursorScreenPoint:()=>native.point,getDisplayMatching:()=>({workArea:{x:0,y:24,width:1440,height:876}})}),powerMonitor:new EventEmitter(),ipcMain:{handle:(name:string,fn:any)=>native.handlers.set(name,fn),removeHandler:(name:string)=>native.handlers.delete(name)}};
 });
 import {createMenubar} from '../src/main/calendar/menubar';
 import {powerMonitor,screen} from 'electron';
 import {AppError} from '../src/main/validation';
 import * as dates from '../src/shared/dates';
+it('previews only on recording hover, follows the pointer and restores the calendar without raising a window',async()=>{
+ vi.useFakeTimers();
+ const menu=createMenubar({weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn(),addTask:vi.fn(),saveTask:vi.fn()});
+ const popup=native.windows.at(-1),tray=native.trays.at(-1);
+ const state=(status:string)=>menu.meetingState({active:status?{id:'one',status,partial:''}:null,revision:1,records:[],detail:null} as any);
+ try{
+  native.point={x:110,y:11};
+  tray.emit('mouse-enter');vi.advanceTimersByTime(700);expect(popup.visible).toBe(false);
+  tray.emit('click');
+  await native.handlers.get('workday:menubar:height')({sender:popup.webContents,senderFrame:popup.webContents.mainFrame},352);
+  state('preparing');state('recording');
+  expect(popup.visible).toBe(false);
+  expect(tray.setImage).toHaveBeenCalled();
+  const mark=tray.setImage.mock.calls.at(-1)[0];
+  expect(mark).not.toBe(tray.icon);
+  tray.emit('mouse-enter');vi.advanceTimersByTime(60);tray.emit('mouse-leave');vi.advanceTimersByTime(650);
+  expect(popup.visible).toBe(false);
+  tray.emit('mouse-enter');vi.advanceTimersByTime(400);
+  expect(popup.showInactive).toHaveBeenCalledOnce();
+  expect(popup.setContentProtection).toHaveBeenCalledWith(true);
+  expect(popup.bounds).toMatchObject({width:620,height:352});
+  expect(menu.previewVisible()).toBe(true);
+  menu.meetingState({active:{status:'recording',partial:'正在说'},preview:[{speaker:'发言人 1',text:'刚才的话'}],records:[],detail:null,revision:2} as any);
+  for(const event of ['lock-screen','suspend']){
+   (powerMonitor as any).emit(event);
+   expect(popup.visible).toBe(false);
+   const latest=popup.webContents.send.mock.calls.at(-1)[1];
+   expect(latest.preview).toBeUndefined();
+   expect(latest.active.partial).toBe('');
+   expect(vi.getTimerCount()).toBe(0);
+   tray.emit('mouse-enter');vi.advanceTimersByTime(400);
+  }
+  popup.hide();expect(vi.getTimerCount()).toBe(0);
+  // macOS can deliver the previous hide event after the next mouse-enter.
+  tray.emit('mouse-enter');vi.advanceTimersByTime(170);
+  popup.emit('hide');vi.advanceTimersByTime(230);
+  expect(menu.previewVisible()).toBe(true);
+  tray.emit('mouse-leave');native.point={x:140,y:90};vi.advanceTimersByTime(650);
+  expect(popup.visible).toBe(true);
+  state('paused');expect(tray.setImage.mock.calls.at(-1)[0]).not.toBe(mark);
+  native.point={x:840,y:620};vi.advanceTimersByTime(600);expect(popup.visible).toBe(false);
+  native.point={x:110,y:11};tray.emit('mouse-enter');vi.advanceTimersByTime(400);
+  state('finishing');
+  expect(popup.visible).toBe(false);
+  expect(tray.setImage).toHaveBeenLastCalledWith(tray.icon);
+  expect(menu.previewVisible()).toBe(false);
+  state('');tray.emit('click');
+  expect(popup.bounds).toMatchObject({width:620,height:352});
+  expect(popup.visible).toBe(true);
+  state('recording');tray.emit('mouse-enter');state('');vi.advanceTimersByTime(500);
+  expect(popup.visible).toBe(false);
+ }finally{menu.dispose();native.point={x:0,y:0};vi.useRealTimers()}
+});
 it('opens a single screenshot action from the macOS status item',()=>{
  const screenshot=vi.fn();
  const menu=createMenubar({screenshot,weather:vi.fn(),holidays:vi.fn(),renderer:'/app/index.html',preload:'/app/menubar.js',icon:'/app/icon.png',tasks:()=>[],query:async()=>result(),addTask:vi.fn(),saveTask:vi.fn(),openToday:vi.fn(),openMeetingEditor:vi.fn(),quit:vi.fn()});
@@ -339,7 +395,8 @@ it('main preload registers navigation before advertising readiness',async()=>{
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {WorkDayProvider} from '../src/renderer/shared/component-theme';
-import { agendaListFade,MenubarView,watchMenuHolidays,watchMenuWeather } from '../src/renderer/calendar/menubar';
+import { MenubarView,watchMenuHolidays,watchMenuWeather } from '../src/renderer/calendar/menubar';
+import { agendaListFade } from '../src/renderer/calendar/menubar-scroll';
 import { saveWeatherPreference, WEATHER_KEY } from '../src/renderer/weather/weather-preference';
 import type { HolidayMark,Result,WeatherLocation } from '../src/shared/types';
 import type { MenubarSnapshot } from '../src/shared/menubar';
@@ -373,14 +430,14 @@ describe('menu bar month calendar',()=>{
   });
   it.each([
     ['preparing','取消准备'],['recording','暂停'],['paused','继续'],['interrupted','检查输入']
-  ])('keeps %s control accessible without an agenda and never displays partial speech', (status,label)=>{
+  ])('keeps %s controls accessible without exposing other meetings or tasks', (status,label)=>{
     const recording={active:{id:'active',title:'会议',durationMs:62000,status,device:'麦克风',level:0.3,partial:'隐私内容'}};
     const html=render({snapshot:null,recording});
     expect(html).toContain('aria-label="'+label+'"');
     if (status!=='preparing') expect(html).toContain('aria-label="结束"');
-    expect(html).not.toContain('隐私内容');
+    expect(html.includes('隐私内容')).toBe(status==='recording');
     expect(html).not.toContain('录制临时会议');
-    expect(render({recording}).match(/<button[^>]*data-record-meeting="m1"[^>]*>/)?.[0]).toContain('disabled');
+    expect(render({recording})).not.toMatch(/data-record-meeting=|方案评审|本周方案|data-task-id=/);
   });
   it('reads the shared city on first open, follows settings, and drops superseded or hidden weather replies',async()=>{
     const city:WeatherLocation={name:'示例城',country:'中国',latitude:30,longitude:120,timezone:'Asia/Shanghai'};

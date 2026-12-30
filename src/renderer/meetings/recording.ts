@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { Meeting } from '../../shared/types';
 import type { MeetingCommand, MeetingPack, MeetingState } from '../../shared/meeting-records';
 
@@ -44,6 +44,7 @@ export type RecordingContextValue = {
   focus: MeetingOrigin | null;
   focused: () => void;
   rowVisible?: boolean;
+  notice?: ReactNode;
   showRow?: (visible: boolean) => void;
 };
 

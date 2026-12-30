@@ -1,4 +1,4 @@
-import { Button } from '@mantine/core';
+import { Button, Switch } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import type { MeetingPack } from '../../shared/meeting-records';
 import { Modal, useAction } from '../shared/ui';
@@ -17,7 +17,7 @@ export function packageStatus(pack: MeetingPack) {
 }
 
 export function MeetingPackage({ focused }: { focused: boolean }) {
-  const { state: { pack, active }, command, back } = useRecording();
+  const { state: { pack, active, autoMinutes = true }, command, back } = useRecording();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const { busy, run } = useAction(setError);
@@ -48,6 +48,15 @@ export function MeetingPackage({ focused }: { focused: boolean }) {
         {installing ? '取消' : pack.error || pack.status === 'failed' ? '重试' : outdated ? '更新' : '下载并安装'}
       </Button>}
     </div>
+    {(installed || active) && <div className="meeting-pack-row">
+      <div>
+        <strong><label htmlFor="auto-minutes">会后自动整理纪要</label></strong>
+        <span id="auto-minutes-note" className="muted">结束后将转写文字和匿名编号发给默认 API 对话模型。</span>
+      </div>
+      <Switch id="auto-minutes" aria-describedby="auto-minutes-note" size="sm" color="var(--accent)"
+        checked={autoMinutes} disabled={busy || (!!active && !autoMinutes)}
+        onChange={() => void run(() => command({type:'autoMinutes', enabled:!autoMinutes}))} />
+    </div>}
     {(error || pack.error) && <p className="error" role="alert">{error || pack.error}</p>}
     {removing && <Modal title="移除会议转写包？" confirmation submit="移除" submitDisabled={Boolean(active)}
       onClose={() => setRemoving(false)} onSubmit={() => command({ type: 'remove' })}>

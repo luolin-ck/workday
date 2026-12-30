@@ -107,9 +107,24 @@ describe('meeting transcript', () => {
     expect(render({ ...record, endedAt: 'done', reviewIncomplete: true })).toContain('已保留实时结果');
     expect(render({ ...record, endedAt: 'done' })).not.toContain('已保留实时结果');
   });
+  it('uses recording time in the transcript and citations after multiple pauses without changing stored offsets', () => {
+    const paused = { ...document, durationMs: 6000, turns: [
+      ...record.turns.slice(0,2),
+      { ...record.turns[1], id:'gap2', startMs:4000, endMs:12000 },
+      { ...record.turns[2], startMs:14000, endMs:15000 }
+    ] };
+    const html = render(paused);
+    expect(html).toContain('aria-label="修订 00:04"');
+    expect(html).toContain('aria-label="查看原文 00:04"');
+    expect(html).not.toContain('00:14');
+    expect(html).toContain('间隔 00:08');
+    expect(paused.turns.at(-1)?.startMs).toBe(14000);
+  });
   it('shows final processing and hides the count control outside the current recording', () => {
-    const finishing = render(record, { ...active, status: 'finishing' });
-    expect(finishing).toContain('正在核对发言人');
+    const finishing = render(record, { ...active, status: 'finishing', partial:'缓存的临时文字' });
+    expect(finishing).toContain('已停止收音');
+    expect(finishing).not.toMatch(/识别中|等待发言|缓存的临时文字/);
+    expect(render({...record,turns:[]}, {...active,status:'finishing'})).not.toContain('等待发言');
     for (const html of [finishing, render(record, { ...active, status: 'preparing' }),
       render({ ...record, id: 'other', endedAt: 'done' }, active), render({ ...record, endedAt: 'done' })]) {
       expect(html).not.toContain('实际发言人数');
@@ -167,7 +182,8 @@ describe('meeting transcript', () => {
     const html = render(fixture);
     expect(html).toContain('aria-label="更改本场发言人姓名，小林"');
     expect(html).not.toContain('aria-label="更改本场发言人姓名，未知发言人"');
-    expect(html).toContain('aria-label="修订 00:09"');
+    // The raw 9 s offset includes the two-second gap in this fixture.
+    expect(html).toContain('aria-label="修订 00:07"');
     expect(html).toContain('aria-label="查看原文 00:00"');
   });
   it('filters by stable speaker and visible name, preserving context for a referenced sentence', () => {

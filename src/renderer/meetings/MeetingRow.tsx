@@ -15,13 +15,13 @@ function Control({ label, icon, onClick, disabled }: { label: string; icon: Icon
 }
 
 function RecordButton({ meeting }: { meeting: Meeting }) {
-  const { state: { pack, active }, request, settings, focus, focused } = useRecording();
+  const { state: { pack, active, autoMinutes }, request, settings, focus, focused } = useRecording();
   const [opened, setOpened] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const ready = pack.status === 'installed';
   const installing = pack.status === 'downloading' || pack.status === 'verifying';
   const guide = packGuide(pack);
-  const hint = active ? '已有会议在录制' : ready ? '录制并实时转写，只保存文字'
+  const hint = active ? '已有会议在录制' : ready ? (autoMinutes === false ? '录制并在本机转写' : '录制 · 会后将原文发给默认 API 模型整理纪要')
     : installing ? '查看安装进度' : '录制 · ' + guide.hint;
 
   useEffect(() => {
@@ -81,7 +81,7 @@ function ViewText({ id }: { id: string }) {
 export function RecordingStatus({ active }: { active: MeetingActive }) {
   const state = {
     preparing: '准备中', recording: '录制中', paused: '已暂停收音',
-    interrupted: '收音中断', finishing: '正在核对发言人'
+    interrupted: '收音中断', finishing: '已停止收音 · 整理中'
   }[active.status];
   return <div className="recording-status" data-status={active.status}>
     <span>{state}</span>
@@ -125,8 +125,8 @@ export function RecordingControls({ active, view = false }: { active: MeetingAct
 }
 
 export function MeetingTitlebar() {
-  const { state: { active }, rowVisible } = useRecording();
-  if (!active || rowVisible) return null;
+  const { state: { active }, rowVisible, notice } = useRecording();
+  if (!active || rowVisible) return notice || null;
   return <div className="meeting-titlebar" aria-label={active.title}>
     <RecordingStatus active={active} /><RecordingControls active={active} view />
   </div>;

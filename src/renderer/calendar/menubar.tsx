@@ -10,6 +10,7 @@ import { localDate } from '../shared/ui';
 import { WorkDayMark } from '../shared/workday-mark';
 import { MenuRecordButton, MenuRecordingBar, useMenuRecording, type MenuRecording } from '../meetings/MenuRecording';
 import { calendarAnnotation, lunarDate, monthDays } from './calendar';
+import { useMenuListFade } from './menubar-scroll';
 import { describeWeather, readWeatherPreference, validWeatherResult, WEATHER_KEY } from '../weather/weather-preference';
 import './menubar.css';
 
@@ -193,30 +194,25 @@ function MonthCalendar({selectedDate,today,markerDates,holidayMarks,onSelect}:Pi
   </section>;
 }
 
-export function agendaListFade({scrollHeight,clientHeight,scrollTop}:Pick<Element,'scrollHeight'|'clientHeight'|'scrollTop'>) {
-  if(scrollHeight<=clientHeight+1)return undefined;
-  if(scrollTop<=1)return 'bottom';
-  return scrollTop+clientHeight>=scrollHeight-1?'top':'both';
-}
-
 function AgendaList({className,label,children}:{className:string;label:string;children:ReactNode}) {
   const list=useRef<HTMLUListElement>(null);
-  const [fade,setFade]=useState<ReturnType<typeof agendaListFade>>();
-  const measure=()=>{if(list.current)setFade(agendaListFade(list.current));};
-  useLayoutEffect(()=>{
-    const observer=new ResizeObserver(measure);
-    observer.observe(list.current!);
-    return ()=>observer.disconnect();
-  },[]);
+  const {fade,measure}=useMenuListFade(list);
   // Row updates can change scrollHeight without resizing the list viewport.
-  useLayoutEffect(measure,[children]);
+  useLayoutEffect(measure,[children,measure]);
   return <ul ref={list} className={className} aria-label={label} tabIndex={0} onScroll={measure} data-fade={fade}>{children}</ul>;
 }
 
+function liveRecording(recording?: MenuRecording) {
+  return recording?.active?.status === 'finishing' ? null : recording?.active;
+}
+
 export function MenubarView({ snapshot, now, loading, error, selectedDate, holidayMarks, weather, recording, onSelect, onRetry, onOpen, onNewMeeting, onAdd, onUpdate }: ViewProps) {
+  const live = liveRecording(recording);
+  const showingRecorder = Boolean(live);
   const panel=useRef<HTMLDivElement>(null);
   const activeDate=useRef(selectedDate);
   useLayoutEffect(()=>{
+    if(showingRecorder)return;
     const shell=panel.current!;
     const calendar=shell.querySelector<HTMLElement>('.menubar-month')!;
     let frame=0,last=0;
@@ -238,9 +234,10 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
     visible();
     document.addEventListener('visibilitychange',visible);
     return ()=>{observer.disconnect();cancelAnimationFrame(frame);document.removeEventListener('visibilitychange',visible);};
-  },[]);
+  },[showingRecorder]);
   const [openPriority,setOpenPriority]=useState<string|null>(null),[busy,setBusy]=useState<Set<string>>(()=>new Set()),[errors,setErrors]=useState<Record<string,string>>({});
   const pendingWrites=useRef(new Set<string>());
+  useLayoutEffect(()=>{if(showingRecorder)setOpenPriority(null);},[showingRecorder]);
   useLayoutEffect(()=>{
     activeDate.current=selectedDate;setOpenPriority(null);setErrors({});
   },[selectedDate]);
@@ -268,14 +265,15 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
   const today=localDate(now);
   const meetings = snapshot?.meetings;
   const pending = snapshot?.tasks.filter(task => !task.completed).length ?? 0;
-  return <div className="menubar-shell" ref={panel}>
-    <div className="menubar-agenda">
+  return <div className="menubar-shell" ref={panel} data-recording={showingRecorder || undefined}>
+    {live && recording && <MenuRecordingBar key={live.id} active={live} recording={recording} />}
+    <div className="menubar-agenda" hidden={showingRecorder}>
+    {!showingRecorder && <>
     <header className="menubar-header">
       <div className="menubar-brand-line">
         <button type="button" className="menubar-brand" aria-label="打开 WorkDay" title="打开 WorkDay" onClick={onOpen}><WorkDayMark className="menubar-brand-mark" />WorkDay</button>
         <WeatherLine date={selectedDate} weather={weather}/>
       </div>
-      {recording?.active && <MenuRecordingBar key={recording.active.id} active={recording.active} recording={recording} />}
       {recording?.error && <p className="menubar-save-error" role="alert">{recording.error}</p>}
     </header>
     <main key={selectedDate} className="menubar-content" aria-label={`${selectedDate} 的会议与事项`} aria-busy={loading}>
@@ -319,16 +317,19 @@ export function MenubarView({ snapshot, now, loading, error, selectedDate, holid
         </section>}
       </>}
     </main>
+    </>}
+    {/* Keep an unfinished task draft when recording temporarily replaces the calendar. */}
     <QuickAdd onNewMeeting={onNewMeeting} onAdd={onAdd} selectedDate={selectedDate} today={today}/>
     </div>
-    <aside className="menubar-calendar-pane">
-      <MonthCalendar selectedDate={selectedDate} today={today} onSelect={onSelect} holidayMarks={holidayMarks} markerDates={snapshot?.markerDates}/>
+    <aside className="menubar-calendar-pane" hidden={showingRecorder}>
+      {!showingRecorder && <MonthCalendar selectedDate={selectedDate} today={today} onSelect={onSelect} holidayMarks={holidayMarks} markerDates={snapshot?.markerDates}/>}
     </aside>
   </div>;
 }
 
 export function MenubarApp() {
   const recording=useMenuRecording();
+  const showingRecorder=Boolean(liveRecording(recording));
   // A null selection follows the system date through midnight and timezone changes.
   const [selection,setSelection]=useState<string|null>(null);
   const [local,setLocal] = useState<MenubarLocal|null>(null);
@@ -348,16 +349,16 @@ export function MenubarApp() {
       meetings:meetings?.meetings??{status:'pending',message:null,items:[]}};
   },[local,agenda,selectedDate]);
   const [weather,setWeather]=useState<MenuWeather|null>(null);
-  useEffect(()=>watchMenuWeather(selectedDate,window.workdayMenubar!.getWeather,setWeather),[selectedDate]);
+  useEffect(()=>showingRecorder ? undefined : watchMenuWeather(selectedDate,window.workdayMenubar!.getWeather,setWeather),[selectedDate,showingRecorder]);
   const visibleMonth=selectedDate.slice(0,7);
   const [firstYear,lastYear]=useMemo(()=>{
     const days=monthDays(new Date(`${visibleMonth}-01T12:00:00`));
     return [days[0].getFullYear(),days[days.length-1].getFullYear()];
   },[visibleMonth]);
   const [holidays,setHolidays]=useState<Record<number,HolidayMark[]>>({});
-  useEffect(()=>watchMenuHolidays([firstYear,lastYear],window.workdayMenubar!.getHolidays,(year,marks)=>{
+  useEffect(()=>showingRecorder ? undefined : watchMenuHolidays([firstYear,lastYear],window.workdayMenubar!.getHolidays,(year,marks)=>{
     setHolidays(previous=>({...previous,[year]:marks}));
-  }),[firstYear,lastYear]);
+  }),[firstYear,lastYear,showingRecorder]);
   const holidayMarks=useMemo(()=>firstYear===lastYear?holidays[firstYear]:[...(holidays[firstYear]??[]),...(holidays[lastYear]??[])],[holidays,firstYear,lastYear]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -445,8 +446,9 @@ export function MenubarApp() {
     function onVisibility() {
       stopVisible();
       if (!visible()) return;
-      unsubscribe = bridge.subscribe(invalidate);
       document.addEventListener('keydown', onKey);
+      if (showingRecorder) { void readTheme(); return; }
+      unsubscribe = bridge.subscribe(invalidate);
       invalidate();
       clockTimer = setInterval(() => { if (checkDay() || Date.now() - lastRequest >= 60_000) requestRefresh(); }, 30_000);
     }
@@ -454,7 +456,7 @@ export function MenubarApp() {
     document.addEventListener('visibilitychange', onVisibility);
     onVisibility();
     return () => { active = false; stopVisible(); document.removeEventListener('visibilitychange', onVisibility); retry.current = () => {}; };
-  }, [storage,selection]);
+  }, [storage,selection,showingRecorder]);
   function selectDate(date:string|null){
     if(date===selection)return;
     setLocal(null);setAgenda(null);setError('');setLoading(true);setNow(new Date());setSelection(date);

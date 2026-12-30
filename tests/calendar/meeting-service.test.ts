@@ -1,6 +1,25 @@
 import {expect,it} from 'vitest';
 import {fixture} from '../fixtures/chat-service';
 import type {MeetingRecord} from '../../src/shared/meeting-records';
+import type {Source} from '../../src/shared/types';
+
+it('selects only the enabled default API chat model for automatic meeting minutes',async()=>{
+  const {service,store,model}=await fixture();
+  await service.call('settings.defaultModel',{model:null});
+  expect(service.meetingSummaryTarget()).toBeUndefined();
+  await service.call('settings.defaultModel',{model});
+  const source=store.get<Source>('sources',model.sourceId)!;
+  expect(service.meetingSummaryTarget()).toEqual({model,configVersion:source.configVersion});
+  for(const change of [{enabled:false},{protocol:'codex-cli' as const},{chatModelIds:[]},
+    {models:source.models.map(m=>({...m,supportsChat:false}))}]){
+    await store.transaction(()=>store.put('sources',{...source,...change}));
+    expect(service.meetingSummaryTarget()).toBeUndefined();
+  }
+  await store.transaction(()=>store.put('sources',source));
+  expect(service.reserveUpdate()).toBe(true);
+  expect(service.meetingSummaryTarget()).toBeUndefined();
+  service.cancelUpdate();
+});
 
 it('reserves updates and restore only outside a recording',async()=>{
   const {service}=await fixture();

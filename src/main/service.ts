@@ -284,15 +284,26 @@ export class AppService {
   },()=>({type:'stateChanged',meetings:true}));
  }
  canRecord(){return !this.restoring&&!this.updating&&!this.disposed}
+ private meetingDefault(){
+  if(!this.canRecord())return;
+  const model=this.store.get<{model:ModelRef|null}>('settings','default')?.model;
+  if(!model)return;
+  const source=this.store.get<Source>('sources',model.sourceId);
+  if(!source?.enabled||source.protocol==='codex-cli'||!this.chatModelIds(source).includes(model.modelId))return;
+  return {model,source};
+ }
+ meetingSummaryTarget():{model:ModelRef;configVersion:number}|undefined{
+  const selected=this.meetingDefault();
+  if(selected)return {model:selected.model,configVersion:selected.source.configVersion};
+ }
  async meetingMinutes(record:MeetingRecord,model:ModelRef,configVersion:number,signal:AbortSignal){
   const check=()=>{
    signal.throwIfAborted();
-   const selected=this.store.get<{model:ModelRef|null}>('settings','default')?.model;
-   const {source}=this.resolveModel(model);
-   requireThat(this.canRecord()&&source.protocol!=='codex-cli'&&source.configVersion===configVersion&&
-    selected?.sourceId===model.sourceId&&selected.modelId===model.modelId&&this.chatModelIds(source).includes(model.modelId),
+   const selected=this.meetingDefault();
+   requireThat(selected&&selected.source.configVersion===configVersion&&
+    selected.model.sourceId===model.sourceId&&selected.model.modelId===model.modelId,
     '默认模型配置已变化，请重新确认。','CONFLICT');
-   return source;
+   return selected.source;
   };
   return generateMinutes(record,async(instructions,input)=>{
    const source=check();

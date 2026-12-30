@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Meeting,ModelRef} from '../../shared/types';
 import type {MeetingActive,MeetingHeader,MeetingRecord,MeetingTurn,MeetingMinute,MeetingState} from '../../shared/meeting-records';
+import {recordingOffsets} from '../../shared/meeting-time';
 import {parse,requireThat} from '../validation';
 import type {Capture,CaptureEvents} from './capture';
 import type {MeetingModels} from './pack';
@@ -16,6 +17,7 @@ type Writer=(record:MeetingRecord,model:ModelRef,configVersion:number,signal:Abo
 type Start=(events:CaptureEvents)=>Capture;
 type Notify=(state:MeetingState)=>void;
 type ResolveMeeting=(meeting:Meeting)=>Promise<Meeting>;
+type SummaryTarget={model:ModelRef;configVersion:number};
 const iso=(ms:number)=>new Date(ms).toISOString();
 function header({id,meetingId,title,startedAt,endedAt,durationMs,version}:MeetingHeader):MeetingHeader{
   return {id,meetingId,title,startedAt,endedAt,durationMs,version};
@@ -48,16 +50,22 @@ export class MeetingController {
   private error?:string;
   private closed=false;
   private finishing?:Promise<void>;
+  private autoMinutes:boolean;
+  // undefined means opted out for this recording. null means no eligible model at start.
+  private autoTarget?:SummaryTarget|null;
   private summaries=new Map<string,AbortController>();
   private dirty=new Map<string,MeetingTurn>();
   private constructor(private db:MeetingDatabase,private models:MeetingModels,private start:Start,
     private write:Writer,private notify:Notify,private resolveMeeting:ResolveMeeting,private now:()=>number,
-    private makeReview?:()=>SpeakerReview){}
+    private makeReview?:()=>SpeakerReview,private getTarget?:()=>SummaryTarget|undefined){
+    this.autoMinutes=db.autoMinutes;
+  }
   static async open(directory:string,models:MeetingModels,start:Start,write:Writer,notify:Notify,resolveMeeting:ResolveMeeting,
-      now=Date.now,makeReview?:()=>SpeakerReview){
+      now=Date.now,makeReview?:()=>SpeakerReview,getTarget?:()=>SummaryTarget|undefined){
     const db=await MeetingDatabase.open(directory);
-    const controller=new MeetingController(db,models,start,write,notify,resolveMeeting,now,makeReview);
+    let controller:MeetingController;
     try{
+      controller=new MeetingController(db,models,start,write,notify,resolveMeeting,now,makeReview,getTarget);
       controller.records=db.headers();
       for(const h of controller.records){
         if(h.endedAt)continue;
@@ -75,9 +83,22 @@ export class MeetingController {
   }
   get busy(){return Boolean(this.lookup||this.active||this.summaries.size||['downloading','verifying','removing'].includes(this.models.state.status))}
   get recordingMeetingId(){return this.active?.meetingId??this.lookup?.id}
+  preview(){
+    const lines:Array<Pick<MeetingTurn,'id'|'startMs'|'speaker'|'text'>>=[];
+    if(!this.current||!this.active||this.active.status==='finishing')return lines;
+    const offsets=recordingOffsets(this.current);
+    for(const t of this.current.turns){
+      if(t.kind!=='speech'||this.dirty.has(t.id))continue;
+      const speaker=/^发言人 [1-9]\d*$/.test(t.speaker)?t.speaker:'未知发言人';
+      lines.push({id:t.id,startMs:offsets.get(t.id)!,speaker,text:t.text});
+    }
+    return lines;
+  }
   private liveState(){
     const a=this.active;
-    return a?{...a,durationMs:a.durationMs+(a.status==='recording'?Math.max(0,this.now()-this.began):0)}:null;
+    if(!a)return null;
+    if(a.status!=='recording')return {...a,partial:''};
+    return {...a,durationMs:a.durationMs+Math.max(0,this.now()-this.began)};
   }
   private updateActivity(){
     if(!this.closed&&this.active&&this.activity)this.activity(++this.revision,this.liveState()!);
@@ -85,7 +106,7 @@ export class MeetingController {
   }
   state():MeetingState{
     return {revision:this.revision,pack:this.models.state,records:[...this.records],detail:this.detail?structuredClone(this.detail):null,error:this.error,
-      active:this.liveState()};
+      autoMinutes:this.autoMinutes,active:this.liveState()};
   }
   private publish(){
     this.revision++;
@@ -112,7 +133,7 @@ export class MeetingController {
       return false;
     }
   }
-  private time(){return Math.max(0,this.now()-Date.parse(this.current!.startedAt))}
+  private time(now=this.now()){return Math.max(0,now-Date.parse(this.current!.startedAt))}
   private prepare(meeting?:Meeting){
     requireThat(this.models.state.status==='installed','请先安装会议转写包。');
     if(meeting!==undefined){
@@ -124,7 +145,6 @@ export class MeetingController {
       this.segment=0;
       this.speakers=0;
       this.reviewFailed=false;
-      this.detail=null;
     }
     const record=this.current!;
     this.error=undefined;
@@ -165,7 +185,13 @@ export class MeetingController {
           this.buffering?'转写准备中':undefined;
         this.updateActivity();
       },
-      partial:text=>{if(live()){active.partial=text;this.updateActivity()}},
+      partial:text=>{
+        if(!live())return;
+        // A decoder may still refine the last buffered words after mic stop.
+        // Keep them for the final transcript without emitting live captions.
+        active.partial=text;
+        if(active.status==='recording')this.updateActivity();
+      },
       // Audio arrives only after pack verification and mic readiness. A
       // review failure must never stop live captions or trigger a re-record.
       audio:this.makeReview?bytes=>{
@@ -183,7 +209,7 @@ export class MeetingController {
         if(this.review)this.boundaries.set(turn.id,cuts.map(c=>({...c,startMs:c.startMs+offset})));
         record.turns.push(turn);
         active.partial='';
-        if(this.persist([turn]))this.publish();
+        if(this.persist([turn])&&active.status==='recording')this.publish();
       },
       error:message=>{if(live())this.interrupt(message)}
     });
@@ -207,35 +233,35 @@ export class MeetingController {
     this.stop();
     if(!this.segment){
       if(message)this.failedStart=this.current;
-      this.active=null;this.current=undefined;this.error=message;
+      this.active=null;this.current=undefined;this.autoTarget=undefined;this.error=message;
     }
     else{this.active!.status=message?'interrupted':'paused';this.active!.message=message}
     this.publish();
   }
-  private freeze(){
+  private freeze(now:number){
     const record=this.current!,active=this.active!;
-    record.durationMs+=Math.max(0,this.now()-this.began);
+    record.durationMs+=Math.max(0,now-this.began);
     active.durationMs=record.durationMs;active.level=0;active.message=undefined;
   }
-  private keepTail(){
+  private keepTail(endMs:number){
     const active=this.active!,text=active.partial.trim();
     active.partial='';
     if(!text)return;
-    const endMs=this.time();
     const startMs=Math.min(endMs,Math.max(this.current!.turns.at(-1)?.endMs??0,endMs-2000));
     const turn:MeetingTurn={id:randomUUID(),kind:'speech',speaker:'未知发言人',uncertain:true,text,startMs,endMs};
     this.current!.turns.push(turn);
     this.dirty.set(turn.id,turn);
   }
   private pause(message?:string,save=true){
+    const now=this.now(),cutoff=this.time(now);
     this.stop();
     if(message)this.discardReview(true);
     else this.review?.pause();
-    this.freeze();
-    this.keepTail();
+    this.freeze(now);
+    this.keepTail(cutoff);
     const active=this.active!;
     active.status=message?'interrupted':'paused';active.message=message;
-    const g=gap(this.time(),this.time(),message||(this.buffering?'已暂停，未转写的声音已清除':'已暂停收音'));
+    const g=gap(cutoff,cutoff,message||(this.buffering?'已暂停，未转写的声音已清除':'已暂停收音'));
     this.current!.turns.push(g);
     this.dirty.set(g.id,g);
     if(save)this.persist();
@@ -243,25 +269,40 @@ export class MeetingController {
   }
   interrupt(message:string){
     this.lookup=undefined;
+    if(this.active?.status==='finishing')this.autoTarget=undefined;
     if(this.active?.status==='preparing')this.cancel(message);
     else if(this.active?.status==='recording')this.pause(message);
     if(this.review||this.active?.status==='finishing')this.discardReview(true);
   }
+  private summaryTarget(){
+    try{return structuredClone(this.getTarget?.()??null)}catch{return null}
+  }
+  private automaticSummary(record:MeetingRecord){
+    const target=this.autoTarget;
+    if(this.closed||target===undefined||!record.turns.some(t=>t.kind==='speech'&&t.text.trim()))return;
+    const current=this.summaryTarget();
+    if(target&&current&&target.configVersion===current.configVersion&&target.model.sourceId===current.model.sourceId&&
+      target.model.modelId===current.model.modelId)return target;
+    record.minutesError=target?'默认模型已更改，未自动生成纪要。':'录制时没有可用的默认 API 模型。';
+  }
   private async end(){
     const active=this.active!,record=this.current!;
-    const end=this.now();
-    if(active.status==='recording')this.freeze();
+    const end=this.now(),cutoff=this.time(end);
+    if(active.status==='recording')this.freeze(end);
     active.status='finishing';
-    this.publish();
+    active.message=undefined;
+    active.device='';
+    if(this.detail?.id===record.id)this.detail=null;
+    // Close the input before notifying any window. command() publishes the
+    // finishing state while the workers process the already accepted samples.
     try{await this.source?.stop(true)}
     catch{
       this.discardReview(true);
-      const t=this.time();
-      const g=gap(t,t,'末尾转写未完成');
+      const g=gap(cutoff,cutoff,'末尾转写未完成');
       record.turns.push(g);this.dirty.set(g.id,g);
     }
     this.epoch++;this.source=undefined;
-    this.keepTail();
+    this.keepTail(cutoff);
     try{
       const review=this.review;
       if(review){
@@ -276,15 +317,20 @@ export class MeetingController {
     }catch{this.reviewFailed=true}
     finally{this.discardReview()}
     const g=record.turns.at(-1);
-    if(g?.kind==='gap'){g.endMs=Math.max(g.startMs,end-Date.parse(record.startedAt));this.dirty.set(g.id,g)}
+    if(g?.kind==='gap'){g.endMs=Math.max(g.startMs,cutoff);this.dirty.set(g.id,g)}
     record.endedAt=iso(end);
     record.minutes=localMinutes(record.turns);
     if(this.reviewFailed&&this.makeReview&&record.turns.some(t=>t.kind==='speech')){
       record.reviewIncomplete=true;
     }
-    if(!this.persist()){record.endedAt=null;return}
+    const target=this.automaticSummary(record);
+    // Save the recovery hint together with the local excerpts. If the process
+    // exits or the AI result cannot be saved, reopening allows a manual retry.
+    if(target)record.minutesError='自动整理未完成，可重试。';
+    if(!this.persist()){record.endedAt=null;record.minutesError=undefined;return}
     this.error=undefined;
-    this.current=undefined;this.active=null;
+    this.current=undefined;this.active=null;this.autoTarget=undefined;
+    if(target)this.summarize(record,target.model,target.configVersion);
     this.publish();
   }
   private summarize(record:MeetingRecord,model:ModelRef,configVersion:number){
@@ -293,23 +339,36 @@ export class MeetingController {
     this.summaries.set(record.id,cancel);
     const version=record.version;
     record.generating=true;record.minutesError=undefined;
-    const done=(minutes?:MeetingMinute[])=>{
+    const run=async()=>{
+      let minutes:MeetingMinute[]|undefined;
+      try{minutes=await this.write(structuredClone(record),model,configVersion,cancel.signal)}
+      catch{/* Keep the transcript and show a generic failure only in this record. */}
       if(cancel.signal.aborted||this.closed)return;
       this.summaries.delete(record.id);
       if(this.records.find(h=>h.id===record.id)?.version!==version)return;
-      record.generating=false;
-      if(minutes?.length){record.minutes=minutes;record.minutesStale=false}
-      else record.minutesError='生成失败，已保留原文和现有纪要。可重新生成。';
-      try{this.save(record)}catch{this.error='无法保存纪要，请检查可用空间。'}
+      const draft={...record,generating:false};
+      if(minutes?.length){draft.minutes=minutes;draft.minutesStale=false}
+      else draft.minutesError='生成失败，已保留原文和现有纪要。可重新生成。';
+      try{this.save(draft)}catch{
+        if(this.detail?.id===record.id){
+          this.detail.generating=false;
+          this.detail.minutesError='无法保存纪要，请检查可用空间。';
+        }
+      }
       this.publish();
     };
-    void this.write(structuredClone(record),model,configVersion,cancel.signal).then(done,()=>done());
+    void run();
   }
   async command(input:unknown){
     requireThat(!this.closed,'录制已关闭。');
     const c=parse(meetingCommand,input);
     switch(c.type){
       case 'state':return this.state();
+      case 'autoMinutes':
+        this.db.autoMinutes=c.enabled;
+        this.autoMinutes=c.enabled;
+        if(!c.enabled)this.autoTarget=undefined;
+        break;
       case 'show':throw new Error('Only available through the menu bar');
       case 'install':requireThat(!this.active,'请先结束录制。');void this.models.install();break;
       case 'cancelInstall':this.models.cancel();break;
@@ -320,6 +379,7 @@ export class MeetingController {
         // Calendar lookup can outlive a double click, a window or a sleep cycle.
         const token={id:c.meeting.id};
         this.lookup=token;
+        this.autoTarget=this.autoMinutes&&this.getTarget?this.summaryTarget():undefined;
         try{
           const meeting=await this.resolveMeeting(c.meeting);
           requireThat(this.lookup===token&&!this.closed,'录制已取消。');
@@ -358,7 +418,10 @@ export class MeetingController {
       case 'open':{
         const record=!c.id?null:this.current?.id===c.id?this.current:this.db.read(c.id);
         requireThat(record!==undefined,'会议记录已删除。');
-        if(record)record.generating=this.summaries.has(record.id);
+        if(record){
+          record.generating=this.summaries.has(record.id);
+          if(record.generating)record.minutesError=undefined;
+        }
         this.detail=record;break;
       }
       case 'note':{
@@ -388,8 +451,11 @@ export class MeetingController {
   async dispose(){
     if(this.closed)return;
     this.closed=true;
+    this.lookup=undefined;
+    this.autoTarget=undefined;
     this.discardReview();
     for(const job of this.summaries.values())job.abort();
+    this.summaries.clear();
     this.models.changed=()=>{};
     if(this.active?.status==='preparing')this.cancel();
     if(this.active)await (this.active.status==='finishing'?this.finishing:this.end());

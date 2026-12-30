@@ -1,11 +1,11 @@
 import { UnstyledButton } from '@mantine/core';
-import type { MeetingMinute, MeetingRecord } from '../../shared/meeting-records';
+import type { MeetingMinute, MeetingRecord, MeetingTurn } from '../../shared/meeting-records';
 import { Icon } from '../shared/icons';
 import { Hint } from '../shared/ui';
-import { elapsed } from './recording';
 
 type Props = {
   record: MeetingRecord;
+  timeOf: (turn: MeetingTurn) => string;
   hasSpeech: boolean;
   selected?: number;
   showSource: (id: string, index: number) => void;
@@ -31,7 +31,7 @@ function heading(minute: MeetingMinute, previous?: MeetingMinute) {
   return minute.kind;
 }
 
-export function MinutesDocument({ record, hasSpeech, selected, showSource }: Props) {
+export function MinutesDocument({ record, hasSpeech, selected, showSource, timeOf }: Props) {
   const { minutes, generating, minutesError, endedAt } = record;
   if (!endedAt && !minutes.length) return <p className="muted">结束录制后，可用 AI 整理纪要。</p>;
   const turns = new Map(record.turns.map(turn => [turn.id, turn]));
@@ -41,7 +41,7 @@ export function MinutesDocument({ record, hasSpeech, selected, showSource }: Pro
       {minute.turnIds.map(id => {
         const turn = turns.get(id);
         if (!turn) return <span key={id}>来源已移除</span>;
-        const time = elapsed(turn.startMs);
+        const time = timeOf(turn);
         return <Hint key={id} label={turn.text}>
           <UnstyledButton type="button" aria-label={'查看原文 ' + time} onClick={() => showSource(id, index)}>
             {time}

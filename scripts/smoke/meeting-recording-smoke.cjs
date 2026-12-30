@@ -10,6 +10,11 @@ const output=path.join(root,'output/playwright/meeting-recording');
 
 function fixture(load,root){
   const {MeetingModels}=load(root+'/pack.js');
+  const {MeetingController}=load(root+'/controller.js');
+  // Exercise a long pause and a delayed decoder without waiting in real time.
+  let clock=Date.now();
+  const open=MeetingController.open;
+  MeetingController.open=function(...args){args[6]=()=>clock;return open.apply(this,args)};
   const capture=load(root+'/capture.js');
   const calls=globalThis.__recording={started:0,stopped:0};
   MeetingModels.prototype.install=async function(){
@@ -20,12 +25,21 @@ function fixture(load,root){
     const round=++calls.started;
     setImmediate(()=>{
       if(round===3){events.error('无法使用麦克风。');return}
+      if(round===2)clock+=415000;
       events.ready('模拟麦克风');
+      clock+=round===1?180000:201000;
       events.level(0.42);
       events.speech({text:round===1?'周一先做小范围测试。':'周五再看结果。',speaker:'发言人 1',startMs:0,endMs:100});
-      events.partial('正在说话');
+      events.partial(round===1?'先核对数据。':'完成后一起复盘。');
     });
-    return {async stop(){calls.stopped++}};
+    return {async stop(graceful){
+      calls.stopped++;
+      if(graceful&&round===2&&!globalThis.__fixtureClosing){
+        clock+=24000;
+        events.partial('延迟返回的尾句');
+        await new Promise(resolve=>{globalThis.__completeTail=resolve});
+      }
+    }};
   };
 }
 async function main(){
@@ -53,19 +67,32 @@ async function main(){
     await page.getByRole('navigation',{name:'全局导航'}).waitFor();
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
     assert.equal((await state()).pack.status,'absent');
-    const popup=app.windows().find(w=>w!==page);
+    const popup=app.windows().find(w=>w!==page)??await app.waitForEvent('window',{predicate:w=>w!==page,timeout:12000});
     assert.ok(popup);
     const menu=cmd=>popup.evaluate(c=>window.workdayMenubar.meetings.command(c),cmd);
+    const menuWindow=await app.browserWindow(popup);
+    const showMenu=()=>menuWindow.evaluate(w=>w.showInactive());
     assert.equal((await menu({type:'install'})).ok,false);
     assert.equal((await menu({type:'start',meeting:null})).ok,false);
     assert.equal((await menu({type:'show',meeting:null})).ok,false);
     assert.equal(await button('录制临时会议').count(),0);
+    assert.equal((await menu({type:'show',meeting})).ok,false);
+    await showMenu();
     assert.equal((await menu({type:'show',meeting})).ok,true);
-    await button('前往设置').click();
     await button('下载并安装').waitFor();
+    assert.equal(await page.getByRole('dialog').count(),0);
     await shot('settings');
     await button('下载并安装').click();
     await button('移除',page.locator('.system-meeting-pack')).waitFor();
+    const auto=page.locator('#auto-minutes');
+    assert.equal(await auto.isChecked(),true);
+    const autoLabel=page.getByText('会后自动整理纪要',{exact:true});
+    await autoLabel.click();
+    await page.locator('#auto-minutes:not(:checked):enabled').waitFor({state:'attached'});
+    assert.equal((await state()).autoMinutes,false);
+    await autoLabel.click();
+    await page.locator('#auto-minutes:checked:enabled').waitFor({state:'attached'});
+    await shot('installed');
     assert.equal((await state()).active,null);
     await button('返回原会议').click();
     await button('新增会议').waitFor();
@@ -127,7 +154,8 @@ async function main(){
     await win.evaluate(w=>w.setSize(660,620));
     await page.waitForFunction(()=>innerWidth===660);
     await shot('paused');
-    assert.equal((await menu({type:'resume',id:active.id})).ok,true);
+    assert.equal((await menu({type:'resume',id:active.id})).ok,false);
+    await button('继续',row).click();
     await button('暂停',row).waitFor();
     await button('查看原文',row).click();
     await page.locator('.transcript-entry').filter({hasText:'周五再看结果'}).waitFor();
@@ -143,7 +171,23 @@ async function main(){
     const firstSpeech=transcript.locator('article[data-kind="speech"]').filter({hasText:'周一先做小范围测试'});
     await firstSpeech.waitFor({state:'hidden'});
     await button('结束',page.locator('.transcript')).click();
-    await button('AI 整理纪要').waitFor();
+    await transcript.waitFor({state:'hidden'});
+    assert.equal((await state()).detail,null);
+    await button('查看原文',row).click();
+    await transcript.getByText('已停止收音 · 整理中').waitFor();
+    assert.equal(await transcript.locator('.recording-status time').innerText(),'06:21');
+    assert.match(await transcript.innerText(),/间隔 06:55/);
+    assert.equal(await transcript.locator('article[data-kind="speech"] time').last().innerText(),'03:00');
+    assert.doesNotMatch(await transcript.innerText(),/识别中|等待发言|延迟返回的尾句/);
+    const frozen=(await state()).active.durationMs;
+    await shot('stopped');
+    await app.evaluate(()=>globalThis.__completeTail());
+    await page.waitForFunction(async()=>!(await window.workday.meetings.command({type:'state'})).value.active);
+    const ended=(await state()).detail;
+    assert.equal(ended.durationMs,frozen);
+    assert.equal(ended.turns.at(-1).text,'延迟返回的尾句');
+    assert.equal(ended.turns.at(-1).endMs,Date.parse(ended.endedAt)-Date.parse(ended.startedAt));
+    await button('原文').click();
     assert.equal(await count.count(),0);
     assert.equal(await filter.inputValue(),'','live speaker labels may change at the end');
     await firstSpeech.waitFor();
@@ -183,7 +227,10 @@ async function main(){
     await button('删除').click();
     await page.locator('.transcript').waitFor({state:'hidden'});
     assert.deepEqual((await state()).records,[]);
+    await showMenu();
     assert.equal((await menu({type:'show',meeting})).ok,true);
+    await button('写手记').waitFor();
+    assert.equal(await page.getByRole('dialog').count(),0);
     await button('写手记').click();
     await page.getByRole('textbox',{name:'手记',exact:true}).fill('本地手记');
     await button('保存').click();
@@ -233,6 +280,9 @@ async function main(){
     assert.deepEqual(errors,[]);
     console.log('PASS immediate and scheduled creation, edit, delete, denied calendar, meeting-only recording, forged and stale targets, double click, setup, menu isolation, pause, resume, speaker count, filter reset, transcript, minutes, split, merge, delete and private notes');
   }catch(e){await shot('failure');throw e}
-  finally{await app.close()}
+  finally{
+    await app.evaluate(()=>{globalThis.__fixtureClosing=true;globalThis.__completeTail?.()}).catch(()=>{});
+    await app.close();
+  }
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

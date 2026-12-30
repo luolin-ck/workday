@@ -32,10 +32,14 @@
 
 ## 维护者发版
 
+先核对远端 main、版本标签和最新稳定版。常规迭代在最新稳定版基础上递增一个补丁号。开发时使用隔离测试窗口，保留本机已安装的正式版，直到 GitHub 发布完成。
+
 1. 在 main 上通过 `npm version X.Y.Z --no-git-tag-version` 更新两个包文件，按[更新说明规范](../AGENTS.md#每次发版的更新说明)编写 `docs/releases/X.Y.Z.md`。第一段写 1 至 3 条摘要，每行最多 21 个字。用空行隔开详情，升级提醒单独一行以「注意：」开头。全文最多 1000 个字符。参考 [0.2.5 示例](releases/0.2.5.md)。运行 `npm run check:release-notes`，修正所有报错并核对实际改动后再提交。
 2. 运行类型检查、测试和构建，提交代码和说明。给同一提交打 `vX.Y.Z` 标签，推送 main 与该标签。日常提交跳过发布。若已有标签未触发构建，可用 Actions 的 Run workflow 输入原标签，或向 main 推送首行严格为 `Publish existing tag vX.Y.Z` 的提交。两个入口都会检出该标签的代码。
 3. [发布流程](../.github/workflows/release.yml) 在两台不同架构的 macOS 运行器上构建，校验版本、解包及签名。两个架构都会在构建前的发布测试和生成更新包时校验说明，上传前再用客户端读取清单，核对说明与版本文件一致。任一检查失败都会阻止发布。两个架构的全部文件齐备后，核对 GitHub Release 正文与版本文件。若 GitHub 附加了变更记录或比较链接，执行 `gh release edit vX.Y.Z --notes-file docs/releases/X.Y.Z.md`，再读取正文确认一致。检查 [Actions](https://github.com/luolin-ck/workday/actions) 与 Release 资产。请勿挪动已发布的标签，修复时递增版本。
 4. 客户端按 [GitHub 最新版本固定链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) 读取 `WorkDay-mac-<arch>.json`。下载地址由版本及架构在本地拼出，文件名为 `WorkDay-X.Y.Z-mac-<arch>.zip`。开发机可在打包后用 `node scripts/smoke/update-package-smoke.cjs` 验证客户端完整解包路径。
+
+5. 确认新版本已成为最新稳定版，两个架构的发布清单、文件和说明均通过校验，再从该 Release 更新本机。按[本机更新约定](../AGENTS.md#验证与数据)验证候选包、保留回滚包，替换后核对运行路径、版本和签名。发布未完成时保留当前正式版。
 
 ### 增量包的生成与验证
 

@@ -14,11 +14,19 @@ export class MeetingDatabase {
     const db=new DatabaseSync(file);
     db.exec(`PRAGMA secure_delete=ON;
       PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, header TEXT NOT NULL, metadata TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY, meeting TEXT REFERENCES meetings(id) ON DELETE CASCADE,
           start INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS by_time ON turns(meeting,start);`);
     return new MeetingDatabase(db);
+  }
+  get autoMinutes(){
+    const row=this.db.prepare("SELECT value FROM preferences WHERE key='autoMinutes'").get();
+    return row===undefined||row.value===1;
+  }
+  set autoMinutes(enabled:boolean){
+    this.db.prepare("INSERT OR REPLACE INTO preferences(key,value) VALUES('autoMinutes',?)").run(Number(enabled));
   }
   headers():MeetingHeader[]{
     return this.db.prepare('SELECT header FROM meetings ORDER BY rowid DESC').all().map(row=>JSON.parse(String(row.header)));

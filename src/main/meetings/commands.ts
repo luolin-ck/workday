@@ -8,6 +8,7 @@ const name=z.string().trim().min(1).max(120);
 const content=z.string().trim().min(1).max(10000);
 export const meetingCommand=z.union([
   z.object({type:z.enum(['state','install','cancelInstall','remove'])}).strict(),
+  z.object({type:z.literal('autoMinutes'),enabled:z.boolean()}).strict(),
   z.object({type:z.enum(['start','show']),meeting}).strict(),
   z.object({type:z.enum(['pause','resume','finish','cancelStart']),id}).strict(),
   z.object({type:z.literal('speakerCount'),id,count:z.number().int().min(0).max(8)}).strict(),

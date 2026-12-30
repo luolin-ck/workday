@@ -45,6 +45,9 @@
   margin-left:var(--space-12);
 }
 .meeting-titlebar .recording-device {max-width:12em}
+.meeting-notice {min-width:0;font-size:var(--text-xs);color:var(--muted)}
+.meeting-notice>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meeting-notice>button {flex:none;color:var(--text)}
 .recording-status {
   gap:var(--space-6);
   white-space:nowrap;
@@ -78,7 +81,7 @@
 }
 .system-meeting-pack h2 {font-size:var(--text-md)}
 .meeting-pack-row {margin-top:var(--space-12);gap:var(--space-8);flex-wrap:wrap}
-.meeting-pack-row>div {margin-right:auto;display:grid;gap:var(--space-4)}
+.meeting-pack-row>div:first-child {margin-right:auto;display:grid;gap:var(--space-4)}
 .meeting-pack-row strong {font-size:var(--text-md);font-weight:var(--weight-medium)}
 .meeting-pack-row .muted {font-size:var(--text-sm)}
 .meeting-history-row {

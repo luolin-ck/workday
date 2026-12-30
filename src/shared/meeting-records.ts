@@ -54,6 +54,10 @@ export interface MeetingActive extends MeetingHeader {
 }
 export interface MeetingState {
   revision: number;
+  autoMinutes?: boolean;
+  // Visible menu only. A level/partial update (null) retains this session's lines.
+  // An absent preview clears them, including when the panel hides.
+  preview?: Array<Pick<MeetingTurn, 'id' | 'startMs' | 'speaker' | 'text'>> | null;
   pack: MeetingPack;
   active: MeetingActive | null;
   records: MeetingHeader[];
@@ -63,6 +67,7 @@ export interface MeetingState {
 
 export type MeetingCommand =
   | {type:'state' | 'install' | 'cancelInstall' | 'remove'}
+  | {type:'autoMinutes'; enabled:boolean}
   | {type:'start'|'show'; meeting: Meeting}
   | {type:'pause' | 'resume' | 'finish' | 'cancelStart'; id:string}
   | {type:'speakerCount'; id:string; count:number}

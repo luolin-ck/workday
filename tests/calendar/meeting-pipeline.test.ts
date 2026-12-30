@@ -21,6 +21,43 @@ function fixture(permission=async()=>true,verify=async(_signal:AbortSignal)=>{},
   return {events,launch,capture,child};
 }
 describe('local-only speech pipeline',()=>{
+ it('settles finish even if a stuck worker never acknowledges termination',async()=>{
+   const f=fixture();
+   await new Promise(r=>setImmediate(r));
+   f.child('input').stderr.write('{"type":"ready","device":"模拟"}\n');
+   const worker=f.child('asr');
+   worker.stdin.removeAllListeners('end');
+   worker.kill.mockImplementation(()=>true);
+   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+   try{
+     let outcome='pending';
+     const done=f.capture.stop(true).then(()=>{outcome='success'},()=>{outcome='failed'});
+     await vi.advanceTimersByTimeAsync(15001);
+     const atDeadline=outcome;
+     worker.emit('close',1);
+     await done;
+     expect(worker.kill).toHaveBeenCalled();
+     expect(atDeadline).toBe('failed');
+   }finally{vi.useRealTimers()}
+ });
+ it('immediately rejects and wipes microphone bytes delivered after stop while earlier audio is still draining',async()=>{
+   let unlock!:()=>void;
+   const f=fixture(async()=>true,()=>new Promise<void>(resolve=>{unlock=resolve}));
+   await new Promise(r=>setImmediate(r));
+   const mic=f.child('input'),early=Buffer.alloc(1600,1),late=Buffer.alloc(1600,2);
+   const audio=vi.fn((bytes:Buffer)=>bytes[0]);
+   Object.assign(f.events,{audio});
+   mic.stderr.write('{"type":"ready","device":"模拟"}\n');
+   mic.stdout.write(early);
+   const done=f.capture.stop(true);
+   expect(mic.stdin.writableEnded).toBe(true);
+   mic.stdout.write(late);
+   expect(late.every(n=>n===0)).toBe(true);
+   unlock();await done;
+   expect(audio).toHaveBeenCalledOnce();
+   expect(audio).toHaveReturnedWith(1);
+   expect(early.every(n=>n===0)).toBe(true);
+ });
  it('passes only verified PCM and ephemeral word boundaries to a meeting review',async()=>{
    const f=fixture();
    const review=vi.fn((bytes:Buffer)=>bytes[0]);

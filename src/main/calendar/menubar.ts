@@ -6,7 +6,9 @@ import {AppError,date,holidayMark,holidayYear,requireThat} from '../validation';
 import {schemas} from '../schemas';
 import {DateTime} from 'luxon';
 import type {Operations} from '../../shared/api';
+import type {MeetingState} from '../../shared/meeting-records';
 import {menubarTaskSave,parseMenubarTaskUpdate} from './menubar-actions';
+import {recordingIcon,type RecordingMark} from './recording-icon';
 
 export function createMenubar(options:{screenshot?:()=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;openMeetingEditor:(date:string)=>void;quit:()=>void}){
  const image=nativeImage.createFromPath(options.icon);image.setTemplateImage(true);
@@ -27,9 +29,55 @@ export function createMenubar(options:{screenshot?:()=>void;renderer:string;prel
  const notify=(scope:'all'|'tasks')=>{if(!disposed&&popup.isVisible())popup.webContents.send('workday:menubar:invalidate',scope);};
  const invalidate=()=>{calendar.invalidate();notify('all');};
  const invalidateTasks=()=>notify('tasks');
- const hide=()=>{if(!disposed)popup.hide();};
- const place=()=>{if(disposed)return;const bounds=tray.getBounds();popup.setBounds(popoverBounds(bounds,screen.getDisplayMatching(bounds).workArea,contentHeight));};
- const show=()=>{place();popup.show();popup.focus();notify('all');};
+ let mark:RecordingMark|undefined;
+ let redacted:MeetingState|undefined,protectedPanel=false;
+ let hover:ReturnType<typeof setTimeout>|undefined,watch:ReturnType<typeof setInterval>|undefined;
+ const cancelHover=()=>{clearTimeout(hover);hover=undefined};
+ function stopWatching(){clearInterval(watch);watch=undefined}
+ function clearTimers(){cancelHover();stopWatching()}
+ const hide=()=>{clearTimers();if(!disposed)popup.hide()};
+ function sendMeeting(state:MeetingState){
+  if(!disposed&&popup.webContents.getURL()===url)popup.webContents.send('workday:meeting-state',state);
+ }
+ popup.on('hide',()=>{
+  // macOS can finish hiding the old panel after the pointer has returned.
+  // A new hover or a reopened window belongs to the next interaction.
+  if(disposed||popup.isVisible())return;
+  stopWatching();
+  if(redacted)sendMeeting(redacted);
+ });
+ powerMonitor.on('lock-screen',hide);
+ powerMonitor.on('suspend',hide);
+ const place=()=>{
+  if(disposed)return;
+  const bounds=tray.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
+  popup.setBounds(popoverBounds(bounds,area,contentHeight));
+ };
+ const contains=({x,y,width,height}:Electron.Rectangle,point:Electron.Point)=>
+  point.x>=x&&point.x<x+width&&point.y>=y&&point.y<y+height;
+ function show(){
+  clearTimers();
+  place();
+  if(!mark){popup.show();popup.focus();notify('all');return}
+  popup.showInactive();
+  // A brief grace period lets the pointer cross the gap below the status item.
+  // Only track while the panel is actually open.
+  let outside=0;
+  watch=setInterval(()=>{
+   if(disposed||!popup.isVisible()){stopWatching();return}
+   const point=screen.getCursorScreenPoint();
+   if(contains(tray.getBounds(),point)||contains(popup.getBounds(),point))outside=0;
+   else if(++outside===3)hide();
+  },90);
+ }
+ tray.on('mouse-enter',()=>{
+  if(!mark||disposed||popup.isVisible())return;
+  cancelHover();
+  hover=setTimeout(()=>{
+   if(!disposed&&mark&&!popup.isVisible()&&contains(tray.getBounds(),screen.getCursorScreenPoint()))show();
+  },260);
+ });
+ tray.on('mouse-leave',cancelHover);
  popup.on('close',event=>{if(!disposed){event.preventDefault();hide();}});
  popup.on('blur',()=>{
   if(disposed)return;
@@ -92,7 +140,13 @@ export function createMenubar(options:{screenshot?:()=>void;renderer:string;prel
  handle('hide',0,'无法关闭菜单栏窗口',()=>{hide();return true;});
  handle('height',1,'无法调整窗口高度',value=>{
   requireThat(typeof value==='number'&&Number.isFinite(value)&&value>0,'窗口高度无效');
-  contentHeight=Math.ceil(value);place();return true;
+  if(!mark){
+   contentHeight=Math.ceil(value);place();
+   // The renderer only measures the visible calendar after switching away
+   // from the recorder. Keep protection on until that first calendar frame.
+   if(protectedPanel&&popup.isVisible()){popup.setContentProtection(false);protectedPanel=false}
+  }
+  return true;
  });
  const saveError='无法保存事项，请检查输入或磁盘空间后重试';
  handle('add-task',[1,2],saveError,async(...args)=>{
@@ -114,18 +168,37 @@ export function createMenubar(options:{screenshot?:()=>void;renderer:string;prel
   }finally{updating.delete(request.id);}
  });
  void popup.loadFile(options.renderer);
- let status='';
  return {invalidate,invalidateTasks,hide,
+  visible:()=>!disposed&&popup.isVisible(),
+  previewVisible:()=>!disposed&&!!mark&&popup.isVisible(),
   owns:(event:IpcMainInvokeEvent)=>!disposed&&trustedMenubarSender(popup.webContents,event,url),
-  meetingState(state:import('../../shared/meeting-records').MeetingState){
+  meetingState(state:MeetingState){
    if(disposed)return;
-   const next=state.active?.status??'';
-   if(status!==next){
-    status=next;
-    tray.setTitle(status==='recording'?'录制中':status==='paused'?'暂停':status==='interrupted'?'收音中断':'');
+   const next=state.active?.status==='finishing'?undefined:state.active?.status;
+   const changed=mark!==next;
+   if(changed){
+    if(Boolean(mark)!==Boolean(next)){
+     hide();
+     if(next&&!protectedPanel){popup.setContentProtection(true);protectedPanel=true}
+    }
+    mark=next;
+    tray.setImage(mark?recordingIcon(mark):image);
+    tray.setToolTip(mark?'':'WorkDay · 今天');
+    place();
    }
-   if(popup.isVisible()&&popup.webContents.getURL()===url)popup.webContents.send('workday:meeting-state',state);
+   redacted=mark&&state.active?{...state,active:{...state.active,partial:''},preview:undefined}:undefined;
+   if(changed||popup.isVisible()||!state.active)sendMeeting(state);
   },
-  dispose(){if(disposed)return;disposed=true;for(const channel of channels)ipcMain.removeHandler(channel);screen.removeListener('display-metrics-changed',onDisplay);screen.removeListener('display-removed',onDisplay);powerMonitor.removeListener('resume',invalidate);tray.destroy();popup.destroy();}
+  dispose(){
+   if(disposed)return;
+   disposed=true;clearTimers();redacted=undefined;
+   for(const channel of channels)ipcMain.removeHandler(channel);
+   screen.removeListener('display-metrics-changed',onDisplay);
+   screen.removeListener('display-removed',onDisplay);
+   powerMonitor.removeListener('resume',invalidate);
+   powerMonitor.removeListener('lock-screen',hide);
+   powerMonitor.removeListener('suspend',hide);
+   tray.destroy();popup.destroy();
+  }
  };
 }

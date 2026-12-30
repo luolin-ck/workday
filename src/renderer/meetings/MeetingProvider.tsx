@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { Button, Textarea } from '@mantine/core';
 import type { Meeting } from '../../shared/types';
 import type { MeetingCommand, MeetingState } from '../../shared/meeting-records';
 import { InputError, Modal, localDate, useApp, type Page } from '../shared/ui';
-import { initialState, packGuide, RecordingContext, type MeetingOrigin } from './recording';
+import { initialState, RecordingContext, type MeetingOrigin } from './recording';
 import { MeetingHistory, Transcript } from './Transcript';
 
 export { MeetingTitlebar } from './MeetingRow';
@@ -12,7 +12,6 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
   const { go, openDay } = useApp();
   const [state, setState] = useState(initialState);
   const [history, setHistory] = useState(false);
-  const [setup, setSetup] = useState<MeetingOrigin | null>(null);
   const [origin, setOrigin] = useState<MeetingOrigin | null>(null);
   const [focus, setFocus] = useState<MeetingOrigin | null>(null);
   const [failure, setFailure] = useState('');
@@ -27,7 +26,7 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     if (next.revision < latest.current.revision) return;
     latest.current = next;
     setState(next);
-    if (next.active || next.pack.status === 'installed') setSetup(null);
+    if (next.active) setFailure('');
     if (next.detail) setHistory(false);
   }, []);
   const command = useCallback(async (cmd: MeetingCommand) => {
@@ -52,6 +51,15 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     }
   }, [command]);
 
+  // The main process handles installed menu-bar starts. A pending setup link
+  // must never start the microphone, even if installation has since finished.
+  const openSetup = useEffectEvent(async (meeting: Meeting) => {
+    if (latest.current.active || latest.current.pack.status === 'installed') return;
+    setHistory(false);
+    if (latest.current.detail) await command({ type: 'open', id: null });
+    settings({ meeting, date: meeting.startDate ?? localDate(new Date(meeting.start)) });
+  });
+
   useEffect(() => {
     const bridge = window.workday.meetings;
     if (!bridge) return;
@@ -64,13 +72,10 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     let mounted = true;
     const off = bridge.onOpen(async meeting => {
       await initialized;
-      if (!mounted || latest.current.active) return;
-      setHistory(false);
-      if (latest.current.pack.status === 'installed') return record(meeting);
-      setSetup({ meeting, date: meeting.startDate ?? localDate(new Date(meeting.start)) });
+      if (mounted) await openSetup(meeting).catch(e => setFailure(e.message));
     });
     return () => { mounted = false; unsubscribe(); stopActivity?.(); off(); };
-  }, [command, receive, record]);
+  }, [command, receive]);
 
   useEffect(() => {
     if (!state.error) setDismissed('');
@@ -82,7 +87,6 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
   }, [focus]);
 
   function settings(source: MeetingOrigin) {
-    setSetup(null);
     setOrigin(source);
     go('设置', 'meetingPack');
   }
@@ -93,10 +97,18 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     openDay?.(origin.date);
   }
 
-  const guide = packGuide(pack);
+  const dismiss = () => { setNote(undefined); setDismissed(state.error ?? ''); setFailure(''); };
   const error = failure || (state.error !== dismissed ? state.error : '');
   return <RecordingContext.Provider value={{
     state, command, rowVisible: page === 'Home' && rowVisible, showRow,
+    notice: error && !active && !detail && <div className="meeting-titlebar meeting-notice" role="alert">
+      <span title={error}>{error}</span>
+      {!failure && <Button type="button" variant="subtle" onClick={() => setNote('')}>写手记</Button>}
+      {pack.status === 'failed' && <Button type="button" variant="subtle" onClick={() => {
+        dismiss(); go('设置', 'meetingPack');
+      }}>前往设置</Button>}
+      <Button type="button" variant="subtle" onClick={dismiss}>关闭</Button>
+    </div>,
     history: () => setHistory(true), request: record,
     settings: meeting => settings({ meeting, date }), back: origin ? back : null,
     focus: page === 'Home' && focus?.date === date ? focus : null, focused: () => setFocus(null)
@@ -105,26 +117,10 @@ export function MeetingProvider({ children, page, date }: { children: ReactNode;
     {history && !detail && <MeetingHistory onClose={() => setHistory(false)} />}
     {detail && <Transcript key={detail.id} record={detail}
       onClose={() => void command({ type: 'open', id: null }).catch(e => setFailure(e.message))} />}
-    {setup && !active && <Modal confirmation title={'录制前' + guide.hint}
-      submit="前往设置" closeLabel={guide.dismiss}
-      onClose={() => setSetup(null)} onSubmit={async () => {
-        if (detail) await command({ type: 'open', id: null });
-        settings(setup);
-      }}>
-      <p>{guide.message}</p>
-    </Modal>}
-    {error && !detail && !setup && <Modal title={note === undefined ? '会议转写' : '写手记'}
-      onClose={() => { setNote(undefined); setDismissed(state.error ?? ''); setFailure(''); }}
-      onSubmit={note === undefined ? undefined : async () => { await command({ type:'saveNote', text:note }); setNote(undefined); }}
-      submitDisabled={!note?.trim()}
-      footerActions={note === undefined && !active && !failure && <>
-        <Button type="button" onClick={() => setNote('')}>写手记</Button>
-        {pack.status === 'failed' && <Button type="button" onClick={()=>{
-          setDismissed(state.error ?? ''); go('设置', 'meetingPack');
-        }}>前往设置</Button>}
-      </>}>
-      {note === undefined ? <p role="alert">{error}</p>
-        : <Textarea aria-label="手记" value={note} minRows={4} autosize onChange={e=>setNote(e.currentTarget.value)} />}
+    {note !== undefined && error && !detail && <Modal title="写手记" onClose={dismiss}
+      onSubmit={async () => { await command({ type:'saveNote', text:note }); setNote(undefined); }}
+      submitDisabled={!note.trim()}>
+      <Textarea aria-label="手记" value={note} minRows={4} autosize onChange={e=>setNote(e.currentTarget.value)} />
     </Modal>}
   </RecordingContext.Provider>;
 }

@@ -78,9 +78,14 @@ function engines(launch:Launch,signal:AbortSignal,onError:(message:string)=>void
     async drain(){
       draining=true;
       for(const child of processes)child.stdin.end();
-      const limit=setTimeout(()=>{failed=true;kill()},15000);
+      // A worker can exit while a descendant still holds its pipe. Do not
+      // keep the meeting in 'finishing' waiting for a missing close event.
+      let limit:NodeJS.Timeout|undefined;
+      const timedOut=new Promise<never>((_,reject)=>{
+        limit=setTimeout(()=>{reject(new Error(workerError));kill()},15000);
+      });
       try{
-        await Promise.all(closed);
+        await Promise.race([Promise.all(closed),timedOut]);
         if(failed)throw new Error(workerError);
       }finally{clearTimeout(limit)}
     }
