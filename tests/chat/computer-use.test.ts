@@ -1,11 +1,13 @@
 import {expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {fixture,done} from '../fixtures/chat-service';
+import {settledRequest} from '../fixtures/request-completion';
+import type {WorkRecord} from '../../src/main/cowork/work-coordinator';
 import {createTurnFixture} from '../fixtures/codex-turn';
 import {AppError} from '../../src/main/validation';
 import {validateToolBatch} from '../../src/main/chat/model-validation';
 import {BUILTIN_HARNESS_IDS} from '../../src/shared/cowork';
-import {emptyContext} from '../../src/shared/types';
+import {emptyContext,type Conversation} from '../../src/shared/types';
 
 const name='workday_desktop';
 const send=(f:Awaited<ReturnType<typeof fixture>>,text='请读取当前应用窗口')=>
@@ -60,7 +62,7 @@ it('revokes desktop grants when access is disabled',async()=>{
 
 const unusedHost=()=>({execute:vi.fn(),release:vi.fn(),active:()=>false,revoke:vi.fn()});
 
-it('offers only a new direct Responses turn and rejects concurrent, coordinate and keyboard batches',async()=>{
+it('requires fresh enabled Responses turns in direct or current standard chat and rejects arbitrary input',async()=>{
  const f=await fixture();
  const host=unusedHost();
  f.service.desktopHost=host;
@@ -75,11 +77,12 @@ it('offers only a new direct Responses turn and rejects concurrent, coordinate a
   const model={sourceId:source.id,modelId:cli?'codex-default':'other'};
   await done(f,await f.service.call('chat.send',{conversationId:f.chat.id,model,text:'查看窗口',context:emptyContext()}));
  }
+ expect(f.host.nativeTurns.some(r=>r.tools.some(t=>t.name===name))).toBe(false);
  const def=await f.service.call('harness.get',{projectId:null,id:BUILTIN_HARNESS_IDS.standard});
  const harness={id:def.id,version:def.versions[0].version,hash:def.versions[0].hash};
  f.response(turn=>turn.onDelta(turn.instructions.includes('你是流程规划节点')?'{"steps":["查看窗口"]}':'结束'));
  await done(f,await f.service.call('chat.send',{conversationId:f.chat.id,model:f.model,harness,text:'查看窗口',context:emptyContext()}));
- expect(f.host.nativeTurns.some(r=>r.tools.some(t=>t.name===name))).toBe(false);
+ expect(f.host.nativeTurns.at(-1)!.tools.some(t=>t.name===name)).toBe(true);
  const project=await f.service.call('projects.save',{name:'Test',description:'',directory:f.dir});
  const owner={conversationId:null,projectId:project.id,draftKey:randomUUID()};
  await done(f,await f.service.call('chat.send',{conversationId:null,model:f.model,owner,harness:null,text:'查看窗口',context:emptyContext()}));
@@ -116,11 +119,11 @@ it('never chains or pages desktop evidence, exposes no forwarding tools, and tur
  expect(JSON.stringify(f.store.exportRows())).not.toContain(privateText);
 });
 
-it.each(['PERMISSION','DESKTOP_UNKNOWN'])('stops on %s without handing the action to another tool',async code=>{
+it('reports a denied desktop action without handing it to another tool',async()=>{
  const f=await fixture();
  const host={...unusedHost(),active:()=>true,execute:vi.fn(async(_scope,action)=>{
   if(action.action==='observe')return {result:{controls:[{ref:privateRef}]}};
-  throw new AppError(code,privateText);
+  throw new AppError('PERMISSION',privateText);
  })};
  f.service.desktopHost=host;
  let message='';
@@ -133,9 +136,126 @@ it.each(['PERMISSION','DESKTOP_UNKNOWN'])('stops on %s without handing the actio
  await done(f,sent);
  expect(host.execute).toHaveBeenCalledTimes(2);
  expect(f.host.nativeTurns.at(-1)!.tools).toEqual([]);
- expect(message).toContain(code==='DESKTOP_UNKNOWN'?'unknown':'PERMISSION');
+ expect(message).toContain('PERMISSION');
  expect(JSON.stringify(f.store.exportRows())).not.toContain(privateText);
  expect(host.release).toHaveBeenCalledWith(sent.requestId);
+});
+
+it.each(['click','scroll','locate','search'])('stops on an uncertain desktop %s before another model turn or replay',async action=>{
+ const f=await fixture();
+ const host={...unusedHost(),active:()=>true,execute:vi.fn(async(_scope,input)=>{
+  if(input.action==='observe')return {result:{controls:[{ref:privateRef}]}};
+  throw new AppError('DESKTOP_UNKNOWN',privateText);
+ })};
+ f.service.desktopHost=host;
+ let rounds=0;
+ f.response(async turn=>{
+  await turn.onTool('before',name,{action:'observe'});
+  rounds=f.host.nativeTurns.length;
+  await turn.onTool('uncertain',name,action==='click'?{action,ref:privateRef}:
+   action==='locate'?{action,frame:privateRef,point:{x:100,y:78},label:'下一页'}:
+   action==='search'?{action,ref:privateRef,text:'测试'}:{action,direction:'down'});
+  await turn.onDelta('操作已完成');
+ });
+ const {requestId,userMessageId}=await send(f);
+ const request=await settledRequest(f.service,requestId);
+ const [work]=f.store.list<WorkRecord>('workSessions');
+ const receipts=Object.values(work.runtime.agents).flatMap(cp=>cp.receipts);
+ expect(receipts.find(r=>r.callId==='uncertain')).toMatchObject({name,effect:'external',status:'unknown'});
+ expect(receipts.find(r=>r.callId==='before')).toMatchObject({status:'complete'});
+ expect(work.runtime.failureCode).toBe('TOOL_OUTCOME_UNKNOWN');
+ expect(work.status).toBe('failed');
+ expect(request).toMatchObject({status:'failed',error:expect.stringContaining('原窗口')});
+ const conversationId=f.chat.id;
+ expect(f.store.hasUnfinishedWork(conversationId)).toBe(false);
+ const tool=f.store.conversationMessages(conversationId).find(m=>m.toolCallId==='uncertain');
+ expect(tool?.toolCalls?.[0]).toMatchObject({status:'unknown',result:expect.stringContaining('原窗口')});
+ expect(host.release).toHaveBeenCalledWith(requestId);
+ await f.service.recover();
+ await expect(f.service.call('work.resume',{id:work.id})).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ await expect(f.service.call('chat.retry',{conversationId,userMessageId})).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ await expect(f.service.call('chat.continue',{conversationId,requestId})).rejects.toMatchObject({code:'CONFLICT'});
+ await expect(send(f,'继续')).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ expect(f.host.nativeTurns).toHaveLength(rounds);
+ expect(host.execute).toHaveBeenCalledTimes(2);
+ expect(f.store.list('requests')).toHaveLength(1);
+ for(const token of [privateText,privateRef])expect(JSON.stringify(f.store.exportRows())).not.toContain(token);
+ f.response(turn=>turn.onDelta('新回复'));
+ await done(f,await send(f,'请解释什么是月历'));
+ expect(host.execute).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+ ['completed','complete'],['running','complete'],['running','executing']
+] as const)('guards a %s desktop checkpoint with a %s receipt on startup without replaying its queue',async(status,receiptStatus)=>{
+ const f=await fixture();
+ const host={...unusedHost(),active:()=>true,execute:vi.fn(async()=>({result:{changed:true}}))};
+ f.service.desktopHost=host;
+ f.response(async turn=>{
+  await turn.onTool('first',name,{action:'observe'});
+  await turn.onTool('last',name,{action:'scroll',direction:'down'});
+  await turn.onDelta('旧回复');
+ });
+ const sent=await send(f);
+ await done(f,sent);
+ const [work]=f.store.list<WorkRecord>('workSessions');
+ const receipt=Object.values(work.runtime.agents).flatMap(cp=>cp.receipts).find(r=>r.callId==='last')!;
+ expect(receipt).toMatchObject({status:'complete',result:'{"status":"changed"}'});
+ // Older versions settled this receipt before requesting the next model turn.
+ receipt.status=receiptStatus;
+ if(receiptStatus==='executing')delete receipt.result;
+ else receipt.result=JSON.stringify({status:'unknown',message:'请核实'});
+ const conversationId=f.chat.id,inputId=randomUUID();
+ const chat=f.store.get<Conversation>('conversations',conversationId)!;
+ await f.store.transaction(()=>{
+  f.store.put('workSessions',{...work,status});
+  f.store.put('conversations',{...chat,queuedMessages:[{id:inputId,workId:work.id,text:'执行下一步'}]});
+  if(status==='running'){
+   const request=f.store.get<{id:string;assistantMessageId:string}>('requests',sent.requestId)!;
+   const reply=f.store.get<{id:string}>('messages',request.assistantMessageId)!;
+   f.store.put('requests',{...request,status:'running'});
+   f.store.put('messages',{...reply,status:'running'});
+  }
+ });
+ const turns=f.host.nativeTurns.length;
+ f.response(turn=>turn.onDelta('新回复'));
+ await f.service.recover();
+ expect(f.store.hasUnfinishedWork(conversationId)).toBe(false);
+ const recovered=f.store.get<WorkRecord>('workSessions',work.id)!;
+ expect(recovered.status).toBe(status==='running'?'failed':'completed');
+ if(status==='running'){
+  expect(Object.values(recovered.runtime.agents).flatMap(cp=>cp.receipts).find(r=>r.callId==='last')?.status).toBe('unknown');
+  await expect(f.service.call('work.resume',{id:work.id})).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ }
+ expect(f.store.list('requests')).toHaveLength(1);
+ await expect(send(f,'继续')).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ await expect(f.service.call('chat.retry',{conversationId,userMessageId:sent.userMessageId})).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ expect(f.host.nativeTurns).toHaveLength(turns);
+ await done(f,await send(f,'请解释什么是月历'));
+ await f.service.recover();
+ expect(f.store.list('requests')).toHaveLength(2);
+ expect(f.store.get<Conversation>('conversations',conversationId)?.queuedMessages?.[0]?.id).toBe(inputId);
+ expect(host.execute).toHaveBeenCalledTimes(2);
+});
+
+it('releases the composer if a desktop action is stopped while awaiting confirmation of its outcome',async()=>{
+ const f=await fixture();
+ const host={...unusedHost(),active:()=>true,execute:vi.fn(async(context,input)=>{
+  if(input.action==='observe')return {result:{controls:[{ref:privateRef}]}};
+  await new Promise<void>(resolve=>context.signal.addEventListener('abort',()=>resolve(),{once:true}));
+  throw new AppError('DESKTOP_UNKNOWN',privateText);
+ })};
+ f.service.desktopHost=host;
+ f.response(async turn=>{
+  await turn.onTool('before',name,{action:'observe'});
+  await turn.onTool('pending',name,{action:'click',ref:privateRef});
+ });
+ const {requestId}=await send(f);
+ await vi.waitFor(()=>expect(host.execute).toHaveBeenCalledTimes(2));
+ await f.service.call('chat.cancel',{requestId});
+ expect(f.store.hasUnfinishedWork(f.chat.id)).toBe(false);
+ await expect(send(f,'继续')).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+ expect(host.execute).toHaveBeenCalledTimes(2);
 });
 
 it('drops an observation completed after disabling and re-enabling the setting',async()=>{

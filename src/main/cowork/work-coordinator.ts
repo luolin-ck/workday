@@ -5,7 +5,8 @@ import {singleHistoryDestination} from '../../shared/chat-history';
 import type {AgentCheckpoint,AgentLoopOptions,HarnessCheckpoint,ModelRoute,ModelTurnRunner,RuntimeTool,RuntimeToolCall,VisibleMessage} from './runtime-contracts';
 import {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
-import {runAgentLoop} from './agent-loop';
+import {runAgentLoop,unresolvedEffect} from './agent-loop';
+import {DESKTOP_UNKNOWN_NOTICE,uncertainDesktopReceipt} from './desktop-tool';
 import {waitingReceipt,WorkInputRequired} from './work-question';
 import {executionIndex,runHarness} from './graph-runner';
 import {propose,synthesisContext,type DebateProgress,type DebateRound} from './model-debate';
@@ -90,7 +91,30 @@ export class WorkCoordinator {
  }
  public(w:WorkRecord,includeActions=true):WorkSession{const {runtime,...visible}=w;const waiting=this.waiting(w);return structuredClone({...visible,...(includeActions&&w.status==='waiting_user'&&waiting?{question:waiting.question}:{}),...(includeActions&&this.canResumeTimeLimit(w)?{canResumeTimeLimit:true}:{})});}
  list(conversationId?:string){return this.store.list<WorkRecord>('workSessions').filter(w=>!conversationId||w.conversationId===conversationId).map(w=>this.public(w));}
- uncertain(w:WorkRecord){return w.runtime.failureCode==='TOOL_OUTCOME_UNKNOWN'||Object.values(w.runtime.agents).some(cp=>cp.receipts.some(r=>r.effect!=='read'&&r.status!=='complete'&&!waitingReceipt(cp,r)));}
+ uncertainDesktop(w:WorkRecord){
+  return Object.values(w.runtime.agents).some(cp=>cp.receipts.some(uncertainDesktopReceipt));
+ }
+ uncertain(w:WorkRecord){
+  return w.runtime.failureCode==='TOOL_OUTCOME_UNKNOWN'||Object.values(w.runtime.agents).some(cp=>
+   cp.receipts.some(r=>unresolvedEffect(r)&&!waitingReceipt(cp,r)));
+ }
+ // There is no answer that can resume an expired window grant. Leave the
+ // original turn blocked, but release the composer for a new instruction.
+ failUncertainDesktop(w:WorkRecord){
+  let unresolved=false;
+  for(const cp of Object.values(w.runtime.agents))for(const receipt of cp.receipts){
+   if(!uncertainDesktopReceipt(receipt))continue;
+   unresolved=true;
+   receipt.status='unknown';
+   delete receipt.result;
+  }
+  if(!unresolved)return false;
+  w.runtime.failureCode='TOOL_OUTCOME_UNKNOWN';
+  w.status='failed';
+  w.stopReason=DESKTOP_UNKNOWN_NOTICE;
+  this.event(w,w.status,w.stopReason);
+  return true;
+ }
  // Older builds used this UI flag only for timeouts. All legacy work-limit stops
  // now share the explicit resume action, after the same authorization checks.
  canResumeTimeLimit(w:WorkRecord){
@@ -244,6 +268,7 @@ export class WorkCoordinator {
    w.status='running';w.epoch++;delete w.stopReason;delete w.runtime.failureCode;this.event(w,'resumed','继续执行',{attempt:w.runtime.attempt});commit?.();});}
  async state(id:string,status:WorkStatus,reason?:string){return this.update(id,w=>{
   if(status==='paused')requireThat(w.status==='running'&&!this.waiting(w),'工作已暂停或正在等待回答','CONFLICT');
+  if(status==='paused'&&this.failUncertainDesktop(w))return;
   w.status=status;if(reason)w.stopReason=reason;this.event(w,status,reason??status);
  });}
  artifact(id:string,artifactId:string){const w=this.get(id),a=w.artifacts.find(a=>a.id===artifactId);requireThat(a,'产物不属于此工作','PERMISSION');return a;}
@@ -494,7 +519,16 @@ export class WorkCoordinator {
    }
    await this.update(id,w=>{requireThat(w.epoch===epoch&&w.status==='running','旧执行已失效','CANCELLED');w.status=result.status;if(result.reason)w.stopReason=result.reason;this.event(w,result.status,result.reason??'工作完成');});return {work:this.get(id),text:evidenceFlow&&result.status!=='completed'?'':result.checkpoint.candidate?.text??''};
   }catch(error){
-   const code=error instanceof AppError?error.code:signal.aborted?'CANCELLED':'REMOTE';await this.update(id,w=>{if(w.epoch!==epoch||w.status!=='running')return;if(error instanceof WorkInputRequired&&this.waiting(w)){w.status='waiting_user';w.stopReason=error.question.prompt;this.event(w,w.status,w.stopReason);return;}w.runtime.failureCode=code;w.status=code==='TOOL_OUTCOME_UNKNOWN'?'waiting_user':signal.aborted?'stopped':'failed';w.stopReason=error instanceof AppError?error.message:signal.aborted?'已停止':'模型请求失败';this.event(w,w.status,w.stopReason);});throw error;
+   const code=error instanceof AppError?error.code:signal.aborted?'CANCELLED':'REMOTE';
+   await this.update(id,w=>{
+    if(w.epoch!==epoch||w.status!=='running'||this.failUncertainDesktop(w))return;
+    if(error instanceof WorkInputRequired&&this.waiting(w)){w.status='waiting_user';w.stopReason=error.question.prompt;this.event(w,w.status,w.stopReason);return;}
+    w.runtime.failureCode=code;
+    w.status=code==='TOOL_OUTCOME_UNKNOWN'?'waiting_user':signal.aborted?'stopped':'failed';
+    w.stopReason=error instanceof AppError?error.message:signal.aborted?'已停止':'模型请求失败';
+    this.event(w,w.status,w.stopReason);
+   });
+   throw error;
   }
  }
 }

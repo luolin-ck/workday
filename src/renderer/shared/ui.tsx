@@ -18,7 +18,7 @@ export type Runtime = {
   report: (text: string) => void;
   chatScope?: string;
   openBrowser?: (target: BrowserTarget) => void;
-  go: (page: Page, tab?: SettingsTarget) => void;
+  go: (page: Page, tab?: SettingsTarget, target?: {id?:string}) => void;
   openChat: (id: string, projectId?: string | null, messageId?: string) => void;
   browseProject: (id: string | null) => void;
   openDay?: (date: string, taskId?: string) => void;

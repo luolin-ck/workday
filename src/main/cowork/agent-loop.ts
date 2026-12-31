@@ -7,6 +7,7 @@ import {ModelStreamInterrupted} from '../chat/model-stream';
 import {boundedString,byteLength,canonical,ensureFreshCallIds,MODEL_LIMITS,ToolInputMismatch,toolRegistry,validateToolBatch} from '../chat/model-validation';
 import {AppError,requireThat} from '../validation';
 import {askTool,retryLink,waitingReceipt,WorkInputRequired} from './work-question';
+import {DESKTOP_UNKNOWN_NOTICE,uncertainDesktopReceipt} from './desktop-tool';
 import {protectedClarification} from './clarification';
 import {stepReport} from './flow-plan';
 import {editMemory,emptyMemory,invalidateMemoryEdit,memoryTool,projectMemory,recordEvidence,verifyPendingExpansions} from './working-memory';
@@ -14,6 +15,11 @@ import {editMemory,emptyMemory,invalidateMemoryEdit,memoryTool,projectMemory,rec
 /** Only a host that knows the action was never applied may raise this. */
 export class SupersededTool extends Error {}
 const supersededResult=JSON.stringify({applied:false,error:{code:'SUPERSEDED',message:'用户已补充要求，此操作未执行。请先核对最新要求。'}});
+
+// The coordinator and restored agent must agree before either can resume.
+export function unresolvedEffect(receipt:ToolReceipt){
+ return receipt.effect!=='read'&&(receipt.status!=='complete'||uncertainDesktopReceipt(receipt));
+}
 
 // Only the identical clarification directly following its own answer can be
 // redundant. Any intervening user input, step, observation or action resets it.
@@ -91,8 +97,22 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
   requireThat(checkpointBytes<=MODEL_LIMITS.contextBytes,'工作上下文超过上限，请开始新的工作','CONTEXT_LIMIT');
   await options.persist(structuredClone(state),structuredClone(usage));
  };
- const unknown=()=>new AppError('TOOL_OUTCOME_UNKNOWN','上次工具调用结果未知，已停止自动重发，请先核实结果');
- const checkUnknown=async(receipts:ToolReceipt[])=>{let unresolved=false;for(const receipt of receipts){if(waitingReceipt(state,receipt))continue;requireThat(/^[a-f0-9]{64}$/.test(receipt.key)&&['executing','complete','unknown'].includes(receipt.status),'工具回执结构无效','TOOL_OUTCOME_UNKNOWN');if(receipt.status==='complete')boundedString(receipt.result,MODEL_LIMITS.toolResultBytes,'已完成工具回执缺少有效结果');if(receipt.effect!=='read'&&(receipt.status==='executing'||receipt.status==='unknown')){receipt.status='unknown';unresolved=true;}}if(unresolved){await persist();throw unknown();}};
+ const unknown=(receipt:ToolReceipt)=>new AppError('TOOL_OUTCOME_UNKNOWN',
+  uncertainDesktopReceipt(receipt)?DESKTOP_UNKNOWN_NOTICE:'上次工具调用结果未知，已停止自动重发，请先核实结果');
+ const checkUnknown=async(receipts:ToolReceipt[])=>{
+  let unresolved:ToolReceipt|undefined;
+  for(const receipt of receipts){
+   if(waitingReceipt(state,receipt))continue;
+   requireThat(/^[a-f0-9]{64}$/.test(receipt.key)&&['executing','complete','unknown'].includes(receipt.status),'工具回执结构无效','TOOL_OUTCOME_UNKNOWN');
+   if(receipt.status==='complete')boundedString(receipt.result,MODEL_LIMITS.toolResultBytes,'已完成工具回执缺少有效结果');
+   if(unresolvedEffect(receipt)){
+    if(receipt.status==='complete')delete receipt.result;
+    receipt.status='unknown';
+    unresolved=receipt;
+   }
+  }
+  if(unresolved){await persist();throw unknown(unresolved);}
+ };
  const acceptInput=async()=>{
   if(!options.takeInput)return;const inputs=await options.takeInput();boundary();requireThat(inputs.length<=256,'用户补充超过上限','CONTEXT_LIMIT');const seen=new Set(state.acceptedInputIds);
   for(const entry of inputs){requireThat(typeof entry.id==='string'&&entry.id.length>0&&entry.id.length<=200,'补充消息 ID 无效');if(seen.has(entry.id))continue;requireThat(entry.message.role==='user','补充消息角色无效');state.nativeHistory.push(...toNativeMessages(options.route.protocol,[entry.message]));state.acceptedInputIds.push(entry.id);seen.add(entry.id);state.completed=false;invalidateMemoryEdit(state);}
@@ -119,7 +139,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
    const current=await prepare(),allowed=toolRegistry(current.tools).get(entry.call.name);requireThat(allowed&&canonical(allowed)===canonical(entry.tool),'工具授权或阶段已变化','PERMISSION');await options.authorizeTool?.(entry.call,entry.args);
    if(existing?.status==='complete'){requireThat(typeof existing.result==='string','工具回执缺少已完成结果','TOOL_OUTCOME_UNKNOWN');results.push(existing.result);continue;}
    if(waiting&&!waiting.answer)throw new WorkInputRequired(waiting.question,waiting.tabId);
-   if(existing&&!waiting&&existing.effect!=='read')throw unknown();
+   if(existing&&!waiting&&existing.effect!=='read')throw unknown(existing);
    const receipt:ToolReceipt={key:entry.key,callId:entry.call.id,name:entry.call.name,arguments:entry.call.arguments,effect:entry.tool.effect,status:'executing',...(state.pendingHtmlDraft?{origin:'structured_html'}:{})};
    if(existing)state.receipts.splice(state.receipts.indexOf(existing),1,receipt);else state.receipts.push(receipt);if(!waiting)usage.toolCalls++;
    await persist();await authorize();let result:string;
@@ -148,7 +168,7 @@ export async function runAgentLoop(options:AgentLoopOptions):Promise<AgentLoopRe
     }
     // An exception after dispatch cannot prove a write did not happen. A known
     // business failure must be returned by the host as a structured tool result.
-    if(entry.tool.effect!=='read'){receipt.status='unknown';await persist();boundary();throw unknown();}
+    if(entry.tool.effect!=='read'){receipt.status='unknown';await persist();boundary();throw unknown(receipt);}
     boundary();result=JSON.stringify({ok:false,error:{code:'TOOL_FAILED',message:'工具读取失败，请调整请求后重试'}});
    }
    // A paging failure happens after dispatch. Persist a settled receipt even for a

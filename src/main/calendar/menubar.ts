@@ -10,7 +10,7 @@ import type {MeetingState} from '../../shared/meeting-records';
 import {menubarTaskSave,parseMenubarTaskUpdate} from './menubar-actions';
 import {recordingIcon,type RecordingMark} from './recording-icon';
 
-export function createMenubar(options:{screenshot?:()=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;openMeetingEditor:(date:string)=>void;quit:()=>void}){
+export function createMenubar(options:{pauseAssistants?:()=>void;screenshot?:()=>void;renderer:string;preload:string;icon:string;tasks:()=>Task[];query:(input:MeetingsQuery)=>Promise<MeetingsResult>;holidays:(year:number)=>Promise<HolidayResult>;weather:(input:Operations['weather.query']['input'])=>Promise<WeatherResult>;addTask:(title:string,date:string)=>Promise<void>;saveTask:(input:Operations['tasks.save']['input'])=>Promise<Task>;openToday:()=>void;openMeetingEditor:(date:string)=>void;quit:()=>void}){
  const image=nativeImage.createFromPath(options.icon);image.setTemplateImage(true);
  const tray=new Tray(image);tray.setToolTip('WorkDay · 今天');
  let contentHeight=400;
@@ -90,6 +90,7 @@ export function createMenubar(options:{screenshot?:()=>void;renderer:string;prel
  tray.on('click',()=>{if(popup.isVisible()||Date.now()-blurOnTray<350)hide();else show();blurOnTray=0;});
  tray.on('right-click',()=>{hide();tray.popUpContextMenu(Menu.buildFromTemplate([
   {label:'打开 WorkDay',click:options.openToday},
+  {label:'暂停全部项目助理并收回窗口',click:options.pauseAssistants},
   {type:'separator'},
   {label:'截图',click:()=>options.screenshot?.()},
   {type:'separator'},

@@ -80,8 +80,18 @@ export interface ComponentSession {conversationId:Id;kind:ComponentKind;intent:C
 export interface ComponentDraft extends Entity {kind:'component';conversationId:Id;messageId:Id;requestId:Id;componentKind:ComponentKind;name:string;description:string;descriptionZh?:string;source:string;digest:string;files:{path:string;bytes:number;text?:string}[];components:{kind:ComponentKind;name:string;action:'create'|'update';expectedVersion?:number}[];servers?:{name:string;transport:'stdio'|'http';command:string;args:string[];url:string;configurationReason?:string}[];status:'preparing'|'pending'|'applying'|'applied'|'discarded'|'unavailable';error?:string;receipt?:{ids:Id[];installedAt:string}}
 export type Draft=TaskDraft|FileDraft|ComponentDraft;
 export type ScheduleSpec={kind:'once';date:string;time:string;timezone:string}|{kind:'daily';time:string;timezone:string}|{kind:'weekly';weekday:number;time:string;timezone:string}|{kind:'biweekly';startDate:string;time:string;timezone:string};
-export interface Schedule extends Entity {opponent?:ModelRef;opponentVersion?:number;harness?:HarnessRef;chatCreation?:{messageId:Id;key:string};name:string;prompt:string;projectId:Id|null;model:ModelRef;context:ContextSelection;spec:ScheduleSpec;enabled:boolean;status:'active'|'paused'|'completed'|'missed';pauseReason:string|null;nextRunAt:string|null;nextSlot:string|null;sourceVersion:number}
-export interface ScheduleRun {id:Id;scheduleId:Id;triggerType:'auto'|'manual';triggerId:Id|null;scheduledFor:string|null;startedAt:string;endedAt:string|null;status:'running'|'success'|'failed'|'cancelled'|'interrupted'|'missed';conversationId:Id|null;error:string|null;model:ModelRef}
+/** Only these sources enter an assistant run. A binding never grants desktop access. */
+export interface AssistantBinding {
+ ai:boolean;
+ repository?:RepositoryRef;
+ page?:string;
+}
+export interface AssistantDelivery {
+ messageId?:string;tasks:number;commits:number;calls:number;partial:boolean;missing:string[];
+ tokens?:number;revision:number;asOf:string;
+}
+export interface Schedule extends Entity {assistant?:AssistantBinding;assistantEpoch?:string;previewedAt?:string;opponent?:ModelRef;opponentVersion?:number;harness?:HarnessRef;chatCreation?:{messageId:Id;key:string};name:string;prompt:string;projectId:Id|null;model:ModelRef;context:ContextSelection;spec:ScheduleSpec;enabled:boolean;status:'active'|'paused'|'completed'|'missed';pauseReason:string|null;nextRunAt:string|null;nextSlot:string|null;sourceVersion:number}
+export interface ScheduleRun {assistantKey?:string;assistantEpoch?:string;delivery?:AssistantDelivery;id:Id;scheduleId:Id;triggerType:'auto'|'manual';triggerId:Id|null;scheduledFor:string|null;startedAt:string;endedAt:string|null;status:'running'|'success'|'failed'|'cancelled'|'interrupted'|'missed';conversationId:Id|null;error:string|null;model:ModelRef}
 export interface ToolCall {id:string;name:string;arguments:string;kind?:'project'|'skill'|'component'|'media'|'workday';mcpId?:Id;capabilityName?:string;result?:string;status?:'running'|'waiting_user'|'skipped'|'success'|'failed'|'unknown'}
 export const nativeToolHistory=(message:Pick<Message,'role'|'toolCalls'>)=>message.toolCalls?.some(t=>t.kind!=='project'||!!t.mcpId||t.name!=='workday-project')||message.role==='tool'&&!message.toolCalls?.length;
 export interface AppState {distillations?:import('./handbook').KnowledgeArticle[];knowledgePending?:number;handbook?:import('./handbook').HandbookView;autoMemoryEnabled?:boolean;computerUseEnabled?:boolean;harnesses?:HarnessDefinition[];defaultHarness?:HarnessRef|null;workSessions?:WorkSession[];gitAccount:GitAccount|null;tasks:Task[];projects:Project[];conversations:Conversation[];sources:Source[];knowledge:Knowledge[];skills:Skill[];mcpServers:McpServer[];grants:Grant[];plugins:Plugin[];drafts:Draft[];schedules:Schedule[];runs:ScheduleRun[];defaultModel:ModelRef|null;imageGeneration:ImageGenerationPolicy;dataDirectory:string;appVersion:string;releaseGuide?:'models';componentMigration?:{recoveryId:string}|null;pendingSkillRuns?:SkillRunPrompt[];skillInterpreters?:string[]}

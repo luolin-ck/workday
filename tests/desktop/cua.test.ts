@@ -86,6 +86,18 @@ describe('bounded background driver',()=>{
     expect(rows).toContainEqual(expect.objectContaining({token:'',enabled:false,label:'第 2 页'}));
     expect(JSON.stringify(rows)).not.toMatch(/Password|disclose|outside|apple/);
   });
+  it('normalizes AX bounds relative to the selected window, ignoring other displays and dialogs',async()=>{
+    const d=await start();
+    const state={...sample,windowBounds:{x:-350,y:18,width:500,height:200},
+      elements:[sample.elements[0],{...sample.elements[1],frame:{x:-250,y:118,w:40,h:20}},
+        {...sample.elements[2],frame:{x:170,y:68,w:40,h:20}}]};
+    fake.observe.mockResolvedValueOnce(state);
+    const rows=await d.observe(stop.signal);
+    expect(rows[0].bounds).toEqual({x:.2,y:.5,width:.08,height:.1});
+    expect(rows[1].bounds).toBeUndefined();
+    fake.observe.mockResolvedValueOnce({...state,elements:[...state.elements,{elementIndex:7n,parentIndex:0n,role:'AXSheet'}]});
+    await expect(d.observe(stop.signal)).rejects.toThrow();
+  });
   it('only sends a fresh enabled token once and never switches to foreground or coordinates',async()=>{
     const d=await start();
     await d.observe(stop.signal);

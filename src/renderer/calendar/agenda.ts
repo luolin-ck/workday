@@ -66,6 +66,28 @@ export function scheduleMonth(plans: Schedule[], runs: ScheduleRun[], firstDay: 
     return true;
   });
   const days = calendarSchedules(plans, visible, firstDay, lastDay, new Date(now).toISOString(), zone);
+  // Manual trials and ad hoc briefs have no scheduled slot. Keep one receipt per role and local day.
+  const roles = new Map(plans.filter(p=>p.assistant).map(p=>[p.id,p]));
+  const manual = new Map<string,ScheduleRun>();
+  for (const r of runs) {
+    const role = roles.get(r.scheduleId);
+    if (!role || r.triggerType !== 'manual' || !r.delivery || r.assistantEpoch !== role.assistantEpoch) continue;
+    const at = Date.parse(r.startedAt);
+    if (!(at >= start && at < end && at <= now)) continue;
+    const key = r.scheduleId + '/' + DateTime.fromMillis(at,{zone}).toISODate();
+    const prev = manual.get(key);
+    if (!prev || Date.parse(prev.startedAt)<at) manual.set(key,r);
+  }
+  for (const r of manual.values()) {
+    const plan = roles.get(r.scheduleId)!;
+    const date = DateTime.fromISO(r.startedAt,{zone}).toISODate()!;
+    const items = days.get(date) ?? [];
+    if (items.some(item=>item.scheduleId===plan.id && item.status!=='scheduled')) continue;
+    const at = new Date(r.startedAt).toISOString();
+    results.set(runKey(plan.id,at),r);
+    items.push({scheduleId:plan.id,name:plan.name,at,timezone:plan.spec.timezone,status:r.status,gap:false});
+    days.set(date,items.sort((a,b)=>a.at.localeCompare(b.at)));
+  }
   let expires = Infinity;
   for (const slots of days.values()) {
     for (const slot of slots) {

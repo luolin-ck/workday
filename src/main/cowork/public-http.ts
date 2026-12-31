@@ -87,22 +87,36 @@ async function read(response:IncomingMessage,url:string){
   return {url,contentType,text:new TextDecoder(charset).decode(data)};
 }
 
-export async function fetchPublicText(value:string,signal:AbortSignal){
+export async function fetchPublicText(value:string,signal:AbortSignal,mode:'browse'|'single-page'='browse'){
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(15_000)]);
   try {
     let url=new URL(publicUrl(value));
     for(let hop=0;hop<=4;hop++){
       const response=await request(url,deadline);
+      const stop=()=>response.destroy();
+      deadline.addEventListener('abort',stop,{once:true});
       try {
+        deadline.throwIfAborted();
         const status=response.statusCode??0;
+        // A scheduled source grants access to exactly one public document, never a redirected URL or file.
+        if(mode==='single-page'){
+          const h=response.headers;
+          const mime=h['content-type']?.split(';')[0].trim().toLowerCase();
+          if(status!==200||h.refresh!==undefined||h['content-range']!==undefined||
+             (h['content-disposition']&&!/^inline(?:;|$)/i.test(h['content-disposition']))||
+             !mime||!['text/html','text/plain','text/markdown','application/xhtml+xml'].includes(mime))
+            throw new PublicPageRestricted('无法读取指定的公开网页，请手动核对');
+        }
         if([301,302,303,307,308].includes(status)&&response.headers.location){
           url=new URL(publicUrl(new URL(response.headers.location,url).href));
           continue;
         }
         if([401,403,429].includes(status))throw new PublicPageRestricted('网页需要登录或验证，请在浏览器中打开');
         if(status<200||status>=300)throw new PublicReadError('网页暂时无法访问');
-        return await read(response,url.href);
-      }finally{response.destroy();}
+        const page=await read(response,url.href);
+        deadline.throwIfAborted();
+        return page;
+      }finally{deadline.removeEventListener('abort',stop);response.destroy();}
     }
     throw new PublicReadError('网页跳转次数过多');
   }catch(error){

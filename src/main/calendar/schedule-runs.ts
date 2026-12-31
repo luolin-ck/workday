@@ -7,6 +7,7 @@ type TerminalStatus=Exclude<ScheduleRun['status'],'running'>;
 export function newRun(schedule:Schedule,trigger:{triggerId:string}|{scheduledFor:string},startedAt:string):ScheduleRun {
  return {
   id:randomUUID(),scheduleId:schedule.id,model:schedule.model,conversationId:null,
+  ...(schedule.assistant?{assistantEpoch:schedule.assistantEpoch,assistantKey:schedule.id+('triggerId' in trigger?':manual:'+trigger.triggerId:':slot:'+trigger.scheduledFor)}:{}),
   ...('triggerId' in trigger
    ?{triggerType:'manual' as const,triggerId:trigger.triggerId,scheduledFor:null}
    :{triggerType:'auto' as const,triggerId:null,scheduledFor:trigger.scheduledFor}),

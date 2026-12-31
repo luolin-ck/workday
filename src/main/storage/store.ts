@@ -23,6 +23,8 @@ type Row = Record<string,unknown>;
 const messageIndex = "CREATE INDEX IF NOT EXISTS messages_conversation ON messages(json_extract(payload,'$.conversationId'))";
 
 const scheduleIndexes = {
+ // Legacy history can contain duplicate triggers. Only new assistant deliveries participate.
+ assistant_trigger: "CREATE UNIQUE INDEX IF NOT EXISTS assistant_trigger ON runs(json_extract(payload,'$.assistantKey')) WHERE json_type(payload,'$.assistantKey')='text'",
  runs_by_trigger: "CREATE INDEX IF NOT EXISTS runs_by_trigger ON runs(json_extract(payload,'$.scheduleId'),json_extract(payload,'$.triggerId'),json_extract(payload,'$.scheduledFor'))",
  runs_by_status: "CREATE INDEX IF NOT EXISTS runs_by_status ON runs(json_extract(payload,'$.scheduleId'),json_extract(payload,'$.status'))"
 };

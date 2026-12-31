@@ -186,6 +186,19 @@ it('quarantines unknown side effects on failure and on restart without dispatchi
  let saved!:AgentCheckpoint;const first=options({runModel:async()=>turn([call()]),executeTool:async()=>{throw Error('lost acknowledgement');},persist:async s=>{saved=structuredClone(s);}});await expect(runAgentLoop(first)).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});expect(saved.receipts[0].status).toBe('unknown');
  for(const status of ['unknown','executing'] as const){const copy=structuredClone(saved);copy.receipts[0].status=status;const o=options({checkpoint:copy,persist:async s=>{saved=structuredClone(s);}});await expect(runAgentLoop(o)).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});expect(o.executeTool).not.toHaveBeenCalled();expect(o.runModel).not.toHaveBeenCalled();expect(saved.receipts[0].status).toBe('unknown');}
 });
+it('quarantines only legacy desktop receipts that reported an unknown outcome inside a completed result',async()=>{
+ const {state}=await runAgentLoop(options());
+ state.completed=false;
+ for(const [name,status,blocked] of [['workday_desktop','unknown',true],['workday_desktop','changed',false],['other','unknown',false]] as const){
+  state.receipts=[{key:'a'.repeat(64),callId:'last',name,arguments:'{"action":"click"}',effect:'external',status:'complete',result:JSON.stringify({status})}];
+  const resumed=options({checkpoint:state});
+  if(blocked){
+   await expect(runAgentLoop(resumed)).rejects.toMatchObject({code:'TOOL_OUTCOME_UNKNOWN'});
+   expect(resumed.runModel).not.toHaveBeenCalled();
+  }else expect((await runAgentLoop(resumed)).text).toBe('done');
+  expect(resumed.executeTool).not.toHaveBeenCalled();
+ }
+});
 it('accepts user input and its ID atomically, preserving each exactly once through restart',async()=>{
  let saved!:AgentCheckpoint;const entry={id:'input-1',message:{role:'user' as const,content:[{type:'text' as const,text:'steer'}]}};const takeInput=vi.fn(async()=>[entry]);const first=options({takeInput,persist:async s=>{saved=structuredClone(s);},runModel:async()=>{throw Error('request interrupted');}});await expect(runAgentLoop(first)).rejects.toThrow('request interrupted');expect(saved.acceptedInputIds).toEqual(['input-1']);
  const runModel=vi.fn(async()=>turn());const resumed=await runAgentLoop(options({checkpoint:saved,usage:first.usage,takeInput,runModel,messages:[{role:'user',content:[{type:'text',text:'must not reseed'}]}]}));expect(runModel).toHaveBeenCalledOnce();expect(resumed.state.nativeHistory.filter(i=>i.role==='user')).toHaveLength(2);expect(JSON.stringify(resumed.state.nativeHistory)).not.toContain('must not reseed');expect(JSON.stringify(resumed.state.nativeHistory).match(/steer/g)).toHaveLength(1);expect(resumed.state.acceptedInputIds).toEqual(['input-1']);

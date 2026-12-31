@@ -1,3 +1,4 @@
+import {readEmployeeWeb} from './browser/employee-web';
 import {registerDesktop} from './desktop/electron';
 import {registerUpdates} from './updates/desktop';
 import {confirmUpdateReady} from './updates/swap';
@@ -93,7 +94,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     catch{throw new AppError('OPEN_DIRECTORY','无法打开数据文件夹，请检查目录是否存在或访问权限');}
    }
   };
-  service=new AppService(store,credentials,dialogs,directory);await service.recover();
+  service=new AppService(store,credentials,dialogs,directory);service.readAssistantPage=readEmployeeWeb;await service.recover();
   meetings=await registerMeetings(service,()=>window,allowedUrl,()=>menubar,showMain);
   composer=new ComposerVault(directory);
   const restartAfterPermission=registerUpdates(()=>window,allowedUrl,service,showMain);
@@ -188,7 +189,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
    shortcuts.dispose();
   });
   createMainWindow=createWindow;createWindow();
-if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain('today'),openMeetingEditor:date=>showMain({meetingDate:date}),quit:()=>app.quit()});
+if(process.platform==='darwin')menubar=createMenubar({renderer,screenshot,pauseAssistants:()=>{void service!.pauseAssistants().catch(()=>{dialog.showErrorBox('WorkDay','暂停未完成，请在定时任务中核对。');});},preload:path.join(__dirname,'../preload/menubar.js'),icon:path.join(__dirname,'../renderer/workday-menubarTemplate.png'),tasks:()=>service!.store.list<Task>('tasks'),query:input=>service!.call('meetings.query',input),weather:input=>service!.call('weather.query',input),holidays:year=>service!.call('holidays.query',{year}),addTask:async(title,date)=>{await service!.call('tasks.save',{title,notes:'',date,dueDate:null,projectId:null,completed:false,completedDate:null,priority:'P2'});},saveTask:input=>service!.call('tasks.save',input),openToday:()=>showMain('today'),openMeetingEditor:date=>showMain({meetingDate:date}),quit:()=>app.quit()});
   notifications=new DesktopTaskNotifications(Notification,()=>showMain());
   try{reminders=await TaskReminders.open(path.join(directory,'task-reminders.json'),{tasks:()=>store.list<Task>('tasks'),revision:()=>store.revision('tasks'),notify:tasks=>notifications!.show(tasks)});}catch{console.warn('WorkDay priority reminder receipt is unavailable; original data preserved.');}
   void checkReminders();

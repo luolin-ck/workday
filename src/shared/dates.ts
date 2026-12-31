@@ -80,6 +80,11 @@ export function dueScheduleSlots(schedule:Schedule,instant:string,recovery:boole
   const next=nextSlot(schedule.spec,at);
   at=next?.at??null;key=next?.key??null;
  }
+ // Only the newest real instant can catch up. A skipped DST time never becomes a real slot.
+ const latest=result.at(-1);
+ if(schedule.assistant&&latest&&latest.missed==='应用退出或休眠期间已错过'&&end-Date.parse(latest.at)<=2*60*60*1000){
+  latest.missed=null;
+ }
  return {slots:result,nextRunAt:at,nextSlot:key,overflow:!!at&&Date.parse(at)<=end};
 }
 

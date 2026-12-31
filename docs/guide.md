@@ -115,13 +115,23 @@ For a long screenshot, select **滚动截图** on the selection toolbar before a
 
 On first capture, choose **去开启** and allow screen recording in macOS. If macOS reports a denial, WorkDay first tries to clear its own screen recording entry, at most once per launch. An existing grant is left in place. Choose **继续截图** when prompted. If recording is already enabled but capture still fails, choose **已开启，仍无法截图？** in the floating guide and follow the instructions. See the [capture guide (Chinese)](screenshots.md).
 
+## Project assistant
+
+Choose **定时任务 → 新建项目助理** and select a project, time zone, frequency and follow-up model. You can also ask for a recurring project assistant in a project chat. Chat creates a paused template. Run a trial, review the report and enable the schedule.
+
+The local summary uses project tasks. You can add a branch of the connected GitHub repository or one public HTTPS page. Each page read uses an anonymous request for static text. Login screens, redirects and unavailable sources leave a visible gap. The first report covers one day of recent changes. Later runs track progress by source. Use Home to review results and repair the latest incomplete run in place.
+
+AI summarization is optional. It sends report instructions, dates, task titles, priorities, status, optional commit subjects and a page excerpt to the selected API model. Check its references against the report. Follow-up chat sends the conversation to the chosen model. With a single enabled assistant, ask “现在帮我生成项目晨报” in the project chat to request another report. Edit the binding to change future reports.
+
+Group drafts stay local. Review and copy the message to send it yourself. Right-click the menu bar icon to pause all project assistants and revoke window access. Clearing progress preserves delivered reports. Backups retain report chats and assistant settings but exclude drafts, progress and trial approval. Rebind and run another trial after restoring.
+
 ## Computer Use
 
 On macOS 15.2 or later, **设置 → 功能与权限 → 允许 AI 操作应用** (Settings → Features and permissions → Allow AI to operate apps) is on by default across Home and project chats. Each task still needs your permission to access a window.
 
 1. In a standard chat, select a Responses model with tool support. Try “Read this page in Preview, then check the date on the next page.”
 2. Choose one window in the macOS picker. Review the app, window and receiving model before allowing WorkDay to share information about the window’s controls. Follow macOS prompts for Accessibility or other permissions as needed.
-3. Confirm each requested action, such as scrolling, turning a page, expanding or collapsing a section. If the model needs an image, review the screenshot and optionally crop it before sharing. Keep passwords and sensitive information out of view.
+3. Confirm each action by default. Selecting **允许翻页** allows scrolling, paging and expanding sections within this turn. Search input and image sharing still need separate confirmation. Review and crop the screenshot before sharing. Keep passwords and sensitive information out of view.
 
 Access lasts up to five minutes. WorkDay sends the selected model each observation or approved screenshot on the next request only. Chat history saves the final answer and omits raw tool observations and screenshots. The model provider handles received data under its own policies. Scrolling uses a temporary window image locally to locate the scroll area.
 
@@ -129,7 +139,9 @@ To share just one image, choose **＋ → 引用应用窗口** in the composer. 
 
 Stop the current request to end its access. Turning off Computer Use blocks further window access in all chats. Completed actions remain in effect. The setting stays off across restarts, and turning it on again requires fresh approval. Backups exclude window permissions. Restore backups containing the opt-out with a version that supports Computer Use.
 
-Only standard chats you start interactively can use this tool. It does not support arbitrary coordinate clicks, keyboard input, sending messages or unattended actions. If an app exposes no recognizable controls, complete that step yourself.
+New interactive turns in direct chat and Standard Execution can request a window. Choose guide-only mode to highlight an area. Approve a crop for local text recognition to share its text and positions. Sharing an image requires separate confirmation. Check sensitive content yourself. Switching pages, projects or conversations revokes access.
+
+Input is limited to an empty focused search field in Apple Preview build 1147.1.10, with confirmation and exact readback. WorkDay does not press Return or send messages. It cannot click arbitrary coordinates or control unattended windows. If the result is uncertain, check the original app before proceeding.
 
 ## Web research and DingTalk documents
 
@@ -168,7 +180,7 @@ Filter by MCP or Plugin to browse four pinned manifests and their licenses offli
 - Project text changes require an explicit **应用到文件夹** (Apply to folder) confirmation. Project path and credential filters reduce exposure. Check the selected files for secrets before sharing.
 - MCP discovery does not grant access. Authorize specific tools/resources for a conversation or schedule. Trust the server's actual behavior; a “read-only” description cannot prove the absence of external side effects.
 - Weather uses ipwho.is for approximate network-exit location and Open-Meteo for city search and forecasts. These services receive the relevant network address or city coordinates. Official Chinese rest/workday arrangements are queried from government sources.
-- Schedules run while the application is running and awake. Missed times while the app is closed or the computer sleeps are recorded, not replayed automatically. There is no always-on service after exit.
+- Schedules run while the application is open and the computer is awake. On wake or restart a project assistant catches up only the most recent slot within two hours. Ordinary schedules record missed slots for manual review.
 - A recurring schedule keeps its next time slot when the previous run is still active. One-time schedules pause after a failed start or an interruption. Run history updates live, with the newest entries first and timestamps in the schedule’s time zone.
 - Restoring a backup creates a separate copy; it does not overwrite the original database. Restored model/MCP sources are disabled, authorizations are cleared, and schedules are paused. Restored work history and artifacts remain viewable; imported work cannot replay old tools or resume execution.
 - **Unsent chat text.** WorkDay encrypts `composer-private/drafts-v2.bin` with AES-256-GCM using a separate, locally generated `drafts-v2.key`. The current OS account can read both files. Saving and restoring drafts never requests Keychain access. The former system-encrypted `drafts.bin` is preserved and left unread. Reopen the same conversation or new-chat project and choose **恢复草稿** to review the text before sending. Attachments, context links, model and workflow choices, and component management prompts stay out of this cache. It holds up to 100 text drafts of 30,000 characters each. Business backups exclude both drafts and their key. If the app warns that secure saving is unavailable, copy the draft before quitting.

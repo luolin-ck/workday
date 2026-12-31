@@ -4,11 +4,21 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ActionResult,CuaDriverLike,CuaDriverSessionLike,WindowStateOutput} from '@trycua/cua-driver' with {'resolution-mode':'import'};
 import {AppError,requireThat} from '../validation';
-import type {DesktopDriver,DesktopElement,DesktopTarget} from './contracts';
+import type {DesktopDriver,DesktopElement,DesktopTarget,WindowRect} from './contracts';
 
 const stale='目标窗口已变化，请重新选择。';
 const unknown=()=>new AppError('DESKTOP_UNKNOWN','操作结果未知，请核实原窗口，不要重复操作。');
 const excluded=/secure|password|密码|验证码|passcode|one.time.code/i;
+
+// AX frames and the window origin share the same display-independent units.
+// A clipped or out-of-window element may be read but is never a visual target.
+function relative(frame:{x:number;y:number;w:number;h:number}|undefined,bounds?:WindowRect):WindowRect|undefined {
+  if (!frame || !bounds || !(bounds.width>0 && bounds.height>0))return;
+  const {x,y,w,h}=frame;
+  if(!(w>0 && h>0 && x>=bounds.x && y>=bounds.y &&
+    x+w<=bounds.x+bounds.width && y+h<=bounds.y+bounds.height))return;
+  return {x:(x-bounds.x)/bounds.width,y:(y-bounds.y)/bounds.height,width:w/bounds.width,height:h/bounds.height};
+}
 
 // The macOS AX walk may append an app-wide menu bar as a second root.
 // Only keep descendants of the selected window. Never expose editable values.
@@ -20,6 +30,7 @@ function visibleRows(state:WindowStateOutput):DesktopElement[] {
   const parents=new Set([windows[0].elementIndex]);
   const rows:DesktopElement[]=[];
   for(const e of elements) {
+    requireThat(!/^AX(?:Sheet|Dialog|Alert)$/.test(e.role),'窗口出现对话框，请先处理。','PERMISSION');
     if(e.parentIndex===undefined || !parents.has(e.parentIndex) || e.isPassword ||
       /^AX(?:Menu|Window|TextField|TextArea|ComboBox|SearchField)/.test(e.role) ||
       excluded.test([e.role,e.automationId,e.label].join(' '))) continue;
@@ -28,12 +39,12 @@ function visibleRows(state:WindowStateOutput):DesktopElement[] {
     if(!label && !e.value)continue;
     const canPress=!!label.trim() && e.enabled!==false && e.actions?.includes('AXPress') &&
       (e.role==='AXButton'||e.role==='AXDisclosureTriangle');
-    rows.push({token:canPress?e.elementToken??'':'',enabled:!!canPress,role:e.role,label,value:e.value});
+    rows.push({token:canPress?e.elementToken??'':'',enabled:!!canPress,role:e.role,label,value:e.value,bounds:relative(e.frame,state.windowBounds)});
   }
   for(const e of state.observations??[]) {
     if(e.parentIndex===undefined || !parents.has(e.parentIndex) || e.role!=='AXStaticText' ||
       excluded.test([e.role,e.automationId,e.label].join(' '))) continue;
-    rows.push({token:'',enabled:false,role:e.role,label:e.label??'',value:e.value});
+    rows.push({token:'',enabled:false,role:e.role,label:e.label??'',value:e.value,bounds:relative(e.frame,state.windowBounds)});
   }
   return rows;
 }

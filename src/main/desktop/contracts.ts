@@ -6,6 +6,8 @@ export type DesktopTarget = {
   app: string;
   instance: string;
 };
+/** Top-left origin, fractions of the selected content. Never screen coordinates. */
+export type WindowRect = {x: number; y: number; width: number; height: number};
 export type DesktopElement = {
   token: string;
   role: string;
@@ -13,6 +15,7 @@ export type DesktopElement = {
   value?: string;
   enabled?: boolean;
   secure?: boolean;
+  bounds?: WindowRect;
 };
 export interface DesktopDriver {
   observe(signal: AbortSignal): Promise<DesktopElement[]>;
@@ -20,13 +23,18 @@ export interface DesktopDriver {
   scroll(direction: 'up' | 'down', signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
-export type DesktopAction = {action: 'observe' | 'screenshot'} | {action: 'click'; ref: string}
+export type DesktopAction = {action: 'observe' | 'screenshot' | 'readText'} | {action: 'click'; ref: string}
+  | {action:'guide'; ref:string}
+  | ({action:'guide'; frame:string} & WindowRect)
+  | {action:'locate'; frame:string; x:number; y:number; label:string}
+  | {action:'search'; ref:string; text:string}
   | {action: 'scroll'; direction: 'up' | 'down'};
 export interface DesktopContext {
   conversationId: string;
   requestId: string;
   projectId: string | null;
   recipient: string;
+  guideOnly?: boolean;
   signal: AbortSignal;
 }
 export interface DesktopHost {

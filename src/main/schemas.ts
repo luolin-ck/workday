@@ -1,3 +1,5 @@
+import {deliveryCommandSchema} from './calendar/assistant-delivery';
+import {assistantBinding} from './validation';
 import {saveMeetingInput} from './calendar/local-meetings';
 import {articleContent} from './knowledge/articles';
 import {modelResourcesSchema} from './cowork/resource-feedback';
@@ -113,6 +115,8 @@ export const schemas:Record<string,z.ZodTypeAny>={
  'mcp.toggle':toggle,'mcp.discover':object({id}),'mcp.call':object({id,...scope,name:text(300).min(1),arguments:z.record(z.unknown())}),'mcp.readResource':object({id,...scope,uri:text(2000).min(1)}),
  'grants.save':object({...scope,mcpId:id,configVersion:z.number().int().positive(),capabilityType:z.enum(['tool','resource']),capabilityName:text(2000).min(1),readOnly:z.literal(true),allowedSchema:z.record(z.unknown())}),'grants.revoke':expected,
  'plugins.preview':object({}),'plugins.install':object({token:id}),'plugins.toggle':toggle,'plugins.uninstall':expected,
- 'schedules.save':object({...edit,name:text(100).min(1),prompt:text(30000).min(1),projectId,model,opponent:model.optional(),context:scheduleContext,spec,harness:harnessRefSchema.optional(),enabled:z.boolean().optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id}),'schedules.runs':object({id}),
+ 'schedules.delivery':deliveryCommandSchema,
+ 'schedules.save':object({...edit,assistant:assistantBinding.optional(),name:text(100).min(1),prompt:text(30000).min(1),projectId,model,opponent:model.optional(),context:scheduleContext,spec,harness:harnessRefSchema.optional(),enabled:z.boolean().optional()}),'schedules.toggle':toggle,'schedules.run':object({id,triggerId:id,retryRunId:id.optional(),instruction:text(600).optional()}),
+ 'schedules.resetAssistant':expected,'schedules.stopAssistant':object({id,runId:id}),'schedules.runs':object({id}),
  'data.openDirectory':object({}),'data.backup':object({}),'data.validate':object({}),'data.restoreCopy':object({token:id})
 };

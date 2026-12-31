@@ -291,7 +291,7 @@ function App() {
           </ShotMenu>
           <TodaySummary />
           <MeetingTitlebar />
-          <DesktopAccess />
+          <DesktopAccess page={page} projectId={page==='Home'?newChatProjectId:currentProjectId} chatId={chatId} />
         </header>}
       </QuickOpen>
       <nav className="navigation" aria-label="全局导航">

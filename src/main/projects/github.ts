@@ -25,5 +25,32 @@ export class GitHub {
  async commit(ref:RepositoryRef,signal:AbortSignal){const commit=await this.request(this.base(ref)+'/commits/'+encodeURIComponent(valid(branch,ref.defaultBranch)),true,signal);requireThat(typeof commit==='string'&&/^[0-9a-f]{40}$/.test(commit.trim()),'GitHub 分支没有有效 commit','REMOTE');return commit.trim();}
  async tree(ref:RepositoryRef,commit:string,signal:AbortSignal):Promise<{entries:GitTreeEntry[];truncated:boolean}>{requireThat(/^[0-9a-f]{40}$/.test(commit),'GitHub commit 无效');try{const raw=valid(z.object({tree:z.array(z.object({path:z.string().min(1).max(4096),mode:z.string().max(10),type:z.string().max(20),sha:z.string().regex(/^[0-9a-f]{40}$/),size:z.number().int().nonnegative().safe().optional()})).max(100000),truncated:z.boolean()}),await this.request(this.base(ref)+'/git/trees/'+commit+'?recursive=1',false,signal));return {entries:raw.tree,truncated:raw.truncated};}catch(error){if(error instanceof AppError&&error.code==='LIMIT')throw new AppError('FILE','仓库目录响应超过 2 MiB，当前目录覆盖不可用');throw error;}}
  async blob(ref:RepositoryRef,sha:string,signal:AbortSignal){requireThat(/^[0-9a-f]{40}$/.test(sha),'GitHub blob 无效');const raw=valid(z.object({encoding:z.literal('base64'),size:z.number().int().nonnegative().max(65536),content:z.string().max(100000)}),await this.request(this.base(ref)+'/git/blobs/'+sha,false,signal));const encoded=raw.content.replace(/\n/g,'');requireThat(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded),'GitHub 文件编码无效','REMOTE');const bytes=Buffer.from(encoded,'base64');requireThat(bytes.length<=65536&&bytes.length===raw.size,'GitHub 文件过大或长度不符','REMOTE');return bytes;}
+ /** Pin one immutable history for the whole read. Never advance past a gap. */
+ async briefCommits(ref:RepositoryRef,previous:string|undefined,since:string,signal:AbortSignal){
+  signal.throwIfAborted();
+  const base=this.base(ref);
+  const info=valid(repository,await this.request(base,false,signal));
+  requireThat(info.id===ref.repositoryId,'GitHub 仓库身份已变化，请重新选择','CONFLICT');
+  const head=valid(z.string().trim().regex(/^[0-9a-f]{40}$/),await this.request(base+'/commits/'+encodeURIComponent(valid(branch,ref.defaultBranch)),true,signal));
+  const items:{sha:string;title:string;at:string}[]=[];
+  if(head===previous)return {head,items,gap:false};
+  const seen=new Set<string>();
+  const schema=z.array(z.object({sha:z.string().regex(/^[0-9a-f]{40}$/),commit:z.object({
+   message:z.string(),committer:z.object({date:z.string().datetime({offset:true})})
+  })})).max(30);
+  for(let page=1;page<=5;page++){
+   signal.throwIfAborted();
+   const from=previous?'':'&since='+encodeURIComponent(since);
+   const list=valid(schema,await this.request(base+'/commits?sha='+head+'&per_page=30&page='+page+from,false,signal));
+   for(const c of list){
+    if(c.sha===previous)return {items,head,gap:false};
+    if(seen.has(c.sha))continue;
+    seen.add(c.sha);
+    items.push({sha:c.sha,title:c.commit.message.split(/[\r\n]/,1)[0].slice(0,180),at:c.commit.committer.date});
+   }
+   if(list.length<30)return {items,head,gap:!!previous};
+  }
+  return {items,head,gap:true};
+ }
  async preview(ref:RepositoryRef,paths:string[]){requireThat(paths.length>0&&paths.length<=5&&new Set(paths).size===paths.length,'每次选择 1 至 5 个不同文件');const encoded=paths.map(gitPath),base=this.base(ref),commit=await this.request(base+'/commits/'+encodeURIComponent(valid(branch,ref.defaultBranch)),true);requireThat(typeof commit==='string'&&/^[0-9a-f]{40}$/.test(commit.trim()),'GitHub 分支没有有效 commit','REMOTE');const pinned=commit.trim(),parts=[`GitHub ${ref.owner}/${ref.name}\nCommit: ${pinned}\nRead-only reference data.`];for(let i=0;i<paths.length;i++){const raw=await this.request(base+'/contents/'+encoded[i]+'?ref='+pinned);requireThat(raw&&raw.type==='file'&&!raw.submodule_git_url,'请选择普通文本文件，不支持目录、子模块或不可读取的链接','INVALID');requireThat(typeof raw.size==='number'&&raw.size<=65536,'GitHub 文件太大，请选择 64 KiB 内的文本','LIMIT');const file=valid(z.object({type:z.literal('file'),encoding:z.literal('base64'),size:z.number().int().min(0),content:z.string().max(100000)}),raw);const encodedText=file.content.replace(/\n/g,'');requireThat(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encodedText),'GitHub 文件编码无效','REMOTE');const bytes=Buffer.from(encodedText,'base64');requireThat(bytes.length<=65536&&bytes.length===file.size,'GitHub 文件太大或内容长度不符，请选择 64 KiB 内的文本','LIMIT');let content:string;try{content=strictUtf8(bytes);}catch{throw new AppError('INVALID','仓库文件不是可读取的 UTF-8 文本');}requireThat(!content.startsWith('version https://git-lfs.github.com/spec/v1'),'暂不支持 Git LFS 文件');parts.push(`File: ${paths[i]}\n${content}`);requireThat(parts.join('\n\n').length<=40000,'仓库上下文超过 40,000 字符，请减少文件或选择较小文件','LIMIT');}return {repository:ref.owner+'/'+ref.name,commit:pinned,paths:[...paths],content:parts.join('\n\n')};}
 }

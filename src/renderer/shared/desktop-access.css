@@ -16,3 +16,4 @@
 .desktop-frame img {display:block;max-width:100%;max-height:42vh;cursor:crosshair;user-select:none;touch-action:none}
 .desktop-frame span {position:absolute;box-shadow:0 0 0 100vmax rgb(0 0 0 / 52%);outline:2px solid var(--accent);pointer-events:none}
 .desktop-reset {align-self:flex-start;color:var(--accent);font-size:var(--text-md)}
+.desktop-reset:disabled {color:var(--muted);cursor:default}

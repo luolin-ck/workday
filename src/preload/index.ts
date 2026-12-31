@@ -44,8 +44,9 @@ const bridge:WorkDayBridge={
   }
  },
  desktop:typeof process!=='undefined'&&process.platform==='darwin'?{
+  setOwner:owner=>ipcRenderer.invoke('workday:desktop','owner',owner),
   reference:owner=>ipcRenderer.invoke('workday:desktop','reference',owner),
-  respond:(id,allow,crop)=>ipcRenderer.invoke('workday:desktop','respond',id,allow,crop),
+  respond:(id,allow,crop,mode)=>ipcRenderer.invoke('workday:desktop','respond',id,allow,crop,mode),
   subscribe(listener){
    const handler=(_event:unknown,state:import('../shared/desktop').DesktopState|null)=>listener(state);
    ipcRenderer.on('workday:desktop-state',handler);

@@ -39,7 +39,7 @@ function fields(value: string | undefined): Record<string, unknown> {
 
 function toolAction(tool: ToolCall): [IconName, string] {
   if (tool.name === 'workday_desktop') {
-    const labels: Record<string,string> = {observe:'读取窗口内容',screenshot:'分享窗口画面',click:'点击窗口控件',scroll:'滚动窗口'};
+    const labels: Record<string,string> = {observe:'读取窗口内容',readText:'识别窗口文字',screenshot:'分享窗口画面',click:'点击窗口控件',scroll:'滚动窗口',guide:'标出窗口位置',locate:'核对并点击窗口控件',search:'填写窗口搜索框'};
     const action = fields(tool.arguments).action;
     return ['browser-window',typeof action==='string' && Object.hasOwn(labels,action) ? labels[action] : '操作应用窗口'];
   }

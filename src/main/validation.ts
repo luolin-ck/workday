@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {validateEmployeeUrl} from './browser/employee-web';
 import {DateTime} from 'luxon';
 import path from 'node:path';
 export class AppError extends Error {constructor(public code:string,message:string){super(message);}}
@@ -38,4 +39,11 @@ export const spec=z.union([
 ]);
 export function strictUtf8(bytes:Uint8Array){requireThat(bytes.length<=1024*1024,'文件过大（最多 1 MB）');let value:string;try{value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('INVALID','文件不是有效 UTF-8');}requireThat(!value.includes('\0')&&!/[\x01-\x08\x0e-\x1f]/.test(value),'文件包含二进制内容');return value;}
 
+export const assistantBinding=z.object({
+ ai:z.boolean(),repository:repositoryRef.optional(),
+ page:text(1024).url().refine(raw=>{
+  try{validateEmployeeUrl(raw);return true;}
+  catch{return false;}
+ },'请使用不带凭证、参数或片段的公开 HTTPS 网页').optional()
+}).strict();
 export const scheduleContext=context.refine(c=>!c.attachmentRefs?.length&&!c.conversationRefs?.length&&!c.pluginRefs?.length,'定时任务不支持附件、对话引用或插件选择');

@@ -743,7 +743,7 @@ function DayMeetings({date,result,loading,onEdit}:{date:string;result?:MeetingsR
 }
 
 function DaySchedules({date}: {date: string}) {
-  const { state, call, openChat } = useApp();
+  const { state, call, openChat, go } = useApp();
   const [retry, setRetry] = useState<CalendarSchedule | null>(null);
   const monthKey = date.slice(0,7);
   const days = useMemo(() => monthDays(new Date(monthKey + '-01T12:00:00')), [monthKey]);
@@ -756,30 +756,42 @@ function DaySchedules({date}: {date: string}) {
       const key = runKey(slot.scheduleId, slot.at);
       const result = month.results.get(key);
       const time = DateTime.fromISO(slot.at).setZone(timezone).toFormat('HH:mm');
-      const label = slot.name + ' · ' + slotStatus[slot.status];
+      const status = result?.delivery?.partial && result.status==='success' ? '部分完成' : slotStatus[slot.status];
+      const plan = state.schedules.find(s=>s.id===slot.scheduleId);
+      const latest = plan?.assistant && state.runs.filter(r=>r.scheduleId===plan.id).at(-1);
+      const canRetry = plan?.assistant ? !!(latest && latest.id===result?.id && latest.assistantKey && latest.assistantEpoch===plan.assistantEpoch &&
+        (latest.status!=='success' || latest.delivery?.partial) && latest.status!=='running') : slot.status==='missed';
+      const attention = plan?.assistant && result && (result.delivery?.partial || ['interrupted','failed','missed','cancelled'].includes(slot.status));
+      const label = slot.name + ' · ' + status;
       const chatId = result?.conversationId;
       return <div key={key} className="meeting-row agenda-plan">
         <time dateTime={slot.at} className="meeting-time">{time}</time>
         <div className="agenda-plan-copy">
           <Hint label={label}><span tabIndex={0} className="meeting-title">{slot.name}</span></Hint>
-          {result?.error && <small>{result.error}</small>}
+          {(result?.error || result?.delivery?.partial) && <small>{result.error ?? result.delivery?.missing[0]}</small>}
         </div>
-        <span className="agenda-plan-state">{slotStatus[slot.status]}</span>
+        {attention ? <UnstyledButton type="button" aria-label={'待我处理 '+slot.name+' · '+status}
+          onClick={()=>go('定时任务',undefined,{id:slot.scheduleId})}>待我处理</UnstyledButton>
+          : <span className="agenda-plan-state">{status}</span>}
         {chatId && <UnstyledButton type="button" aria-label={'打开结果 ' + slot.name} onClick={() => openChat(chatId)}>查看结果</UnstyledButton>}
-        {slot.status === 'missed' && <UnstyledButton type="button" aria-label={'补跑 ' + slot.name}
+        {canRetry && <UnstyledButton type="button" aria-label={'补跑 ' + slot.name}
           disabled={state.runs.some(r => r.scheduleId === slot.scheduleId && r.status === 'running')}
           onClick={() => setRetry(slot)}>补跑</UnstyledButton>}
       </div>;
     })}
     {retry && <Confirm title="补跑定时任务" submit="立即运行" onClose={() => setRetry(null)} onConfirm={async () => {
       try {
-        const run = await call('schedules.run', { id: retry.scheduleId, triggerId: crypto.randomUUID() });
+        const original = month.results.get(runKey(retry.scheduleId,retry.at));
+        const run = await call('schedules.run', { id: retry.scheduleId, triggerId: crypto.randomUUID(),
+          ...(original?.assistantKey ? {retryRunId:original.id} : {}) });
         if (run.conversationId) openChat(run.conversationId);
       } catch (error) {
         throw new InputError(error instanceof Error ? error.message : '补跑失败，请检查计划绑定。');
       }
     }}>
-      <p>按当前绑定手动运行一次「{retry.name}」，可能消耗模型额度。原来的错过记录和下次执行时间都会保留。</p>
+      {month.results.get(runKey(retry.scheduleId,retry.at))?.assistantKey ?
+        <p>补跑「{retry.name}」，结果写回本次晨报。下次执行时间不变。</p> :
+        <p>按当前绑定手动运行一次「{retry.name}」，可能消耗模型额度。原来的错过记录和下次执行时间都会保留。</p>}
     </Confirm>}
   </section>;
 }

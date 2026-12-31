@@ -1,7 +1,7 @@
 import {BrowserWindow,ipcMain,nativeImage,systemPreferences,powerMonitor,screen,shell} from 'electron';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import type {DesktopState,WindowPrompt} from '../../shared/desktop';
+import type {DesktopState,WindowPrompt,WindowMode} from '../../shared/desktop';
 import type {AppService} from '../service';
 import {AppError,requireThat} from '../validation';
 import {trustedCapture} from '../screenshots/geometry';
@@ -12,19 +12,18 @@ import {openCua} from './cua';
 const cropSchema=z.object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),
   width:z.number().int().min(8),height:z.number().int().min(8)}).strict();
 function approvedImage(data:string,area:unknown) {
-  if(area===undefined)return data;
-  const parsed=cropSchema.safeParse(area);
-  requireThat(parsed.success,'请重新框选窗口画面。');
-  const rect=parsed.data;
   const source=nativeImage.createFromDataURL(data);
   const size=source.getSize();
+  const parsed=cropSchema.safeParse(area===undefined?{x:0,y:0,...size}:area);
+  requireThat(parsed.success,'请重新框选窗口画面。');
+  const rect=parsed.data;
   requireThat(rect.x+rect.width<=size.width && rect.y+rect.height<=size.height,'选区超出窗口范围。');
-  return source.crop(rect).toDataURL();
+  return {image:area===undefined?data:source.crop(rect).toDataURL(),frame:{...size,crop:rect}};
 }
 
 export function registerDesktop(main:()=>BrowserWindow|null,url:string,service:AppService) {
   let state:DesktopState|null=null;
-  let pending:((allowed:boolean,crop?:unknown)=>void)|undefined;
+  let pending:((allowed:boolean,crop?:unknown,mode?:WindowMode)=>void)|undefined;
   function publish(next:DesktopState|null) {
     state=next;
     const owner=main();
@@ -37,13 +36,13 @@ export function registerDesktop(main:()=>BrowserWindow|null,url:string,service:A
       return reject(new AppError('PERMISSION','请在 WorkDay 窗口中确认。'));
     const cancel=()=>answer(false);
     const timer=setTimeout(cancel,90_000);
-    function answer(allow:boolean,crop?:unknown) {
+    function answer(allow:boolean,crop?:unknown,mode?:WindowMode) {
       if(pending!==answer)return;
       pending=undefined;
       clearTimeout(timer);
       signal.removeEventListener('abort',cancel);
       publish(null);
-      try {resolve({allow,image:allow && prompt.image?approvedImage(prompt.image,crop):undefined});}
+      try {resolve({allow,mode:prompt.kind==='read'?mode:undefined,...(allow&&prompt.image?approvedImage(prompt.image,crop):{})});}
       catch(error){reject(error);}
     }
     pending=answer;
@@ -52,6 +51,13 @@ export function registerDesktop(main:()=>BrowserWindow|null,url:string,service:A
   });
   const control=new ApplicationControl({
     enabled:()=>service.computerUseEnabled(),pick:pickWindow,ask,
+    interrupt:()=>service.revokeDesktop(),
+    matches(data,approved,frame){
+      const source=nativeImage.createFromDataURL(data),size=source.getSize();
+      if(size.width!==frame.width||size.height!==frame.height)return false;
+      const crop=source.crop(frame.crop),other=nativeImage.createFromDataURL(approved);
+      return !crop.isEmpty()&&!other.isEmpty()&&crop.toBitmap().equals(other.toBitmap());
+    },
     status:text=>publish(text?{id:randomUUID(),status:text}:null),
     async open(target,signal) {
       if(!systemPreferences.isTrustedAccessibilityClient(false)){
@@ -62,15 +68,20 @@ export function registerDesktop(main:()=>BrowserWindow|null,url:string,service:A
       return openCua(target,signal);
     }
   });
+  control.setOwner(null);
   const [major,minor]=process.getSystemVersion().split('.').map(Number);
   if(major>15 || (major===15 && minor>=2))service.desktopHost=control;
   function revoke(){service.revokeDesktop();if(!service.desktopHost)control.revoke();}
-  ipcMain.handle('workday:desktop',async(event,op,id,allow,crop)=>{
+  ipcMain.handle('workday:desktop',async(event,op,id,allow,crop,mode)=>{
     const owner=main();
     requireThat(owner&&!owner.isDestroyed()&&trustedCapture(owner.webContents,event,url),'调用来源无效','ORIGIN');
+    if(op==='owner'){
+      control.setOwner(z.object({conversationId:z.string().min(1).max(200),projectId:z.string().min(1).max(200).nullable()}).strict().nullable().parse(id));
+      return;
+    }
     if(op==='respond'){
       if(!state || id!==state.id || typeof allow!=='boolean')return;
-      if(pending)pending(allow,crop);
+      if(pending)pending(allow,crop,z.enum(['guide','step','navigate']).optional().parse(mode));
       else if(!allow)revoke();
       return;
     }
