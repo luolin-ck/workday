@@ -34,6 +34,12 @@ function clarifications(cp:AgentCheckpoint){
  return result;
 }
 
+// User clarifications can restrict a scheduled write, never authorize one on their own.
+export function scheduleCorrections(work:WorkRecord){
+ return [...work.inbox.map(item=>item.text),
+  ...Object.values(work.runtime.agents).flatMap(cp=>clarifications(cp).map(item=>item.answer))];
+}
+
 // Keep all explicit restrictions within this task. Choosing a model-supplied
 // option can narrow access but cannot add a new URL to the host's allowlist.
 export function turnGuidance(work:WorkRecord|undefined){

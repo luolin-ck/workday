@@ -46,7 +46,8 @@ import {liveWork,WorkCoordinator,type WorkRecord} from './cowork/work-coordinato
 import {holdsExecution,supportsAlignment} from '../shared/goal-mode';
 import {validGoalWait} from './cowork/goal-session';
 import {SupersededTool} from './cowork/agent-loop';
-import {executionInstructions,recentChoices,turnGuidance} from './chat/turn-guidance';
+import {executionInstructions,recentChoices,scheduleCorrections,turnGuidance} from './chat/turn-guidance';
+import {scheduleIntent} from './chat/schedule-intent';
 import {unverifiedSave} from './chat/verify-saves';
 import {ArtifactService,validateArtifactBackup} from './cowork/artifact-service';
 import {canonical,MODEL_LIMITS} from './chat/model-validation';
@@ -1889,11 +1890,16 @@ export class AppService {
   return [heading,...entries,'Use only the tools included in this request; this catalog is informational and does not add authorization.',
    'Use verified results already obtained. If a tool is missing, try an authorized alternative. A clarification call must be sent alone.'].join('\n');
  }
+ private scheduleMessage(request:Request){
+  const message=this.store.get<Message>('messages',request.userMessageId);
+  return message?.role==='user'&&message.conversationId===request.conversationId?message.content.trim():undefined;
+ }
  private requestedAssistant(request:Request){
   if(!request.workId||request.component||request.scopeType!=='conversation'||request.regenerateFrom||request.queuedFrom)return;
   const w=this.works.get(request.workId);
   if(!w.projectId||w.epoch!==1||w.inbox.length||turnGuidance(w).offline)return;
-  const text=this.get<Message>('messages',request.userMessageId).content.trim();
+  const text=this.scheduleMessage(request);
+  if(!text)return;
   // A quoted command, a request about a report or model-provided instructions do not start a job.
   if(!/^(?:请)?(?:现在|立即|马上)?(?:帮我|给我)?(?:生成|整理|跑|运行)(?:一份|一下|一次)?(?:今天的|今日|本项目的)?(?:项目)?晨报[。！!]?$/u.test(text))return;
   const matches=this.store.list<Schedule>('schedules').filter(s=>s.projectId===w.projectId&&s.enabled&&s.assistant&&s.previewedAt);
@@ -2641,17 +2647,26 @@ export class AppService {
   requireThat(!skill||this.skillCatalogs.get(p.projectId??'')?.skills.find(s=>s.id===skill.id)?.tier!=='L1','L1 Skill 需要用户在任务中明确选用，不能自动定时调用','PERMISSION');
   return this.change(()=>{
    let chatCreation:Schedule['chatCreation'];
+   let enable=chat?.enabled??false;
    if(chat){
     const {request,signal,epoch}=chat;signal.throwIfAborted();this.projectGuard(request);
     const work=this.works.get(request.workId!);
     this.checkProposal(work);
     requireThat(work.status==='running'&&work.epoch===epoch&&this.get<Conversation>('conversations',request.conversationId).projectId===work.projectId,'工作状态已变化','CONFLICT');
+    const text=this.scheduleMessage(request);
+    const intent=text&&scheduleIntent(text,scheduleCorrections(work),!!work.projectId);
+    requireThat(intent,'本轮没有明确要求创建计划，未保存。请按用户原意回复，不要重试创建。','PERMISSION');
+    requireThat(intent.assistant===!!p.assistant,intent.assistant?'请按项目助理保存并保持暂停。':'本轮没有要求创建项目助理，未保存。','PERMISSION');
+    if(intent.paused)enable=false;
     const key=hash([p.prompt,canonical(p.spec),...(p.assistant?['project-assistant']:[])]);
     chatCreation={messageId:request.userMessageId,key};
     const previous=this.store.list<Schedule>('schedules').filter(s=>s.chatCreation?.messageId===request.userMessageId);
-    const saved=previous.find(s=>s.chatCreation?.key===key);
+    // A second model call may rewrite the prompt or title. Resolve the original
+    // receipt under the same transaction, including when two calls race.
+    const saved=previous.find(s=>s.chatCreation?.key===key)??previous.find(s=>
+     !intent.sameTime&&!!s.assistant===!!p.assistant&&canonical(s.spec)===canonical(p.spec));
     if(saved){requireThat(saved.projectId===p.projectId,'本轮创建的定时任务已移至其他项目','SCOPE');return saved;}
-    requireThat(!request.regenerateFrom||!previous.length,'本轮已保存定时任务。要安排不同的任务，请发送新消息。','CONFLICT');
+    requireThat(previous.length<intent.limit&&(!request.regenerateFrom||!previous.length),'本轮已保存定时任务。要安排不同的任务，请发送新消息。','CONFLICT');
    }
    const old=this.edited<Schedule>('schedules',p);
    requireThat(!old||!this.store.runningSchedule(old.id),'计划运行中不能编辑');
@@ -2683,7 +2698,7 @@ export class AppService {
     requireThat(!chat||!chat.enabled&&!p.assistant?.ai&&!p.assistant?.page&&!p.assistant?.repository,'对话只能创建暂停的本地岗位','PERMISSION');
     schedule.pauseReason='试运行后启用';
    }
-   if(chat)Object.assign(schedule,this.scheduleState(schedule,chat.enabled),{chatCreation});
+   if(chat)Object.assign(schedule,this.scheduleState(schedule,enable),{chatCreation});
    else if(p.enabled!==undefined)Object.assign(schedule,this.scheduleState(schedule,p.enabled));
    this.store.put('schedules',schedule);return schedule;
   });
