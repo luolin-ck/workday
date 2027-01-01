@@ -1,7 +1,10 @@
 import {describe,expect,it,vi} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {parse} from 'yaml';
 import {createRequire} from 'node:module';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,rmSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 const {validateStage,developerSigningOptions}=createRequire(import.meta.url)('../../scripts/release/package-mac.cjs');
 describe('macOS stage destination safety',()=>{
  const root='/project/WorkDay';
@@ -56,24 +59,58 @@ describe('stable WorkDay signing',()=>{
   expect(options.optionsForFile(native+'project-files').entitlements).toEqual([]);
   expect(options.optionsForFile(app+'/Contents/Frameworks/Electron Helper (Renderer).app').entitlements).toEqual(['com.apple.security.cs.allow-jit']);
  });
- it('packages and verifies both Mac architectures with the same signing configuration',()=>{
+ it('isolates optional Developer ID signing from both builds and publishes only the checked output',()=>{
   const {jobs}=parse(readFileSync(new URL('../../.github/workflows/release.yml',import.meta.url),'utf8'));
-  const steps=jobs.build.steps;
-  const pack=steps.find((step:{run?:string})=>step.run?.includes('scripts/release/package-mac.cjs'));
-  expect(pack.if).toBeUndefined();
-  expect(pack.run).toMatch(/package-mac\.cjs[\s\S]*package-update\.cjs[\s\S]*update-package-smoke\.cjs/);
-  const signer=steps.findIndex((step:{uses?:string})=>step.uses?.startsWith('apple-actions/import-codesign-certs@'));
-  if(signer!==-1 || pack.env?.WORKDAY_MAC_TEAM_ID){
-   expect(signer).toBeGreaterThan(0);
-   expect(signer).toBeLessThan(steps.indexOf(pack));
-   expect(steps[signer].if).toContain("vars.WORKDAY_MAC_TEAM_ID != ''");
-   expect(pack.env.WORKDAY_MAC_TEAM_ID).toContain('vars.WORKDAY_MAC_TEAM_ID');
-  }
+  const {build,sign,publish}=jobs;
+  expect(sign).toMatchObject({needs:'build',environment:'macos-signing',strategy:build.strategy});
+  expect(sign.if).toContain("vars.WORKDAY_MAC_TEAM_ID != ''");
+  expect(build.outputs.commit).toContain('steps.source.outputs.commit');
+  expect(sign.steps[0].with.ref).toContain('needs.build.outputs.commit');
+  expect(JSON.stringify([build,publish,sign.env])).not.toContain('secrets.');
+  const step=sign.steps.find((s:{id?:string})=>s.id==='codesign');
+  expect(step.env.WORKDAY_MAC_CERTIFICATE_P12_BASE64).toContain('secrets.WORKDAY_MAC_CERTIFICATE_P12_BASE64');
+  expect(step.env.WORKDAY_MAC_CERTIFICATE_PASSWORD).toContain('secrets.WORKDAY_MAC_CERTIFICATE_PASSWORD');
+  expect(step.run).toContain('sign-mac.sh');
+  expect(JSON.stringify(sign.steps.filter((s:unknown)=>s!==step))).not.toContain('secrets.');
+  expect(JSON.stringify(sign.steps)).not.toMatch(/npm (exec|test|run build)|package-mac\.cjs/);
+  expect(sign.steps.slice(0,sign.steps.indexOf(step)).some((s:{run?:string})=>s.run?.includes('npm ci --ignore-scripts'))).toBe(true);
+  const pack=build.steps.find((s:{id?:string})=>s.id==='package');
+  expect(pack.if).toContain("vars.WORKDAY_MAC_TEAM_ID == ''");
+  expect(pack.if).toContain("steps.codesign.outcome == 'success'");
+  expect(sign.steps.slice(sign.steps.indexOf(step)+1)).toEqual(build.steps.slice(build.steps.indexOf(pack)));
+  expect(publish.if).toContain("needs.sign.result == 'success'");
+  expect(publish.if).toContain("vars.WORKDAY_MAC_TEAM_ID == '' && needs.sign.result == 'skipped'");
  });
  it('includes the local diarizer license and verifies the microphone privacy client identifier',()=>{
   const pack=readFileSync('scripts/release/package-mac.cjs','utf8');
   expect(pack).toContain('FluidAudio-LICENSE.txt');
   expect(pack).toContain("[path.join(native,'meeting-input'),appId+'.meeting-input']");
+ });
+ it.runIf(process.platform==='darwin')('aborts on missing secrets or failed import and never gives the signer certificate secrets',()=>{
+  const source=readFileSync('scripts/release/sign-mac.sh','utf8').replaceAll('/usr/bin/security','mock_security');
+  const dir=mkdtempSync(join(tmpdir(),'workday-sign-test-'));
+  try{
+   const script='mock_security() { echo "$1"; [[ "$1" != "$FAIL" ]]; }\n'+source;
+   writeFileSync(join(dir,'node'),'#!/bin/bash\nset -e\n[[ -z "$WORKDAY_MAC_CERTIFICATE_PASSWORD$WORKDAY_MAC_CERTIFICATE_P12_BASE64" ]]\necho signing\n',{mode:0o700});
+   const run=(changes:Record<string,string>)=>spawnSync('/bin/bash',['-c',script],{encoding:'utf8',env:{
+    PATH:dir+':/usr/bin:/bin',RUNNER_TEMP:dir,HOME:dir,WORKDAY_MAC_TEAM_ID:team,
+    WORKDAY_MAC_CERTIFICATE_P12_BASE64:'Zml4dHVyZQ==',WORKDAY_MAC_CERTIFICATE_PASSWORD:'pass-test-value',FAIL:'',...changes}});
+   for(const key of ['WORKDAY_MAC_CERTIFICATE_P12_BASE64','WORKDAY_MAC_CERTIFICATE_PASSWORD','WORKDAY_MAC_TEAM_ID']){
+    const fail=run({[key]:''});
+    expect(fail.status).not.toBe(0);
+    expect(fail.stdout).not.toContain('signing');
+   }
+   const failure=run({FAIL:'import'});
+   expect(failure.status).not.toBe(0);
+   expect(failure.stdout).toContain('delete-keychain');
+   expect(failure.stdout).not.toContain('signing');
+   expect(run({FAIL:'delete-keychain'}).status).not.toBe(0);
+   const success=run({});
+   expect(success.status).toBe(0);
+   expect(success.stdout).toMatch(/signing[\s\S]*delete-keychain/);
+   expect(success.stdout+success.stderr+failure.stdout+failure.stderr).not.toMatch(/Zml4dHVyZQ==|pass-test-value/);
+   expect(readdirSync(dir)).toEqual(['node']);
+  }finally{rmSync(dir,{recursive:true,force:true});}
  });
  it('ships speech runtime licenses and third-party notices as public resources on both architectures',()=>{
   const notices = [

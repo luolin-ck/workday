@@ -25,8 +25,6 @@ type Session={
  state:ShotState;
  image?:NativeImage;
  appIcon?:NativeImage;
- failedWhileGranted?:boolean;
- clearedEntry?:boolean;
  timer?:NodeJS.Timeout;
  deadline?:NodeJS.Timeout;
  pressing:boolean;
@@ -52,7 +50,7 @@ function decodePng(png:Uint8Array){
 export function createScreenshots(options:Options){
  let current:Session|undefined,disposed=false;
  const repair=options.appBundle?options.permissionRepair:undefined;
- // A denial after a prompt may be a fresh decision. Never clear it on a retry.
+ // Avoid requesting the native prompt again while macOS is deciding.
  let requestedAccess=false;
  const url=pathToFileURL(options.renderer).href;
  const valid=(s:Session)=>!disposed&&current===s&&!s.window.isDestroyed();
@@ -92,14 +90,9 @@ export function createScreenshots(options:Options){
  }
  function fail(s:Session,error:unknown){
   if(!valid(s))return;
-  const permission=error instanceof ScreenPermission;
-  if(permission&&error.reason==='requested')requestedAccess=true;
-  s.failedWhileGranted=permission&&error.reason==='unavailable';
-  const message=permission&&error.reason==='denied'&&repair&&!requestedAccess
-   ?'将先清理 WorkDay 的旧录屏记录，再申请权限。'
-   :error instanceof Error?error.message:'截图失败，请重试。';
-  present(s,{phase:'error',message,permission,
-   readFailed:s.failedWhileGranted});
+  const reason=error instanceof ScreenPermission?error.reason:undefined;
+  present(s,{phase:'error',message:error instanceof Error?error.message:'截图失败，请重试。',
+   permission:reason==='denied',readFailed:reason==='unavailable'});
  }
  function permissionReady(s:Session){
   clearTimeout(s.timer);
@@ -123,6 +116,9 @@ export function createScreenshots(options:Options){
  }
  async function repairPermission(s:Session){
   if(s.state.phase!=='permission-guide'||!s.state.canReset||!repair)return;
+  const initial=systemPreferences.getMediaAccessStatus('screen');
+  if(initial==='granted')return permissionReady(s);
+  if(initial==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
   const {response}=await dialog.showMessageBox(s.window,{
    type:'warning',buttons:['取消','移除旧记录'],defaultId:0,cancelId:0,
    message:'移除 WorkDay 的旧录屏记录？',
@@ -133,7 +129,7 @@ export function createScreenshots(options:Options){
   if(!valid(s))return;
   const status=systemPreferences.getMediaAccessStatus('screen');
   if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
-  if(status==='granted'&&!s.failedWhileGranted)return permissionReady(s);
+  if(status==='granted')return permissionReady(s);
   try{await repair.reset();}
   catch{update(s,{...s.state,step:'manual',canReset:false});return;}
   if(!valid(s))return;
@@ -141,32 +137,27 @@ export function createScreenshots(options:Options){
   return openPermissionGuide(s,true);
  }
  async function openPermissionGuide(s:Session,afterRemoval=false){
-  let status=systemPreferences.getMediaAccessStatus('screen');
-  const ask=!!repair&&(afterRemoval||!s.failedWhileGranted);
-  const firstRequest=ask&&!requestedAccess&&status!=='restricted';
-  if(firstRequest)requestedAccess=true;
-  if(firstRequest&&repair&&!afterRemoval&&status==='denied'){
-   // Only on the user's enable action, before macOS can create a new entry.
-   try{
-    await repair.refresh();
-    if(!valid(s))return;
-    if(systemPreferences.getMediaAccessStatus('screen')==='denied'){
-     await repair.reset();
-     s.clearedEntry=true;
-    }
-   }catch{/* Missing or unremovable entry: keep the normal Settings path. */}
-   if(!valid(s))return;
-   status=systemPreferences.getMediaAccessStatus('screen');
-  }
+  const status=systemPreferences.getMediaAccessStatus('screen');
   if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
   clearTimeout(s.timer);
-  const ready=ask&&((status==='granted'&&!afterRemoval)||await requestScreenAccess());
+  // A denial may be an existing decision or a signature mismatch after an
+  // update. Leave it intact and take the user straight to Settings.
+  let ready=status==='granted';
+  if(!ready&&repair&&(afterRemoval||(status==='not-determined'&&!requestedAccess))){
+   requestedAccess=true;
+   ready=await requestScreenAccess();
+  }
   if(!valid(s))return;
   // Prepare the native icon before the drag gesture. macOS requires a non-empty image.
   const file=ready?undefined:options.appBundle;
   const icon=file?await app.getFileIcon(file).catch(()=>undefined):undefined;
   if(!valid(s))return;
-  if(!ready)await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  if(!ready){
+   const latest=systemPreferences.getMediaAccessStatus('screen');
+   if(latest==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
+   ready=latest==='granted';
+   if(!ready)await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  }
   if(!valid(s))return;
   s.appIcon=icon&&!icon.isEmpty()?icon:undefined;
   const {window:win,display:{workArea:view}}=s;
@@ -177,8 +168,8 @@ export function createScreenshots(options:Options){
   if(ready)permissionReady(s);
   else{
    update(s,{phase:'permission-guide',step:afterRemoval?'add':'enable',
-    canDrag:!!s.appIcon,canReset:!!repair&&!afterRemoval&&!s.clearedEntry,canRestart:!!options.restartAfterPermission});
-   if(ask)watchPermission(s);
+    canDrag:!!s.appIcon,canReset:!!repair&&!afterRemoval,canRestart:!!options.restartAfterPermission});
+   watchPermission(s);
   }
   win.showInactive();
  }
@@ -308,7 +299,7 @@ export function createScreenshots(options:Options){
  }
  async function start(request:ShotRequest){
   if(disposed)return;
-  if(current?.state.phase==='permission-guide')close(current);
+  if(current?.state.phase==='permission-guide'||current?.state.phase==='error')close(current);
   if(current){if(current.state.phase!=='preparing'){current.window.show();current.window.focus();}return;}
   const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const win=new BrowserWindow({...display.workArea,title:'WorkDay 截图',show:false,frame:false,transparent:true,hasShadow:false,
@@ -376,6 +367,7 @@ export function createScreenshots(options:Options){
    else if(action.type==='export'&&s.state.phase==='select')await output(s,decodePng(action.png),action.target);
    else if(action.type==='finish'&&s.state.phase==='tracking')await finish(s);
    else if(action.type==='reset-permission')return await repairPermission(s);
+   else if(action.type==='retry-capture'&&s.state.phase==='error'&&s.state.readFailed)return await start({kind:'region'});
    else if(action.type==='permission'&&s.state.phase==='error'&&s.state.permission){
     return await openPermissionGuide(s);
    }else if(s.state.phase==='permission-guide'){

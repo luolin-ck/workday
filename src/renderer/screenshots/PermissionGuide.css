@@ -4,7 +4,7 @@
  margin:auto;
  width:min(408px,calc(100% - var(--space-24)));
  height:fit-content;
- padding:var(--space-14) var(--space-16);
+ padding:var(--space-16);
  display:grid;
  gap:var(--space-12);
  border:var(--border-width-thin) solid var(--border);
@@ -18,10 +18,9 @@
  align-items:center;
  gap:var(--space-12);
 }
-.shot-permission-copy {flex:1;line-height:var(--line-compact)}
+.shot-permission-copy {display:grid;gap:var(--space-4);flex:1;line-height:var(--line-compact)}
 .shot-permission-copy strong {font-weight:var(--weight-semibold)}
 .shot-permission-guide p,.shot-permission-help {color:var(--muted);font-size:var(--text-sm);line-height:var(--line-compact)}
-.shot-permission-copy p {margin-top:var(--space-4)}
 .shot-permission-guide [role=alert] {color:var(--danger)}
 .shot-permission-guide button {flex:none;-webkit-app-region:no-drag}
 .shot-permission-actions>:last-child {margin-left:auto}
@@ -35,14 +34,18 @@
  color:var(--muted);
 }
 .shot-permission-close {width:var(--size-action);align-self:flex-start;border-radius:var(--radius-card)}
+/* A third line makes the copy taller than the illustration. Keep the full hit area centered on the title. */
+.shot-permission-copy:has(p + p) + .shot-permission-close {
+ margin-top:calc((var(--text-md) * var(--line-compact) - var(--size-action)) / 2);
+}
 .shot-permission-close:hover {color:var(--text);background:var(--button-hover)}
-.shot-permission-help {display:flex;align-items:center;color:var(--soft-text)}
+.shot-permission-help {display:flex;align-items:center;gap:var(--space-2);color:var(--soft-text)}
 .shot-permission-help:hover {color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .shot-permission-demo {
  position:relative;
  flex:none;
- width:88px;
- height:50px;
+ width:92px;
+ height:48px;
  display:flex;
  align-items:center;
  justify-content:space-between;
@@ -64,7 +67,13 @@
  pointer-events:none;
 }
 .shot-permission-app:hover .shot-app-mark {border-color:var(--border-hover)}
-.shot-permission-symbol {display:flex;color:var(--muted);pointer-events:none}
+.shot-permission-symbol {
+ display:flex;
+ align-items:center;
+ gap:var(--space-4);
+ color:var(--soft-text);
+ pointer-events:none;
+}
 .shot-demo-toggle {
  display:block;
  width:26px;
@@ -92,7 +101,7 @@
 }
 .shot-demo-motion {position:absolute;pointer-events:none;left:50px;top:24px}
 .shot-demo-motion svg:last-child {display:block;width:14px;height:16px}
-.shot-permission-demo[data-motion=drag] .shot-demo-motion {left:9px;top:10px;opacity:0}
+.shot-permission-demo[data-motion=drag] .shot-demo-motion {left:9px;top:9px;opacity:0}
 .shot-demo-motion .shot-app-mark+svg {position:absolute;left:15px;top:16px}
 .shot-permission-demo[data-motion=buttons] .shot-demo-motion {display:none}
 @media (prefers-reduced-motion:no-preference) {
@@ -112,6 +121,6 @@
  0%,8% {opacity:0}
  18% {opacity:1;transform:translate(0,0)}
  47% {opacity:1;transform:translate(19px,-7px)}
- 70%,80% {opacity:1;transform:translate(40px,0)}
- 90%,100% {opacity:0;transform:translate(40px,0)}
+ 70%,80% {opacity:1;transform:translate(44px,0)}
+ 90%,100% {opacity:0;transform:translate(44px,0)}
 }

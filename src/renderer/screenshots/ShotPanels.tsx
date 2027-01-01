@@ -78,7 +78,7 @@ export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
  const close=()=>act({type:'cancel'});
  // The transparent capture window provides room for the shadow. ShotWindow handles Esc.
  return <Modal opened centered withOverlay={false} closeOnEscape={false} onClose={close}
-  title={shot.permission&&!shot.readFailed?'允许 WorkDay 截图':'截图未完成'} size="var(--size-modal)"
+  title={shot.permission?'允许 WorkDay 截图':'截图未完成'} size="var(--size-modal)"
   transitionProps={{duration:0}} closeButtonProps={{'aria-label':'关闭'}}
   classNames={{content:'modal shot-error',header:'modal-header',body:'modal-container'}}>
   <FocusTrap.InitialFocus/>
@@ -86,9 +86,10 @@ export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
    <p>{shot.message}</p>
    {message&&<p role="alert" className="error">{message}</p>}
   </div>
-  <ModalFooter onClose={close} closeLabel={shot.permission?'取消':'知道了'}>
-   {shot.permission&&<Button type="button" className="primary" disabled={busy} onClick={()=>act({type:'permission'})}>
-    {shot.readFailed?'打开系统设置':'去开启'}
+  <ModalFooter onClose={close} closeLabel={shot.permission||shot.readFailed?'取消':'知道了'}>
+   {(shot.permission||shot.readFailed)&&<Button type="button" className="primary" disabled={busy}
+    onClick={()=>act({type:shot.readFailed?'retry-capture':'permission'})}>
+    {shot.readFailed?'重试截图':'去开启'}
    </Button>}
   </ModalFooter>
  </Modal>;

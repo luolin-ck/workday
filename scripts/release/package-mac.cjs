@@ -2,10 +2,6 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {execFileSync}=require('node:child_process');
-const {buildProjectFiles}=require('../build/build-project-files.cjs');
-const {buildChatAttachments}=require('../build/build-chat-attachments.cjs');
-const {buildImageGif}=require('../build/build-image-gif.cjs');
-const {buildCuaDriver}=require('../build/build-cua-driver.cjs');
 const appId='local.workday.desktop';
 const calendarId=appId+'.calendar';
 const nativeDir='Contents/Resources/app/native';
@@ -42,6 +38,11 @@ function developerSigningOptions(app,team,lookup=()=>execFileSync('/usr/bin/secu
  };
 }
 
+function developerRequirement(team,id){
+ if(!/^[A-Z0-9]{10}$/.test(team))throw Error('WorkDay 的 Apple Team ID 格式无效');
+ return '-R=anchor apple generic and certificate leaf[subject.OU] = "'+team+'" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'+(id?' and identifier "'+id+'"':'');
+}
+
 async function signStage(destination,team,options){
  const native=path.join(destination,nativeDir);
  const runtime=[...helpers.map(name=>path.join(native,name)),...driverLibraries(destination,process.arch)];
@@ -51,17 +52,35 @@ async function signStage(destination,team,options){
   await sign(options);
   // Check the privacy clients without overriding Apple's designated requirements.
   for(const [file,id] of [[destination,appId],[path.join(native,'calendar-events'),calendarId],[path.join(native,'meeting-input'),appId+'.meeting-input']]){
-   codesign('--verify','--strict','-R=anchor apple generic and identifier "'+id+'" and certificate leaf[subject.OU] = "'+team+'"',file);
+   codesign('--verify','--strict',developerRequirement(team,id),file);
   }
  }else{
   for(const file of runtime)codesign('--force','--sign','-',file);
   codesign('--force','--deep','--sign','-',destination);
  }
  for(const file of runtime){
-  const requirement=options?['-R=anchor apple generic and certificate leaf[subject.OU] = "'+team+'"']:[];
+  const requirement=options?[developerRequirement(team)]:[];
   codesign('--verify','--strict',...requirement,file);
  }
  codesign('--verify','--deep','--strict',destination);
+}
+
+// The protected runner signs the stage from the build runner. Do not load
+// application modules, build helpers or npm while the keychain is unlocked.
+async function signOnly(keychain){
+ const team=process.env.WORKDAY_MAC_TEAM_ID;
+ if(!team||!keychain||!path.isAbsolute(keychain))throw Error('正式签名需要 Team ID 和专用钥匙串');
+ const root=await fs.realpath(path.resolve(__dirname,'../..'));
+ const stage=path.join(root,'release','WorkDay-update-stage.app');
+ if(await fs.realpath(stage)!==stage)throw Error('签名路径不能包含符号链接');
+ const links=execFileSync('/usr/bin/find',[stage,'-type','l','-print0'],{encoding:'utf8'});
+ for(const file of links.split('\0').filter(Boolean)){
+  if(path.isAbsolute(await fs.readlink(file))||!(await fs.realpath(file)).startsWith(stage+'/'))throw Error('签名包包含无效链接');
+ }
+ const options=developerSigningOptions(stage,team,()=>execFileSync('/usr/bin/security',
+  ['find-identity','-v','-p','codesigning',keychain],{encoding:'utf8'}));
+ if(!options)throw Error('找不到正式签名身份');
+ await signStage(stage,team,{...options,keychain});
 }
 
 function validateStage(root,destination,processes=''){
@@ -72,6 +91,11 @@ function validateStage(root,destination,processes=''){
 }
 async function main(){
  if(process.platform!=='darwin')throw new Error('该本地产物脚本仅支持 macOS');
+ if(process.argv[2]==='--sign-only')return signOnly(process.argv[3]);
+ const {buildProjectFiles}=require('../build/build-project-files.cjs');
+ const {buildChatAttachments}=require('../build/build-chat-attachments.cjs');
+ const {buildImageGif}=require('../build/build-image-gif.cjs');
+ const {buildCuaDriver}=require('../build/build-cua-driver.cjs');
  const root=await fs.realpath(path.resolve(__dirname,'../..'));
  if(process.argv.length>3)throw new Error('用法：node scripts/release/package-mac.cjs [release 中的 stage 绝对路径]');
  const destination=validateStage(root,process.argv[2]??path.join(root,'release','WorkDay-meetings-stage.app'),execFileSync('/bin/ps',['-axo','command='],{encoding:'utf8'}));
@@ -129,5 +153,5 @@ async function main(){
   console.log('macOS stage 已生成：'+destination+(signing?'（Developer ID 签名，未公证）':'（临时签名，未公证）'));
  }finally{await fs.rm(temporary,{recursive:true,force:true});}
 }
-module.exports={validateStage,developerSigningOptions};
+module.exports={validateStage,developerSigningOptions,developerRequirement};
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});

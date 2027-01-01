@@ -13,6 +13,7 @@ function fixture({desktopCapturer,screen,nativeImage,systemPreferences,clipboard
  mock(systemPreferences,'getMediaAccessStatus',()=>log.permissions);
  mock(shell,'openExternal',async url=>{log.settings=url;});
  mock(desktopCapturer,'getSources',async()=>{
+   if(log.unavailable)return [];
    const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
    const {width,height}=display.size;
    if(log.sample){
@@ -112,6 +113,27 @@ async function toolSpacing(shot){
  });
 }
 
+async function checkPermissionGuide(guide){
+ await guide.evaluate(el=>{
+  const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+  const demo=rect('.shot-permission-demo'),mark=rect('.shot-app-mark');
+  const plus=rect('.shot-permission-symbol .lucide-plus'),minus=rect('.shot-permission-symbol .lucide-minus');
+  const middle=box=>box.top+box.height/2;
+  const copy=rect('.shot-permission-copy');
+  if([mark,plus,minus,copy].some(box=>Math.abs(middle(box)-middle(demo))>0.5))
+   throw Error('Permission illustration and instructions do not share a center line');
+  if(plus.width!==minus.width||plus.height!==minus.height||minus.left-plus.right<2||
+     plus.left-mark.right<6||Math.abs((mark.left-demo.left)-(demo.right-minus.right))>0.5)
+   throw Error('Permission illustration has unbalanced icon sizes or spacing');
+  const lines=[...el.querySelector('.shot-permission-copy').children].map(node=>node.getBoundingClientRect());
+  if(Math.abs(middle(rect('.shot-permission-close .icon'))-middle(lines[0]))>0.5)
+   throw Error('Close icon is not centered on the first instruction');
+  if(lines.length!==3||lines.some(line=>line.left!==copy.left)||
+     Math.abs((lines[1].top-lines[0].bottom)-(lines[2].top-lines[1].bottom))>0.5)
+   throw Error('Permission instructions and restart hint are not aligned');
+ });
+}
+
 async function run(){
  const root=path.resolve(__dirname,'../..'),exe=process.env.WORKDAY_ELECTRON_EXECUTABLE;
  const output=path.join(root,'output/playwright/screenshots',exe?path.basename(path.resolve(exe,'../../..')):'source');
@@ -134,13 +156,21 @@ async function run(){
   await win.evaluate(w=>{w.show();w.webContents.setBackgroundThrottling(false);w.setContentSize(1140,760);});
   const btn=(name,p=page)=>p.getByRole('button',{name,exact:true});
   await btn('新增待办').waitFor();
+  // Keep seasonal greetings from intercepting the fixture's clicks and shortcuts.
+  await page.evaluate(()=>{
+    const today=new Date().toLocaleDateString('sv-SE');
+    localStorage.setItem('workday.holiday.seen.'+today,'1');
+    document.querySelector('dialog.holiday-greeting[open]')?.close();
+  });
   await btn('设置').click();
   await page.getByRole('tab',{name:'通用',exact:true}).click();
   await chooseTheme(page,'system');
   await btn('Home').click();
   const log=()=>app.evaluate(()=>globalThis.shotTest);
   const open=async name=>{
-   if(name.startsWith('Alt+'))await page.keyboard.press(name);
+   if(name.startsWith('Alt+')){
+    await page.keyboard.press(name);
+   }
    else if(name==='window'||name==='page'){
     assert.equal(await page.evaluate(kind=>window.workday.screenshot({kind}),name),undefined);
    }
@@ -311,23 +341,55 @@ async function run(){
   for(let i=0;i<40&&!shot.isClosed();i++)await page.waitForTimeout(50);
   assert.ok(shot.isClosed());
   assert.deepEqual((await log()).writes.at(-1),{width:480,height:320});
-  const finalReads=(await log()).reads;
   console.log('PASS Option+A, inline scroll, ignored Option+Q and double click copy');
+  let finalReads=(await log()).reads;
   if(process.platform==='darwin'){
+    await app.evaluate(()=>{globalThis.shotTest.unavailable=true;});
+    await open('截图');
+    await btn('重试截图',shot).waitFor();
+    assert.equal(await btn('去开启',shot).count(),0);
+    await shot.locator('.shot-error').screenshot({path:path.join(output,'screen-retry.png'),scale:'css'});
+    await app.evaluate(()=>{globalThis.shotTest.unavailable=false;});
+    const retried=app.waitForEvent('window',{timeout:8000});
+    await press('重试截图');
+    shot=await retried;
+    await drag();
+    assert.equal((await log()).settings,undefined);
+    await press('取消');
+    console.log('PASS failed frame with permission retries directly without opening Settings');
+    finalReads=(await log()).reads;
+    for(const density of ['compact','standard']){
+      await writeFixtureAppearance(page,'system',density);
+      await app.evaluate(()=>{globalThis.shotTest.permissions='denied';});
+      await open('截图');await btn('去开启',shot).waitFor();
+      await waitForAppearance(shot,'system',density);
+      assert.equal(await btn('重新授权',shot).count(),0);
+      assert.doesNotMatch(await shot.locator('.shot-error').innerText(),/清理|移除/);
+      if(density==='standard')await shot.locator('.shot-error').screenshot({path:path.join(output,'screen-permission.png'),scale:'css'});
+      await btn('去开启',shot).click();
+      const guide=shot.getByLabel('录屏权限引导',{exact:true});
+      await guide.waitFor();
+      assert.match(await guide.innerText(),/打开 WorkDay 右侧的开关/);
+      await shot.screenshot({path:path.join(output,'permission-enable-'+density+'.png'),scale:'css'});
+      await btn('已开启，仍无法截图？',shot).click();
+      await guide.getByText(/选中 WorkDay/).waitFor();
+      assert.match(await guide.innerText(),/「−」.*「＋」/s);
+      assert.equal((await log()).settings,'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+      for(const colorScheme of ['dark','light']){
+        await shot.emulateMedia({colorScheme});
+        await waitForAppearance(shot,'system',density);
+        await checkPermissionGuide(guide);
+        const suffix=density==='standard'&&colorScheme==='light'?'':'-'+density+'-'+colorScheme;
+        await shot.screenshot({path:path.join(output,'permission-guide'+suffix+'.png'),scale:'css'});
+      }
+      await app.evaluate(()=>{globalThis.shotTest.permissions='granted';});
+      await btn('继续截图',shot).waitFor();
+      assert.equal(await btn('已开启，仍无法截图？',shot).count(),0);
+      await press('关闭录屏权限引导');
+      assert.equal((await log()).reads,finalReads);
+    }
     await app.evaluate(()=>{globalThis.shotTest.permissions='denied';});
-    await open('截图');await btn('去开启',shot).waitFor();
-    assert.equal(await btn('重新授权',shot).count(),0);
-    await btn('去开启',shot).click();
-    const guide=shot.getByLabel('录屏权限引导',{exact:true});
-    await guide.waitFor();
-    assert.match(await guide.innerText(),/打开 WorkDay 右侧的开关/);
-    await btn('已开启，仍无法截图？',shot).click();
-    await guide.getByText(/选中 WorkDay/).waitFor();
-    assert.match(await guide.innerText(),/「−」.*「＋」/s);
-    assert.equal((await log()).settings,'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
-    await shot.screenshot({path:path.join(output,'permission-guide.png'),scale:'css'});
-    await press('关闭录屏权限引导');
-    assert.equal((await log()).reads,finalReads);
+    console.log('PASS permission icons, spacing and automatic status refresh at both densities and themes');
   }
   console.log('PASS cancel stops sampling, permission denied has a settings path');
   await open('window');const size=await preview();assert.ok(size.width>=1100&&size.height>=700);

@@ -4,23 +4,23 @@ import {captureArea,fits} from './geometry';
 import {SCROLL_LIMITS} from './stitch';
 
 export class ScreenPermission extends Error {
- constructor(readonly reason:'denied'|'requested'|'unavailable'){
-  super(reason==='unavailable'?'未能读取画面，请先重试。仍无法截图时，可检查系统设置。':'macOS 需要你允许 WorkDay 读取屏幕，才能截取画面。');
+ constructor(readonly reason:'denied'|'unavailable'){
+  super(reason==='unavailable'?'已允许录屏，但未能读取画面。请重试截图。':'请在「录屏与系统录音」里允许 WorkDay 录制屏幕，才能截取画面。');
  }
 }
-export function checkPermission(afterCapture=false){
+function checkPermission(){
  if(process.platform!=='darwin')return;
  const status=systemPreferences.getMediaAccessStatus('screen');
  if(status==='restricted')throw Error('系统限制了屏幕录制，请联系设备管理员。');
- if(afterCapture&&status!=='granted')throw new ScreenPermission('requested');
- if(status==='denied')throw new ScreenPermission('denied');
+ // Enumerating sources may itself open the system prompt. Do not do that
+ // before an explicit enable action, including on a first-use shortcut.
+ if(status!=='granted')throw new ScreenPermission('denied');
 }
 function unavailable(){
  return process.platform==='darwin'?new ScreenPermission('unavailable'):Error('系统未能读取屏幕，请重试。');
 }
 
-// On macOS the first preflight may already report "denied". Only ask in
-// response to a user action, without requesting display images or audio.
+// Request access without requesting display images or audio.
 export async function requestScreenAccess(){
  try{
   await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0},fetchWindowIcons:false});
@@ -43,8 +43,8 @@ export async function desktopRegion(display:Display,area:ShotRect,scroll:boolean
  const thumbnailSize={width:Math.round(width*scale),height:Math.round(height*scale)};
  let sources;
  try{sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize,fetchWindowIcons:false});}
- catch{checkPermission(true);throw unavailable();}
- checkPermission(true);
+ catch{checkPermission();throw unavailable();}
+ checkPermission();
  const now=screen.getAllDisplays();
  const current=now.find(d=>d.id===display.id);
  if(!current||current.rotation!==display.rotation||current.scaleFactor!==display.scaleFactor||

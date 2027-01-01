@@ -26,8 +26,10 @@ jobs:
        startsWith(github.event.head_commit.message, 'Publish existing tag '))
     outputs:
       tag: ${{ steps.target.outputs.tag }}
+      commit: ${{ steps.source.outputs.commit }}
       previous: ${{ steps.base.outputs.previous }}
-    strategy:
+      team: ${{ steps.target.outputs.team }}
+    strategy: &macs
       matrix:
         include:
           - arch: arm64
@@ -43,6 +45,7 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_TAG: ${{ inputs.tag }}
+          TEAM: ${{ vars.WORKDAY_MAC_TEAM_ID }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME:$GITHUB_REF_TYPE" in
@@ -53,12 +56,16 @@ jobs:
           esac
           [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          [[ -z "$TEAM" || "$TEAM" =~ ^[A-Z0-9]{10}$ ]]
+          echo "team=$TEAM" >> "$GITHUB_OUTPUT"
           echo "VERSION_TAG=$tag" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: refs/tags/${{ steps.target.outputs.tag }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           architecture: ${{ matrix.arch }}
@@ -77,13 +84,33 @@ jobs:
           npm run typecheck
           npm test -- tests/tooling/package-mac.test.ts tests/tooling/package-update.test.ts tests/updates tests/ui/update-card.test.ts
           npm run build
-      - name: Package and verify extracted application
+      - name: Assemble stage without any signing credentials
+        run: npm exec --offline -c 'node scripts/release/package-mac.cjs "$PWD/release/WorkDay-update-stage.app"'
+      - name: Preserve executable bits and framework symlinks for the signing job
+        if: vars.WORKDAY_MAC_TEAM_ID != ''
+        run: /usr/bin/tar -cf "$RUNNER_TEMP/stage.tar" -C release WorkDay-update-stage.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: vars.WORKDAY_MAC_TEAM_ID != ''
+        with:
+          name: signing-input-${{ matrix.arch }}
+          path: ${{ runner.temp }}/stage.tar
+          if-no-files-found: error
+          retention-days: 1
+      # Run the same checks here for unconfigured builds, or after signing on
+      # a fresh runner. A signing input must never be a publishable artifact.
+      - &package
+        id: package
+        name: Package and verify extracted application
+        if: vars.WORKDAY_MAC_TEAM_ID == '' || steps.codesign.outcome == 'success'
         run: |
           export stage="$PWD/release/WorkDay-update-stage.app"
-          npm exec --offline -c 'node scripts/release/package-mac.cjs "$stage"'
+          # The fresh runner uses the packaged updater only after keychain cleanup.
+          if [[ -n "${WORKDAY_MAC_TEAM_ID:-}" ]]; then cp -R "$stage/Contents/Resources/app/dist" dist; fi
           node scripts/release/package-update.cjs "$VERSION_TAG" "$stage"
           node scripts/smoke/update-package-smoke.cjs
-      - id: base
+      - &base
+        id: base
+        if: steps.package.outcome == 'success'
         name: Fetch the preceding stable release for this architecture
         shell: bash
         env:
@@ -104,8 +131,9 @@ jobs:
           mkdir "$RUNNER_TEMP/workday-base"
           gh release download "v$previous" --dir "$RUNNER_TEMP/workday-base" \
             --pattern "WorkDay-$previous-mac-$ARCH.zip" --pattern "WorkDay-mac-$ARCH.json"
-      - name: Build and verify the incremental package
-        if: steps.base.outputs.previous != 'none'
+      - &delta
+        name: Build and verify the incremental package
+        if: steps.base.outcome == 'success' && steps.base.outputs.previous != 'none'
         shell: bash
         env:
           PREVIOUS_VERSION: ${{ steps.base.outputs.previous }}
@@ -115,7 +143,9 @@ jobs:
           base="$RUNNER_TEMP/workday-base"
           node scripts/release/package-delta.cjs \
             "$base/WorkDay-$PREVIOUS_VERSION-mac-$ARCH.zip" "$base/WorkDay-mac-$ARCH.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.package.outcome == 'success'
         with:
           name: workday-mac-${{ matrix.arch }}
           path: |
@@ -127,8 +157,50 @@ jobs:
           compression-level: 0
           retention-days: 3
 
-  publish:
+  sign:
     needs: build
+    if: vars.WORKDAY_MAC_TEAM_ID != ''
+    environment: macos-signing
+    strategy: *macs
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    outputs:
+      previous: ${{ steps.base.outputs.previous }}
+    env:
+      VERSION_TAG: ${{ needs.build.outputs.tag }}
+      WORKDAY_MAC_TEAM_ID: ${{ needs.build.outputs.team }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.commit }}
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signing-input-${{ matrix.arch }}
+          path: ${{ runner.temp }}/signing-input
+      - name: Prepare pinned tools without running dependency scripts
+        run: |
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          mkdir release
+          /usr/bin/tar -xkf "$RUNNER_TEMP/signing-input/stage.tar" -C release --no-same-owner
+      - id: codesign
+        name: Sign and destroy the temporary keychain
+        env:
+          WORKDAY_MAC_CERTIFICATE_P12_BASE64: ${{ secrets.WORKDAY_MAC_CERTIFICATE_P12_BASE64 }}
+          WORKDAY_MAC_CERTIFICATE_PASSWORD: ${{ secrets.WORKDAY_MAC_CERTIFICATE_PASSWORD }}
+        run: /bin/bash scripts/release/sign-mac.sh
+      - *package
+      - *base
+      - *delta
+      - *upload
+
+  publish:
+    needs: [build, sign]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((vars.WORKDAY_MAC_TEAM_ID == '' && needs.sign.result == 'skipped') ||
+       (vars.WORKDAY_MAC_TEAM_ID != '' && needs.sign.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -146,7 +218,7 @@ jobs:
       - name: Publish checked packages to the existing tag
         env:
           VERSION_TAG: ${{ needs.build.outputs.tag }}
-          PREVIOUS_VERSION: ${{ needs.build.outputs.previous }}
+          PREVIOUS_VERSION: ${{ needs.sign.outputs.previous || needs.build.outputs.previous }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |

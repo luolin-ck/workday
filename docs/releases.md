@@ -51,13 +51,17 @@
 
 WorkDay 把快捷键保存在应用包外的 `shortcuts.json`。屏幕录制与日历访问由 macOS 管理。临时签名只标识当前构建，更新后系统可能再次询问。切换到正式签名时也可能需要重新授权一次。后续版本要沿用同一个开发者团队、应用标识和日历助手标识。[Apple 对应用签名身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
 
-本地打包可在已有 Developer ID Application 签名身份的构建机上设置 `WORKDAY_MAC_TEAM_ID`。当前 GitHub 工作流未接入证书导入，仍使用临时签名。后续启用正式签名时，需要由具备工作流写权限的维护者在两个构建任务中导入证书并把 `WORKDAY_MAC_TEAM_ID` 传给打包步骤。证书和密码只存放在 Actions Secrets。使用受信任的发布标签。不要把证书或密码放进仓库、日志或聊天中。[构建机导入签名证书](https://github.com/Apple-Actions/import-codesign-certs)
+本地打包可在已有 Developer ID Application 签名身份的构建机上设置 `WORKDAY_MAC_TEAM_ID`。在 GitHub 上启用[发布工作流](../.github/workflows/release.yml)的正式签名时，按以下顺序配置。
+
+1. 创建受保护的 `macos-signing` 环境，只允许可信的发布分支和标签，设置部署审批。审批前核对目标标签、构建提交、签名脚本与依赖锁文件。手动重试时也要核对输入的标签。
+2. 在该环境的 Secrets 中保存 `WORKDAY_MAC_CERTIFICATE_P12_BASE64` 和 `WORKDAY_MAC_CERTIFICATE_PASSWORD`。前者为包含 Developer ID Application 证书与私钥的加密 .p12 文件的 Base64，后者为导出密码。不要把证书或密码放进仓库、日志或聊天中。[GitHub 签名证书配置指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
+3. 最后设置仓库 Actions 变量 `WORKDAY_MAC_TEAM_ID`，值为 10 位大写字母和数字组成的团队 ID。工作流在独立的 macOS 构建机上用临时钥匙串签名，清理钥匙串后再封装并检查更新包。
 
 两种架构共用团队设置。打包时校验主应用 `local.workday.desktop` 和日历助手 `local.workday.desktop.calendar`。指定团队后，缺证书、团队不匹配或签名失败都会终止打包。未设置团队时沿用临时签名。正式发版后应保留团队设置，证书到期时更换同团队证书。此流程不包含 Apple 公证。
 
 首次验证需要在同一安装路径连续安装两份同团队签名的版本，分别测试主动截图与刷新日历。已授权时应能直接读取，用户拒绝或受系统策略限制时仍以系统设置为准。验证时不要重置系统权限或复制授权数据库。
 
-新版启动就绪后会立即通知更新程序，随后在后台限时等待旧程序清理完毕。WorkDay 会复查正式包和回滚包的路径、目录身份及应用标识，注销回滚副本的系统应用登记并重新登记正式包。此步骤保留回滚文件和现有授权。若更新后录屏开关已打开、重启仍无法截图，请按[录屏权限指南](screenshots.md#开启录屏权限)操作。如果 macOS 显示已拒绝，正式安装的 WorkDay 会在你点「去开启」后尝试清理当前用户的 WorkDay 旧录屏记录，每次启动最多自动清理一次。已开启仍无法截图时，可按浮窗提示手动移除旧记录并重新授权。
+新版启动就绪后会立即通知更新程序，随后在后台限时等待旧程序清理完毕。WorkDay 会复查正式包和回滚包的路径、目录身份及应用标识，注销回滚副本的系统应用登记并重新登记正式包。此步骤保留回滚文件和现有授权。若已允许录屏但读取画面失败，点「重试截图」。如果 macOS 显示已拒绝，「去开启」只打开系统设置。WorkDay 只在用户明确确认「移除旧记录」后才清除本应用的录屏记录。详见[录屏权限指南](screenshots.md#开启录屏权限)。
 
 ## 校验与恢复
 

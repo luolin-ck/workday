@@ -21,13 +21,13 @@ it('publishes from version tags only after both macOS architectures have passed 
   expect(release.permissions.contents).toBe('read');
   const {build,publish}=release.jobs;
   expect(build.strategy.matrix.include.map((item:{arch:string})=>item.arch).sort()).toEqual(['arm64','x64']);
-  expect(publish.needs).toBe('build');
+  expect(publish.needs).toEqual(['build','sign']);
   expect(publish.permissions.contents).toBe('write');
   const commands = (job:typeof build) => job.steps.map((step:{run?:string})=>step.run).join('\n');
   const buildSteps=commands(build);
   // Both architectures must run the real versioned notes check below, then check the packaged notes.
   expect(buildSteps).toMatch(/npm test -- [^\n]*tests\/tooling\/package-update\.test\.ts[\s\S]*npm run build[\s\S]*node scripts\/release\/package-update\.cjs[\s\S]*node scripts\/smoke\/update-package-smoke\.cjs/);
-  const upload=build.steps.findIndex((step:{uses?:string})=>step.uses?.startsWith('actions/upload-artifact@'));
+  const upload=build.steps.findIndex((step:{with?:{name?:string}})=>step.with?.name?.startsWith('workday-mac-'));
   const verify=build.steps.findIndex((step:{run?:string})=>step.run?.includes('node scripts/smoke/update-package-smoke.cjs'));
   expect(upload).toBeGreaterThan(verify);
   const steps=commands(publish);
@@ -42,13 +42,14 @@ it('builds deltas after the full package verification and uploads both formats f
   const {build,publish}=parse(readFileSync(workflow,'utf8')).jobs;
   const scripts=build.steps.map((step:{run?:string})=>step.run||'').join('\n');
   expect(scripts).toMatch(/update-package-smoke\.cjs[\s\S]*gh api --paginate[\s\S]*gh release download[\s\S]*node scripts\/release\/package-delta\.cjs/);
-  const upload=build.steps.find((step:{uses?:string})=>step.uses?.startsWith('actions/upload-artifact@'));
+  const upload=build.steps.find((step:{with?:{name?:string}})=>step.with?.name?.startsWith('workday-mac-'));
+  expect(upload.if).toContain("steps.package.outcome == 'success'");
   for(const name of ['WorkDay-*-mac-${{ matrix.arch }}.zip','WorkDay-mac-${{ matrix.arch }}.json',
       'WorkDay-*-mac-${{ matrix.arch }}.delta.gz','WorkDay-mac-${{ matrix.arch }}.delta.json']){
     expect(upload.with.path).toContain('release/'+name);
   }
   expect(build.outputs.previous).toBe('${{ steps.base.outputs.previous }}');
-  expect(publish.steps.at(-1).env.PREVIOUS_VERSION).toBe('${{ needs.build.outputs.previous }}');
+  expect(publish.steps.at(-1).env.PREVIOUS_VERSION).toBe('${{ needs.sign.outputs.previous || needs.build.outputs.previous }}');
 });
 
 describe.runIf(process.platform==='darwin')('release workflow with an offline GitHub CLI',()=>{
@@ -189,6 +190,13 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     execFileSync('/usr/bin/codesign',['--force','--sign','-',stage],{stdio:'pipe'});
     return {root,stage};
   }
+
+  it('rejects an ad-hoc stage before archiving a Developer ID release',async()=>{
+    const {packageUpdate}=load();
+    const {root,stage}=await fixture();
+    await expect(packageUpdate(root,'v1.2.3',stage,'ABC123XYZ0')).rejects.toThrow();
+    expect(await fs.readdir(path.join(root,'release'))).toEqual([path.basename(stage)]);
+  });
 
   it('round-trips the executable and links under exactly WorkDay.app while preserving the stage',async()=>{
     const {packageUpdate}=load();
