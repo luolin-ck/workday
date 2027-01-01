@@ -194,6 +194,15 @@ jobs:
           expected="$(git rev-parse --verify "refs/tags/$VERSION_TAG^{commit}")"
           [[ "$(git rev-parse HEAD)" == "$expected" ]] || exit 1
           git merge-base --is-ancestor HEAD origin/main
+      - id: retry-signer
+        name: Use the reviewed keychain setup on a main-branch retry
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git restore --source="$GITHUB_SHA" -- scripts/release/sign-mac.sh
       - *node
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -207,6 +216,7 @@ jobs:
       - id: codesign
         name: Sign and destroy the temporary keychain
         env:
+          WORKDAY_SIGNING_RUNNER: ${{ runner.environment }}
           WORKDAY_MAC_CERTIFICATE_P12_BASE64: ${{ secrets.WORKDAY_MAC_CERTIFICATE_P12_BASE64 }}
           WORKDAY_MAC_CERTIFICATE_PASSWORD: ${{ secrets.WORKDAY_MAC_CERTIFICATE_PASSWORD }}
         run: /bin/bash scripts/release/sign-mac.sh

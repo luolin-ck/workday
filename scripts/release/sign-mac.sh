@@ -33,6 +33,11 @@ printf '%s' "$certificate" | /usr/bin/base64 -D > "$dir/cert.p12"
 /bin/rm "$dir/cert.p12"
 /usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$chain" >/dev/null
 unset pass password certificate
+# macOS 26 codesign also looks in the search list when --keychain is explicit.
+# Only the disposable hosted signing job should replace its user search list.
+if [[ "${WORKDAY_SIGNING_RUNNER:-}" == github-hosted ]]; then
+  /usr/bin/security list-keychains -d user -s "$chain"
+fi
 /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-$RUNNER_TEMP}" PATH=/usr/bin:/bin \
   WORKDAY_MAC_TEAM_ID="$team" WORKDAY_MAC_SELF_SIGN_SHA256="$pin" \
   "$(command -v node)" scripts/release/package-mac.cjs --sign-only "$chain"

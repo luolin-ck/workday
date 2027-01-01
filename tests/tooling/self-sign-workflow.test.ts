@@ -86,6 +86,19 @@ it('checks the version tag and main ancestry on the signing runner before instal
  expect(run('refs/tags/v1.0.0').status).not.toBe(0);
 });
 
+it('uses the reviewed workflow signer for main retries without changing tagged application sources',()=>{
+ const retry=sign.steps.find((s:{id?:string})=>s.id==='retry-signer');
+ expect(retry?.if).toBe("github.ref == 'refs/heads/main'");
+ const run=(fail:string)=>shell(`
+  git() {
+    if [[ "$1" == merge-base ]]; then [[ "$3" != "$FAIL" ]]; return; fi
+    echo "$*"
+  }
+  ${retry.run}`,{GITHUB_SHA:'reviewed',FAIL:fail});
+ expect(run('').stdout.trim()).toBe('restore --source=reviewed -- scripts/release/sign-mac.sh');
+ for (const fail of ['HEAD','reviewed']) expect(run(fail).status).not.toBe(0);
+});
+
 it.runIf(process.platform==='darwin')('passes only the self-sign pin and temporary keychain to the signer, without changing trust',()=>{
  const script=readFileSync('scripts/release/sign-mac.sh','utf8');
  expect(script).not.toMatch(/add-trusted-cert|trust-settings-import|trustAsRoot/);
@@ -97,12 +110,18 @@ set -e
 [[ "$2" == --sign-only && "$3" == "$HOME/"*"/sign.keychain-db" ]] || exit 1
 echo "$WORKDAY_MAC_SELF_SIGN_SHA256"
 `,{mode:0o700});
-  const run=(pin:string,id='')=>shell('mock_security() { echo "$1"; }\n'+script.replaceAll('/usr/bin/security','mock_security'),{
+  const run=(pin:string,id='',runner='')=>shell('mock_security() { echo "$1"; }\n'+script.replaceAll('/usr/bin/security','mock_security'),{
+   WORKDAY_SIGNING_RUNNER:runner,
    PATH:dir+':/usr/bin:/bin',RUNNER_TEMP:dir,HOME:dir,WORKDAY_MAC_TEAM_ID:id,WORKDAY_MAC_SELF_SIGN_SHA256:pin,
    WORKDAY_MAC_CERTIFICATE_P12_BASE64:'dGVzdA==',WORKDAY_MAC_CERTIFICATE_PASSWORD:'fixture-only'});
   const result=run(fingerprint);
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(fingerprint+'\ndelete-keychain');
+  expect(result.stdout).not.toContain('list-keychains');
+  const hosted=run(fingerprint,'','github-hosted');
+  expect(hosted.stdout).toContain('list-keychains\n'+fingerprint);
+  expect(hosted.status).toBe(0);
+  expect(sign.steps.find((s:{id?:string})=>s.id==='codesign').env.WORKDAY_SIGNING_RUNNER).toContain('runner.environment');
   for(const invalid of [run(fingerprint,team),run('invalid')]){
    expect(invalid.status).not.toBe(0);
    expect(invalid.stdout).not.toContain('create-keychain');
