@@ -18,6 +18,12 @@ const modelEntry=object({id:text(200).min(1),name:text(200).min(1),resources:mod
 const weatherText=z.string().max(120).refine(v=>v.trim().length>0&&!/[\u0000-\u001f\u007f]/.test(v)).transform(v=>v.trim());
 export const weatherLocation=z.object({name:weatherText,country:weatherText,region:weatherText.optional(),latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),timezone:z.string().max(100).refine(v=>{if(!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+)$/.test(v))return false;try{new Intl.DateTimeFormat('en',{timeZone:v});return true;}catch{return false;}})}).strict();
 export const schemas:Record<string,z.ZodTypeAny>={
+ 'mobile.link':z.union([
+  object({type:z.literal('state')}),object({type:z.literal('pairing')}),object({type:z.literal('pause')}),object({type:z.literal('reset')}),
+  object({type:z.literal('code'),server:text(512),email:z.string().trim().max(254).email()}),
+  object({type:z.literal('verify'),server:text(512),email:z.string().trim().max(254).email(),code:z.string().regex(/^[0-9]{6}$/)}),
+  object({type:z.literal('enable'),projectId:id})
+ ]),
  'settings.computerUse':object({enabled:z.boolean()}),
  'settings.executionPolicies':object({}),
  'settings.executionDefaults':object({}),

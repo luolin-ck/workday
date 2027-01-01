@@ -3159,7 +3159,12 @@ legend {
   .settings-page .source-heading-name {display:block}
   .settings-page .source-facts {grid-template-columns:minmax(0,1fr);gap:var(--space-8)}
 }
-.git-links.entry-card .actions {margin:0;padding:0}
+.git-links.entry-card .actions,.mobile-link.entry-card .actions {margin:0;padding:0}
+.mobile-link .section-heading {flex-wrap:wrap;gap:var(--space-8)}
+.mobile-link .section-heading>div:first-child {min-width:0;overflow-wrap:anywhere}
+.mobile-link .field {margin:0;min-width:0}
+.mobile-link .mantine-NativeSelect-input {text-overflow:ellipsis}
+.mobile-link input[readonly] {font-family:monospace}
 .repository-list {display:grid;gap:var(--space-8);max-height:40vh;overflow:auto}
 .repository-card {display:flex;flex-direction:column;gap:var(--space-4);width:100%;padding:var(--space-12);border-radius:var(--radius-md);background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);text-align:left;overflow-wrap:anywhere}
 .repository-card:hover {background:color-mix(in srgb,var(--surface-selected) var(--material-selected),transparent)}

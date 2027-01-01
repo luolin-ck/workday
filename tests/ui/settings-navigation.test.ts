@@ -20,7 +20,7 @@ function settings(initialTab?: SettingsTarget, computerUseEnabled?: boolean) {
     models: [{ id: 'one', name: '示例', supportsTools: false }], imageModelIds: ['one']
   };
   const runtime = {
-    state: { sources: [source], defaultModel: null, computerUseEnabled, appVersion: 'test', gitAccount: null },
+    state: { projects: [], sources: [source], defaultModel: null, computerUseEnabled, appVersion: 'test', gitAccount: null },
     call: vi.fn(), report: vi.fn()
   } as unknown as Runtime;
   const page = createElement(Settings, {
@@ -40,7 +40,9 @@ it('opens general with four task-based categories and no model or feature settin
 
 it('keeps data settings brief and explains the backup and restore boundaries before GitHub', () => {
   const data = settings('links');
-  expect([...data.matchAll(/<h2>([^<]+)<\/h2>/g)].map(match => match[1])).toEqual(['本地数据','备份','恢复','GitHub']);
+  expect([...data.matchAll(/<h2>([^<]+)<\/h2>/g)].map(match => match[1])).toEqual(['本地数据','备份','恢复','GitHub','贾维斯手机查询']);
+  expect(data).toContain('设置连接');
+  expect(data).not.toMatch(/邮箱验证码|允许手机读取的项目|复制配对串/);
   expect(data).toContain('打开文件夹');
   expect(data).toContain('创建备份');
   expect(data).toContain('不含凭证和授权');

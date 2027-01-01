@@ -94,7 +94,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     catch{throw new AppError('OPEN_DIRECTORY','无法打开数据文件夹，请检查目录是否存在或访问权限');}
    }
   };
-  service=new AppService(store,credentials,dialogs,directory);service.readAssistantPage=readEmployeeWeb;await service.recover();
+  service=new AppService(store,credentials,dialogs,directory,undefined,{mobileLoopback:!app.isPackaged&&!!process.env.WORKDAY_DATA_DIR});service.readAssistantPage=readEmployeeWeb;await service.recover();
   meetings=await registerMeetings(service,()=>window,allowedUrl,()=>menubar,showMain);
   composer=new ComposerVault(directory);
   const restartAfterPermission=registerUpdates(()=>window,allowedUrl,service,showMain);

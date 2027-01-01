@@ -3,7 +3,7 @@ import {preserveNativeV1,preserveV1Database} from './migration-archive';
 import {AppError} from '../validation';
 import type {DatabaseSync} from 'node:sqlite';
 import {constants} from 'node:fs';
-import type {Message,MessageMetrics,ScheduleRun} from '../../shared/types';
+import type {Message,MessageMetrics,ScheduleRun,Task} from '../../shared/types';
 import initSqlJs, {type Database} from 'sql.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -54,6 +54,15 @@ export abstract class Store {
   return Array.from(this.rows(sql,params),row=>JSON.parse(row.payload as string) as T);
  }
  list<T>(table:Table):T[]{return this.payloads<T>(`SELECT payload FROM ${table} ORDER BY rowid`);}
+ projectTasks(projectId:string){
+  return this.payloads<Omit<Task,'notes'>>(`SELECT json_remove(payload,'$.notes') AS payload FROM tasks
+   WHERE json_extract(payload,'$.projectId')=? AND json_extract(payload,'$.deletedAt') IS NULL ORDER BY rowid`,[projectId]);
+ }
+ activeProjectTask(projectId:string,id:string){
+  for(const _ of this.rows(`SELECT 1 FROM tasks WHERE id=? AND json_extract(payload,'$.projectId')=?
+    AND json_extract(payload,'$.deletedAt') IS NULL`,[id,projectId]))return true;
+  return false;
+ }
  scheduleHistory(id:string){
   return this.payloads<ScheduleRun>("SELECT payload FROM runs WHERE json_extract(payload,'$.scheduleId')=? ORDER BY rowid",[id]);
  }

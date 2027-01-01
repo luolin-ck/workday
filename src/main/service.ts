@@ -1,3 +1,4 @@
+import {MobileLink} from './mobile/link';
 import {requestsProjectSummary} from './knowledge/summary-query';
 import {projectBrief,safeBriefText,memoryKey,type BriefMemory,type BriefPage} from './calendar/project-assistant';
 import {generateMinutes} from './meetings/minutes';
@@ -154,6 +155,7 @@ function retainedMediaModels(source:Source|undefined,models:Source['models']){
 }
 
 export class AppService {
+ private readonly mobile:MobileLink;
  private readonly delivery:AssistantDeliveryEngine;
  private readonly responseChains=new ResponseChains();
  private codexCli?:CodexCliManager;
@@ -343,9 +345,9 @@ export class AppService {
  }
  private secretQueue:Promise<unknown>=Promise.resolve();
  private secretChange<T>(fn:()=>Promise<T>){const run=this.secretQueue.then(fn);this.secretQueue=run.catch(()=>undefined);return run;}
- constructor(public store:Store,public credentials:Credentials,private dialogs:NativeDialogs,public directory:string,private runChat:ModelTurnRunner=runModelTurn,options:{globalSkillRoot?:string|null;builtinSkillRoot?:string;globalHarnessRoot?:string|null}={}){credentials.attachStore(store);this.delivery=new AssistantDeliveryEngine(store);this.skillRegistry=new SkillRegistry({globalRoot:options.globalSkillRoot,builtinRoot:options.builtinSkillRoot});this.skillSessions=new SkillSessions(store,this.skillRegistry);this.works=new WorkCoordinator(store,directory,()=>this.emit({type:'stateChanged'}));this.harnesses=new HarnessRegistry(store,{globalRoot:options.globalHarnessRoot});this.authoring=new ComponentAuthoring(directory);this.externalSkills=new ExternalSkills(directory,()=>store.list<Skill>('skills'));this.mcp=new McpManager(credentials,directory);this.holidays=new Holidays(directory);this.images=new ImageJobs(directory,{resolve:binding=>this.resolveImageBinding(binding)});}
+ constructor(public store:Store,public credentials:Credentials,private dialogs:NativeDialogs,public directory:string,private runChat:ModelTurnRunner=runModelTurn,options:{globalSkillRoot?:string|null;builtinSkillRoot?:string;globalHarnessRoot?:string|null;mobileLoopback?:boolean}={}){this.mobile=new MobileLink(store,options.mobileLoopback);credentials.attachStore(store);this.delivery=new AssistantDeliveryEngine(store);this.skillRegistry=new SkillRegistry({globalRoot:options.globalSkillRoot,builtinRoot:options.builtinSkillRoot});this.skillSessions=new SkillSessions(store,this.skillRegistry);this.works=new WorkCoordinator(store,directory,()=>this.emit({type:'stateChanged'}));this.harnesses=new HarnessRegistry(store,{globalRoot:options.globalHarnessRoot});this.authoring=new ComponentAuthoring(directory);this.externalSkills=new ExternalSkills(directory,()=>store.list<Skill>('skills'));this.mcp=new McpManager(credentials,directory);this.holidays=new Holidays(directory);this.images=new ImageJobs(directory,{resolve:binding=>this.resolveImageBinding(binding)});}
  subscribe(listener:(event:AppEvent)=>void){this.listeners.add(listener);return ()=>this.listeners.delete(listener);}
- emit(event:AppEvent){for(const l of this.listeners)try{l(event);}catch{/* A closed UI must not turn a durable commit into a failed mutation. */}}
+ emit(event:AppEvent){if(event.type==='stateChanged')this.mobile.validate();for(const l of this.listeners)try{l(event);}catch{/* A closed UI must not turn a durable commit into a failed mutation. */}}
  private async change<T>(fn:()=>T|Promise<T>,onCommit?:(result:T)=>AppEvent){requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'组件迁移正在进行','CONFLICT');const result=await this.store.transaction(()=>{requireThat(!this.componentMigrationBusy||this.componentWriteContext.getStore(),'Component write lock changed','CONFLICT');this.credentials.recordBusinessCommit(this.store);return fn();});this.emit(onCommit?.(result)??{type:'stateChanged'});return result;}
  private changeTasks(fn:()=>Task|Task[]){
   return this.change(fn,rows=>({type:'stateChanged',tasks:Array.isArray(rows)?rows:[rows]}));
@@ -584,6 +586,7 @@ export class AppService {
   let result:any;this.callsInFlight++;try{
   if(operation==='grants.save'||operation.startsWith('mcp.'))requireThat(!hasPrivateMcpLink(JSON.stringify(p)),MCP_ADDRESS_NOTICE,'SECURITY');
   switch(operation){
+   case 'mobile.link':result=await this.mobile.command(p);break;
    case 'settings.computerUse':result=await this.setComputerUse(p.enabled);break;
    case 'settings.executionPolicies':result=executionRules(this.store);break;
    case 'settings.executionDefaults':result=this.works.defaultPolicy();break;
@@ -2955,6 +2958,6 @@ export class AppService {
   if(backup.version>=3)await validateImages(backup.rows.messages,backup.images);else requireThat(!backup.rows.messages.some((m:Message)=>m.media?.length),'旧版备份不接受媒体引用');
   backup.sha256=hash({format:backup.format,version:backup.version,rows:backup.rows,packages:backup.packages,...(backup.version>=2?{skillFiles:backup.skillFiles}:{}),...(backup.version>=3?{images:backup.images}:{}),...(backup.version>=4?{artifacts:backup.artifacts}:{})});
  }
- async dispose(){this.disposed=true;this.delivery.stop();for(const active of this.assistantRuns.values())active.controller.abort();this.pausedPages.clear();this.memoryShutdown.abort();await this.externalSkills.dispose();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.localAttachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await this.store.settled();}
+ async dispose(){this.disposed=true;const mobileClosed=this.mobile.dispose();this.delivery.stop();for(const active of this.assistantRuns.values())active.controller.abort();this.pausedPages.clear();this.memoryShutdown.abort();await this.externalSkills.dispose();for(const c of this.attachmentPicks)c.abort();await this.attachmentReaderDone;this.attachments.clear();this.localAttachments.clear();this.draftTransfers.clear();await this.checkout.dispose();for(const c of this.active.values())c.abort();await Promise.allSettled([...this.pending,...this.memoryFlights.values()]);await this.mcp.closeAll();await Promise.allSettled([...this.authoring.confirming.values()]);await this.authoring.close();await mobileClosed;await this.store.settled();}
 }
 function strictUtf8Large(bytes:Uint8Array){let value:string;try{value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new AppError('INVALID','备份编码无效');}requireThat(!value.includes('\0'),'备份包含二进制');return value;}

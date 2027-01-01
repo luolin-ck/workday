@@ -72,6 +72,8 @@ async function main() {
     await app.firstWindow();
     await until(async () => { for (const candidate of app.windows()) { if (await candidate.evaluate(() => !!window.workday?.call).catch(() => false)) { page = candidate; return true; } } return false; }, 'main WorkDay window');
     page.setDefaultTimeout(10000);
+    await page.addLocatorHandler(page.locator('dialog.holiday-greeting[open]'),
+      dialog => dialog.evaluate(el => el.close()));
     page.on('pageerror', error => errors.push(error.message));
     await app.evaluate(async ({ BrowserWindow, ipcMain }) => {
       let window;

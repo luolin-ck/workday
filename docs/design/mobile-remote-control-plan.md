@@ -1,6 +1,8 @@
 # WorkDay 移动端跨网络控制方案
 
-产品与工程设计稿 · 2026 年 12 月 28 日 · 基于 [WorkDay 0.2.28 / a1b47eb](https://github.com/luolin-ck/workday/blob/a1b47eb3311c0aa35f2b1cef4dcc54531c0685e4/package.json#L1-L16) · **尚未实现**
+产品与工程设计稿 · 2026 年 12 月 28 日 · 基于 [WorkDay 0.2.28 / a1b47eb](https://github.com/luolin-ck/workday/blob/a1b47eb3311c0aa35f2b1cef4dcc54531c0685e4/package.json#L1-L16) · **完整控制仍在设计中**
+
+> 当前实现见[贾维斯手机查询](../guide.zh-CN.md#贾维斯手机查询)。本机单次授权只覆盖一个项目的待办查询。下文的远程派活、跨端对话与长任务管理仍属于设计。
 
 **用 iPhone 或 Android 手机给 Mac 上的 AI 派活、看进度、接着聊、停止任务。** 手机和电脑登录同一个 WorkDay 账号，首次连接在电脑上确认。手机可用 5G，Mac 可用公司网络。**Mac 用户随时能一键停止手机控制，即使中转服务失联。**
 

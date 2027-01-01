@@ -13,6 +13,7 @@ import { MeetingPackage } from '../meetings/MeetingPackage';
 import { ShortcutSettings } from './ShortcutSettings';
 import { CodexCliControls, useCodexCli } from './CodexCliControls';
 import { GitLinks } from './git-links';
+import { MobileLinkSettings } from './MobileLink';
 import { SourceActivity } from './SourceActivity';
 import { GuideHint } from './UsageGuide';
 import { guideSource, type GuideSetup, type GuideTrack } from './usage-guide';
@@ -554,6 +555,7 @@ export function Settings({ appearance, appearanceDisabled, onAppearanceChange, w
         </div>}
       </article>
       <GitLinks />
+      <MobileLinkSettings />
     </div></Tabs.Panel>
     </Tabs>
     {deleting && <SourceDelete source={deleting} onClose={() => setDeleting(null)} />}

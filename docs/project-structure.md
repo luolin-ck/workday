@@ -28,6 +28,7 @@
 | [截图与长截图](screenshots.md) | [桌面取帧、拼接和网页捕获](../src/main/screenshots/)及[独立窗口桥接](../src/preload/screenshots.ts) | [截图菜单、对话渲染和预览](../src/renderer/screenshots/)共用[截图协议](../src/shared/screenshots.ts) |
 | 对话浏览器 | [页面宿主与文件预览](../src/main/browser/)负责标签、[本机文件预览](../src/main/browser/disk-preview.ts)和操作权限。预览和附件共用[文件身份校验](../src/main/local-file.ts)。[Cowork 浏览器工具](../src/main/cowork/browser-tool.ts)按需在当前对话打开并绑定标签，接管、切换或本轮结束即停止操作 | [右侧分栏](../src/renderer/projects/ProjectBrowser.tsx)管理标签、导航和原生页面位置。[消息内容](../src/renderer/chat/ChatMessageContent.tsx)提供链接与附件入口。两端共用[浏览器协议](../src/shared/browser.ts) |
 | 日历与计划 | [`src/main/calendar/`](../src/main/calendar/)：节假日、会议、提醒及天气服务。[执行记录](../src/main/calendar/schedule-runs.ts)与[时间点计算](../src/shared/dates.ts)由调度器在事务内写入结果 | [日历、日程与计划](../src/renderer/calendar/)、[天气界面](../src/renderer/weather/weather.tsx)和[天气图标](../src/renderer/weather/weather-art.tsx) |
+| 手机查询 | [本机授权与连接](../src/main/mobile/link.ts)、[消息校验](../src/main/mobile/packet.ts)、[待办摘要](../src/main/mobile/answer.ts) | [连接设置](../src/renderer/settings/MobileLink.tsx)和[本机命令类型](../src/shared/mobile.ts) |
 | 媒体 | [`src/main/media/`](../src/main/media/)：生图和媒体备份 | 展示复用对话模块 |
 | 存储 | [`src/main/storage/`](../src/main/storage/)：数据库、凭证存储及备份校验。[草稿加密存储](../src/main/storage/composer-vault.ts)独立于业务备份 | 设置页面在 [`src/renderer/settings/`](../src/renderer/settings/) |
 | 知识库 | [主题归并与写作](../src/main/knowledge/articles.ts)、[项目总结留存](../src/main/knowledge/project-summaries.ts)、[经验核验](../src/main/cowork/knowledge-distillation.ts)、[资料导入与分类](../src/main/knowledge/)、[对话指令](../src/shared/reference-request.ts)及主进程服务编排 | [`src/renderer/knowledge/`](../src/renderer/knowledge/) |
@@ -46,7 +47,7 @@
 | [`scripts/smoke/`](../scripts/smoke/) | 功能烟测；Skill、Plugin 专项在各自子目录 |
 | [`scripts/browser/`](../scripts/browser/) | 浏览器验收入口；Plugin 专项在 `plugin/` |
 | [`scripts/tools/`](../scripts/tools/) | 示例数据、组件迁移准备和天气检查工具 |
-| [`tests/`](../tests/) | 按 `skill/`、`plugin/`、`platform/`、`chat/`、`projects/`、`calendar/`、`weather/`、`appearance/`、`core/`、`tooling/` 分类 |
+| [`tests/`](../tests/) | 按 `skill/`、`plugin/`、`platform/`、`chat/`、`projects/`、`calendar/`、`mobile/`、`weather/`、`appearance/`、`core/`、`tooling/` 分类 |
 | [`tests/fixtures/`](../tests/fixtures/) | 跨测试共用的非秘密夹具，保持统一位置 |
 
 从项目根目录运行常用命令：
@@ -66,7 +67,7 @@ npm run smoke
 - `release/`：应用包与回滚归档；调整源码目录不会自动更新正式应用。
 - `test-data/`：本地隔离验证数据；`test-results/`：验证日志；`output/playwright/`：界面截图和烟测结果。
 - `docs/`：维护中的工程说明；`docs/iterations/`：按实际时间记录的迭代历史，旧记录中的路径保留历史含义。
-- [移动端跨网络控制方案](design/mobile-remote-control-plan.md)与[离线交互演示](design/mobile-remote-control-demo.html)记录同账号连接、对话同步和 Mac 一键收回控制的设计，功能尚未实现。
+- [移动端跨网络控制方案](design/mobile-remote-control-plan.md)与[离线交互演示](design/mobile-remote-control-demo.html)记录了远期的多端控制设计。当前仅开放[单项目待办查询](guide.zh-CN.md#贾维斯手机查询)。
 
 目录归类不改变运行期用户数据位置，也不移动或清理个人文件、安装组件和凭证。新增文件按实际职责放入现有模块；多模块共用代码才进入公共目录，避免重新堆回根目录。
 
