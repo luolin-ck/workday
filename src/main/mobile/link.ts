@@ -6,6 +6,7 @@ import type {Project} from '../../shared/types';
 import type {Store} from '../storage/store';
 import {AppError,requireThat} from '../validation';
 import {answer} from './answer';
+import {PairingInbox,wrapPairing} from './pairing';
 import {device,openQuestion,sealResult,windowMs,packetLimit} from './packet';
 
 const login=z.object({accountId:device,deviceId:device,token:z.string().min(16).max(1024).regex(/^[\x21-\x7e]+$/)});
@@ -13,7 +14,8 @@ const mailbox=z.object({messages:z.array(z.unknown()).max(128).nullable().transf
 const envelope=z.object({from:device,packet:z.string().max(packetLimit)});
 type Identity=z.infer<typeof login>&{server:string;email:string};
 type Receipt={hash:string;until:number;packet:string;to:string;ids:string[];pending:boolean};
-type Grant=Identity&{key:Buffer;projectId:string;version:number;stop:AbortController;cache:Map<string,Receipt>};
+type Grant=Identity&{key:Buffer;pairingNote?:string;projectId:string;version:number;stop:AbortController;cache:Map<string,Receipt>};
+const manualCode=(grant:Grant)=>'J1.'+grant.deviceId+'.'+grant.key.toString('base64url');
 const invalid='请填写 HTTPS 服务地址，只含域名和可选端口。';
 
 function origin(value:string,loopback:boolean){
@@ -39,7 +41,7 @@ async function request(server:string,path:string,signal:AbortSignal,body?:unknow
     await response.body?.cancel();
     if(token&&(response.status===401||poll&&response.status===403))throw new Expired();
     // A removed handset must not block the next phone's mailbox.
-    if(path==='/v1/send'&&[403,404,410].includes(response.status))return;
+    if(path==='/v1/send'&&[403,404,410].includes(response.status))return false;
     throw new Error('relay error');
   }
   if(!poll&&path!=='/v1/auth/verify'){await response.body?.cancel();return;}
@@ -63,6 +65,7 @@ async function request(server:string,path:string,signal:AbortSignal,body?:unknow
 // All credentials and pending replies belong solely to this process. No inbound
 // socket and no access to AppService.call, model clients or the filesystem.
 export class MobileLink {
+  private readonly inbox=new PairingInbox();
   private identity?:Identity;
   private grant?:Grant;
   private signing?:AbortController;
@@ -73,6 +76,7 @@ export class MobileLink {
   constructor(private store:Store,private readonly loopback=false){}
 
   private revoke(){
+    this.inbox.clear();
     const grant=this.grant;
     this.grant=undefined;
     if(grant){
@@ -109,7 +113,8 @@ export class MobileLink {
     void this.stop('项目已变更、归档或不可用，请重新登录授权。');
   }
   private state():MobileStatus{
-    return {signedIn:!!this.identity,enabled:!!this.grant,projectId:this.grant?.projectId,
+    return {pending:this.inbox.status(),pairingNote:this.grant?.pairingNote,
+      signedIn:!!this.identity,enabled:!!this.grant,projectId:this.grant?.projectId,
       server:this.identity?.server,email:this.identity?.email,note:this.note};
   }
 
@@ -120,7 +125,23 @@ export class MobileLink {
       void this.stop('已暂停，重新开启需再次登录。');
     }else if(input.type==='pairing'){
       requireThat(this.grant,'请先开启只读查询。');
-      return {...this.state(),pairing:'J1.'+this.grant.deviceId+'.'+this.grant.key.toString('base64url')};
+      return {...this.state(),pairing:manualCode(this.grant)};
+    }else if(input.type==='approve'||input.type==='reject'){
+      const grant=this.grant;
+      const applicant=this.inbox.take(input.id);
+      requireThat(grant&&applicant,'申请已失效，请在手机上重新申请。');
+      const approve=input.type==='approve';
+      try{
+        const packet=approve?wrapPairing(applicant,manualCode(grant)):'r1.'+applicant.id;
+        // Never put a pairing response into the retry cache used for task replies.
+        const delivered=await request(grant.server,'/v1/send',grant.stop.signal,{to:applicant.from,packet},grant.token);
+        grant.stop.signal.throwIfAborted();
+        if(delivered===false)throw new Error('phone unavailable');
+        grant.pairingNote=approve?'已批准，请在手机上查看配对结果。':'已拒绝本次配对。';
+      }catch(error){
+        if(error instanceof Expired&&this.grant===grant)void this.stop('登录已失效，请重新登录。',false);
+        throw new AppError('INVALID','未确认配对结果，请在手机上重新申请。');
+      }
     }else if(input.type==='code'||input.type==='verify'){
       requireThat(!this.identity&&!this.signing,'已登录或正在处理，请勿重复操作。');
       const server=origin(input.server,this.loopback),email=input.email.trim().toLowerCase();
@@ -163,6 +184,10 @@ export class MobileLink {
     const entry=envelope.safeParse(message);
     if(!entry.success)return;
     const {from,packet}=entry.data;
+    if(packet.startsWith('p1.')){
+      if(this.grant===grant&&this.validate())this.inbox.receive(grant,from,packet);
+      return;
+    }
     const question=openQuestion(grant,from,packet);
     if(!question)return;
     const {id,text}=question;

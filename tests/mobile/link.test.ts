@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {createCipheriv,createDecipheriv,randomBytes,createHash,webcrypto} from 'node:crypto';
 import {DateTime} from 'luxon';
 import {fixture} from '../fixtures/chat-service';
 import {OPERATIONS} from '../../src/shared/api';
@@ -206,4 +206,107 @@ it('limits evidence, filters calendar days and withholds notes even from the pro
  expect(all.spoken).toContain('共 8');
  expect(all.evidence.join('')).toContain('FUTURE');
  await f.command({type:'pause'});
+});
+
+// Model the phone with WebCrypto independently of the desktop packet parser.
+const proposal=(id:string,spki:string,ts=Date.now())=>({
+ from:phone,packet:'p1.'+Buffer.from(JSON.stringify({id,ts,spki})).toString('base64url')
+});
+async function applicant(){
+ const id=uuid();
+ const pair=await webcrypto.subtle.generateKey({
+  name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'
+ },false,['encrypt','decrypt']);
+ const spki=Buffer.from(await webcrypto.subtle.exportKey('spki',pair.publicKey)).toString('base64url');
+ const hash=createHash('sha256').update(['pair/1',account,phone,desktop,id,spki].join('|')).digest();
+ const digits=String(hash.readUInt32BE()%1000000).padStart(6,'0');
+ const open=async(packet:string)=>Buffer.from(await webcrypto.subtle.decrypt(
+  {name:'RSA-OAEP'},pair.privateKey,Buffer.from(packet.split('.')[2],'base64url'))).toString();
+ return {id,spki,digits,open};
+}
+
+it('pairs only upon local approval for the displayed request and replies exactly once',async()=>{
+ const f=await setup(),secret=await f.enable(),a=await applicant();
+ const message=proposal(a.id,a.spki);
+ await f.deliver([message,message]);
+ const state=()=>f.command({type:'state'});
+ await vi.waitFor(async()=>expect((await state()).pending?.digits).toBe(a.digits));
+ const pending=await state();
+ expect(pending.pending).toEqual({id:a.id,digits:a.digits});
+ const snapshot=JSON.stringify([pending,await f.service.backup(),await f.service.call('state.get',{})]);
+ for(const item of [secret,a.spki,token])expect(snapshot.includes(item)).toBe(false);
+ expect(f.sent).toHaveLength(0);
+ await expect(f.command({type:'approve',id:uuid()})).rejects.toThrow();
+ await expect(f.command({type:'approve'})).rejects.toThrow();
+ const verdicts=await Promise.allSettled([f.command({type:'approve',id:a.id}),f.command({type:'approve',id:a.id})]);
+ expect(verdicts.filter(v=>v.status==='fulfilled')).toHaveLength(1);
+ expect((await state()).pending).toBeUndefined();
+ expect(f.sent).toHaveLength(1);
+ expect(f.sent[0].to).toBe(phone);
+ expect(f.sent[0].packet.startsWith('a1.'+a.id+'.')).toBe(true);
+ expect(await a.open(f.sent[0].packet)===secret).toBe(true);
+ await f.deliver([message,f.ask(secret)]);
+ await vi.waitFor(()=>expect(f.sent).toHaveLength(2));
+ expect((await state()).pending).toBeUndefined();
+ expect(decode(secret,f.sent[1].packet).outcome).toBe('success');
+});
+
+it('rejects changes and competing applicants, discards stale grants, and never revisits a decision',async()=>{
+ const f=await setup();
+ await f.enable();
+ const a=await applicant(),other=await applicant();
+ const pending=async()=>(await f.command({type:'state'})).pending;
+ const first=proposal(a.id,a.spki);
+ await f.deliver([first,proposal(a.id,other.spki),proposal(other.id,other.spki)]);
+ await vi.waitFor(async()=>expect((await pending())?.digits).toBe(a.digits));
+ await f.command({type:'reject',id:a.id});
+ expect(f.sent).toEqual([{to:phone,packet:'r1.'+a.id}]);
+ await expect(f.command({type:'approve',id:a.id})).rejects.toThrow();
+ const next=uuid();
+ await f.deliver([first,proposal(other.id,other.spki),proposal(next,other.spki)]);
+ await vi.waitFor(async()=>expect((await pending())?.id).toBe(next));
+ await f.command({type:'reset'});
+ expect(await pending()).toBeUndefined();
+ await expect(f.command({type:'approve',id:next})).rejects.toThrow();
+ const fresh=uuid();
+ await f.deliver([proposal(next,a.spki),proposal(fresh,other.spki)]);
+ await vi.waitFor(async()=>expect((await pending())?.id).toBe(fresh));
+ await f.command({type:'pause'});
+ expect(await pending()).toBeUndefined();
+ await expect(f.command({type:'approve',id:fresh})).rejects.toThrow();
+ expect(f.sent).toHaveLength(1);
+});
+
+it('drops malformed, stale, oversized and self-sent requests, rechecks expiry at approval',async()=>{
+ const f=await setup();
+ await f.enable();
+ const a=await applicant(),now=Date.now();
+ const bad=proposal(uuid(),a.spki);
+ await f.deliver([
+  proposal(uuid(),a.spki,now-91000),proposal(uuid(),a.spki,now+91000),
+  proposal(uuid(),a.spki+'='),proposal(uuid(),a.spki.slice(3)),proposal('bad',a.spki),
+  {from:phone,packet:bad.packet+'='},{from:desktop,packet:bad.packet},
+  {from:phone,packet:'p1.'+'A'.repeat(1022)},proposal(a.id,a.spki)
+ ]);
+ await vi.waitFor(async()=>expect((await f.command({type:'state'})).pending?.id).toBe(a.id));
+ const clock=vi.spyOn(Date,'now').mockReturnValue(now+91000);
+ try{
+  await expect(f.command({type:'approve',id:a.id})).rejects.toThrow();
+  expect((await f.command({type:'state'})).pending).toBeUndefined();
+  expect(f.sent).toEqual([]);
+ }finally{clock.mockRestore();}
+});
+
+it('does not retry or disclose a pairing response after an ambiguous delivery error',async()=>{
+ const f=await setup(),secret=await f.enable(),a=await applicant();
+ const message=proposal(a.id,a.spki);
+ await f.deliver([message]);
+ await vi.waitFor(async()=>expect((await f.command({type:'state'})).pending?.id).toBe(a.id));
+ await vi.waitFor(()=>expect(f.signals).toHaveLength(2));
+ f.fetcher.mockRejectedValueOnce(new Error('PRIVATE_NETWORK_DIAGNOSTIC'));
+ await expect(f.command({type:'approve',id:a.id})).rejects.toThrow('请在手机上重新申请');
+ await f.deliver([message,f.ask(secret)]);
+ await vi.waitFor(()=>expect(f.sent).toHaveLength(1));
+ expect((await f.command({type:'state'})).pending).toBeUndefined();
+ expect(decode(secret,f.sent[0].packet).outcome).toBe('success');
 });

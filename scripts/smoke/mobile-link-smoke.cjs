@@ -30,7 +30,7 @@ const relay = http.createServer(async (req,res) => {
   if(req.url === '/v1/poll?wait=20')return send({messages:inbox.splice(0)});
   if(req.url === '/v1/send'){
     assert.equal(body.to,phone);
-    assert.ok(!raw.includes('合成') && !raw.includes('验收') && body.packet.startsWith('v1.'));
+    assert.ok(!raw.includes('合成') && !raw.includes('验收') && /^(v1|a1|r1)\./.test(body.packet));
     sent.push(body.packet);
     return send({ok:true});
   }
@@ -43,6 +43,33 @@ async function until(test){
     await new Promise(resolve=>setTimeout(resolve,50));
   }
   throw Error('Timed out waiting for local relay');
+}
+async function pairByApproval(page,link,output,density,approve){
+  const request=id();
+  const key=await subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,
+    publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['encrypt','decrypt']);
+  const spki=Buffer.from(await subtle.exportKey('spki',key.publicKey)).toString('base64url');
+  const text=['pair/1',account,phone,desktop,request,spki].join('|');
+  const digest=await subtle.digest('SHA-256',Buffer.from(text));
+  const digits=String(new DataView(digest).getUint32(0)%1000000).padStart(6,'0');
+  const proposal={id:request,ts:Date.now(),spki};
+  inbox.push({from:phone,packet:'p1.'+Buffer.from(JSON.stringify(proposal)).toString('base64url')});
+  const shown=link.getByLabel('配对核对数字');
+  await shown.waitFor();
+  assert.ok((await shown.innerText()).trim()===digits);
+  assert.equal(sent.length,0);
+  assert.ok(await link.getByRole('button',{name:'重置配对',exact:true}).isVisible());
+  assert.equal(await link.getByLabel('本次配对串').count(),0);
+  assert.ok(await link.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await link.screenshot({path:path.join(output,'pending-'+density+'.png'),mask:[shown],maskColor:'#999'});
+  await page.getByRole('button',{name:approve?'批准配对':'拒绝配对',exact:true}).click();
+  await until(()=>sent.length===1);
+  await shown.waitFor({state:'hidden'});
+  const reply=sent.shift();
+  if(!approve){assert.ok(reply==='r1.'+request);return;}
+  assert.ok(reply.startsWith('a1.'+request+'.'));
+  return Buffer.from(await subtle.decrypt({name:'RSA-OAEP'},key.privateKey,
+    Buffer.from(reply.split('.')[2],'base64url'))).toString();
 }
 async function ask(pair,text){
   const [version,address,raw] = pair.split('.');
@@ -135,7 +162,17 @@ async function main(){
       await button('显示配对串').click();
       return page.getByLabel('本次配对串').inputValue();
     };
-    const initial = await pairing();
+    await pairByApproval(page,link,output,'compact',false);
+    await setFixtureTheme(page,'dark','standard');
+    await app.evaluate(({BrowserWindow})=>{
+      for(const win of BrowserWindow.getAllWindows())if(win.isVisible())win.setSize(1200,840);
+    });
+    await button('设置').click();
+    await page.getByRole('tab',{name:'数据与连接'}).click();
+    await button('管理配对').click();
+    const initial = await pairByApproval(page,link,output,'standard',true);
+    assert.ok(initial===await pairing());
+    await button('隐藏配对串').click();
     const before = await ask(initial,'有哪些未完成的待办？');
     assert.ok(before.evidence[0].includes('验收待办'));
     await call('tasks.save',{...fields,id:task.id,expectedVersion:task.version,completed:true});
@@ -152,9 +189,9 @@ async function main(){
     await until(()=>requests.includes('/v1/logout'));
     assert.equal((await call('mobile.link',{type:'state'})).enabled,false);
     assert.deepEqual(errors,[]);
-    const result={screens,synthetic:true,externalAPIs:false,localRelay:true,before,after,rotated:true,paused:true};
+    const result={screens,synthetic:true,externalAPIs:false,localRelay:true,before,after,approved:true,rejected:true,rotated:true,paused:true};
     await fs.writeFile(path.join(output,'result.json'),JSON.stringify(result,null,2));
-    console.log('PASS isolated desktop, 2 layouts, 3 encrypted replies, changed evidence, reset and logout');
+    console.log('PASS isolated desktop, 2 layouts, reject/approve, 3 encrypted replies, changed evidence, reset and logout');
   }finally{
     await app?.close();
     relay.closeAllConnections();

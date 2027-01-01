@@ -20,6 +20,7 @@ export const weatherLocation=z.object({name:weatherText,country:weatherText,regi
 export const schemas:Record<string,z.ZodTypeAny>={
  'mobile.link':z.union([
   object({type:z.literal('state')}),object({type:z.literal('pairing')}),object({type:z.literal('pause')}),object({type:z.literal('reset')}),
+  object({type:z.enum(['approve','reject']),id:z.string().regex(/^[a-f0-9]{32}$/)}),
   object({type:z.literal('code'),server:text(512),email:z.string().trim().max(254).email()}),
   object({type:z.literal('verify'),server:text(512),email:z.string().trim().max(254).email(),code:z.string().regex(/^[0-9]{6}$/)}),
   object({type:z.literal('enable'),projectId:id})

@@ -21,6 +21,7 @@ export function MobileLinkSettings(){
   const live = !!current?.enabled;
   const selected = projects.find(p => p.id === (current?.projectId ?? projectId));
   const account = current?.signedIn;
+  const pending = current?.pending;
 
   function forget(){
     setPair('');
@@ -33,12 +34,12 @@ export function MobileLinkSettings(){
       const next = await call('mobile.link', {type:'state'}).catch(() => undefined);
       if(!mounted || id !== revision.current || !next)return;
       setCurrent(next);
-      if(!next.enabled)forget();
+      if(!next.enabled || next.pending)forget();
     };
     if(!busy)void refresh();
-    const timer = live && !busy ? setInterval(() => void refresh(), 3000) : undefined;
+    const timer = live && !busy ? setInterval(() => void refresh(), expanded ? 1000 : 3000) : undefined;
     return () => { mounted = false; clearInterval(timer); };
-  }, [call, busy, live]);
+  }, [call, busy, live, expanded]);
   useEffect(() => {
     if(!pair)return;
     const timer = setTimeout(forget,60000);
@@ -58,10 +59,13 @@ export function MobileLinkSettings(){
       if(pairing)setPair(pairing);
     });
   }
+  const resetButton = <Button type="button" disabled={busy} onClick={() => send({type:'reset'})}>重置配对</Button>;
   return <article className="entry-card mobile-link">
     <div className="section-heading">
       <div><h2>贾维斯手机查询</h2>
-        <p role="status" className="muted">{current?.note ?? '正在检查本机状态…'}</p>
+        <p role="status" className="muted">
+          {pending ? '有一台手机等待确认配对。' : current?.note ?? '正在检查本机状态…'}
+        </p>
       </div>
       <div className="actions">
         <Button type="button" aria-expanded={expanded} disabled={!current || busy}
@@ -102,17 +106,29 @@ export function MobileLinkSettings(){
             ...projects.map(p => ({label:p.name,value:p.id}))]}
           onChange={e => setProject(e.currentTarget.value)}/>
       </Field>}
-      <p>允许同账号、持有配对串的手机读取项目名、待办统计和最多五条标题、优先级、状态、日期与版本。不传备注，也不操作文件。</p>
+      <p>已配对手机可查项目名、统计及最多五条待办的标题、优先级、状态、日期和版本。不含备注或文件。</p>
       <p className="muted">本次授权在暂停或退出 WorkDay 后失效。收起窗口时查询仍可运行。</p>
       {!live ? <Button type="button" className="primary" disabled={busy || !selected}
-        onClick={() => send({type:'enable',projectId})}>开启只读查询</Button> : <>
+        onClick={() => send({type:'enable',projectId})}>开启只读查询</Button> : pending ? <>
+        <p>请核对手机上显示的六位数字。数字不同或不是你发起的申请，请拒绝。</p>
+        <Group gap="xs" justify="space-between">
+          <Group gap="xs">
+            <strong aria-label="配对核对数字" className="mobile-pair-digits">{pending.digits}</strong>
+            <Button type="button" disabled={busy} onClick={() => send({type:'reject',id:pending.id})}>拒绝配对</Button>
+            <Button type="button" className="primary" disabled={busy}
+              onClick={() => send({type:'approve',id:pending.id})}>批准配对</Button>
+          </Group>
+          {resetButton}
+        </Group>
+      </> : <>
+        <p role="status">{current.pairingNote ?? '在手机上发起连接，核对数字后在这里批准配对。'}</p>
         <Group gap="xs">
           <Button type="button" disabled={busy} onClick={() => pair ? forget() : send({type:'pairing'})}>
             {pair ? '隐藏配对串' : '显示配对串'}
           </Button>
-          <Button type="button" disabled={busy} onClick={() => send({type:'reset'})}>重置配对</Button>
+          {resetButton}
         </Group>
-        <p className="muted">重置后旧配对串立即失效。只将配对串交给自己的手机。</p>
+        <p className="muted">也可显示配对串，在自己的手机上手动配对。重置后旧配对立即失效。</p>
         {pair && <>
           <TextInput aria-label="本次配对串" value={pair} readOnly autoComplete="off" onFocus={e=>e.currentTarget.select()}/>
           <Group gap="xs">

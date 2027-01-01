@@ -172,6 +172,16 @@ Opening or refreshing the catalog requests the latest Skill list. If unavailable
 
 Filter by MCP or Plugin to browse four pinned manifests and their licenses offline. The Skill refresh leaves these entries unchanged. The listed MCP servers require local configuration. Plugins require a complete local package and compatibility checks. The catalog cannot install or launch these entries.
 
+## Pair a phone for read-only project queries
+
+In **设置 → 数据与连接 → 贾维斯手机查询 → 设置连接**, sign in to a trusted HTTPS relay with the same email address as your phone. Select one unarchived project and choose **开启只读查询**. WorkDay starts polling only after you enable access.
+
+Start a connection on your phone. Open **管理配对** on the Mac and compare the six digits. Choose **批准配对** only if you started the request and both numbers match. Choose **拒绝配对** for unexpected or mismatched requests. Only one request is shown at a time. If it expires after about 90 seconds or confirmation fails, start a new request on the phone.
+
+The relay sees the request ID, timestamp, device identifiers and temporary public key. WorkDay encrypts the pairing secret for that key and sends it once after approval. For manual setup, **显示配对串** reveals the full `J1.` secret for one minute. Keep it private and remember that clipboard history can retain it.
+
+The phone can ask about progress, unfinished tasks and today's tasks. Encrypted replies contain the project name, counts and details for up to five tasks. The feature excludes task notes, file access, model calls and desktop automation. **重置配对** cancels outstanding requests and invalidates the current secret. **暂停并退出**, quitting WorkDay or changing or archiving the project ends access. Locking the Mac alone does not revoke it.
+
 ## Data and service boundaries
 
 - Without an override, data lives in Electron's WorkDay userData directory, typically `~/Library/Application Support/WorkDay` on macOS. `WORKDAY_DATA_DIR` selects a separate directory at startup for development or restored backup copies.

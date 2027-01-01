@@ -3165,6 +3165,7 @@ legend {
 .mobile-link .field {margin:0;min-width:0}
 .mobile-link .mantine-NativeSelect-input {text-overflow:ellipsis}
 .mobile-link input[readonly] {font-family:monospace}
+.mobile-link .mobile-pair-digits {font:600 var(--text-xl) monospace;letter-spacing:.12em;margin-right:var(--space-8)}
 .repository-list {display:grid;gap:var(--space-8);max-height:40vh;overflow:auto}
 .repository-card {display:flex;flex-direction:column;gap:var(--space-4);width:100%;padding:var(--space-12);border-radius:var(--radius-md);background:color-mix(in srgb,var(--surface-subtle) var(--material-card),transparent);text-align:left;overflow-wrap:anywhere}
 .repository-card:hover {background:color-mix(in srgb,var(--surface-selected) var(--material-selected),transparent)}

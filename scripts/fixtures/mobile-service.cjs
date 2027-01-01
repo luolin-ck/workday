@@ -47,7 +47,7 @@ async function run(){
     const call = input=>service.call('mobile.link',input);
     await call({type:'code',server,email});
     emit({type:'codeRequested'});
-    let connected = false;
+    let connected = false,reviewed = '';
     for await (const line of lines){
       if(line==='stop')break;
       if(!connected && /^\d{6}$/.test(line)){
@@ -56,10 +56,21 @@ async function run(){
         const {pairing} = await call({type:'pairing'});
         connected = true;
         emit({type:'paired',pairing});
+      }else if(connected && line==='pending'){
+        const {pending} = await call({type:'state'});
+        reviewed = pending?.id || '';
+        emit({type:'pending',digits:pending?.digits || ''});
+      }else if(connected && line==='approve'){
+        if(!reviewed)throw Error('no reviewed request');
+        const id = reviewed;
+        reviewed = '';
+        await call({type:'approve',id});
+        emit({type:'approved'});
       }else if(connected && line==='advance'){
         task = await service.call('tasks.save',{...first,id:task.id,expectedVersion:task.version,completed:true});
         emit({type:'advanced'});
       }else if(connected && line==='reset'){
+        reviewed = '';
         await call({type:'reset'});
         emit({type:'paired',pairing:(await call({type:'pairing'})).pairing});
       }else if(connected && line==='state'){
