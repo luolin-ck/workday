@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises');
+const {execFileSync} = require('node:child_process');
 const {createReadStream, createWriteStream} = require('node:fs');
 const {Readable} = require('node:stream');
 const os = require('node:os');
@@ -26,6 +27,22 @@ async function writeDelta(previous, target, app, output) {
     }
   }
   await pipeline(payload(),createGzip(),createWriteStream(output,{flags:'wx',mode:0o600}));
+}
+
+// package-update has already checked the new certificate and identifiers.
+// Also ask macOS whether the new capture clients satisfy the old grant identities.
+function verifyCaptureContinuity(before, after, pin, codesign=(...args)=>
+  execFileSync('/usr/bin/codesign',args,{encoding:'utf8',stdio:'pipe'})) {
+  if (!pin) return;
+  for (const name of ['', 'desktop-window', 'cua-driver', 'meeting-input']) {
+    const file = app => name ? path.join(app,'Contents/Resources/app/native',name) : app;
+    const previous = codesign('--display','-r-',file(before)).trim();
+    // Permit migration from ad hoc or Developer ID only at the app level.
+    if (!name && /^(?:# )?designated => (?:cdhash |identifier "[\w.-]+" and anchor apple )/.test(previous)) return;
+    const match = /^designated => (identifier "[\w.-]+" and certificate (?:root|leaf|0) = H"[\da-f]{40}")$/i.exec(previous);
+    if (!match) throw Error('上一版缺少固定签名要求：'+(name||'WorkDay'));
+    codesign('--verify','--strict','-R='+match[1],file(after));
+  }
 }
 
 async function packageDelta(root, previousZip, previousManifest) {
@@ -59,6 +76,7 @@ async function packageDelta(root, previousZip, previousManifest) {
     const before = await checked(previousZip,previousManifest,'previous');
     const after = await checked(path.join(release,stem+'.zip'),path.join(release,fullManifest),'target');
     if (after.info.version!==version || !newer(version,before.info.version)) throw Error('增量包版本顺序错误');
+    verifyCaptureContinuity(before.app,after.app,process.env.WORKDAY_MAC_SELF_SIGN_SHA256);
 
     const patch = stem+'.delta.gz';
     const metadata = 'WorkDay-mac-'+arch+'.delta.json';
@@ -88,7 +106,7 @@ async function packageDelta(root, previousZip, previousManifest) {
   }
 }
 
-module.exports = {writeDelta, packageDelta};
+module.exports = {writeDelta, packageDelta, verifyCaptureContinuity};
 if (require.main===module) {
   const [zip,manifest] = process.argv.slice(2);
   if (process.argv.length!==4 || !path.isAbsolute(zip) || !path.isAbsolute(manifest))
