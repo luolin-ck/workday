@@ -129,3 +129,4 @@
 .shot-error .modal-header {-webkit-app-region:drag}
 .shot-error .mantine-Modal-close {-webkit-app-region:no-drag}
 .shot-error .modal-body {overflow-wrap:anywhere}
+.shot-error .shot-permission-help {margin-right:auto}

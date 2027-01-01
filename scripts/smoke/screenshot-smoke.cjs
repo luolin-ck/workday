@@ -365,12 +365,40 @@ async function run(){
       await waitForAppearance(shot,'system',density);
       assert.equal(await btn('重新授权',shot).count(),0);
       assert.doesNotMatch(await shot.locator('.shot-error').innerText(),/清理|移除/);
+      // Render the installed-only repair path in the isolated window. Never
+      // invoke the macOS reset action or change a real privacy decision here.
+      const panel=await app.browserWindow(shot);
+      const renderState=state=>panel.evaluate((w,value)=>w.webContents.send('workday:shot:state',value),state);
+      const original=await shot.evaluate(()=>window.workdayShot.view());
+      await renderState({...original,canReset:true});
+      const help=btn('已开启，仍无法截图？',shot);
+      await help.waitFor();
+      await shot.locator('.shot-error .modal-footer').evaluate(footer=>{
+        const buttons=[...footer.querySelectorAll('button')].map(el=>el.getBoundingClientRect());
+        const box=footer.getBoundingClientRect();
+        if(buttons.length!==3||buttons.some((b,i)=>b.left<box.left||b.right>box.right||
+           b.top<box.top||b.bottom>box.bottom||(i>0&&b.left<buttons[i-1].right)))
+          throw Error('Clipped or overlapping permission actions');
+      });
+      await shot.locator('.shot-error').screenshot({path:path.join(output,'permission-repair-'+density+'.png'),scale:'css'});
+      await renderState(original);
+      await help.waitFor({state:'hidden'});
       if(density==='standard')await shot.locator('.shot-error').screenshot({path:path.join(output,'screen-permission.png'),scale:'css'});
       await btn('去开启',shot).click();
       const guide=shot.getByLabel('录屏权限引导',{exact:true});
       await guide.waitFor();
       assert.match(await guide.innerText(),/打开 WorkDay 右侧的开关/);
       await shot.screenshot({path:path.join(output,'permission-enable-'+density+'.png'),scale:'css'});
+      const initialGuide=await shot.evaluate(()=>window.workdayShot.view());
+      await renderState({...initialGuide,step:'add',canReset:false,canDrag:true,canRestart:true});
+      await guide.getByText(/验证身份/).waitFor();
+      await guide.locator('.shot-demo-toggle').waitFor();
+      await shot.screenshot({path:path.join(output,'permission-after-reset-'+density+'.png'),scale:'css'});
+      await btn('找不到 WorkDay？',shot).click();
+      await guide.getByText('把左侧图标拖进列表').waitFor();
+      await btn('已在列表中',shot).click();
+      await guide.getByText(/验证身份/).waitFor();
+      await renderState(initialGuide);
       await btn('已开启，仍无法截图？',shot).click();
       await guide.getByText(/选中 WorkDay/).waitFor();
       assert.match(await guide.innerText(),/「−」.*「＋」/s);

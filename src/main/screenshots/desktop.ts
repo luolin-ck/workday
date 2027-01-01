@@ -5,7 +5,7 @@ import {SCROLL_LIMITS} from './stitch';
 
 export class ScreenPermission extends Error {
  constructor(readonly reason:'denied'|'unavailable'){
-  super(reason==='unavailable'?'已允许录屏，但未能读取画面。请重试截图。':'请在「录屏与系统录音」里允许 WorkDay 录制屏幕，才能截取画面。');
+  super(reason==='unavailable'?'已允许录屏，但未能读取画面。请重试截图。':'请在「录屏与系统录音」里打开 WorkDay 的开关。');
  }
 }
 function checkPermission(){

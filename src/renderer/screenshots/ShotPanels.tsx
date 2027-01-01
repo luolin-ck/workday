@@ -3,7 +3,7 @@ import {Button,FocusTrap,Modal} from '@mantine/core';
 import type {ShotAction,ShotState} from '../../shared/screenshots';
 import {Icon} from '../shared/icons';
 import {ModalFooter} from '../shared/ui';
-import {PermissionGuide} from './PermissionGuide';
+import {PermissionGuide,PermissionHelp} from './PermissionGuide';
 import './ShotPanels.css';
 
 type Actions={act:(action:ShotAction)=>void;busy:boolean;message:string};
@@ -86,7 +86,8 @@ export function ShotPanels({shot,act,busy,message}:Actions & {shot:PanelState}){
    <p>{shot.message}</p>
    {message&&<p role="alert" className="error">{message}</p>}
   </div>
-  <ModalFooter onClose={close} closeLabel={shot.permission||shot.readFailed?'取消':'知道了'}>
+  <ModalFooter onClose={close} closeLabel={shot.permission||shot.readFailed?'取消':'知道了'}
+   note={shot.permission&&shot.canReset&&<PermissionHelp busy={busy} onClick={()=>act({type:'reset-permission'})}/>}>
    {(shot.permission||shot.readFailed)&&<Button type="button" className="primary" disabled={busy}
     onClick={()=>act({type:shot.readFailed?'retry-capture':'permission'})}>
     {shot.readFailed?'重试截图':'去开启'}

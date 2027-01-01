@@ -91,13 +91,31 @@ export function createScreenshots(options:Options){
  function fail(s:Session,error:unknown){
   if(!valid(s))return;
   const reason=error instanceof ScreenPermission?error.reason:undefined;
+  let canReset=false;
+  if(reason==='denied'&&repair){
+   try{canReset=systemPreferences.getMediaAccessStatus('screen')==='denied';}
+   catch{/* Keep the normal Settings path if the decision is unavailable. */}
+  }
   present(s,{phase:'error',message:error instanceof Error?error.message:'截图失败，请重试。',
-   permission:reason==='denied',readFailed:reason==='unavailable'});
+   permission:reason==='denied',readFailed:reason==='unavailable',canReset});
  }
- function permissionReady(s:Session){
+ function showPermissionGuide(s:Session,step:'enable'|'add'|'manual'|'ready'){
+  if(!valid(s))return;
   clearTimeout(s.timer);
-  s.appIcon=undefined;
-  update(s,{phase:'permission-guide',step:'ready',canDrag:false,canReset:false,canRestart:false});
+  const opening=s.state.phase==='error';
+  if(opening){
+   const {window:win,display:{workArea:view}}=s;
+   const width=Math.min(448,view.width),height=Math.min(168,view.height);
+   win.hide();
+   win.setBounds({width,height,x:view.x+Math.floor((view.width-width)/2),y:view.y+view.height-height});
+   win.setAlwaysOnTop(true,'floating');
+  }
+  const ready=step==='ready';
+  if(ready)s.appIcon=undefined;
+  update(s,{phase:'permission-guide',step,canDrag:!!s.appIcon,
+   canReset:!!repair&&step==='enable',canRestart:!ready&&!!options.restartAfterPermission});
+  if(!ready)watchPermission(s);
+  if(opening)s.window.showInactive();
  }
  // While Settings is open, check the permission flag only. A denied grant can
  // take effect without relaunching. Never infer success from an old grant.
@@ -107,43 +125,58 @@ export function createScreenshots(options:Options){
    if(!valid(s)||s.state.phase!=='permission-guide'||s.state.step==='ready')return;
    if(!s.pressing){
     try{
-     if(systemPreferences.getMediaAccessStatus('screen')==='granted')return permissionReady(s);
+     if(systemPreferences.getMediaAccessStatus('screen')==='granted')return showPermissionGuide(s,'ready');
     }catch{return;}
    }
    if(Date.now()<until)s.timer=setTimeout(check,1500);
   };
   s.timer=setTimeout(check,1500);
  }
+ function checkRepair(s:Session){
+  switch(systemPreferences.getMediaAccessStatus('screen')){
+   case 'denied':return true;
+   case 'granted':return showPermissionGuide(s,'ready');
+   case 'restricted':return '系统限制了屏幕录制，请联系设备管理员。';
+   default:return '录屏权限已变化，请重新截图。';
+  }
+ }
  async function repairPermission(s:Session){
-  if(s.state.phase!=='permission-guide'||!s.state.canReset||!repair)return;
-  const initial=systemPreferences.getMediaAccessStatus('screen');
-  if(initial==='granted')return permissionReady(s);
-  if(initial==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
+  if(!repair||(s.state.phase!=='permission-guide'&&s.state.phase!=='error')||!s.state.canReset)return;
+  const initial=checkRepair(s);
+  if(initial!==true)return initial;
   const {response}=await dialog.showMessageBox(s.window,{
    type:'warning',buttons:['取消','移除旧记录'],defaultId:0,cancelId:0,
    message:'移除 WorkDay 的旧录屏记录？',
-   detail:'更新后，系统可能还记着旧版本。移除后，WorkDay 会再次请求截图。请按系统提示允许。其他应用不受影响。'
+   detail:'系统可能还记着旧版 WorkDay。移除后，请重新打开 WorkDay 的录屏开关，按系统提示验证身份。其他应用不受影响。'
   });
   if(response!==1||!valid(s))return;
-  await repair.refresh();
+  const confirmed=checkRepair(s);
+  if(confirmed!==true)return confirmed;
+  let step:'manual'|'add'='manual';
+  try{
+   await repair.refresh();
+   if(!valid(s))return;
+   const status=checkRepair(s);
+   if(status!==true)return status;
+   await repair.reset();
+   step='add';
+  }catch{/* Keep manual removal available when registration or reset fails. */}
   if(!valid(s))return;
-  const status=systemPreferences.getMediaAccessStatus('screen');
-  if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
-  if(status==='granted')return permissionReady(s);
-  try{await repair.reset();}
-  catch{update(s,{...s.state,step:'manual',canReset:false});return;}
-  if(!valid(s))return;
-  update(s,{...s.state,step:'add',canReset:false});
-  return openPermissionGuide(s,true);
+  if(step==='manual'&&s.state.phase==='permission-guide')return showPermissionGuide(s,step);
+  try{return await openPermissionGuide(s,step);}
+  finally{
+   // A Settings failure must not leave another reset available.
+   if(s.state.canReset)showPermissionGuide(s,step);
+  }
  }
- async function openPermissionGuide(s:Session,afterRemoval=false){
+ async function openPermissionGuide(s:Session,step:'enable'|'add'|'manual'='enable'){
   const status=systemPreferences.getMediaAccessStatus('screen');
   if(status==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
   clearTimeout(s.timer);
   // A denial may be an existing decision or a signature mismatch after an
   // update. Leave it intact and take the user straight to Settings.
   let ready=status==='granted';
-  if(!ready&&repair&&(afterRemoval||(status==='not-determined'&&!requestedAccess))){
+  if(!ready&&repair&&(step==='add'||(step==='enable'&&status==='not-determined'&&!requestedAccess))){
    requestedAccess=true;
    ready=await requestScreenAccess();
   }
@@ -152,26 +185,14 @@ export function createScreenshots(options:Options){
   const file=ready?undefined:options.appBundle;
   const icon=file?await app.getFileIcon(file).catch(()=>undefined):undefined;
   if(!valid(s))return;
+  s.appIcon=icon&&!icon.isEmpty()?icon:undefined;
   if(!ready){
    const latest=systemPreferences.getMediaAccessStatus('screen');
    if(latest==='restricted')return '系统限制了屏幕录制，请联系设备管理员。';
    ready=latest==='granted';
    if(!ready)await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   }
-  if(!valid(s))return;
-  s.appIcon=icon&&!icon.isEmpty()?icon:undefined;
-  const {window:win,display:{workArea:view}}=s;
-  const width=Math.min(448,view.width),height=Math.min(168,view.height);
-  win.hide();
-  win.setBounds({width,height,x:view.x+Math.floor((view.width-width)/2),y:view.y+view.height-height});
-  win.setAlwaysOnTop(true,'floating');
-  if(ready)permissionReady(s);
-  else{
-   update(s,{phase:'permission-guide',step:afterRemoval?'add':'enable',
-    canDrag:!!s.appIcon,canReset:!!repair&&!afterRemoval,canRestart:!!options.restartAfterPermission});
-   watchPermission(s);
-  }
-  win.showInactive();
+  showPermissionGuide(s,ready?'ready':step);
  }
  function preview(s:Session,raw:NativeImage){
   if(!valid(s))return;

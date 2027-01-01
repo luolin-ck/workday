@@ -8,7 +8,7 @@ export type ShotState=
  | {phase:'tracking';height:number;count:number;hint:string}
  | {phase:'preview';png:string;width:number;height:number}
  | {phase:'permission-guide';step:'enable'|'add'|'manual'|'ready';canDrag:boolean;canReset:boolean;canRestart:boolean}
- | {phase:'error';message:string;permission?:boolean;readFailed?:boolean};
+ | {phase:'error';message:string;permission?:boolean;readFailed?:boolean;canReset?:boolean};
 export type ShotAction=
  | {type:'scroll';rect:ShotRect}
  | {type:'export';target:'copy'|'save';png:Uint8Array}

@@ -48,6 +48,7 @@ async function openCapture(){
 
 it('offers only the running app after opening Settings and keeps focus on Settings',async()=>{
  const {win,state,act}=await failed(bundle);
+ expect(state().canReset).toBeFalsy();
  await act('drag-app');await act('reveal-app');
  expect(win.webContents.startDrag).not.toHaveBeenCalled();
  expect(showItemInFolder).not.toHaveBeenCalled();
@@ -193,19 +194,79 @@ async function guided(reset:()=>Promise<void>){
  return session;
 }
 
-it.each(['not-determined','unknown'])('skips automatic repair for %s and still offers manual repair',async status=>{
+it.each(['not-determined','unknown'])('withholds direct repair for %s until macOS reports a denial',async status=>{
  const reset=vi.fn();
- const {win,act,state}=await failed(bundle,reset);
+ const {win,act,state}=await failed(bundle,reset,status);
  expect(state()).toMatchObject({phase:'error',permission:true});
  expect(state().canReset).toBeFalsy();
  await act('reset-permission');
- permission.mockReturnValueOnce(status);
+ permission.mockReturnValue('denied');
  await act('permission');
  expect(state()).toMatchObject({phase:'permission-guide',step:'enable',canReset:true,canRestart:true});
  await act('reset-permission',{...win.webContents.mainFrame});
  expect(confirm).not.toHaveBeenCalled();
  expect(reset).not.toHaveBeenCalled();
  expect(openExternal).toHaveBeenCalledOnce();
+});
+
+it('can repair a denial from the first dialog only after explicit confirmation',async()=>{
+ const reset=vi.fn();
+ const {win,act,state}=await failed(bundle,reset);
+ expect(state()).toMatchObject({phase:'error',permission:true,canReset:true});
+ await act('reset-permission',{...win.webContents.mainFrame});
+ expect(confirm).not.toHaveBeenCalled();
+ confirm.mockResolvedValueOnce({response:0});
+ await act('reset-permission');
+ expect(confirm).toHaveBeenCalledWith(win,expect.objectContaining({cancelId:0,defaultId:0}));
+ expect(state()).toMatchObject({phase:'error',canReset:true});
+ expect(refresh).not.toHaveBeenCalled();
+ expect(reset).not.toHaveBeenCalled();
+ expect(openExternal).not.toHaveBeenCalled();
+ expect(sources).not.toHaveBeenCalled();
+ confirm.mockResolvedValueOnce({response:1});
+ await Promise.all([act('reset-permission'),act('reset-permission')]);
+ expect(confirm).toHaveBeenCalledTimes(2);
+ expect(refresh).toHaveBeenCalledBefore(reset);
+ expect(reset).toHaveBeenCalledOnce();
+ expect(sources).toHaveBeenCalledOnce();
+ expect(openExternal).toHaveBeenCalledOnce();
+ expect(state()).toEqual({phase:'permission-guide',step:'add',canReset:false,canDrag:true,canRestart:true});
+ expect(win.showInactive).toHaveBeenCalledOnce();
+ await act('reset-permission');
+ expect(reset).toHaveBeenCalledOnce();
+});
+
+it.each(['granted','restricted','unknown','not-determined'])('protects a changed permission during direct repair (%s)',async status=>{
+ const reset=vi.fn();
+ const {act,state,win}=await failed(bundle,reset);
+ confirm.mockResolvedValueOnce({response:1});
+ refresh.mockImplementationOnce(async()=>{permission.mockReturnValue(status);});
+ const result=await act('reset-permission');
+ expect(refresh).toHaveBeenCalledOnce();
+ expect(reset).not.toHaveBeenCalled();
+ expect(openExternal).not.toHaveBeenCalled();
+ expect(sources).not.toHaveBeenCalled();
+ if(status==='granted'){
+  expect(state()).toMatchObject({phase:'permission-guide',step:'ready',canReset:false});
+  expect(win.showInactive).toHaveBeenCalledOnce();
+ }
+ if(status==='restricted')expect(result).toContain('限制');
+});
+
+it.each(['refresh','reset'])('opens the manual guide if direct %s fails',async failure=>{
+ const reset=vi.fn();
+ const {act,state,win}=await failed(bundle,reset);
+ (failure==='refresh'?refresh:reset).mockRejectedValueOnce(Error('private failure'));
+ confirm.mockResolvedValueOnce({response:1});
+ await act('reset-permission');
+ expect(state()).toEqual({phase:'permission-guide',step:'manual',canReset:false,canDrag:true,canRestart:true});
+ expect(reset).toHaveBeenCalledTimes(failure==='refresh'?0:1);
+ expect(openExternal).toHaveBeenCalledOnce();
+ expect(sources).not.toHaveBeenCalled();
+ expect(win.showInactive).toHaveBeenCalledOnce();
+ expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true,'floating');
+ const rect=win.setBounds.mock.calls.at(-1)[0];
+ expect(rect.y+rect.height).toBe(area.y+area.height);
 });
 
 it('confirms removal explicitly and switches directly to the add step',async()=>{
@@ -235,6 +296,8 @@ it('confirms removal explicitly and switches directly to the add step',async()=>
 it('has no system-changing actions outside the installed app',async()=>{
  const reset=vi.fn();
  const {act,state}=await failed(undefined,reset);
+ expect(state().canReset).toBeFalsy();
+ await act('reset-permission');
  await act('permission');
  expect(state().canReset).toBeFalsy();
  expect(state().canRestart).toBeFalsy();
@@ -267,6 +330,7 @@ it('offers to continue instead of clearing a newly granted permission',async()=>
  confirm.mockImplementationOnce(async()=>{permission.mockReturnValue('granted');return {response:1};});
  await act('reset-permission');
  expect(state().step).toBe('ready');
+ expect(refresh).not.toHaveBeenCalled();
  expect(reset).not.toHaveBeenCalled();
 });
 
@@ -294,6 +358,7 @@ it('does not offer a permission reset for system restrictions',async()=>{
  const {act,state}=await failed(bundle,reset,'restricted');
  expect(state().message).toContain('限制');
  expect(state().permission).toBeFalsy();
+ expect(state().canReset).toBeFalsy();
  await act('permission');await act('reset-permission');
  expect(reset).not.toHaveBeenCalled();expect(openExternal).not.toHaveBeenCalled();
  expect(sources).not.toHaveBeenCalled();
@@ -305,6 +370,7 @@ it.each(['missing','empty','exception'])('retries a %s frame under an existing g
  const reset=vi.fn();
  const {win,act,state}=await failed(bundle,reset,'granted');
  expect(state()).toMatchObject({phase:'error',permission:false,readFailed:true});
+ expect(state().canReset).toBeFalsy();
  expect(state().message).toContain('重试');
  await act('permission');
  await act('reset-permission');
@@ -350,9 +416,9 @@ it('checks restrictions again after refreshing the installed app',async()=>{
  expect(openExternal).toHaveBeenCalledOnce();
 });
 
-it('does not repeat a successful reset if opening Settings fails',async()=>{
+it.each(['error','guide'])('does not repeat a successful reset if opening Settings fails (%s)',async from=>{
  const reset=vi.fn();
- const {act,state}=await guided(reset);
+ const {act,state}=await (from==='error'?failed(bundle,reset):guided(reset));
  confirm.mockResolvedValue({response:1});
  openExternal.mockRejectedValueOnce(Error('settings unavailable'));
  expect(await act('reset-permission')).toContain('系统设置');

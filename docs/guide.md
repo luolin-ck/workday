@@ -113,7 +113,7 @@ On macOS, press **⌥A** while WorkDay is running or choose **截图** from the 
 
 For a long screenshot, select **滚动截图** on the selection toolbar before annotating. Scroll down inside the blue outline. The area around it stays dimmed and the thumbnail updates as you scroll. Select **完成** to copy the stitched image directly, or press Esc to cancel. Both modes use the same customizable screenshot shortcut.
 
-On first capture, choose **去开启** and allow WorkDay to record the screen in macOS. This preserves your existing permission record. If the switch is on but WorkDay still asks for access, choose **已开启，仍无法截图？** in the floating guide. WorkDay clears its own screen recording record only if you confirm **移除旧记录**. If access is granted but the screen could not be read, choose **重试截图** to try again. See the [capture guide (Chinese)](screenshots.md).
+On first capture, choose **去开启** and allow WorkDay to record the screen in macOS. This preserves your existing permission record. If the switch is on but WorkDay still asks for access, choose **已开启，仍无法截图？**. WorkDay clears its own screen recording record only if you confirm **移除旧记录**. If WorkDay already appears in the list, turn its switch on and follow the macOS prompt to verify your identity. If access is granted but the screen could not be read, choose **重试截图** to try again. See the [capture guide (Chinese)](screenshots.md).
 
 ## Project assistant
 

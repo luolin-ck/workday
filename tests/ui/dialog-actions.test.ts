@@ -20,8 +20,8 @@ vi.mock('@mantine/core', async original => {
 
 const skill = { name: '写作', enabled: true, content: '说明', description: '辅助写作' } as Skill;
 const message = { role: 'user', content: '消息', snapshot: { attachments: [{ name: '图.png', mime: 'image/png', size: 42 }] } } as Message;
-const shotError = (permission: boolean, readFailed = false) => createElement(ShotPanels, {
-  shot: { phase: 'error', permission, readFailed, message: permission ? '请允许 WorkDay 录制屏幕。' : '未获得画面。' },
+const shotError = (permission: boolean, readFailed = false, canReset = false) => createElement(ShotPanels, {
+  shot: { phase: 'error', permission, readFailed, canReset, message: permission ? '请允许 WorkDay 录制屏幕。' : '未获得画面。' },
   act: vi.fn(), busy: false, message: ''
 });
 it.each([true, false])('provides a manual alternative in the permission guide (drag enabled: %s)', canDrag => {
@@ -46,7 +46,13 @@ it.each(['enable','add'] as const)('shows only the relevant screenshot instructi
   expect(html).not.toContain('⌘Q');
   expect(html).not.toContain('「−」');
   expect(html).toContain('重启 WorkDay');
-  expect(html).toContain(step==='enable'?'打开 WorkDay 右侧的开关':'把左侧图标拖进列表');
+  expect(html).toContain('打开 WorkDay 右侧的开关');
+  expect(html).toContain('shot-demo-toggle');
+  if(step==='add'){
+    expect(html).toContain('验证身份');
+    expect(html).toContain('找不到');
+    expect(html).not.toContain('把左侧图标拖进列表');
+  }
   expect(html.includes('已开启，仍无法截图？')).toBe(step==='enable');
   expect(html).toContain('shot-permission-demo');
 });
@@ -58,6 +64,8 @@ it.each([
   ['quick open', createElement(QuickOpen, { onOpen: vi.fn(), children:()=>null }), ['关闭']],
   ['capture error', createElement(ShotMenu, { onQuickOpen:vi.fn(), children:'WorkDay' }), ['知道了']],
   ['screen permission', shotError(true), ['取消', '去开启']],
+  ['denied screen permission with a repair available', shotError(true,false,true), ['已开启，仍无法截图？','取消','去开启']],
+  ['read error even with a stale repair flag', shotError(false,true,true), ['取消','重试截图']],
   ['screen read failed after a grant', shotError(false,true), ['取消', '重试截图']],
   ['capture window error', shotError(false), ['知道了']],
   ['message details', createElement(MessageActions, { message, model: '' }), ['关闭']],
