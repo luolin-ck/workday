@@ -3,7 +3,7 @@ const {createReadStream} = require('node:fs');
 const {createHash} = require('node:crypto');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
-const {validateStage,developerRequirement} = require('./package-mac.cjs');
+const {validateStage,developerRequirement,validateSigningMode,verifySelfSigned} = require('./package-mac.cjs');
 const {readReleaseNotes} = require('./check-release-notes.cjs');
 
 function assetName(tag, version, arch) {
@@ -14,7 +14,7 @@ function assetName(tag, version, arch) {
   return `WorkDay-${version}-mac-${arch}.zip`;
 }
 
-async function verifyBundle(app, version, team) {
+async function verifyBundle(app, version, team, pin) {
   const contents = path.join(app, 'Contents');
   const read = key => execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(contents, 'Info.plist')], {encoding:'utf8'}).trim();
   const pkg = JSON.parse(await fs.readFile(path.join(contents, 'Resources/app/package.json'), 'utf8'));
@@ -25,6 +25,7 @@ async function verifyBundle(app, version, team) {
   execFileSync('/usr/bin/lipo', [path.join(contents, 'MacOS/Electron'), '-verify_arch', process.arch === 'arm64' ? 'arm64' : 'x86_64']);
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], {stdio:'pipe'});
   if (team) execFileSync('/usr/bin/codesign', ['--verify','--strict',developerRequirement(team,'local.workday.desktop'),app], {stdio:'pipe'});
+  if (pin) await verifySelfSigned(app,pin);
 }
 
 async function writeManifest(archive, version, notes) {
@@ -40,7 +41,8 @@ async function writeManifest(archive, version, notes) {
   return file;
 }
 
-async function packageUpdate(root, tag, source, team) {
+async function packageUpdate(root, tag, source, team, pin) {
+  validateSigningMode(team,pin);
   if (process.platform !== 'darwin') throw new Error('更新包仅支持在 macOS 上构建');
   const {version} = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   const name = assetName(tag, version, process.arch);
@@ -48,7 +50,7 @@ async function packageUpdate(root, tag, source, team) {
   if (!source) throw new Error('请指定 release 中的 stage 应用绝对路径');
   const stage = validateStage(root, source);
   if (await fs.realpath(stage) !== stage) throw new Error('stage 路径不能包含符号链接');
-  await verifyBundle(stage, version, team);
+  await verifyBundle(stage, version, team, pin);
 
   // Give the archived bundle its final name without renaming or overwriting any installed app.
   const release = path.dirname(stage);
@@ -64,7 +66,7 @@ async function packageUpdate(root, tag, source, team) {
     execFileSync('/usr/bin/ditto', ['-x', '-k', archive, restored]);
     const entries = await fs.readdir(restored);
     if (entries.length !== 1 || entries[0] !== 'WorkDay.app') throw new Error('更新包根目录必须仅包含 WorkDay.app');
-    await verifyBundle(path.join(restored, 'WorkDay.app'), version, team);
+    await verifyBundle(path.join(restored, 'WorkDay.app'), version, team, pin);
     const manifest = await writeManifest(archive, version, notes);
     // Publish only the checked bytes, refusing to overwrite an existing release of the same version.
     await fs.link(archive, dest);
@@ -83,7 +85,7 @@ async function packageUpdate(root, tag, source, team) {
 module.exports = {assetName, packageUpdate};
 if (require.main === module) {
   const [tag, source] = process.argv.slice(2);
-  packageUpdate(path.resolve(__dirname, '../..'), tag, source, process.env.WORKDAY_MAC_TEAM_ID)
+  packageUpdate(path.resolve(__dirname, '../..'), tag, source, process.env.WORKDAY_MAC_TEAM_ID, process.env.WORKDAY_MAC_SELF_SIGN_SHA256)
     .then(file => console.log('更新包和版本清单校验通过', file))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

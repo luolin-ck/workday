@@ -29,6 +29,7 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       previous: ${{ steps.base.outputs.previous }}
       team: ${{ steps.target.outputs.team }}
+      self_sign_sha256: ${{ steps.target.outputs.self_sign_sha256 }}
     strategy: &macs
       matrix:
         include:
@@ -46,6 +47,7 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_TAG: ${{ inputs.tag }}
           TEAM: ${{ vars.WORKDAY_MAC_TEAM_ID }}
+          SELF_SIGN_SHA256: ${{ vars.WORKDAY_MAC_SELF_SIGN_SHA256 }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME:$GITHUB_REF_TYPE" in
@@ -54,10 +56,18 @@ jobs:
             push:branch) tag="$(printf '%s' "$MESSAGE" | sed -n '1s/^Publish existing tag //p')" ;;
             *) exit 1 ;;
           esac
-          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          # macOS Bash 3.2 does not honor errexit on a standalone [[ ... ]].
+          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]] || exit 1
+          [[ -z "$TEAM" || "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || exit 1
+          [[ -z "$SELF_SIGN_SHA256" || "$SELF_SIGN_SHA256" =~ ^[A-F0-9]{64}$ ]] || exit 1
+          [[ -z "$TEAM" || -z "$SELF_SIGN_SHA256" ]] || { echo "Choose exactly one signing identity" >&2; exit 1; }
+          if [[ "${GITHUB_REPOSITORY:-}" == "luolin-ck/workday" && -z "$TEAM$SELF_SIGN_SHA256" ]]; then
+            echo "A stable signing identity is required for WorkDay releases" >&2
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          [[ -z "$TEAM" || "$TEAM" =~ ^[A-Z0-9]{10}$ ]]
           echo "team=$TEAM" >> "$GITHUB_OUTPUT"
+          echo "self_sign_sha256=$SELF_SIGN_SHA256" >> "$GITHUB_OUTPUT"
           echo "VERSION_TAG=$tag" >> "$GITHUB_ENV"
       - id: source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -82,15 +92,15 @@ jobs:
           WORKDAY_DATA_DIR: ${{ runner.temp }}/workday-tests
         run: |
           npm run typecheck
-          npm test -- tests/tooling/package-mac.test.ts tests/tooling/package-update.test.ts tests/updates tests/ui/update-card.test.ts
+          npm test -- tests/tooling/package-mac.test.ts tests/tooling/package-update.test.ts tests/tooling/self-sign-workflow.test.ts tests/updates tests/ui/update-card.test.ts
           npm run build
       - name: Assemble stage without any signing credentials
         run: npm exec --offline -c 'node scripts/release/package-mac.cjs "$PWD/release/WorkDay-update-stage.app"'
       - name: Preserve executable bits and framework symlinks for the signing job
-        if: vars.WORKDAY_MAC_TEAM_ID != ''
+        if: &signing vars.WORKDAY_MAC_TEAM_ID != '' || vars.WORKDAY_MAC_SELF_SIGN_SHA256 != ''
         run: /usr/bin/tar -cf "$RUNNER_TEMP/stage.tar" -C release WorkDay-update-stage.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: vars.WORKDAY_MAC_TEAM_ID != ''
+        if: *signing
         with:
           name: signing-input-${{ matrix.arch }}
           path: ${{ runner.temp }}/stage.tar
@@ -101,11 +111,11 @@ jobs:
       - &package
         id: package
         name: Package and verify extracted application
-        if: vars.WORKDAY_MAC_TEAM_ID == '' || steps.codesign.outcome == 'success'
+        if: (vars.WORKDAY_MAC_TEAM_ID == '' && vars.WORKDAY_MAC_SELF_SIGN_SHA256 == '') || steps.codesign.outcome == 'success'
         run: |
           export stage="$PWD/release/WorkDay-update-stage.app"
           # The fresh runner uses the packaged updater only after keychain cleanup.
-          if [[ -n "${WORKDAY_MAC_TEAM_ID:-}" ]]; then cp -R "$stage/Contents/Resources/app/dist" dist; fi
+          if [[ -n "${WORKDAY_MAC_TEAM_ID:-}${WORKDAY_MAC_SELF_SIGN_SHA256:-}" ]]; then cp -R "$stage/Contents/Resources/app/dist" dist; fi
           node scripts/release/package-update.cjs "$VERSION_TAG" "$stage"
           node scripts/smoke/update-package-smoke.cjs
       - &base
@@ -159,7 +169,7 @@ jobs:
 
   sign:
     needs: build
-    if: vars.WORKDAY_MAC_TEAM_ID != ''
+    if: *signing
     environment: macos-signing
     strategy: *macs
     runs-on: ${{ matrix.runner }}
@@ -169,11 +179,21 @@ jobs:
     env:
       VERSION_TAG: ${{ needs.build.outputs.tag }}
       WORKDAY_MAC_TEAM_ID: ${{ needs.build.outputs.team }}
+      WORKDAY_MAC_SELF_SIGN_SHA256: ${{ needs.build.outputs.self_sign_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: ${{ needs.build.outputs.commit }}
+          fetch-depth: 0
+      - name: Only sign an existing version tag on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/tags/$VERSION_TAG" ]] || exit 1
+          expected="$(git rev-parse --verify "refs/tags/$VERSION_TAG^{commit}")"
+          [[ "$(git rev-parse HEAD)" == "$expected" ]] || exit 1
+          git merge-base --is-ancestor HEAD origin/main
       - *node
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -199,8 +219,8 @@ jobs:
     needs: [build, sign]
     if: >-
       !cancelled() && needs.build.result == 'success' &&
-      ((vars.WORKDAY_MAC_TEAM_ID == '' && needs.sign.result == 'skipped') ||
-       (vars.WORKDAY_MAC_TEAM_ID != '' && needs.sign.result == 'success'))
+      ((vars.WORKDAY_MAC_SELF_SIGN_SHA256 == '' && vars.WORKDAY_MAC_TEAM_ID == '' && needs.sign.result == 'skipped') ||
+       ((vars.WORKDAY_MAC_TEAM_ID != '' || vars.WORKDAY_MAC_SELF_SIGN_SHA256 != '') && needs.sign.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -210,6 +230,10 @@ jobs:
         with:
           persist-credentials: false
           ref: refs/tags/${{ needs.build.outputs.tag }}
+      - name: Confirm the release tag still points to the validated commit
+        env:
+          EXPECTED_COMMIT: ${{ needs.build.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release

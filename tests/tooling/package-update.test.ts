@@ -198,6 +198,14 @@ describe.runIf(process.platform==='darwin')('macOS release zip',()=>{
     expect(await fs.readdir(path.join(root,'release'))).toEqual([path.basename(stage)]);
   });
 
+  it('rejects ad-hoc or conflicting identities before publishing a pinned self-signed update',async()=>{
+    const {packageUpdate}=load();
+    const {root,stage}=await fixture();
+    await expect(packageUpdate(root,'v1.2.3',stage,'','D'.repeat(64))).rejects.toThrow(/自签名/);
+    await expect(packageUpdate(root,'v1.2.3',stage,'ABC123XYZ0','D'.repeat(64))).rejects.toThrow(/互斥/);
+    expect(await fs.readdir(path.join(root,'release'))).toEqual([path.basename(stage)]);
+  });
+
   it('round-trips the executable and links under exactly WorkDay.app while preserving the stage',async()=>{
     const {packageUpdate}=load();
     const {root,stage}=await fixture();

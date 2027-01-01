@@ -194,7 +194,7 @@ Compatibility varies by model provider and MCP server. The UI and calendar conve
 
 WorkDay has no cloud sync or WorkDay accounts. The marketplace lists Plugins for inspection. They require a separate local package and cannot execute arbitrary scripts. You control Git commits and pushes. Model inputs, decoded image dimensions, conversion output and full backups still have limits. The desktop app commits SQLite changes directly to disk.
 
-Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. The card shows **正在更新** (Updating) and a progress indicator when available. Builds use ad hoc signing and have no Apple Developer ID signature or notarization. See the [release workflow](../.github/workflows/release.yml).
+Starting with 0.2.0, WorkDay in Applications checks GitHub Releases for stable updates. Since 0.2.1, new releases appear in a card at the bottom right of the window. Check manually in Settings or the WorkDay menu on macOS. Choose **更新并重启 WorkDay** (**立即更新** in older versions) to download, verify, and restart WorkDay. The card shows **正在更新** (Updating) and a progress indicator when available. Starting with 0.2.39, builds use a persistent self-signed certificate. You may need to allow screen recording again on the first upgrade. These builds have no Apple Developer ID signature or notarization. See the [release workflow](../.github/workflows/release.yml).
 
 ## Development requirements
 

@@ -1,6 +1,6 @@
 # WorkDay 的 macOS 更新
 
-首次安装从 [GitHub Releases](https://github.com/luolin-ck/workday/releases/latest) 下载对应的 ZIP。Apple 芯片选 arm64，Intel 选 x64。解压后将 WorkDay.app 放入系统或个人的「应用程序」文件夹。0.2.0 之前的版本需要先手动升级一次。当前构建使用临时签名，未经 Apple Developer ID 签名和公证，macOS 可能限制首次打开。
+首次安装从 [GitHub Releases](https://github.com/luolin-ck/workday/releases/latest) 下载对应的 ZIP。Apple 芯片选 arm64，Intel 选 x64。解压后将 WorkDay.app 放入系统或个人的「应用程序」文件夹。0.2.0 之前的版本需要先手动升级一次。0.2.39 起使用固定自签名证书，未经 Apple Developer ID 签名和公证，macOS 可能限制首次打开。
 
 ## 在应用里更新
 
@@ -49,17 +49,22 @@
 
 ## 更新后保留屏幕录制和日历授权
 
-WorkDay 把快捷键保存在应用包外的 `shortcuts.json`。屏幕录制与日历访问由 macOS 管理。临时签名只标识当前构建，更新后系统可能再次询问。切换到正式签名时也可能需要重新授权一次。后续版本要沿用同一个开发者团队、应用标识和日历助手标识。[Apple 对应用签名身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
+WorkDay 把快捷键保存在应用包外的 `shortcuts.json`。屏幕录制和日历访问由 macOS 管理。0.2.38 及之前的临时签名只标识当前构建。0.2.39 起，发布时使用固定的自签名代码签名证书，同时固定主应用和原生助手的标识。首次切换签名时可能需要再次允许访问。自签名不提供 Apple 公证或 Gatekeeper 的开发者身份认证，无需将证书设为系统根证书。请保留系统安全设置。[Apple 对应用签名身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
 
-本地打包可在已有 Developer ID Application 签名身份的构建机上设置 `WORKDAY_MAC_TEAM_ID`。在 GitHub 上启用[发布工作流](../.github/workflows/release.yml)的正式签名时，按以下顺序配置。
+### 配置发布签名
 
-1. 创建受保护的 `macos-signing` 环境，只允许可信的发布分支和标签，设置部署审批。审批前核对目标标签、构建提交、签名脚本与依赖锁文件。手动重试时也要核对输入的标签。
-2. 在该环境的 Secrets 中保存 `WORKDAY_MAC_CERTIFICATE_P12_BASE64` 和 `WORKDAY_MAC_CERTIFICATE_PASSWORD`。前者为包含 Developer ID Application 证书与私钥的加密 .p12 文件的 Base64，后者为导出密码。不要把证书或密码放进仓库、日志或聊天中。[GitHub 签名证书配置指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
-3. 最后设置仓库 Actions 变量 `WORKDAY_MAC_TEAM_ID`，值为 10 位大写字母和数字组成的团队 ID。工作流在独立的 macOS 构建机上用临时钥匙串签名，清理钥匙串后再封装并检查更新包。
+1. 在 GitHub 为仓库建立受保护的 `macos-signing` 环境，只允许可信的发布标签和主分支，启用部署审批。审批前核对目标标签、构建提交、签名脚本与依赖锁文件。工作流检查标签对应提交在 main 历史中。不要批准来源不明的签名请求。
+2. 在该环境的 Secrets 中保存 `WORKDAY_MAC_CERTIFICATE_P12_BASE64` 和 `WORKDAY_MAC_CERTIFICATE_PASSWORD`。前者为包含证书和私钥的加密 .p12 文件的 Base64，后者为导出密码。请在安全位置分别备份二者，不要写进仓库、日志或聊天。[GitHub 签名证书配置指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
+3. 最后根据下表选择仓库 Actions 变量。两种配置互斥。两种架构使用同一个证书，签名机清理临时钥匙串后再校验打包结果。
 
-两种架构共用团队设置。打包时校验主应用 `local.workday.desktop` 和日历助手 `local.workday.desktop.calendar`。指定团队后，缺证书、团队不匹配或签名失败都会终止打包。未设置团队时沿用临时签名。正式发版后应保留团队设置，证书到期时更换同团队证书。此流程不包含 Apple 公证。
+| 方式 | 仓库变量 | 检查规则 |
+| --- | --- | --- |
+| 固定自签名 | `WORKDAY_MAC_SELF_SIGN_SHA256` | 证书 DER 内容的 SHA-256，64 位大写十六进制，无冒号。证书须在有效期内、用途为代码签名且非 CA。 |
+| Developer ID Application | `WORKDAY_MAC_TEAM_ID` | Apple 开发者团队 ID，10 位大写字母和数字。证书必须属于该团队。此流程不包含 Apple 公证。 |
 
-首次验证需要在同一安装路径连续安装两份同团队签名的版本，分别测试主动截图与刷新日历。已授权时应能直接读取，用户拒绝或受系统策略限制时仍以系统设置为准。验证时不要重置系统权限或复制授权数据库。
+在自签名模式下，打包流程核对主应用 `local.workday.desktop`、日历助手 `local.workday.desktop.calendar` 和其他原生助手的标识和证书。证书缺失、过期、指纹不匹配或同时配置两种签名都会阻止发布。两项变量都未设置时仍可在本地制作临时签名测试包，官方仓库会停止发布。更换证书前先安排迁移，不能仅凭证书名称相同判断授权可沿用。
+
+首次验证时在同一台 Mac 的同一安装路径连续安装两个同证书版本。第一版应实际授权并用 ⌥A 完成框选，第二版先用快捷键实测并记录是否提示授权。分别测试刷新日历等其他功能。不要重置系统权限或复制授权数据库。
 
 新版启动就绪后会立即通知更新程序，随后在后台限时等待旧程序清理完毕。WorkDay 会复查正式包和回滚包的路径、目录身份及应用标识，注销回滚副本的系统应用登记并重新登记正式包。此步骤保留回滚文件和现有授权。若已允许录屏但读取画面失败，点「重试截图」。如果 macOS 显示已拒绝，「去开启」只打开系统设置。WorkDay 只在用户明确确认「移除旧记录」后才清除本应用的录屏记录。详见[录屏权限指南](screenshots.md#开启录屏权限)。
 

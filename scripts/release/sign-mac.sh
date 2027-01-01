@@ -3,8 +3,14 @@
 set +x
 set -euo pipefail
 umask 077
-[[ "${WORKDAY_MAC_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple Team ID" >&2; exit 1; }
-: "${WORKDAY_MAC_CERTIFICATE_P12_BASE64:?Missing Developer ID certificate}"
+team="${WORKDAY_MAC_TEAM_ID:-}"
+pin="${WORKDAY_MAC_SELF_SIGN_SHA256:-}"
+if [[ -n "$pin" ]]; then
+  [[ -z "$team" && "$pin" =~ ^[A-F0-9]{64}$ ]] || { echo "Invalid or ambiguous self-signing identity" >&2; exit 1; }
+else
+  [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple Team ID" >&2; exit 1; }
+fi
+: "${WORKDAY_MAC_CERTIFICATE_P12_BASE64:?Missing macOS signing certificate}"
 : "${WORKDAY_MAC_CERTIFICATE_PASSWORD:?Missing certificate password}"
 certificate="$WORKDAY_MAC_CERTIFICATE_P12_BASE64"
 password="$WORKDAY_MAC_CERTIFICATE_PASSWORD"
@@ -27,6 +33,7 @@ printf '%s' "$certificate" | /usr/bin/base64 -D > "$dir/cert.p12"
 /bin/rm "$dir/cert.p12"
 /usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$chain" >/dev/null
 unset pass password certificate
-/usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-$RUNNER_TEMP}" PATH=/usr/bin:/bin WORKDAY_MAC_TEAM_ID="$WORKDAY_MAC_TEAM_ID" \
+/usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-$RUNNER_TEMP}" PATH=/usr/bin:/bin \
+  WORKDAY_MAC_TEAM_ID="$team" WORKDAY_MAC_SELF_SIGN_SHA256="$pin" \
   "$(command -v node)" scripts/release/package-mac.cjs --sign-only "$chain"
 signed=yes

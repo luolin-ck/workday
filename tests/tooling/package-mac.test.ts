@@ -1,11 +1,12 @@
 import {describe,expect,it,vi} from 'vitest';
 import {parse} from 'yaml';
 import {createRequire} from 'node:module';
-import {spawnSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {X509Certificate} from 'node:crypto';
 import {mkdtempSync,rmSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-const {validateStage,developerSigningOptions}=createRequire(import.meta.url)('../../scripts/release/package-mac.cjs');
+const {validateStage,developerSigningOptions,selfSigningOptions,validateSigningMode,checkSelfRequirement}=createRequire(import.meta.url)('../../scripts/release/package-mac.cjs');
 describe('macOS stage destination safety',()=>{
  const root='/project/WorkDay';
  it('accepts only a named stage directly in release',()=>{
@@ -58,6 +59,43 @@ describe('stable WorkDay signing',()=>{
   });
   expect(options.optionsForFile(native+'project-files').entitlements).toEqual([]);
   expect(options.optionsForFile(app+'/Contents/Frameworks/Electron Helper (Renderer).app').entitlements).toEqual(['com.apple.security.cs.allow-jit']);
+ });
+ it('rejects ambiguous signing modes, malformed pins and a missing dedicated keychain',()=>{
+  const pin='B'.repeat(64);
+  expect(()=>validateSigningMode(team,pin)).toThrow(/互斥/);
+  for(const bad of ['A'.repeat(40),'X'.repeat(64),pin.toLowerCase(),pin+' ']){
+   expect(()=>validateSigningMode('',bad)).toThrow(/SHA-256/);
+  }
+  const lookup=vi.fn();
+  expect(()=>selfSigningOptions(app,pin,'',lookup)).toThrow(/钥匙串/);
+  expect(lookup).not.toHaveBeenCalled();
+ });
+ it.runIf(process.platform==='darwin')('pins the exact certificate DER and preserves stable identifiers without relying on system trust',()=>{
+  const cert=execFileSync('/usr/bin/openssl',['req','-new','-x509','-nodes','-newkey','rsa:2048','-days','1','-config','/dev/stdin','-keyout','/dev/null'],{
+   input:'[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=WorkDay Test\n[ext]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n',
+   encoding:'utf8',stdio:'pipe'
+  });
+  const publicCert=new X509Certificate(cert);
+  const pin=publicCert.fingerprint256.replaceAll(':',''),keychain='/tmp/workday-test.keychain-db';
+  const lookup=vi.fn(()=>cert);
+  const options=selfSigningOptions(app,pin,keychain,lookup);
+  expect(lookup).toHaveBeenCalledWith(keychain);
+  expect(options).toMatchObject({keychain,identity:publicCert.fingerprint.replaceAll(':',''),identityValidation:false});
+  for(const [name,id] of [['calendar-events','calendar'],['meeting-input','meeting-input']]){
+   expect(options.optionsForFile(app+'/Contents/Resources/app/native/'+name)).toMatchObject({
+    timestamp:'none',hardenedRuntime:false,additionalArguments:['--identifier','local.workday.desktop.'+id]
+   });
+  }
+  expect(()=>selfSigningOptions(app,'0'.repeat(64),keychain,lookup)).toThrow(/SHA-256/);
+  expect(()=>selfSigningOptions(app,pin,keychain,()=>'')).toThrow(/SHA-256/);
+ });
+ it('accepts only an exact identifier and a stable designated requirement tied to the pinned certificate',()=>{
+  const id='local.workday.desktop';
+  const good='designated => identifier "'+id+'" and certificate root = H"'+fingerprint.toLowerCase()+'"';
+  expect(()=>checkSelfRequirement(good,id,fingerprint)).not.toThrow();
+  for(const bad of ['designated => cdhash H"'+fingerprint+'"',good+' or true',good.replace(id,'other'),good.replace('bbb','aaa')]){
+   expect(()=>checkSelfRequirement(bad,id,fingerprint)).toThrow(/签名要求/);
+  }
  });
  it('isolates optional Developer ID signing from both builds and publishes only the checked output',()=>{
   const {jobs}=parse(readFileSync(new URL('../../.github/workflows/release.yml',import.meta.url),'utf8'));
